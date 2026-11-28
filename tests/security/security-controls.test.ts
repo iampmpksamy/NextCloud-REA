@@ -33,6 +33,8 @@ describe('SSRF, DNS rebinding, TLS verification, redaction, and user isolation',
     expect(classifyIpAddress('169.254.169.254')).toBe('blocked');
     expect(classifyIpAddress('::ffff:169.254.169.254')).toBe('blocked');
     expect(classifyIpAddress('::169.254.169.254')).toBe('blocked');
+    expect(classifyIpAddress('::ffff:0:127.0.0.1')).toBe('private_lan');
+    expect(classifyIpAddress('::ffff:0:169.254.169.254')).toBe('blocked');
     expect(classifyIpAddress('fe80::1')).toBe('blocked');
     expect(classifyIpAddress('fe90::1')).toBe('blocked');
     expect(classifyIpAddress('febf::1')).toBe('blocked');
@@ -256,6 +258,12 @@ describe('SSRF, DNS rebinding, TLS verification, redaction, and user isolation',
     expect(() =>
       loadApiRuntimeConfig({ nodeEnv: 'production', sessionEncryptionKey: 'too-short' })
     ).toThrow(/SESSION_ENCRYPTION_KEY/);
+    expect(() =>
+      loadApiRuntimeConfig({
+        nodeEnv: 'staging',
+        sessionEncryptionKey: 'dev-only-replace-with-64-char-random-hex-key-before-deployment!!'
+      })
+    ).toThrow(/placeholder/);
 
     const nc = await startNextcloudFixtureServer();
     const app = await createConfiguredApp({

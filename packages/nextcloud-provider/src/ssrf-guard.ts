@@ -133,8 +133,11 @@ export function classifyIpAddress(rawIp: string): IpClassification {
       if (words[7] === 1) return 'private_lan';
     }
 
-    // IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96 with non-zero tail)
-    if (allZeroTop5 && (words[5] === 0xffff || words[5] === 0)) {
+    // IPv4-mapped (::ffff:0:0/96), IPv4-compatible (::/96), and IPv4-translated (::ffff:0:0:0/96)
+    const isMappedOrCompat = allZeroTop5 && (words[5] === 0xffff || words[5] === 0);
+    const isIpv4Translated =
+      words.slice(0, 4).every((w) => w === 0) && words[4] === 0xffff && words[5] === 0;
+    if (isMappedOrCompat || isIpv4Translated) {
       const hi = words[6]!;
       const lo = words[7]!;
       const embeddedV4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;

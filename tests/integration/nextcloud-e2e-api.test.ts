@@ -169,4 +169,46 @@ describe('6DAiNAS Cloud API Integration against Nextcloud protocol fixture', () 
     const badQuery = await eveAgent.get('/api/v1/files?path=/a&path=/b').expect(400);
     expect(badQuery.body.code).toBe('VALIDATION_ERROR');
   });
+
+  it('rejects session creation when WebDAV PROPFIND fails (500) and blocks Login Flow v2 cross-origin server hijacking', async () => {
+    const httpServer = app.getHttpServer();
+
+    // Regression test for Defect #7: non-401/403 WebDAV failure must NOT establish a session
+    nc.setPropfindStatusOverride(500);
+    try {
+      const agent = request.agent(httpServer);
+      const res = await agent
+        .post('/api/v1/auth/credentials')
+        .send({
+          serverUrl: nc.baseUrl,
+          username: 'alice',
+          secret: 'alice-secret-token',
+          allowPrivateLan: true
+        })
+        .expect(502);
+      expect(res.body.code).toBe('UPSTREAM_ERROR');
+      expect(res.headers['set-cookie']).toBeUndefined();
+    } finally {
+      nc.setPropfindStatusOverride(null);
+    }
+
+    // Regression test for Defect #8: Login Flow v2 poll returning cross-origin server URL must be blocked
+    const start = await request(httpServer)
+      .post('/api/v1/auth/login-flow/start')
+      .send({ serverUrl: nc.baseUrl, allowPrivateLan: true })
+      .expect(201);
+    const loginToken = String(start.body.loginUrl).split('/').pop()!;
+    nc.approvePendingFlow(
+      loginToken,
+      'alice',
+      'hijack-app-password-token',
+      'https://evil.example.com'
+    );
+
+    const hijackPoll = await request(httpServer)
+      .post('/api/v1/auth/login-flow/poll')
+      .send({ flowId: start.body.flowId })
+      .expect(403);
+    expect(hijackPoll.body.code).toBe('SSRF_BLOCKED');
+  });
 });

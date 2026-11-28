@@ -4,7 +4,13 @@ import type { AddressInfo } from 'node:net';
 export interface NextcloudFixtureHandle {
   baseUrl: string;
   revokedTokens: string[];
-  approvePendingFlow(loginToken: string, loginName: string, appPassword: string): void;
+  approvePendingFlow(
+    loginToken: string,
+    loginName: string,
+    appPassword: string,
+    overrideServerUrl?: string
+  ): void;
+  setPropfindStatusOverride(status: number | null): void;
   close(): Promise<void>;
 }
 
@@ -198,6 +204,7 @@ export async function startNextcloudFixtureServer(): Promise<NextcloudFixtureHan
   >();
   const revokedTokens: string[] = [];
   const dynamicAppPasswords = new Map<string, string>();
+  let propfindStatusOverride: number | null = null;
   let baseUrl = '';
 
   const server = http.createServer((req, res) => {
@@ -323,6 +330,11 @@ export async function startNextcloudFixtureServer(): Promise<NextcloudFixtureHan
       }
 
       if (req.method === 'PROPFIND' && url.pathname.startsWith(`/remote.php/dav/files/${resolvedUserId}`)) {
+        if (propfindStatusOverride !== null) {
+          res.statusCode = propfindStatusOverride;
+          res.end();
+          return;
+        }
         const rawSub = decodeURIComponent(
           url.pathname.slice(`/remote.php/dav/files/${resolvedUserId}`.length)
         );
@@ -395,12 +407,20 @@ export async function startNextcloudFixtureServer(): Promise<NextcloudFixtureHan
   return {
     baseUrl,
     revokedTokens,
-    approvePendingFlow(loginToken: string, loginName: string, appPassword: string) {
+    approvePendingFlow(
+      loginToken: string,
+      loginName: string,
+      appPassword: string,
+      overrideServerUrl?: string
+    ) {
       const entry = flows.get(loginToken);
       if (entry) {
         dynamicAppPasswords.set(appPassword, loginName);
-        entry.creds = { server: baseUrl, loginName, appPassword };
+        entry.creds = { server: overrideServerUrl ?? baseUrl, loginName, appPassword };
       }
+    },
+    setPropfindStatusOverride(status: number | null) {
+      propfindStatusOverride = status;
     },
     close() {
       return new Promise((resolve) => server.close(() => resolve()));

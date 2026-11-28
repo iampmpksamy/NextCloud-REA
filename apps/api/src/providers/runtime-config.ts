@@ -27,10 +27,16 @@ export function loadApiRuntimeConfig(overrides: Partial<ApiRuntimeConfig> = {}):
   const nodeEnv = overrides.nodeEnv ?? process.env['NODE_ENV'] ?? 'development';
   const rawKey = (overrides.sessionEncryptionKey ?? process.env['SESSION_ENCRYPTION_KEY'])?.trim();
 
-  if (nodeEnv === 'production') {
-    if (!rawKey || rawKey.length < 32 || rawKey === EXAMPLE_PLACEHOLDER_KEY) {
+  if (rawKey === EXAMPLE_PLACEHOLDER_KEY && nodeEnv !== 'test') {
+    throw new Error(
+      'FATAL: Replace the example SESSION_ENCRYPTION_KEY placeholder from .env.example before running the server.'
+    );
+  }
+
+  if (nodeEnv === 'production' || nodeEnv === 'staging') {
+    if (!rawKey || rawKey.length < 32) {
       throw new Error(
-        'FATAL: SESSION_ENCRYPTION_KEY must be set to a strong unique secret (>= 32 chars) when NODE_ENV=production.'
+        `FATAL: SESSION_ENCRYPTION_KEY must be set to a strong unique secret (>= 32 chars) when NODE_ENV=${nodeEnv}.`
       );
     }
   }
