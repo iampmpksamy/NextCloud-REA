@@ -1,0 +1,17 @@
+name: Feature Request
+description: Propose a new capability aligned with the 6DAiNAS Cloud roadmap
+title: "[FEAT] "
+labels: ["type:feature"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / User Workflow
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution & Target Milestone
+    validations:
+      required: true

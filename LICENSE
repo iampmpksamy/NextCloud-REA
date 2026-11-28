@@ -1,0 +1,5 @@
+Copyright (c) 2026 PMPKSAMY / 6DAiNAS Cloud Contributors.
+
+All rights reserved provisionally during Milestone 01 architecture and clean-room development.
+Final open-source or commercial license will be ratified prior to Milestone 12 (see docs/LICENSE-AUDIT.md and docs/adr/ADR-009-license-strategy.md).
+This repository intentionally contains zero AGPL/GPL source code from upstream Nextcloud repositories.

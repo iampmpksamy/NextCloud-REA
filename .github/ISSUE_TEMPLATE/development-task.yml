@@ -1,0 +1,31 @@
+name: Development Task
+description: Track a scoped engineering task for a milestone
+title: "[M01][TASK] "
+labels: ["type:task"]
+body:
+  - type: input
+    id: parent_epic
+    attributes:
+      label: Parent Milestone / Epic
+      placeholder: "#1"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Target Platform
+      options:
+        - platform:web
+        - platform:windows
+        - platform:linux
+        - platform:android
+        - platform:ios
+        - platform:tablet
+        - platform:server
+  - type: textarea
+    id: scope
+    attributes:
+      label: Task Scope & Acceptance Criteria
+      description: Measurable, testable outcome required for completion.
+    validations:
+      required: true

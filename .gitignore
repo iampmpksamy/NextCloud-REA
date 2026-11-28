@@ -1,0 +1,53 @@
+# Dependencies & build outputs
+node_modules/
+.pnpm-store/
+dist/
+build/
+out/
+.angular/
+target/
+coverage/
+playwright-report/
+test-results/
+
+# Secrets & local env
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.crt
+*secret*
+!*SECURITY*
+!*secret-check*
+
+# Local databases & temp files
+*.db
+*.sqlite
+*.sqlite3
+*.tmp
+*.bak
+
+# Logs (keep BUILD-ACTIVITY.log tracked as milestone evidence)
+*.log
+!BUILD-ACTIVITY.log
+
+# Reference binaries, recordings, private screenshots & OS junk
+reference/
+*.exe
+*.msi
+*.AppImage
+*.deb
+*.flatpak
+*.dmg
+*.pkg
+*.apk
+*.aab
+*.mp4
+*.mkv
+*.mov
+*.webm
+*.zip
+!tests/fixtures/*.zip
+.DS_Store
+Thumbs.db

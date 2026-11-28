@@ -1,0 +1,9 @@
+# Build & Verification Activity Log — 6DAiNAS Cloud M01
+
+2026-11-28T10:55:00+05:30 | ENV_AUDIT        | EXIT=0 | Verified Git 2.56, gh (iampmpksamy read-only), Node v26.13.0, npm 11.20.0, pnpm 10.33.2, Rust 1.99.1, MSVC 14.51, Edge 159.0, Claude Code 2.1.330; Docker daemon unavailable.
+2026-11-28T10:59:21+05:30 | REF_INVENTORY    | EXIT=0 | Hashed and inspected 12 reference artifacts under Z:\NextCloud (REA)\reference read-only (Nextcloud Server 35.0.3 latest.zip, installers, docs).
+2026-11-28T11:16:55+05:30 | PNPM_INSTALL     | EXIT=-4094 | Blocked by SMB symlink restriction on Z:\ (\\10.0.0.2\Developer-FastSSD).
+2026-11-28T11:32:00+05:30 | NPM_INSTALL      | EXIT=0 | Installed 570 pinned packages into node_modules with package-lock.json.
+2026-11-28T11:41:30+05:30 | INITIAL_TEST     | EXIT=1 | Caught IP-literal TLS servername issue in safe-http.ts; fixed and passed 20/20 tests.
+2026-11-28T11:49:46+05:30 | CLAUDE_QA_PASS1  | EXIT=0 | Independent Claude Code read-only audit identified 11 security/reliability/doc defects (#1-#11).
+2026-11-28T11:54:00+05:30 | FULL_BUILD_TEST  | EXIT=0 | Remediated all 11 defects. Passed: build (packages+api+web->dist), typecheck (6 projects), lint (0 errors), unit (6/6), security (8/8), integration (4/4), rust (4/4), e2e (2/2).

@@ -1,0 +1,54 @@
+name: Bug Report
+description: Report a reproducible defect discovered during testing or usage
+title: "[M01][BUG][MODULE] Concise defect description"
+labels: ["type:bug"]
+body:
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Affected platform, environment & version
+      placeholder: "Web (1920x1080) / Windows 11 / v0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Severity and priority
+      options:
+        - "P0 - Data loss, critical security defect, or unusable system"
+        - "P1 - Core functionality broken"
+        - "P2 - Non-critical functionality or usability defect"
+        - "P3 - Cosmetic defect or minor improvement"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted evidence (NEVER include passwords, tokens, or private files)
+    validations:
+      required: true
+  - type: input
+    id: related_issue
+    attributes:
+      label: Related task issue & acceptance criteria for resolution
+      placeholder: "Related to #17; regression test passes"
+    validations:
+      required: true
