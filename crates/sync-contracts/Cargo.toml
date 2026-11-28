@@ -1,0 +1,11 @@
+[workspace]
+members = ["."]
+resolver = "2"
+
+[package]
+name = "dainas-sync-contracts"
+version = "0.1.0"
+edition = "2021"
+description = "Milestone 01 Rust synchronization journal schema, path validation, and conflict naming contracts for 6DAiNAS Cloud (full desktop sync engine deferred to M04)."
+
+[dependencies]

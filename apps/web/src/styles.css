@@ -1,0 +1,194 @@
+/* Shared 6DAiNAS Cloud Utility Styles */
+.page-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.page-header h1 {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--dainas-text-primary);
+}
+
+.page-subtitle {
+  margin: 0.25rem 0 0;
+  font-size: 0.925rem;
+  color: var(--dainas-text-secondary);
+}
+
+.surface-card {
+  background: var(--dainas-bg-surface);
+  border: 1px solid var(--dainas-border-subtle);
+  border-radius: var(--dainas-radius-lg);
+  padding: 1.25rem;
+  box-shadow: var(--dainas-shadow-sm);
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.6rem 1rem;
+  border-radius: var(--dainas-radius-sm);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+  text-decoration: none;
+  line-height: 1.25;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--dainas-accent);
+  color: var(--dainas-text-on-accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--dainas-accent-hover);
+}
+
+.btn-secondary {
+  background: var(--dainas-bg-subtle);
+  color: var(--dainas-text-primary);
+  border-color: var(--dainas-border-subtle);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--dainas-bg-hover);
+  border-color: var(--dainas-border-strong);
+}
+
+.btn-danger {
+  background: var(--dainas-danger-tint);
+  color: var(--dainas-danger);
+  border-color: var(--dainas-danger);
+}
+
+.btn-sm {
+  padding: 0.4rem 0.72rem;
+  font-size: 0.8rem;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.form-field label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--dainas-text-primary);
+}
+
+.form-input {
+  width: 100%;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--dainas-radius-sm);
+  border: 1px solid var(--dainas-border-strong);
+  background: var(--dainas-bg-canvas);
+  color: var(--dainas-text-primary);
+  font-size: 0.925rem;
+  font-family: inherit;
+}
+
+.form-input:focus {
+  outline: 2px solid var(--dainas-accent-neon);
+  border-color: var(--dainas-accent);
+}
+
+.field-hint {
+  font-size: 0.8rem;
+  color: var(--dainas-text-muted);
+}
+
+.alert-banner {
+  padding: 0.85rem 1rem;
+  border-radius: var(--dainas-radius-md);
+  border: 1px solid var(--dainas-border-subtle);
+  background: var(--dainas-bg-subtle);
+  font-size: 0.875rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.alert-banner[data-tone='error'] {
+  background: var(--dainas-danger-tint);
+  border-color: var(--dainas-danger);
+  color: var(--dainas-danger);
+}
+
+.alert-banner[data-tone='success'] {
+  background: var(--dainas-success-tint);
+  border-color: var(--dainas-success);
+  color: var(--dainas-success);
+}
+
+.alert-banner[data-tone='warning'] {
+  background: var(--dainas-warning-tint);
+  border-color: var(--dainas-warning);
+  color: var(--dainas-warning);
+}
+
+.mono {
+  font-family: var(--dainas-font-mono);
+}
+
+.kv-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.85rem;
+  margin: 0;
+}
+
+.kv-item {
+  padding: 0.75rem;
+  border-radius: var(--dainas-radius-sm);
+  background: var(--dainas-bg-subtle);
+}
+
+.kv-item dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dainas-text-muted);
+  margin-bottom: 0.25rem;
+}
+
+.kv-item dd {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--dainas-text-primary);
+  word-break: break-word;
+}

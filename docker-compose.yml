@@ -1,0 +1,108 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dainas_cloud
+      POSTGRES_USER: dainas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_dev_only}
+    volumes:
+      - dainas_pg_data:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks:
+      - dainas_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dainas -d dainas_cloud"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  nextcloud-staging:
+    image: nextcloud:30.0-apache
+    restart: unless-stopped
+    environment:
+      NEXTCLOUD_ADMIN_USER: ${STAGING_NEXTCLOUD_ADMIN_USER:-dainas_admin}
+      NEXTCLOUD_ADMIN_PASSWORD: ${STAGING_NEXTCLOUD_ADMIN_PASSWORD:-change_me_staging_admin}
+      NEXTCLOUD_TRUSTED_DOMAINS: "localhost 127.0.0.1 nextcloud-staging"
+      SQLITE_DATABASE: nextcloud_staging
+    volumes:
+      - nextcloud_staging_data:/var/www/html
+      - ./infrastructure/docker/nextcloud-init/provision-fixtures.sh:/docker-entrypoint-hooks.d/post-installation/10-provision-fixtures.sh:ro
+    ports:
+      - "127.0.0.1:${STAGING_NEXTCLOUD_PORT:-8080}:80"
+    networks:
+      - dainas_internal
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/status.php | grep -q '\"installed\":true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nextcloud-staging:
+        condition: service_healthy
+    environment:
+      NODE_ENV: staging
+      API_PORT: 3000
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:4200}
+      DATABASE_URL: postgresql://dainas:${POSTGRES_PASSWORD:-change_me_dev_only}@postgres:5432/dainas_cloud
+      SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:?Set SESSION_ENCRYPTION_KEY in .env before starting Docker Compose}
+      SESSION_COOKIE_SECURE: "false"
+      ALLOW_PRIVATE_LAN_SERVERS: ${ALLOW_PRIVATE_LAN_SERVERS:-true}
+      ALLOW_INSECURE_HTTP_LAN: ${ALLOW_INSECURE_HTTP_LAN:-true}
+      SUGGESTED_REFERENCE_SERVER_URL: ${SUGGESTED_REFERENCE_SERVER_URL:-https://globalconnect.6dainas.cloud/}
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - dainas_internal
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4200:80"
+    networks:
+      - dainas_internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # Redis included strictly behind an optional profile until background queues are active in later milestones
+  redis:
+    image: redis:7-alpine
+    profiles: ["queue"]
+    restart: unless-stopped
+    networks:
+      - dainas_internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  dainas_internal:
+    driver: bridge
+
+volumes:
+  dainas_pg_data:
+  nextcloud_staging_data:
