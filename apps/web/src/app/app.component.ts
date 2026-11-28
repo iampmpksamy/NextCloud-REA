@@ -125,7 +125,7 @@ import { CloudStateService } from './core/cloud-state.service';
           </nav>
 
           <div class="sidebar-footer">
-            <p class="tagline">Your Data. Your AI. Your Cloud.</p>
+            <p class="tagline">Milestone 01 · Web Foundation</p>
           </div>
         </aside>
 
@@ -138,6 +138,11 @@ import { CloudStateService } from './core/cloud-state.service';
           <router-outlet />
         </main>
       </div>
+
+      <footer class="app-footer" aria-label="Application footer">
+        <span>6DAiNAS Cloud · v0.1.0</span>
+        <span>Your Data. Your AI. Your Cloud.</span>
+      </footer>
     </div>
   `,
   styles: [
@@ -173,12 +178,19 @@ import { CloudStateService } from './core/cloud-state.service';
         top: 0;
         z-index: 30;
       }
-      .topbar-left,
-      .topbar-right {
+      .topbar-left {
         display: flex;
         align-items: center;
         gap: 0.65rem;
         min-width: 0;
+        flex: 1 1 auto;
+      }
+      .topbar-right {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        flex-shrink: 0;
+        white-space: nowrap;
       }
       .menu-toggle {
         display: inline-flex;
@@ -186,6 +198,7 @@ import { CloudStateService } from './core/cloud-state.service';
         justify-content: center;
         width: 36px;
         height: 36px;
+        flex-shrink: 0;
         border-radius: var(--dainas-radius-sm);
         border: 1px solid var(--dainas-border-subtle);
         background: var(--dainas-bg-subtle);
@@ -200,15 +213,20 @@ import { CloudStateService } from './core/cloud-state.service';
         text-decoration: none;
         color: var(--dainas-text-primary);
         min-width: 0;
+        max-width: 100%;
       }
       .brand-text {
         display: flex;
         flex-direction: column;
         line-height: 1.15;
+        min-width: 0;
+        overflow: hidden;
       }
       .brand-text strong {
         font-size: 0.95rem;
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .brand-text small {
         font-size: 0.7rem;
@@ -281,6 +299,18 @@ import { CloudStateService } from './core/cloud-state.service';
         flex-direction: column;
         gap: 1rem;
       }
+      .app-footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        padding: 0.65rem 1.25rem;
+        border-top: 1px solid var(--dainas-border-subtle);
+        background: var(--dainas-bg-surface);
+        color: var(--dainas-text-muted);
+        font-size: 0.75rem;
+      }
       .drawer-backdrop {
         display: none;
       }
@@ -313,13 +343,37 @@ import { CloudStateService } from './core/cloud-state.service';
       }
       @media (max-width: 639px) {
         .topbar {
-          padding: 0 0.75rem;
+          padding: 0 0.5rem;
+          gap: 0.35rem;
+        }
+        .topbar-left,
+        .topbar-right {
+          gap: 0.35rem;
+        }
+        .menu-toggle {
+          width: 30px;
+          height: 30px;
+          font-size: 0.88rem;
+        }
+        .brand-link {
+          gap: 0.3rem;
+        }
+        .brand-text strong {
+          font-size: 0.78rem;
         }
         .brand-text small {
           display: none;
         }
+        .topbar-right .btn-sm {
+          padding: 0.34rem 0.52rem;
+          font-size: 0.72rem;
+          white-space: nowrap;
+        }
         .main-content {
           padding: 0.875rem;
+        }
+        .app-footer {
+          padding: 0.6rem 0.875rem;
         }
       }
     `

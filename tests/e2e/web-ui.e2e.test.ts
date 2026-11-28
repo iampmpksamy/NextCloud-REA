@@ -133,9 +133,20 @@ describe('6DAiNAS Cloud End-to-End Browser, Theme, Keyboard & Responsive Verific
       await detailsPanel.waitFor();
       await detailsPanel.getByText('application/pdf').waitFor();
 
-      // Verify Dashboard and Connection Diagnostics screens
+      // Verify Dashboard and Connection Diagnostics screens + authenticated mobile 390px header stability
       await page.getByRole('link', { name: 'Dashboard' }).click();
       await page.getByRole('heading', { name: 'Cloud Dashboard' }).waitFor();
+      await page.setViewportSize({ width: 390, height: 844 });
+      const authMobileHeaderOk = await page.evaluate(() => {
+        const strong = document.querySelector('.brand-text strong') as HTMLElement | null;
+        const right = document.querySelector('.topbar-right')?.getBoundingClientRect();
+        if (!strong || !right) return false;
+        const strongBox = strong.getBoundingClientRect();
+        return strong.scrollWidth <= strong.clientWidth + 1 && strongBox.right <= right.left + 1;
+      });
+      expect(authMobileHeaderOk, 'authenticated 390px header keeps full brand title unclipped').toBe(true);
+      await page.setViewportSize({ width: 1366, height: 768 });
+
       await page.getByRole('link', { name: 'Diagnostics' }).click();
       await page.getByRole('heading', { name: 'Connection Diagnostics' }).waitFor();
       await page.getByText('Strictly Enforced').waitFor();
@@ -184,6 +195,24 @@ describe('6DAiNAS Cloud End-to-End Browser, Theme, Keyboard & Responsive Verific
           .getByRole('button', { name: 'Toggle navigation menu' })
           .isVisible();
         expect(toggleVisible).toBe(vp.expectToggle);
+
+        const footerVisible = await page.getByRole('contentinfo').isVisible();
+        expect(footerVisible, `${vp.name} footer contentinfo landmark`).toBe(true);
+
+        const headerMetrics = await page.evaluate(() => {
+          const strong = document.querySelector('.brand-text strong') as HTMLElement | null;
+          const right = document.querySelector('.topbar-right')?.getBoundingClientRect();
+          if (!strong || !right) {
+            return { overlaps: true, truncated: true };
+          }
+          const strongBox = strong.getBoundingClientRect();
+          return {
+            overlaps: strongBox.right > right.left + 1,
+            truncated: strong.scrollWidth > strong.clientWidth + 1
+          };
+        });
+        expect(headerMetrics.overlaps, `${vp.name} brand/right header overlap`).toBe(false);
+        expect(headerMetrics.truncated, `${vp.name} brand title truncation`).toBe(false);
       } finally {
         await context.close();
       }

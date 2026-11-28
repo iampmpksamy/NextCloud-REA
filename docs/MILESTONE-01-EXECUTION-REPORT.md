@@ -20,7 +20,7 @@
 ## 5. Build Results
 - `npm install`: 570 packages, `package-lock.json` pinned (exit 0).
 - `npm run build`: all packages + NestJS API + Angular production bundle (`apps/web/dist/browser` copied to `app/dist/`), exit 0.
-- `npm run typecheck`: 6 TS projects, exit 0.
+- `npm run typecheck`: 7 TS projects (including `@dainas/ui`), exit 0.
 - `npm run lint`: ESLint 0 errors, 0 warnings, exit 0.
 
 ## 6. Test Results and Evidence
@@ -37,7 +37,7 @@
 - Existing `#1`–`#12` (epics) and `#13`–`#19` (M01 tasks) inspected read-only; no duplicate issues created. Remote updates blocked by `iampmpksamy` read-only permissions; idempotent automation ready in `scripts/github-init.ps1` and `scripts/github-init.sh`.
 
 ## 8. Confirmed Bugs and Unresolved Defects
-- All 11 defects from Claude Code Pass 1 (`task-393`) and all 4 follow-up items from Claude Code Pass 2 (`task-449`) were fixed and regression-tested (`task-467`, 25/25 passing). Remaining items are external environment blockers (`BLK-01`..`BLK-05` in `docs/KNOWN-ISSUES.md`).
+- All 11 defects from Claude Code Pass 1 (`task-393`), all 4 follow-up items from Pass 2 (`task-449`), and all 3 responsive-header/E2E/typecheck follow-up items from Pass 3 (`task-589`) were fixed and verified (`task-603`, 25/25 passing). Remaining items are external environment blockers (`BLK-01`..`BLK-05` in `docs/KNOWN-ISSUES.md`).
 
 ## 9. Platform Compatibility Matrix
 See `docs/PLATFORM-COMPATIBILITY.md` (Web Desktop/Laptop/Tablet/Mobile **PASS**; Windows/Linux/macOS Desktop & Android/iOS **DEFERRED / NOT TESTED**).

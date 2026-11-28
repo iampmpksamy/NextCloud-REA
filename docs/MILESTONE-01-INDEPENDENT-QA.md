@@ -23,6 +23,14 @@ Antigravity resolved all 4 Pass 2 follow-up items:
 - Added regression tests for Defect #7 (WebDAV 500 rejects session creation) and Defect #8 (Login Flow v2 cross-origin `server` hijack returns `403 SSRF_BLOCKED`) in `tests/integration/nextcloud-e2e-api.test.ts`.
 - Verified **25/25** automated tests passing (`unit: 6/6`, `security: 8/8`, `integration: 5/5`, `rust: 4/4`, `e2e: 2/2`).
 
+## Pass 3 — Responsive Header & Landmark Delta Audit (`task-589`) & Follow-Up (`task-603`)
+Claude Code (`--permission-mode plan`, read-only) verified the mobile topbar spacing fix and HTML5 `<footer>` (`contentinfo`) landmark (`npm run typecheck`, `npm run lint`, `npm run test:e2e`: `2/2` PASS) and flagged three minor follow-up improvements:
+1. Bound `<dainas-status-badge>` width on narrow viewports so long signed-in `displayName` strings truncate cleanly inside the pill instead of squeezing `6DAiNAS Cloud`.
+2. Assert `.brand-text strong` `scrollWidth <= clientWidth + 1` and brand/topbar-right bounding boxes in `tests/e2e/web-ui.e2e.test.ts` (both unauthenticated viewports and authenticated `390x844`).
+3. Include `packages/ui` in the root `npm run typecheck` script.
+
+All three items were fixed and re-verified in `task-603` (exit 0 across `npm run build`, 7-project `npm run typecheck`, `npm run lint`, and **25/25** automated/E2E tests).
+
 ## Independent QA Verdict
 - **Code, Security Controls, Builds, Docs & Local Tests:** **PASS**
 - **Overall Milestone 01 Acceptance Gate:** **INCOMPLETE / BLOCKED BY EXTERNAL HOST ENVIRONMENT** (`BLK-01` GitHub `iampmpksamy` read-only permissions for Project #2/push/PR; `BLK-02` Docker daemon unavailable for live Nextcloud + PostgreSQL container run).

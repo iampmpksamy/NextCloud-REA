@@ -33,6 +33,12 @@ import { Component, Input } from '@angular/core';
         width: 28px;
         height: 28px;
       }
+      @media (max-width: 639px) {
+        .brand-mark.compact {
+          width: 24px;
+          height: 24px;
+        }
+      }
       svg {
         width: 100%;
         height: 100%;

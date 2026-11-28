@@ -10,7 +10,7 @@ export type BadgeTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
       @if (dot) {
         <span class="dot" aria-hidden="true"></span>
       }
-      <ng-content />
+      <span class="badge-text"><ng-content /></span>
     </span>
   `,
   styles: [
@@ -19,6 +19,7 @@ export type BadgeTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
         display: inline-flex;
         align-items: center;
         gap: 0.375rem;
+        max-width: 240px;
         padding: 0.2rem 0.6rem;
         border-radius: 9999px;
         font-size: 0.75rem;
@@ -29,9 +30,23 @@ export type BadgeTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
         color: var(--dainas-text-secondary);
         white-space: nowrap;
       }
+      .badge-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      @media (max-width: 639px) {
+        .badge {
+          gap: 0.3rem;
+          max-width: 104px;
+          padding: 0.16rem 0.45rem;
+          font-size: 0.7rem;
+        }
+      }
       .dot {
         width: 7px;
         height: 7px;
+        flex-shrink: 0;
         border-radius: 9999px;
         background: currentColor;
       }
