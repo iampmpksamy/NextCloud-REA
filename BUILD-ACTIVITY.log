@@ -6,4 +6,7 @@
 2026-11-28T11:32:00+05:30 | NPM_INSTALL      | EXIT=0 | Installed 570 pinned packages into node_modules with package-lock.json.
 2026-11-28T11:41:30+05:30 | INITIAL_TEST     | EXIT=1 | Caught IP-literal TLS servername issue in safe-http.ts; fixed and passed 20/20 tests.
 2026-11-28T11:49:46+05:30 | CLAUDE_QA_PASS1  | EXIT=0 | Independent Claude Code read-only audit identified 11 security/reliability/doc defects (#1-#11).
-2026-11-28T11:54:00+05:30 | FULL_BUILD_TEST  | EXIT=0 | Remediated all 11 defects. Passed: build (packages+api+web->dist), typecheck (6 projects), lint (0 errors), unit (6/6), security (8/8), integration (4/4), rust (4/4), e2e (2/2).
+2026-11-28T11:54:00+05:30 | REMEDIATION_1    | EXIT=0 | Remediated defects #1-#11 and passed 24/24 tests.
+2026-11-28T11:57:50+05:30 | GIT_INIT         | EXIT=0 | Initialized milestone/01-foundation branch inside app/ (commits e58bb75, d9c232d, 1cf1b64).
+2026-11-28T12:03:04+05:30 | CLAUDE_QA_PASS2  | EXIT=0 | Claude Code Pass 2 confirmed Pass 1 fixes and flagged missing regression tests #7/#8, ::ffff:0:a.b.c.d, staging placeholder key, and QA doc update.
+2026-11-28T12:06:21+05:30 | FINAL_BUILD_TEST | EXIT=0 | Fixed all Pass 2 items. Passed: build (packages+api+web->dist), typecheck (6 projects), lint (0 errors), unit (6/6), security (8/8), integration (5/5), rust (4/4), e2e (2/2) = 25/25.

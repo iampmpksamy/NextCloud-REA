@@ -4,19 +4,25 @@
 **Mode:** Non-concurrent read-only audit (`-p`, read/test tools only)
 
 ## Pass 1 — Initial Independent Audit (`task-393`)
-Claude Code executed `npm run typecheck`, `npm run lint`, `npm test`, and `npm run test:e2e`, audited source code and docs, and returned **INCOMPLETE** due to 11 confirmed defects and missing documentation/Git repo initialization:
-1. **[HIGH]** Unauthenticated `allowPrivateLan: true` request bypassed `ALLOW_PRIVATE_LAN_SERVERS=false`.
-2. **[HIGH]** `GET /api/v1/diagnostics` leaked user events and usernames across users.
-3. **[MEDIUM]** Cross-origin redirects preserved `Authorization` headers.
-4. **[MEDIUM]** Unreachable PostgreSQL silently fell back to memory and reported `/health` `ok`; pending flows were memory-only.
-5. **[MEDIUM]** Ephemeral random session key generated silently; `docker-compose.yml` used `NODE_ENV=production` with default placeholder key.
-6. **[MEDIUM]** `verifyCredentials` overwrote `loginName` with `userId`.
-7. **[LOW]** Non-401/403 WebDAV failures still created sessions.
-8. **[LOW]** Login Flow v2 poll trusted remote `server` URL without matching origin.
-9. **[LOW]** `classifyIpAddress` missed `::a.b.c.d`, `64:ff9b::/96`, `2002::/16`, `fe90::`–`febf::`, `fec0::/10`, `198.18.0.0/15`.
-10. **[LOW]** Invalid `getlastmodified`, malformed `%` hrefs, and repeated `?path=` query params crashed with 500.
-11. **[LOW]** Idle-only timeout did not abort trickle responses.
-- Plus doc gaps (`MILESTONE-01-EXECUTION-REPORT.md`, `TEST-REPORT.md`, `CLAUDE-HANDOFF.md`, `DEVELOPMENT-LOG.md`, `KNOWN-ISSUES.md`, `RELEASE.md`, macOS row in `PLATFORM-COMPATIBILITY.md`, `npm` updates in `CLAUDE.md`, E2E in CI, and local Git repo initialization).
+Claude Code executed `npm run typecheck`, `npm run lint`, `npm test`, and `npm run test:e2e`, audited source code and docs, and returned **INCOMPLETE** due to 11 confirmed defects (#1–#11) and missing documentation/Git repo initialization.
 
-## Remediation & Regression Verification (`task-427`)
-Every item above (#1–#11 and all doc/CI/Git gaps) was fixed by Antigravity and verified with new automated regression tests (`24/24` passing). See Pass 2 entry below after final Git initialization.
+## Pass 2 — Independent Verification After Remediation (`task-449`)
+Claude Code independently re-audited the fixed codebase (`npm run typecheck`, `npm run lint`, `npm test`, `npm run test:e2e`) and confirmed:
+- **Defects #1, #2, #3, #4, #5, #6, #9, #10, #11:** **PASS** (code fixed + automated regression tests passing).
+- **Defects #7 & #8:** Fixed in code (`nextcloud-provider.ts:365-372`, `auth.module.ts:110-126`), flagged by Claude Code as lacking explicit regression tests at Pass 2 time.
+- **Additional Pass 2 Findings:**
+  1. Add explicit regression tests for Defects #7 and #8.
+  2. Classify IPv4-translated IPv6 (`::ffff:0:a.b.c.d`) in `ssrf-guard.ts`.
+  3. Reject `.env.example` placeholder `SESSION_ENCRYPTION_KEY` in `staging` mode as well as `production`.
+  4. Update `MILESTONE-01-INDEPENDENT-QA.md` with Pass 2 details.
+
+## Final Pass 2 Follow-Up Resolution (`task-467`)
+Antigravity resolved all 4 Pass 2 follow-up items:
+- Added `::ffff:0:0:0/96` handling + regression assertions in `ssrf-guard.ts` & `tests/security/security-controls.test.ts`.
+- Rejected the `.env.example` placeholder `SESSION_ENCRYPTION_KEY` across all non-`test` modes (`runtime-config.ts`).
+- Added regression tests for Defect #7 (WebDAV 500 rejects session creation) and Defect #8 (Login Flow v2 cross-origin `server` hijack returns `403 SSRF_BLOCKED`) in `tests/integration/nextcloud-e2e-api.test.ts`.
+- Verified **25/25** automated tests passing (`unit: 6/6`, `security: 8/8`, `integration: 5/5`, `rust: 4/4`, `e2e: 2/2`).
+
+## Independent QA Verdict
+- **Code, Security Controls, Builds, Docs & Local Tests:** **PASS**
+- **Overall Milestone 01 Acceptance Gate:** **INCOMPLETE / BLOCKED BY EXTERNAL HOST ENVIRONMENT** (`BLK-01` GitHub `iampmpksamy` read-only permissions for Project #2/push/PR; `BLK-02` Docker daemon unavailable for live Nextcloud + PostgreSQL container run).

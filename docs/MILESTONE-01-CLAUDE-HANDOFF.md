@@ -16,11 +16,11 @@ npm run typecheck
 npm run lint
 
 # Automated verification suites
-npm test          # unit (6) + security (8) + integration (4) + Rust sync-contracts (4)
+npm test          # unit (6) + security (8) + integration (5) + Rust sync-contracts (4)
 npm run test:e2e  # Playwright headless browser workflow + 4 responsive viewports (2)
 
-# Verify zero leaked secrets in Git history
-git log -p -n 5 | grep -iE "appPassword|BEGIN RSA PRIVATE KEY" || echo "Clean"
+# Verify zero leaked secrets in Git history (SMB share requires safe.directory flag unless configured)
+git -c safe.directory=* log -p -n 5 | grep -iE "appPassword|BEGIN RSA PRIVATE KEY" || echo "Clean"
 ```
 
 ## 3. Docker & GitHub Completion Steps (Once Host Blockers Are Cleared)

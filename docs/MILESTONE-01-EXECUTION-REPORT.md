@@ -26,9 +26,10 @@
 ## 6. Test Results and Evidence
 - Unit (`tests/unit`): **6/6 PASS**
 - Security (`tests/security`): **8/8 PASS**
-- Integration (`tests/integration`): **4/4 PASS**
+- Integration (`tests/integration`): **5/5 PASS**
 - Rust (`crates/sync-contracts`): **4/4 PASS**
 - Playwright E2E (`tests/e2e`): **2/2 PASS** (full workflow + `1920x1080`, `1366x768`, `768x1024`, `390x844` zero horizontal overflow)
+- Total Automated Tests: **25/25 PASS**
 - Docker / Live PostgreSQL / Live Nextcloud Container: **BLOCKED** (Docker missing)
 - `globalconnect.6dainas.cloud`: **NOT TESTED** (production isolation policy)
 
@@ -36,7 +37,7 @@
 - Existing `#1`–`#12` (epics) and `#13`–`#19` (M01 tasks) inspected read-only; no duplicate issues created. Remote updates blocked by `iampmpksamy` read-only permissions; idempotent automation ready in `scripts/github-init.ps1` and `scripts/github-init.sh`.
 
 ## 8. Confirmed Bugs and Unresolved Defects
-- All 11 code/security defects identified during Claude Code's independent QA pass (`task-393`) were fixed and regression-tested (`task-427`). Remaining items are external blockers (`BLK-01`..`BLK-05` in `docs/KNOWN-ISSUES.md`).
+- All 11 defects from Claude Code Pass 1 (`task-393`) and all 4 follow-up items from Claude Code Pass 2 (`task-449`) were fixed and regression-tested (`task-467`, 25/25 passing). Remaining items are external environment blockers (`BLK-01`..`BLK-05` in `docs/KNOWN-ISSUES.md`).
 
 ## 9. Platform Compatibility Matrix
 See `docs/PLATFORM-COMPATIBILITY.md` (Web Desktop/Laptop/Tablet/Mobile **PASS**; Windows/Linux/macOS Desktop & Android/iOS **DEFERRED / NOT TESTED**).
