@@ -24,11 +24,11 @@
 
 ## 2. Recorded Blockers Requiring User / Environment Action
 
-1. **GitHub Authentication & Permissions (`BLOCKER` for Phase C remote execution):**
-   `gh auth status` is logged in as `iampmpksamy` instead of `pmpksamy` (owner of `pmpksamy/NextCloud-REA` and Project #2). Re-authenticate via `gh auth login` as `pmpksamy` (with `repo`, `project`, `read:org` scopes) and run `scripts/github-init.ps1`.
-2. **Docker Engine Availability (`BLOCKER` for live Docker Compose startup):**
-   Install/start Docker Desktop on Windows (or start the Docker daemon in WSL2) before running `docker compose up -d --build`.
-3. **Apple Ecosystem (`BLOCKER` for M05 iOS/iPadOS/macOS):**
+1. **GitHub Authentication & Permissions (`BLK-01` — Still Open):**
+   `gh auth status` remains logged in as `iampmpksamy` on both Windows and `10.0.0.2` instead of `pmpksamy` (owner of `pmpksamy/NextCloud-REA` and Project #2). Re-authenticate via `gh auth login` as `pmpksamy` (with `repo`, `project`, `read:org` scopes), push `milestone/01-foundation`, run `scripts/github-init.ps1`, and open/approve the PR.
+2. **Docker Engine Availability (`BLK-02` — Resolved in M01.1 via `10.0.0.2` Staging):**
+   While the Windows client lacks Docker Desktop, Ubuntu Home Lab `6DAiNAS-ASUS-Server` (`10.0.0.2`, Ubuntu 24.04.5 LTS, Docker `29.10.0`, Docker Compose `v5.8.0`) runs the isolated `dainas-m01-staging` stack on free loopback ports (`18080`, `13000`, `14200`, `15432`) with live `postgres:17-alpine` (`17.12-alpine`) and `nextcloud:30.0-apache` (`30.0.17.2`).
+3. **Apple Ecosystem (`BLK-04` for M05 iOS/iPadOS/macOS):**
    Windows host cannot run Xcode or iOS simulators; requires macOS CI or Apple hardware in M05.
 4. **SMB Drive Considerations (`Z:\`):**
-   `Z:` is mapped to `\\10.0.0.2\Developer-FastSSD`. Concurrent multi-agent edits on the same tree must be avoided; build caches and `node_modules` should ideally be kept on local NVMe in heavy future milestones.
+   `Z:` is mapped to `\\10.0.0.2\Developer-FastSSD`. M01.1 verified clean-directory `npm ci --ignore-scripts --no-audit --no-fund` directly on local Windows NVMe (`25,187 ms`, exit 0). Keep heavy clean CI installs on local NVMe/Linux ext4 and avoid concurrent edits on `Z:\`.

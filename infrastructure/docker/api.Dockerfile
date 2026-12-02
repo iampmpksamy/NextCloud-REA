@@ -1,4 +1,4 @@
-FROM node:22-alpine AS builder
+FROM node:22-bookworm-slim AS builder
 WORKDIR /workspace
 
 COPY package.json package-lock.json .npmrc tsconfig.base.json ./
@@ -9,7 +9,7 @@ COPY scripts/ scripts/
 RUN npm ci --ignore-scripts
 RUN npm run build:packages && npm run build:api
 
-FROM node:22-alpine AS runtime
+FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 USER node

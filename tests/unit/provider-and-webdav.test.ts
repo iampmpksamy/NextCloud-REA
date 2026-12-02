@@ -1,8 +1,11 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import {
   buildBreadcrumbs,
   buildWebDavUrl,
   getParentPath,
+  NextcloudProvider,
   normalizeWebDavFolderPath,
   parseWebDavMultistatus
 } from '@dainas/nextcloud-provider';
@@ -159,5 +162,32 @@ describe('Shared contracts, design tokens and redaction', () => {
     });
     expect(parsed.enabled).toBe(false);
     expect(DAINAS_TOKENS.brand.name).toBe('6DAiNAS Cloud');
+  });
+
+  it('converts malformed non-JSON upstream responses into structured 502 UPSTREAM_ERROR', async () => {
+    const htmlProxy = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<html><body>Captive Portal / Proxy HTML</body></html>');
+    });
+    await new Promise<void>((resolve) => htmlProxy.listen(0, '127.0.0.1', resolve));
+    const port = (htmlProxy.address() as AddressInfo).port;
+    const provider = new NextcloudProvider();
+    const policy = { allowPrivateLan: true, allowInsecureHttpLan: true };
+
+    try {
+      await expect(
+        provider.startLoginFlow(`http://127.0.0.1:${port}`, policy)
+      ).rejects.toMatchObject({ code: 'UPSTREAM_ERROR', statusCode: 502 });
+
+      await expect(
+        provider.pollLoginFlow(`http://127.0.0.1:${port}/login/v2/poll`, 'tok', policy)
+      ).rejects.toMatchObject({ code: 'UPSTREAM_ERROR', statusCode: 502 });
+
+      await expect(
+        provider.verifyCredentials(`http://127.0.0.1:${port}`, 'alice', 'secret', 'basic', policy)
+      ).rejects.toMatchObject({ code: 'UPSTREAM_ERROR', statusCode: 502 });
+    } finally {
+      await new Promise<void>((resolve) => htmlProxy.close(() => resolve()));
+    }
   });
 });

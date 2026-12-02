@@ -17,6 +17,7 @@
     "test:integration": "vitest run tests/integration",
     "test:rust": "cargo test --manifest-path crates/sync-contracts/Cargo.toml",
     "test:e2e": "vitest run tests/e2e",
+    "test:live": "vitest run tests/live",
     "test": "npm run test:unit && npm run test:security && npm run test:integration && npm run test:rust"
   },
   "dependencies": {

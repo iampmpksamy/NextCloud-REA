@@ -121,6 +121,11 @@ export class CloudStateService {
       this.session.set(res.session);
       this.activeLoginFlow.set(null);
       this.configuredServerUrl.set(res.session.serverUrl);
+      if (res.preferences) {
+        this.theme.set(res.preferences.theme);
+        this.density.set(res.preferences.density);
+        this.applyThemeToDocument(res.preferences.theme);
+      }
     } else if (res.status === 'expired') {
       this.activeLoginFlow.set(null);
     }

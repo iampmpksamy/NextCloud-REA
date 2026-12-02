@@ -27,3 +27,8 @@
 | 6DAiNAS Personal & Business AI Assistant (Ollama/pgvector) | 6DAiNAS original | **Contracts Only** | M08 | Typed API/policy interfaces in `packages/shared-types` & `docs/AI-ARCHITECTURE.md` |
 | App ecosystem & automation | AppAPI / Workflow | **Deferred** | M09 | Shown in Roadmap view only |
 | Self-hosted admin & independent server migration | AIO / Independent | **Deferred** | M10–M12 | Shown in Roadmap view only |
+
+## Live Nextcloud `30.0.17.2` Staging Observations (Milestone 01.1)
+- Verified real `GET /status.php`, `GET /ocs/v2.php/cloud/capabilities?format=json`, and `POST /index.php/login/v2` initialization against `nextcloud:30.0-apache` (`127.0.0.1:18080` on `10.0.0.2`).
+- Confirmed Nextcloud 30 browser `authpicker.php` renders `#app-token-login-field` hidden behind an initial `Log in` button before transitioning to `/login` and `grant.php`; real Playwright headless flow completed browser authentication, grant, poll, WebDAV navigation (`/` -> `/Projects` -> `/Projects/Architecture` -> `spec-a.md`), 2-user isolation (`testuser_a` vs `testuser_b`), and upstream `DELETE /ocs/v2.php/core/apppassword` revocation.
+- Hardened `packages/nextcloud-provider` with `parseJsonSafe()` to handle non-JSON upstream payloads with structured `502 UPSTREAM_ERROR` responses, and synchronized `LoginFlowPollResponse` preferences with `apps/web` `CloudStateService`.

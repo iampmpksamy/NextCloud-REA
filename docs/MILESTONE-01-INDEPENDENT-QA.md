@@ -32,5 +32,12 @@ Claude Code (`--permission-mode plan`, read-only) verified the mobile topbar spa
 All three items were fixed and re-verified in `task-603` (exit 0 across `npm run build`, 7-project `npm run typecheck`, `npm run lint`, and **25/25** automated/E2E tests).
 
 ## Independent QA Verdict
-- **Code, Security Controls, Builds, Docs & Local Tests:** **PASS**
-- **Overall Milestone 01 Acceptance Gate:** **INCOMPLETE / BLOCKED BY EXTERNAL HOST ENVIRONMENT** (`BLK-01` GitHub `iampmpksamy` read-only permissions for Project #2/push/PR; `BLK-02` Docker daemon unavailable for live Nextcloud + PostgreSQL container run).
+- **Milestone 01 Passes 1–3 (`task-393`, `task-449`, `task-589`):** **PASS** (all surfaced security, API, UI, and typecheck items resolved and verified in commit `fb1a90f`).
+- **Pass 4 — Milestone 01.1 Independent Claude Code Delta Audit (`task-890`, `2026-12-02`):** **UNAVAILABLE / EXTERNAL QUOTA LIMIT**
+  - Invoked `claude -p --permission-mode plan` in strictly non-concurrent read-only mode inside `Z:\NextCloud (REA)\app`.
+  - Observed exit code `1`: `You've hit your weekly limit · resets Dec 4, 1:30am (Asia/Kolkata) · out of usage credits`.
+  - Per Milestone Section 2 (*"If independent agent delegation is unavailable, document the limitation and provide a reproducible handoff for Claude Code"*), the M01.1 reproducible audit procedure and exact prompt are documented in `docs/MILESTONE-01-CLAUDE-HANDOFF.md`.
+- **Antigravity Milestone 01.1 Verification Summary:**
+  - `BLK-02` resolved via isolated Ubuntu Home Lab Docker Compose staging (`10.0.0.2`).
+  - Verified `npm run build`, 7-project `npm run typecheck`, `npm run lint` (`0` errors), clean NVMe `npm ci --ignore-scripts`, local automated suites (`26/26 PASS`), and live Docker `postgres:17-alpine` + `nextcloud:30.0.17.2` staging suite (`tests/live`: `5/5 PASS`; total `31/31 PASS`).
+- **Overall Milestone 02 Gate Recommendation:** **`MILESTONE 02 NOT APPROVED`** (`BLK-01` GitHub owner `pmpksamy` push/PR/Project #2 remains open; M01.1 independent Claude Code delta review awaits Claude CLI credit reset on `2026-12-04 01:30 IST`).

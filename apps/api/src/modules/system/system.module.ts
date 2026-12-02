@@ -16,8 +16,8 @@ export class SystemController {
 
   @Get('health')
   @ApiOperation({ summary: 'Service liveness and metadata database readiness probe' })
-  health(@Res({ passthrough: true }) res: Response) {
-    const db = this.store.getDatabaseStatus();
+  async health(@Res({ passthrough: true }) res: Response) {
+    const db = await this.store.checkDatabaseHealth();
     if (!db.connected) {
       res.status(HttpStatus.SERVICE_UNAVAILABLE);
     }

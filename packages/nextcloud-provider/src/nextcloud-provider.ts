@@ -31,6 +31,18 @@ import {
 
 const USER_AGENT = '6DAiNAS-Cloud/0.1.0 (Nextcloud-Compatible-Client)';
 
+function parseJsonSafe<T>(raw: string, contextLabel: string): T {
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    throw new ProviderNetworkError(
+      'UPSTREAM_ERROR',
+      `Target ${contextLabel} endpoint did not return valid JSON. Verify this is a compatible Nextcloud server.`,
+      502
+    );
+  }
+}
+
 function parseOcsCapabilities(json: unknown): ServerCapabilitiesSummary {
   const root = json as {
     ocs?: {
@@ -98,7 +110,7 @@ export class NextcloudProvider implements CloudStorageProvider {
 
     let rawStatus: Record<string, unknown>;
     try {
-      rawStatus = JSON.parse(statusRes.body) as Record<string, unknown>;
+      rawStatus = parseJsonSafe<Record<string, unknown>>(statusRes.body, '/status.php');
     } catch {
       throw new ProviderNetworkError(
         'UPSTREAM_ERROR',
@@ -181,10 +193,10 @@ export class NextcloudProvider implements CloudStorageProvider {
       );
     }
 
-    const payload = JSON.parse(res.body) as {
+    const payload = parseJsonSafe<{
       login?: string;
       poll?: { endpoint?: string; token?: string };
-    };
+    }>(res.body, '/index.php/login/v2');
 
     if (!payload.login || !payload.poll?.endpoint || !payload.poll?.token) {
       throw new ProviderNetworkError(
@@ -246,11 +258,11 @@ export class NextcloudProvider implements CloudStorageProvider {
       );
     }
 
-    const data = JSON.parse(res.body) as {
+    const data = parseJsonSafe<{
       server?: string;
       loginName?: string;
       appPassword?: string;
-    };
+    }>(res.body, 'Login Flow v2 poll');
 
     if (!data.server || !data.loginName || !data.appPassword) {
       throw new ProviderNetworkError(
@@ -310,7 +322,7 @@ export class NextcloudProvider implements CloudStorageProvider {
       );
     }
 
-    const userJson = JSON.parse(userRes.body) as {
+    const userJson = parseJsonSafe<{
       ocs?: {
         data?: {
           id?: string;
@@ -320,7 +332,7 @@ export class NextcloudProvider implements CloudStorageProvider {
           quota?: { used?: number; total?: number };
         };
       };
-    };
+    }>(userRes.body, '/ocs/v2.php/cloud/user');
 
     const userData = userJson?.ocs?.data;
     const resolvedUserId = userData?.id || username;
@@ -333,15 +345,21 @@ export class NextcloudProvider implements CloudStorageProvider {
       lookupAll: this.lookupAll
     });
 
-    const capabilities =
-      capRes.status >= 200 && capRes.status < 300
-        ? parseOcsCapabilities(JSON.parse(capRes.body))
-        : {
-            webdavRoot: 'remote.php/webdav',
-            pollIntervalSeconds: 60,
-            filesSharingEnabled: false,
-            enabledModules: []
-          };
+    let capabilities: ServerCapabilitiesSummary = {
+      webdavRoot: 'remote.php/webdav',
+      pollIntervalSeconds: 60,
+      filesSharingEnabled: false,
+      enabledModules: []
+    };
+    if (capRes.status >= 200 && capRes.status < 300) {
+      try {
+        capabilities = parseOcsCapabilities(
+          parseJsonSafe(capRes.body, '/ocs/v2.php/cloud/capabilities')
+        );
+      } catch {
+        // Non-JSON capabilities fallback keeps basic webdavRoot usable on non-standard proxies
+      }
+    }
 
     // Confirm WebDAV endpoint responds 207/2xx using canonical Nextcloud userId path and original loginName credential
     const davCheck = await safeHttpRequest({

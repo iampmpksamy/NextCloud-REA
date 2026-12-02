@@ -22,5 +22,6 @@
 | **M12** | **Production release and distribution** | `v1.0.0` | Full security & accessibility audit, dependency/license compliance, load testing, signed Windows/Linux installers, Play Store & App Store compliance, Docker image publishing, release checklists |
 
 ## Release Policy
-- Only Milestone 01 (`v0.1.0`) is executed in the current development cycle.
+- Only Milestone 01 / Milestone 01.1 (`v0.1.0`) is executed in the current development cycle.
 - Unimplemented modules appear strictly as read-only Roadmap items until their milestone gate is approved.
+- **Milestone 02 Gate Status:** Milestone 01.1 resolved `BLK-02` (live Docker Compose, PostgreSQL 17, and Nextcloud `30.0.17.2` integration on `10.0.0.2`), while `BLK-01` (GitHub remote push/PR/Project #2 by repository owner `pmpksamy`) remains open. Under Section 11, **`MILESTONE 02 NOT APPROVED`** stays in force until owner `pmpksamy` completes remote GitHub delivery and PR sign-off.

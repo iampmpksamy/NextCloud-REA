@@ -112,7 +112,8 @@ export type SessionStatusResponse = z.infer<typeof SessionStatusResponseSchema>;
 
 export const LoginFlowPollResponseSchema = z.object({
   status: z.enum(['pending', 'authenticated', 'expired']),
-  session: SessionSummarySchema.optional()
+  session: SessionSummarySchema.optional(),
+  preferences: UserPreferencesSchema.optional()
 });
 export type LoginFlowPollResponse = z.infer<typeof LoginFlowPollResponseSchema>;
 

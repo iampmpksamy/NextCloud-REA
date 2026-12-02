@@ -156,9 +156,11 @@ export class AuthService {
       createdAt: new Date().toISOString()
     });
 
+    const preferences = await this.store.getPreferences(buildUserScopeKey(sessionRecord));
     return {
       status: 'authenticated',
-      session: toSessionSummary(sessionRecord)
+      session: toSessionSummary(sessionRecord),
+      preferences
     };
   }
 

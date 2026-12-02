@@ -6,7 +6,7 @@ import {
   type OnModuleDestroy,
   type OnModuleInit
 } from '@nestjs/common';
-import { Pool } from 'pg';
+import { Pool, type QueryResult, type QueryResultRow } from 'pg';
 import {
   redactString,
   type AuthMethod,
@@ -103,13 +103,59 @@ CREATE TABLE IF NOT EXISTS diagnostic_events (
   summary TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_cloud_sessions_auth_method') THEN
+    ALTER TABLE cloud_sessions ADD CONSTRAINT chk_cloud_sessions_auth_method CHECK (auth_method IN ('login_flow_v2', 'app_password', 'basic'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_cloud_sessions_expiry') THEN
+    ALTER TABLE cloud_sessions ADD CONSTRAINT chk_cloud_sessions_expiry CHECK (expires_at > created_at);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_user_preferences_theme') THEN
+    ALTER TABLE user_preferences ADD CONSTRAINT chk_user_preferences_theme CHECK (theme IN ('light', 'dark', 'system'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_user_preferences_density') THEN
+    ALTER TABLE user_preferences ADD CONSTRAINT chk_user_preferences_density CHECK (density IN ('comfortable', 'compact'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_diagnostic_events_latency') THEN
+    ALTER TABLE diagnostic_events ADD CONSTRAINT chk_diagnostic_events_latency CHECK (latency_ms >= 0);
+  END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_cloud_sessions_expires_at ON cloud_sessions (expires_at);
+CREATE INDEX IF NOT EXISTS idx_diagnostic_events_scope_created ON diagnostic_events (user_scope_key, created_at DESC);
 `;
+
+function isPgConnectivityError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  if (typeof code === 'string') {
+    if (
+      code.startsWith('08') ||
+      code.startsWith('57P') ||
+      code === 'ECONNREFUSED' ||
+      code === 'ECONNRESET' ||
+      code === 'ETIMEDOUT' ||
+      code === 'ENOTFOUND' ||
+      code === 'EHOSTUNREACH'
+    ) {
+      return true;
+    }
+  }
+  const msg = (err as { message?: unknown }).message;
+  return (
+    typeof msg === 'string' &&
+    /ECONNREFUSED|Connection terminated|terminating connection|timeout expired/i.test(msg)
+  );
+}
 
 @Injectable()
 export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MetadataStoreService.name);
   private pool: Pool | null = null;
   private dbConnected = false;
+  private connectPromise: Promise<Pool | null> | null = null;
 
   private readonly memSessions = new Map<string, StoredSessionRecord>();
   private readonly memFlows = new Map<string, PendingLoginFlowRecord>();
@@ -122,41 +168,114 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
     return Boolean(this.config.databaseUrl);
   }
 
-  private assertDbReady(): Pool | null {
+  private async runPgQuery<R extends QueryResultRow = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[]
+  ): Promise<QueryResult<R> | null> {
+    const db = await this.ensureDbReady();
+    if (!db) {
+      return null;
+    }
+    try {
+      const res = await db.query<R>(sql, params);
+      this.dbConnected = true;
+      return res;
+    } catch (err) {
+      if (isPgConnectivityError(err)) {
+        this.dbConnected = false;
+        this.logger.error(
+          `PostgreSQL query failed (fail-closed): ${
+            err instanceof Error ? redactString(err.message) : 'Connection error'
+          }`
+        );
+        throw new ServiceUnavailableException({
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'PostgreSQL metadata store is configured but unavailable.'
+        });
+      }
+      throw err;
+    }
+  }
+
+  private async ensureDbReady(): Promise<Pool | null> {
     if (!this.isPostgresConfigured()) {
       return null;
     }
-    if (!this.pool || !this.dbConnected) {
+    if (this.pool && this.dbConnected) {
+      return this.pool;
+    }
+    const connectedPool = await this.connectPostgresPool();
+    if (!connectedPool) {
       throw new ServiceUnavailableException({
         code: 'DATABASE_UNAVAILABLE',
         message: 'PostgreSQL metadata store is configured but unavailable.'
       });
     }
-    return this.pool;
+    return connectedPool;
+  }
+
+  private async connectPostgresPool(): Promise<Pool | null> {
+    if (!this.config.databaseUrl) {
+      return null;
+    }
+    if (this.connectPromise) {
+      return this.connectPromise;
+    }
+
+    this.connectPromise = (async () => {
+      if (this.pool) {
+        try {
+          await this.pool.query(DDL_SQL);
+          this.dbConnected = true;
+          return this.pool;
+        } catch (err) {
+          this.dbConnected = false;
+          this.logger.error(
+            `PostgreSQL reconnect ping failed (fail-closed): ${
+              err instanceof Error ? redactString(err.message) : 'Connection error'
+            }`
+          );
+          return null;
+        }
+      }
+
+      const candidate = new Pool({
+        connectionString: this.config.databaseUrl,
+        connectionTimeoutMillis: 4000
+      });
+      candidate.on('error', (err) => {
+        this.dbConnected = false;
+        this.logger.error(`PostgreSQL pool connection error: ${redactString(err.message)}`);
+      });
+
+      try {
+        await candidate.query(DDL_SQL);
+        this.pool = candidate;
+        this.dbConnected = true;
+        return candidate;
+      } catch (err) {
+        this.dbConnected = false;
+        this.pool = null;
+        await candidate.end().catch(() => undefined);
+        this.logger.error(
+          `PostgreSQL initialization failed (fail-closed, no silent fallback): ${
+            err instanceof Error ? redactString(err.message) : 'Connection error'
+          }`
+        );
+        return null;
+      }
+    })().finally(() => {
+      this.connectPromise = null;
+    });
+
+    return this.connectPromise;
   }
 
   async onModuleInit(): Promise<void> {
     if (!this.config.databaseUrl) {
       return;
     }
-    const candidate = new Pool({
-      connectionString: this.config.databaseUrl,
-      connectionTimeoutMillis: 4000
-    });
-    try {
-      await candidate.query(DDL_SQL);
-      this.pool = candidate;
-      this.dbConnected = true;
-    } catch (err) {
-      this.dbConnected = false;
-      this.pool = null;
-      await candidate.end().catch(() => undefined);
-      this.logger.error(
-        `PostgreSQL initialization failed (fail-closed, no silent fallback): ${
-          err instanceof Error ? redactString(err.message) : 'Connection error'
-        }`
-      );
-    }
+    await this.connectPostgresPool();
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -180,54 +299,67 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  async checkDatabaseHealth(): Promise<{ mode: 'postgres' | 'memory'; connected: boolean }> {
+    if (!this.isPostgresConfigured()) {
+      return { mode: 'memory', connected: true };
+    }
+    const db = await this.connectPostgresPool();
+    if (!db) {
+      return { mode: 'postgres', connected: false };
+    }
+    try {
+      await db.query('SELECT 1');
+      this.dbConnected = true;
+      return { mode: 'postgres', connected: true };
+    } catch {
+      this.dbConnected = false;
+      return { mode: 'postgres', connected: false };
+    }
+  }
+
   async upsertServerConnection(
     normalizedOrigin: string,
     productName: string,
     serverVersion: string,
     allowPrivateLan: boolean
   ): Promise<void> {
-    const db = this.assertDbReady();
-    if (db) {
-      await db.query(
-        `INSERT INTO server_connections (normalized_origin, product_name, server_version, allow_private_lan, last_checked_at)
-         VALUES ($1, $2, $3, $4, NOW())
-         ON CONFLICT (normalized_origin)
-         DO UPDATE SET product_name = EXCLUDED.product_name, server_version = EXCLUDED.server_version, allow_private_lan = EXCLUDED.allow_private_lan, last_checked_at = NOW()`,
-        [normalizedOrigin, productName, serverVersion, allowPrivateLan]
-      );
-    }
+    await this.runPgQuery(
+      `INSERT INTO server_connections (normalized_origin, product_name, server_version, allow_private_lan, last_checked_at)
+       VALUES ($1, $2, $3, $4, NOW())
+       ON CONFLICT (normalized_origin)
+       DO UPDATE SET product_name = EXCLUDED.product_name, server_version = EXCLUDED.server_version, allow_private_lan = EXCLUDED.allow_private_lan, last_checked_at = NOW()`,
+      [normalizedOrigin, productName, serverVersion, allowPrivateLan]
+    );
   }
 
   async savePendingLoginFlow(flow: PendingLoginFlowRecord): Promise<void> {
-    const db = this.assertDbReady();
-    if (db) {
-      await db.query(
-        `INSERT INTO pending_login_flows (flow_id, server_url, login_url, poll_endpoint, poll_token, allow_private_lan, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          flow.flowId,
-          flow.serverUrl,
-          flow.loginUrl,
-          flow.pollEndpoint,
-          flow.pollToken,
-          flow.allowPrivateLan,
-          flow.expiresAt
-        ]
-      );
+    const res = await this.runPgQuery(
+      `INSERT INTO pending_login_flows (flow_id, server_url, login_url, poll_endpoint, poll_token, allow_private_lan, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        flow.flowId,
+        flow.serverUrl,
+        flow.loginUrl,
+        flow.pollEndpoint,
+        flow.pollToken,
+        flow.allowPrivateLan,
+        flow.expiresAt
+      ]
+    );
+    if (res !== null) {
       return;
     }
     this.memFlows.set(flow.flowId, flow);
   }
 
   async getPendingLoginFlow(flowId: string): Promise<PendingLoginFlowRecord | undefined> {
-    const db = this.assertDbReady();
-    if (db) {
-      const res = await db.query(
-        `SELECT flow_id, server_url, login_url, poll_endpoint, poll_token, allow_private_lan, expires_at
-         FROM pending_login_flows WHERE flow_id = $1`,
-        [flowId]
-      );
-      const row = res.rows[0] as Record<string, unknown> | undefined;
+    const res = await this.runPgQuery(
+      `SELECT flow_id, server_url, login_url, poll_endpoint, poll_token, allow_private_lan, expires_at
+       FROM pending_login_flows WHERE flow_id = $1`,
+      [flowId]
+    );
+    if (res !== null) {
+      const row = res.rows[0];
       if (!row) return undefined;
       return {
         flowId: String(row['flow_id']),
@@ -243,55 +375,52 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
   }
 
   async deletePendingLoginFlow(flowId: string): Promise<void> {
-    const db = this.assertDbReady();
-    if (db) {
-      await db.query(`DELETE FROM pending_login_flows WHERE flow_id = $1`, [flowId]);
+    const res = await this.runPgQuery(`DELETE FROM pending_login_flows WHERE flow_id = $1`, [flowId]);
+    if (res !== null) {
       return;
     }
     this.memFlows.delete(flowId);
   }
 
   async saveSession(session: StoredSessionRecord): Promise<void> {
-    const db = this.assertDbReady();
-    if (db) {
-      await db.query(
-        `INSERT INTO cloud_sessions (
-          session_id, server_url, server_product_name, server_version, user_id, login_name,
-          display_name, email, quota_used_bytes, quota_total_bytes, auth_method, encrypted_secret,
-          capabilities_json, allow_private_lan, created_at, expires_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-        [
-          session.sessionId,
-          session.serverUrl,
-          session.serverProductName,
-          session.serverVersion,
-          session.userId,
-          session.loginName,
-          session.displayName,
-          session.email,
-          session.quotaUsedBytes,
-          session.quotaTotalBytes,
-          session.authMethod,
-          session.encryptedSecret,
-          session.capabilities ? JSON.stringify(session.capabilities) : null,
-          session.allowPrivateLan,
-          session.createdAt,
-          session.expiresAt
-        ]
-      );
+    const res = await this.runPgQuery(
+      `INSERT INTO cloud_sessions (
+        session_id, server_url, server_product_name, server_version, user_id, login_name,
+        display_name, email, quota_used_bytes, quota_total_bytes, auth_method, encrypted_secret,
+        capabilities_json, allow_private_lan, created_at, expires_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      [
+        session.sessionId,
+        session.serverUrl,
+        session.serverProductName,
+        session.serverVersion,
+        session.userId,
+        session.loginName,
+        session.displayName,
+        session.email,
+        session.quotaUsedBytes,
+        session.quotaTotalBytes,
+        session.authMethod,
+        session.encryptedSecret,
+        session.capabilities ? JSON.stringify(session.capabilities) : null,
+        session.allowPrivateLan,
+        session.createdAt,
+        session.expiresAt
+      ]
+    );
+    if (res !== null) {
       return;
     }
     this.memSessions.set(session.sessionId, session);
   }
 
   async getSession(sessionId: string): Promise<StoredSessionRecord | undefined> {
-    const db = this.assertDbReady();
-    if (db) {
-      const res = await db.query(
-        `SELECT * FROM cloud_sessions WHERE session_id = $1 AND revoked_at IS NULL AND expires_at > NOW()`,
-        [sessionId]
-      );
-      const row = res.rows[0] as Record<string, unknown> | undefined;
+    const res = await this.runPgQuery(
+      `SELECT * FROM cloud_sessions WHERE session_id = $1 AND revoked_at IS NULL AND expires_at > NOW()`,
+      [sessionId]
+    );
+    if (res !== null) {
+      const row = res.rows[0];
       if (!row) return undefined;
       return {
         sessionId: String(row['session_id']),
@@ -323,11 +452,10 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
   }
 
   async revokeSession(sessionId: string): Promise<void> {
-    const db = this.assertDbReady();
-    if (db) {
-      await db.query(`UPDATE cloud_sessions SET revoked_at = NOW() WHERE session_id = $1`, [
-        sessionId
-      ]);
+    const res = await this.runPgQuery(`UPDATE cloud_sessions SET revoked_at = NOW() WHERE session_id = $1`, [
+      sessionId
+    ]);
+    if (res !== null) {
       return;
     }
     const existing = this.memSessions.get(sessionId);
@@ -337,13 +465,12 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getPreferences(userScopeKey: string): Promise<UserPreferences> {
-    const db = this.assertDbReady();
-    if (db) {
-      const res = await db.query(
-        `SELECT theme, density, updated_at FROM user_preferences WHERE user_scope_key = $1`,
-        [userScopeKey]
-      );
-      const row = res.rows[0] as Record<string, unknown> | undefined;
+    const res = await this.runPgQuery(
+      `SELECT theme, density, updated_at FROM user_preferences WHERE user_scope_key = $1`,
+      [userScopeKey]
+    );
+    if (res !== null) {
+      const row = res.rows[0];
       if (row) {
         return {
           theme: row['theme'] as UserPreferences['theme'],
@@ -351,6 +478,10 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
           updatedAt: new Date(String(row['updated_at'])).toISOString()
         };
       }
+      return {
+        theme: 'system',
+        density: 'comfortable'
+      };
     }
     return (
       this.memPrefs.get(userScopeKey) ?? {
@@ -366,15 +497,14 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
       density: prefs.density,
       updatedAt: new Date().toISOString()
     };
-    const db = this.assertDbReady();
-    if (db) {
-      await db.query(
-        `INSERT INTO user_preferences (user_scope_key, theme, density, updated_at)
-         VALUES ($1, $2, $3, NOW())
-         ON CONFLICT (user_scope_key)
-         DO UPDATE SET theme = EXCLUDED.theme, density = EXCLUDED.density, updated_at = NOW()`,
-        [userScopeKey, saved.theme, saved.density]
-      );
+    const res = await this.runPgQuery(
+      `INSERT INTO user_preferences (user_scope_key, theme, density, updated_at)
+       VALUES ($1, $2, $3, NOW())
+       ON CONFLICT (user_scope_key)
+       DO UPDATE SET theme = EXCLUDED.theme, density = EXCLUDED.density, updated_at = NOW()`,
+      [userScopeKey, saved.theme, saved.density]
+    );
+    if (res !== null) {
       return saved;
     }
     this.memPrefs.set(userScopeKey, saved);
@@ -387,23 +517,22 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
       targetOrigin: redactString(event.targetOrigin),
       summary: redactString(event.summary)
     };
-    const db = this.assertDbReady();
-    if (db) {
-      await db.query(
-        `INSERT INTO diagnostic_events (id, user_scope_key, event_type, target_origin, status_code, latency_ms, ok, summary, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [
-          clean.id,
-          userScopeKey,
-          clean.eventType,
-          clean.targetOrigin,
-          clean.statusCode,
-          clean.latencyMs,
-          clean.ok,
-          clean.summary,
-          clean.createdAt
-        ]
-      );
+    const res = await this.runPgQuery(
+      `INSERT INTO diagnostic_events (id, user_scope_key, event_type, target_origin, status_code, latency_ms, ok, summary, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        clean.id,
+        userScopeKey,
+        clean.eventType,
+        clean.targetOrigin,
+        clean.statusCode,
+        clean.latencyMs,
+        clean.ok,
+        clean.summary,
+        clean.createdAt
+      ]
+    );
+    if (res !== null) {
       return;
     }
     this.memDiagnostics.unshift({ ...clean, userScopeKey });
@@ -413,14 +542,13 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getRecentDiagnostics(userScopeKey: string, limit = 20): Promise<DiagnosticEvent[]> {
-    const db = this.assertDbReady();
-    if (db) {
-      const res = await db.query(
-        `SELECT id, event_type, target_origin, status_code, latency_ms, ok, summary, created_at
-         FROM diagnostic_events WHERE user_scope_key = $1 ORDER BY created_at DESC LIMIT $2`,
-        [userScopeKey, limit]
-      );
-      return res.rows.map((r: Record<string, unknown>) => ({
+    const res = await this.runPgQuery(
+      `SELECT id, event_type, target_origin, status_code, latency_ms, ok, summary, created_at
+       FROM diagnostic_events WHERE user_scope_key = $1 ORDER BY created_at DESC LIMIT $2`,
+      [userScopeKey, limit]
+    );
+    if (res !== null) {
+      return res.rows.map((r) => ({
         id: String(r['id']),
         eventType: String(r['event_type']),
         targetOrigin: String(r['target_origin']),

@@ -160,6 +160,7 @@ $updatedIssues = gh issue list -R $FullRepo --state all --limit 500 --json url |
 foreach ($iss in $updatedIssues) {
   gh project item-add $ProjectNumber --owner $Owner --url $iss.url 2>$null | Out-Null
 }
+gh project link $ProjectNumber --owner $Owner --repo $FullRepo 2>$null | Out-Null
 
-Write-Host "Note: Configure Status single-select options (Backlog, Ready, In Progress, Testing, Bug Fix, Review, Blocked, Done) and the 7 Project Views (Master Roadmap, Development Board, Tasks, Bug Tracker, Platform Matrix, Testing and QA, Release Tracker) in the GitHub Project #2 web UI."
+Write-Host "Note: gh project CLI cannot create custom views via API; configure Status single-select options (Backlog, Ready, In Progress, Testing, Bug Fix, Review, Blocked, Done) and the 7 Project Views (Master Roadmap, Development Board, Tasks, Bug Tracker, Platform Matrix, Testing and QA, Release Tracker) in the GitHub Project #2 web UI."
 Write-Host "Done."
