@@ -15,6 +15,8 @@ Use GitHub Private Vulnerability Reporting on `pmpksamy/NextCloud-REA` or contac
 - Sign-in, discovery and writes are rate limited per address, sign-in also per account.
 - Ordinary account passwords are refused. Stored secrets are erased when a session ends and the app password is revoked.
 - Deployed servers refuse to start without `DATABASE_URL`, and production needs a 32-byte random `SESSION_ENCRYPTION_KEY`.
+- Accounts and devices can be listed, switched and revoked only by the browser or account they belong to. A revoked device loses its app password on the server; if the server is unreachable, this is retried.
+- An app password that another session still uses is not revoked, because that would end both.
 - Known limit: rate limits count in memory, so they reset on restart and assume one API process.
 
 ## Security Guarantees in M01

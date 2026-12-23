@@ -1,6 +1,18 @@
 # Changelog
 
-## [Unreleased] - Milestone 02, part 1
+## [Unreleased] - Milestone 02
+### Added
+- Several accounts in one browser, with a switcher in the account menu.
+- Security and devices: see every signed-in browser and device, revoke one or all others.
+- Sign-in for desktop and mobile apps (API only).
+- A dialog when a session ends; signing in again returns to the same page.
+### Changed
+- The menu shows Home and Files. Setup pages left it; Diagnostics and Release status are in Settings.
+### Fixed
+- Files stayed empty after reloading the page.
+- The closed phone menu could be reached with the keyboard.
+
+### Earlier in this milestone
 ### Security
 - The session token is no longer returned to scripts and is stored only as a hash.
 - Stored app passwords are erased at sign-out. If the server is unreachable, revocation is retried; expired sessions are revoked too.

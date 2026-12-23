@@ -10,8 +10,8 @@
 - **`DatabaseModule`**: Metadata persistence via `MetadataRepository` supporting PostgreSQL (`DATABASE_URL`) and an explicit in-memory/test repository for hermetic unit/contract tests when PostgreSQL isn't running.
   - Schema: numbered migrations in `apps/api/src/database/migrations.ts`, applied at start under a lock. They are the only definition; `migrate.js up | down <id>` runs them by hand.
     - `server_connections` (normalized_origin, product_name, server_version, allow_private_lan, last_checked_at)
-    - `pending_login_flows` (flow_id, server_url, login_url, poll_endpoint, encrypted_poll_token, allow_private_lan, expires_at)
-    - `cloud_sessions` (session_hash, server and user details, auth_method, encrypted_secret, created_at, expires_at, revoked_at, revocation_attempts, next_revocation_at)
+    - `pending_login_flows` (flow_id, server_url, login_url, poll_endpoint, encrypted_poll_token, allow_private_lan, expires_at, device_kind, device_name)
+    - `cloud_sessions`, browsers and devices alike (id, session_hash, device_kind, device_name, browser_hash, last_seen_at, server and user details, auth_method, encrypted_secret, created_at, expires_at, revoked_at, revocation_attempts, next_revocation_at)
     - `user_preferences` (user_scope_key, theme, density, updated_at)
     - `diagnostic_events` (id, user_scope_key, event_type, target_origin, status_code, latency_ms, ok, summary, created_at)
   - **Strict Storage Ownership Boundary:** Nextcloud's MySQL/Postgres database and data directory are **never** accessed directly.
