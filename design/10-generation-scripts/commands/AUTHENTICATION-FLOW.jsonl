@@ -1,0 +1,247 @@
+{"command":"file.newBoard","params":{"name":"Authentication flow"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Sequences"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Browser sign-in, Login Flow v2","text":"Browser sign-in, Login Flow v2","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Implemented on web in v0.1.0. Native app","text":"Implemented on web in v0.1.0. Native apps use the same steps under /devices; see the next sequence.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":150,"width":220,"height":72,"text":"Person","color":"#cfe8fb"},"as":"n5"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n5"}],"fontSize":16},"as":"n6"}
+{"command":"board.connector","params":{"from":{"x":110,"y":222},"to":{"x":110,"y":1268},"style":"straight","endCap":"none"},"as":"n7"}
+{"command":"board.shape","params":{"shape":"rectangle","x":340,"y":150,"width":220,"height":72,"text":"App","color":"#cfe8fb"},"as":"n8"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n8"}],"fontSize":16},"as":"n9"}
+{"command":"board.connector","params":{"from":{"x":450,"y":222},"to":{"x":450,"y":1268},"style":"straight","endCap":"none"},"as":"n10"}
+{"command":"board.shape","params":{"shape":"rectangle","x":680,"y":150,"width":220,"height":72,"text":"6DAiNAS API","color":"#cfe8fb"},"as":"n11"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
+{"command":"board.connector","params":{"from":{"x":790,"y":222},"to":{"x":790,"y":1268},"style":"straight","endCap":"none"},"as":"n13"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1020,"y":150,"width":220,"height":72,"text":"PostgreSQL","color":"#cfe8fb"},"as":"n14"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n14"}],"fontSize":16},"as":"n15"}
+{"command":"board.connector","params":{"from":{"x":1130,"y":222},"to":{"x":1130,"y":1268},"style":"straight","endCap":"none"},"as":"n16"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1360,"y":150,"width":220,"height":72,"text":"Their server","color":"#cfe8fb"},"as":"n17"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}
+{"command":"board.connector","params":{"from":{"x":1470,"y":222},"to":{"x":1470,"y":1268},"style":"straight","endCap":"none"},"as":"n19"}
+{"command":"board.connector","params":{"from":{"x":110,"y":280},"to":{"x":450,"y":280},"style":"straight","label":"Continue to sign in"},"as":"n20"}
+{"command":"board.connector","params":{"from":{"x":450,"y":352},"to":{"x":790,"y":352},"style":"straight","label":"POST /auth/login-flow/start"},"as":"n21"}
+{"command":"board.connector","params":{"from":{"x":790,"y":424},"to":{"x":1470,"y":424},"style":"straight","label":"POST /index.php/login/v2"},"as":"n22"}
+{"command":"board.connector","params":{"from":{"x":1470,"y":496},"to":{"x":790,"y":496},"style":"straight","label":"login URL, poll endpoint, poll token"},"as":"n23"}
+{"command":"board.connector","params":{"from":{"x":790,"y":568},"to":{"x":1130,"y":568},"style":"straight","label":"save pending flow"},"as":"n24"}
+{"command":"board.connector","params":{"from":{"x":790,"y":640},"to":{"x":450,"y":640},"style":"straight","label":"flow id and login URL only"},"as":"n25"}
+{"command":"board.connector","params":{"from":{"x":450,"y":712},"to":{"x":110,"y":712},"style":"straight","label":"open the server's page"},"as":"n26"}
+{"command":"board.connector","params":{"from":{"x":110,"y":784},"to":{"x":1470,"y":784},"style":"straight","label":"sign in, second factor, Grant access"},"as":"n27"}
+{"command":"board.connector","params":{"from":{"x":450,"y":856},"to":{"x":790,"y":856},"style":"straight","label":"POST /auth/login-flow/poll"},"as":"n28"}
+{"command":"board.connector","params":{"from":{"x":790,"y":928},"to":{"x":1470,"y":928},"style":"straight","label":"poll with token"},"as":"n29"}
+{"command":"board.connector","params":{"from":{"x":1470,"y":1000},"to":{"x":790,"y":1000},"style":"straight","label":"app password"},"as":"n30"}
+{"command":"board.shape","params":{"shape":"rectangle","x":660,"y":1048,"width":260,"height":48,"text":"encrypt secret, AES-256-GCM","color":"#fdecc8"},"as":"n31"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n31"}],"fontSize":14},"as":"n32"}
+{"command":"board.connector","params":{"from":{"x":790,"y":1144},"to":{"x":1130,"y":1144},"style":"straight","label":"create session, delete pending flow"},"as":"n33"}
+{"command":"board.connector","params":{"from":{"x":790,"y":1216},"to":{"x":450,"y":1216},"style":"straight","label":"HttpOnly session cookie"},"as":"n34"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Sign out and revoke","text":"Sign out and revoke","x":0,"y":1358,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n35"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"The upstream app password is revoked, no","text":"The upstream app password is revoked, not only forgotten.","x":0,"y":1418,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n36"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":1508,"width":220,"height":72,"text":"Person","color":"#cfe8fb"},"as":"n37"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n37"}],"fontSize":16},"as":"n38"}
+{"command":"board.connector","params":{"from":{"x":110,"y":1580},"to":{"x":110,"y":2194},"style":"straight","endCap":"none"},"as":"n39"}
+{"command":"board.shape","params":{"shape":"rectangle","x":340,"y":1508,"width":220,"height":72,"text":"App","color":"#cfe8fb"},"as":"n40"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n40"}],"fontSize":16},"as":"n41"}
+{"command":"board.connector","params":{"from":{"x":450,"y":1580},"to":{"x":450,"y":2194},"style":"straight","endCap":"none"},"as":"n42"}
+{"command":"board.shape","params":{"shape":"rectangle","x":680,"y":1508,"width":220,"height":72,"text":"6DAiNAS API","color":"#cfe8fb"},"as":"n43"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n43"}],"fontSize":16},"as":"n44"}
+{"command":"board.connector","params":{"from":{"x":790,"y":1580},"to":{"x":790,"y":2194},"style":"straight","endCap":"none"},"as":"n45"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1020,"y":1508,"width":220,"height":72,"text":"PostgreSQL","color":"#cfe8fb"},"as":"n46"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n46"}],"fontSize":16},"as":"n47"}
+{"command":"board.connector","params":{"from":{"x":1130,"y":1580},"to":{"x":1130,"y":2194},"style":"straight","endCap":"none"},"as":"n48"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1360,"y":1508,"width":220,"height":72,"text":"Their server","color":"#cfe8fb"},"as":"n49"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n49"}],"fontSize":16},"as":"n50"}
+{"command":"board.connector","params":{"from":{"x":1470,"y":1580},"to":{"x":1470,"y":2194},"style":"straight","endCap":"none"},"as":"n51"}
+{"command":"board.connector","params":{"from":{"x":110,"y":1638},"to":{"x":450,"y":1638},"style":"straight","label":"Sign out"},"as":"n52"}
+{"command":"board.connector","params":{"from":{"x":450,"y":1710},"to":{"x":790,"y":1710},"style":"straight","label":"POST /auth/logout"},"as":"n53"}
+{"command":"board.connector","params":{"from":{"x":790,"y":1782},"to":{"x":1130,"y":1782},"style":"straight","label":"mark session revoked"},"as":"n54"}
+{"command":"board.connector","params":{"from":{"x":790,"y":1854},"to":{"x":1470,"y":1854},"style":"straight","label":"DELETE app password"},"as":"n55"}
+{"command":"board.connector","params":{"from":{"x":1470,"y":1926},"to":{"x":790,"y":1926},"style":"straight","label":"revoked, or unreachable"},"as":"n56"}
+{"command":"board.shape","params":{"shape":"rectangle","x":660,"y":1974,"width":260,"height":48,"text":"if unreachable: queue and say so (M02)","color":"#fdecc8"},"as":"n57"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n57"}],"fontSize":14},"as":"n58"}
+{"command":"board.connector","params":{"from":{"x":790,"y":2070},"to":{"x":450,"y":2070},"style":"straight","label":"clear cookie"},"as":"n59"}
+{"command":"board.connector","params":{"from":{"x":450,"y":2142},"to":{"x":110,"y":2142},"style":"straight","label":"Welcome page"},"as":"n60"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Sign-in and revocation of a device","text":"Sign-in and revocation of a device","x":0,"y":2284,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n61"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Planned for M02. The API keeps an encryp","text":"Planned for M02. The API keeps an encrypted copy of the device's own app password, so it can revoke a lost device without having it.","x":0,"y":2344,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n62"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":2434,"width":220,"height":72,"text":"Desktop or phone","color":"#cfe8fb"},"as":"n63"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n63"}],"fontSize":16},"as":"n64"}
+{"command":"board.connector","params":{"from":{"x":110,"y":2506},"to":{"x":110,"y":3336},"style":"straight","endCap":"none"},"as":"n65"}
+{"command":"board.shape","params":{"shape":"rectangle","x":340,"y":2434,"width":220,"height":72,"text":"6DAiNAS API","color":"#cfe8fb"},"as":"n66"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n66"}],"fontSize":16},"as":"n67"}
+{"command":"board.connector","params":{"from":{"x":450,"y":2506},"to":{"x":450,"y":3336},"style":"straight","endCap":"none"},"as":"n68"}
+{"command":"board.shape","params":{"shape":"rectangle","x":680,"y":2434,"width":220,"height":72,"text":"PostgreSQL","color":"#cfe8fb"},"as":"n69"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n69"}],"fontSize":16},"as":"n70"}
+{"command":"board.connector","params":{"from":{"x":790,"y":2506},"to":{"x":790,"y":3336},"style":"straight","endCap":"none"},"as":"n71"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1020,"y":2434,"width":220,"height":72,"text":"Their server","color":"#cfe8fb"},"as":"n72"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n72"}],"fontSize":16},"as":"n73"}
+{"command":"board.connector","params":{"from":{"x":1130,"y":2506},"to":{"x":1130,"y":3336},"style":"straight","endCap":"none"},"as":"n74"}
+{"command":"board.connector","params":{"from":{"x":110,"y":2564},"to":{"x":450,"y":2564},"style":"straight","label":"POST /devices/login-flow/start"},"as":"n75"}
+{"command":"board.connector","params":{"from":{"x":450,"y":2636},"to":{"x":1130,"y":2636},"style":"straight","label":"Login Flow v2 for this device"},"as":"n76"}
+{"command":"board.connector","params":{"from":{"x":110,"y":2708},"to":{"x":450,"y":2708},"style":"straight","label":"POST /devices/login-flow/poll"},"as":"n77"}
+{"command":"board.connector","params":{"from":{"x":1130,"y":2780},"to":{"x":450,"y":2780},"style":"straight","label":"app password of this device"},"as":"n78"}
+{"command":"board.connector","params":{"from":{"x":450,"y":2852},"to":{"x":790,"y":2852},"style":"straight","label":"store encrypted, with token hash"},"as":"n79"}
+{"command":"board.connector","params":{"from":{"x":450,"y":2924},"to":{"x":110,"y":2924},"style":"straight","label":"device token, desktop also gets its app password once"},"as":"n80"}
+{"command":"board.connector","params":{"from":{"x":110,"y":2996},"to":{"x":1130,"y":2996},"style":"straight","label":"desktop syncs directly"},"as":"n81"}
+{"command":"board.shape","params":{"shape":"rectangle","x":320,"y":3044,"width":260,"height":48,"text":"person revokes the device","color":"#fdecc8"},"as":"n82"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n82"}],"fontSize":14},"as":"n83"}
+{"command":"board.connector","params":{"from":{"x":450,"y":3140},"to":{"x":1130,"y":3140},"style":"straight","label":"DELETE app password, signed in with it"},"as":"n84"}
+{"command":"board.connector","params":{"from":{"x":450,"y":3212},"to":{"x":790,"y":3212},"style":"straight","label":"mark revoked, erase the secret"},"as":"n85"}
+{"command":"board.connector","params":{"from":{"x":1130,"y":3284},"to":{"x":110,"y":3284},"style":"straight","label":"401, sync stops"},"as":"n86"}
+{"command":"page.add","params":{"name":"Flows"},"as":"n87"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Identity flows","text":"Identity flows","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n88"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"From the registry. Blue is an entry, amb","text":"From the registry. Blue is an entry, amber a decision, red a failure branch, green the outcome.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n89"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-CONN-01  Connect a server","text":"FL-CONN-01  Connect a server","x":0,"y":130,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n90"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-CONN-01 F-CONN-02 F-CONN-03. ","text":"Features F-CONN-01 F-CONN-02 F-CONN-03.  Screens WEB-ONBOARD-001, WEB-CONNECT-001, WEB-CONNECT-002, WIN-SETUP-001, LNX-SETUP-001, AND-AUTH-001, IOS-AUTH-001.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n91"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":230,"width":230,"height":110,"text":"First launch, or Add account","color":"#cfe8fb"},"as":"n92"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n92"}],"fontSize":16},"as":"n93"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":200,"width":240,"height":170,"text":"Allowed?\nNone. None","color":"#fdecc8"},"as":"n94"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n94"}],"fontSize":14},"as":"n95"}
+{"command":"board.connector","params":{"from":{"$ref":"n92"},"to":{"$ref":"n94"},"style":"elbow"},"as":"n96"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":440,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n97"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n97"}],"fontSize":14},"as":"n98"}
+{"command":"board.connector","params":{"from":{"$ref":"n94"},"to":{"$ref":"n97"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n99"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":230,"width":220,"height":110,"text":"Enter address","color":"#ffffff"},"as":"n100"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n100"}],"fontSize":16},"as":"n101"}
+{"command":"board.connector","params":{"from":{"$ref":"n94"},"to":{"$ref":"n100"},"style":"elbow","label":"Yes"},"as":"n102"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":230,"width":220,"height":110,"text":"Check TLS, status and modules","color":"#ffffff"},"as":"n103"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n103"}],"fontSize":16},"as":"n104"}
+{"command":"board.connector","params":{"from":{"$ref":"n100"},"to":{"$ref":"n103"},"style":"elbow"},"as":"n105"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":230,"width":220,"height":110,"text":"Continue to sign in","color":"#ffffff"},"as":"n106"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n106"}],"fontSize":16},"as":"n107"}
+{"command":"board.connector","params":{"from":{"$ref":"n103"},"to":{"$ref":"n106"},"style":"elbow"},"as":"n108"}
+{"command":"board.shape","params":{"shape":"diamond","x":1450,"y":220,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n109"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n109"}],"fontSize":16},"as":"n110"}
+{"command":"board.connector","params":{"from":{"$ref":"n106"},"to":{"$ref":"n109"},"style":"elbow"},"as":"n111"}
+{"command":"board.shape","params":{"shape":"ellipse","x":1740,"y":230,"width":240,"height":110,"text":"Verified server origin","color":"#d3efdf"},"as":"n112"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n112"}],"fontSize":14},"as":"n113"}
+{"command":"board.connector","params":{"from":{"$ref":"n109"},"to":{"$ref":"n112"},"style":"elbow","label":"Yes"},"as":"n114"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":440,"width":480,"height":110,"text":"Alternate paths\nLAN address: person allows it and policy permits","color":"#e4e0f7"},"as":"n115"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n115"}],"fontSize":14},"as":"n116"}
+{"command":"board.connector","params":{"from":{"$ref":"n103"},"to":{"$ref":"n115"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n117"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":440,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nBad address, TLS failure, maintenance, not a supported server: stay on the form with the reason; retry or edit","color":"#fbd9d9"},"as":"n118"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n118"}],"fontSize":14},"as":"n119"}
+{"command":"board.connector","params":{"from":{"$ref":"n109"},"to":{"$ref":"n118"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n120"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-AUTH-01  Sign in through the browser","text":"FL-AUTH-01  Sign in through the browser","x":0,"y":660,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n121"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-AUTH-01 F-AUTH-05 F-AUTH-06 F","text":"Features F-AUTH-01 F-AUTH-05 F-AUTH-06 F-AUTH-02.  Screens WEB-AUTH-001, WEB-AUTH-002, WIN-SETUP-001, LNX-SETUP-001, AND-AUTH-001, IOS-AUTH-001.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n122"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":760,"width":230,"height":110,"text":"Continue after server check","color":"#cfe8fb"},"as":"n123"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n123"}],"fontSize":16},"as":"n124"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":730,"width":240,"height":170,"text":"Allowed?\nNone. Verified server","color":"#fdecc8"},"as":"n125"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n125"}],"fontSize":14},"as":"n126"}
+{"command":"board.connector","params":{"from":{"$ref":"n123"},"to":{"$ref":"n125"},"style":"elbow"},"as":"n127"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":970,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n128"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n128"}],"fontSize":14},"as":"n129"}
+{"command":"board.connector","params":{"from":{"$ref":"n125"},"to":{"$ref":"n128"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n130"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":760,"width":220,"height":110,"text":"Open server page","color":"#ffffff"},"as":"n131"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n131"}],"fontSize":16},"as":"n132"}
+{"command":"board.connector","params":{"from":{"$ref":"n125"},"to":{"$ref":"n131"},"style":"elbow","label":"Yes"},"as":"n133"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":760,"width":220,"height":110,"text":"Approve there","color":"#ffffff"},"as":"n134"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n134"}],"fontSize":16},"as":"n135"}
+{"command":"board.connector","params":{"from":{"$ref":"n131"},"to":{"$ref":"n134"},"style":"elbow"},"as":"n136"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":760,"width":220,"height":110,"text":"App polls","color":"#ffffff"},"as":"n137"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n137"}],"fontSize":16},"as":"n138"}
+{"command":"board.connector","params":{"from":{"$ref":"n134"},"to":{"$ref":"n137"},"style":"elbow"},"as":"n139"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":760,"width":220,"height":110,"text":"Session starts","color":"#ffffff"},"as":"n140"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n140"}],"fontSize":16},"as":"n141"}
+{"command":"board.connector","params":{"from":{"$ref":"n137"},"to":{"$ref":"n140"},"style":"elbow"},"as":"n142"}
+{"command":"board.shape","params":{"shape":"diamond","x":1740,"y":750,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n143"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n143"}],"fontSize":16},"as":"n144"}
+{"command":"board.connector","params":{"from":{"$ref":"n140"},"to":{"$ref":"n143"},"style":"elbow"},"as":"n145"}
+{"command":"board.shape","params":{"shape":"ellipse","x":2030,"y":760,"width":240,"height":110,"text":"Session cookie on web, system keystore entry on native","color":"#d3efdf"},"as":"n146"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n146"}],"fontSize":14},"as":"n147"}
+{"command":"board.connector","params":{"from":{"$ref":"n143"},"to":{"$ref":"n146"},"style":"elbow","label":"Yes"},"as":"n148"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":970,"width":480,"height":110,"text":"Alternate paths\nCopy link or scan QR on another device; use an app password","color":"#e4e0f7"},"as":"n149"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n149"}],"fontSize":14},"as":"n150"}
+{"command":"board.connector","params":{"from":{"$ref":"n134"},"to":{"$ref":"n149"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n151"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":970,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nPopup blocked: show link. Request expired: start again. Denied: return to methods. Cancel: polling stops","color":"#fbd9d9"},"as":"n152"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n152"}],"fontSize":14},"as":"n153"}
+{"command":"board.connector","params":{"from":{"$ref":"n143"},"to":{"$ref":"n152"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n154"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-AUTH-02  Return after the session end","text":"FL-AUTH-02  Return after the session ends","x":0,"y":1190,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n155"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-AUTH-03 F-AUTH-04.  Screens W","text":"Features F-AUTH-03 F-AUTH-04.  Screens WEB-AUTH-003.","x":0,"y":1228,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n156"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1290,"width":230,"height":110,"text":"Any request answered with 401","color":"#cfe8fb"},"as":"n157"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n157"}],"fontSize":16},"as":"n158"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":1260,"width":240,"height":170,"text":"Allowed?\nMember. Had a session","color":"#fdecc8"},"as":"n159"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n159"}],"fontSize":14},"as":"n160"}
+{"command":"board.connector","params":{"from":{"$ref":"n157"},"to":{"$ref":"n159"},"style":"elbow"},"as":"n161"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":1500,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n162"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n162"}],"fontSize":14},"as":"n163"}
+{"command":"board.connector","params":{"from":{"$ref":"n159"},"to":{"$ref":"n162"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n164"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1290,"width":220,"height":110,"text":"Dialog over the current page","color":"#ffffff"},"as":"n165"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n165"}],"fontSize":16},"as":"n166"}
+{"command":"board.connector","params":{"from":{"$ref":"n159"},"to":{"$ref":"n165"},"style":"elbow","label":"Yes"},"as":"n167"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":1290,"width":220,"height":110,"text":"Sign in","color":"#ffffff"},"as":"n168"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n168"}],"fontSize":16},"as":"n169"}
+{"command":"board.connector","params":{"from":{"$ref":"n165"},"to":{"$ref":"n168"},"style":"elbow"},"as":"n170"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":1290,"width":220,"height":110,"text":"Same place restored","color":"#ffffff"},"as":"n171"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n171"}],"fontSize":16},"as":"n172"}
+{"command":"board.connector","params":{"from":{"$ref":"n168"},"to":{"$ref":"n171"},"style":"elbow"},"as":"n173"}
+{"command":"board.shape","params":{"shape":"diamond","x":1450,"y":1280,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n174"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n174"}],"fontSize":16},"as":"n175"}
+{"command":"board.connector","params":{"from":{"$ref":"n171"},"to":{"$ref":"n174"},"style":"elbow"},"as":"n176"}
+{"command":"board.shape","params":{"shape":"ellipse","x":1740,"y":1290,"width":240,"height":110,"text":"Work continues where it stopped","color":"#d3efdf"},"as":"n177"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n177"}],"fontSize":14},"as":"n178"}
+{"command":"board.connector","params":{"from":{"$ref":"n174"},"to":{"$ref":"n177"},"style":"elbow","label":"Yes"},"as":"n179"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":1500,"width":480,"height":110,"text":"Alternate paths\nSwitch account; sign out","color":"#e4e0f7"},"as":"n180"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n180"}],"fontSize":14},"as":"n181"}
+{"command":"board.connector","params":{"from":{"$ref":"n168"},"to":{"$ref":"n180"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n182"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":1500,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nDevice was revoked: say so, clear local tokens, start at sign in","color":"#fbd9d9"},"as":"n183"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n183"}],"fontSize":14},"as":"n184"}
+{"command":"board.connector","params":{"from":{"$ref":"n174"},"to":{"$ref":"n183"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n185"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-AUTH-03  Switch or add an account","text":"FL-AUTH-03  Switch or add an account","x":0,"y":1720,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n186"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-CONN-04 F-AUTH-07.  Screens W","text":"Features F-CONN-04 F-AUTH-07.  Screens WEB-AUTH-004, WIN-ACCOUNT-001, LNX-ACCOUNT-001, AND-PROFILE-001, IOS-PROFILE-001.","x":0,"y":1758,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n187"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1820,"width":230,"height":110,"text":"Account menu","color":"#cfe8fb"},"as":"n188"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n188"}],"fontSize":16},"as":"n189"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":1790,"width":240,"height":170,"text":"Allowed?\nMember. Signed in","color":"#fdecc8"},"as":"n190"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n190"}],"fontSize":14},"as":"n191"}
+{"command":"board.connector","params":{"from":{"$ref":"n188"},"to":{"$ref":"n190"},"style":"elbow"},"as":"n192"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":2030,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n193"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n193"}],"fontSize":14},"as":"n194"}
+{"command":"board.connector","params":{"from":{"$ref":"n190"},"to":{"$ref":"n193"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n195"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1820,"width":220,"height":110,"text":"Choose account","color":"#ffffff"},"as":"n196"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n196"}],"fontSize":16},"as":"n197"}
+{"command":"board.connector","params":{"from":{"$ref":"n190"},"to":{"$ref":"n196"},"style":"elbow","label":"Yes"},"as":"n198"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":1820,"width":220,"height":110,"text":"Workspace reloads with that scope","color":"#ffffff"},"as":"n199"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n199"}],"fontSize":16},"as":"n200"}
+{"command":"board.connector","params":{"from":{"$ref":"n196"},"to":{"$ref":"n199"},"style":"elbow"},"as":"n201"}
+{"command":"board.shape","params":{"shape":"diamond","x":1160,"y":1810,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n202"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n202"}],"fontSize":16},"as":"n203"}
+{"command":"board.connector","params":{"from":{"$ref":"n199"},"to":{"$ref":"n202"},"style":"elbow"},"as":"n204"}
+{"command":"board.shape","params":{"shape":"ellipse","x":1450,"y":1820,"width":240,"height":110,"text":"New active account, caches kept apart","color":"#d3efdf"},"as":"n205"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n205"}],"fontSize":14},"as":"n206"}
+{"command":"board.connector","params":{"from":{"$ref":"n202"},"to":{"$ref":"n205"},"style":"elbow","label":"Yes"},"as":"n207"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":2030,"width":480,"height":110,"text":"Alternate paths\nAdd account starts FL-CONN-01","color":"#e4e0f7"},"as":"n208"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n208"}],"fontSize":14},"as":"n209"}
+{"command":"board.connector","params":{"from":{"$ref":"n199"},"to":{"$ref":"n208"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n210"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":2030,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nTarget account expired: FL-AUTH-02 for it only","color":"#fbd9d9"},"as":"n211"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n211"}],"fontSize":14},"as":"n212"}
+{"command":"board.connector","params":{"from":{"$ref":"n202"},"to":{"$ref":"n211"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n213"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-AUTH-04  Sign out or revoke a device","text":"FL-AUTH-04  Sign out or revoke a device","x":0,"y":2250,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n214"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-AUTH-03 F-AUTH-04.  Screens W","text":"Features F-AUTH-03 F-AUTH-04.  Screens WEB-SETTINGS-001, WEB-SETTINGS-003, WIN-ACCOUNT-001, LNX-ACCOUNT-001, AND-SETTINGS-001, AND-PROFILE-002, IOS-SETTINGS-001, IOS-PROFILE-002, TAB-SETTINGS-001, IPAD-SETTINGS-001.","x":0,"y":2288,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n215"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":2350,"width":230,"height":110,"text":"Settings, Security","color":"#cfe8fb"},"as":"n216"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n216"}],"fontSize":16},"as":"n217"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":2320,"width":240,"height":170,"text":"Allowed?\nMember. Signed in","color":"#fdecc8"},"as":"n218"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n218"}],"fontSize":14},"as":"n219"}
+{"command":"board.connector","params":{"from":{"$ref":"n216"},"to":{"$ref":"n218"},"style":"elbow"},"as":"n220"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":2560,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n221"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n221"}],"fontSize":14},"as":"n222"}
+{"command":"board.connector","params":{"from":{"$ref":"n218"},"to":{"$ref":"n221"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n223"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":2350,"width":220,"height":110,"text":"Choose device","color":"#ffffff"},"as":"n224"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n224"}],"fontSize":16},"as":"n225"}
+{"command":"board.connector","params":{"from":{"$ref":"n218"},"to":{"$ref":"n224"},"style":"elbow","label":"Yes"},"as":"n226"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":2350,"width":220,"height":110,"text":"Confirm","color":"#ffffff"},"as":"n227"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n227"}],"fontSize":16},"as":"n228"}
+{"command":"board.connector","params":{"from":{"$ref":"n224"},"to":{"$ref":"n227"},"style":"elbow"},"as":"n229"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":2350,"width":220,"height":110,"text":"Unsent edits named first","color":"#ffffff"},"as":"n230"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n230"}],"fontSize":16},"as":"n231"}
+{"command":"board.connector","params":{"from":{"$ref":"n227"},"to":{"$ref":"n230"},"style":"elbow"},"as":"n232"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":2350,"width":220,"height":110,"text":"Token revoked upstream","color":"#ffffff"},"as":"n233"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n233"}],"fontSize":16},"as":"n234"}
+{"command":"board.connector","params":{"from":{"$ref":"n230"},"to":{"$ref":"n233"},"style":"elbow"},"as":"n235"}
+{"command":"board.shape","params":{"shape":"diamond","x":1740,"y":2340,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n236"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n236"}],"fontSize":16},"as":"n237"}
+{"command":"board.connector","params":{"from":{"$ref":"n233"},"to":{"$ref":"n236"},"style":"elbow"},"as":"n238"}
+{"command":"board.shape","params":{"shape":"ellipse","x":2030,"y":2350,"width":240,"height":110,"text":"Device can no longer connect","color":"#d3efdf"},"as":"n239"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n239"}],"fontSize":14},"as":"n240"}
+{"command":"board.connector","params":{"from":{"$ref":"n236"},"to":{"$ref":"n239"},"style":"elbow","label":"Yes"},"as":"n241"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":2560,"width":480,"height":110,"text":"Alternate paths\nSign out everywhere else","color":"#e4e0f7"},"as":"n242"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n242"}],"fontSize":14},"as":"n243"}
+{"command":"board.connector","params":{"from":{"$ref":"n227"},"to":{"$ref":"n242"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n244"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":2560,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nUpstream unreachable: end local session, queue revocation, say it is pending","color":"#fbd9d9"},"as":"n245"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n245"}],"fontSize":14},"as":"n246"}
+{"command":"board.connector","params":{"from":{"$ref":"n236"},"to":{"$ref":"n245"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n247"}
