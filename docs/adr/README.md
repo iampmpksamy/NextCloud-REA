@@ -12,6 +12,12 @@
 | [ADR-008](ADR-008-ai-privacy-permissions.md) | AI privacy, permission-aware RAG & approval gates | Accepted |
 | [ADR-009](ADR-009-license-strategy.md) | Clean-room license strategy & AGPL/GPL isolation | Accepted |
 | [ADR-010](ADR-010-independent-server-gates.md) | Independent server migration gates (M11) | Replaced by ADR-017 |
+| [ADR-011](ADR-011-bearer-tokens-for-native-apps.md) | Bearer tokens for native apps | Accepted |
+| [ADR-012](ADR-012-csrf-token-headers-and-rate-limits-before-file-writes.md) | CSRF token, headers and rate limits before file writes | Accepted |
+| [ADR-013](ADR-013-themes-as-modes-of-one-token-set.md) | Themes as modes of one token set | Accepted |
+| [ADR-014](ADR-014-desktop-syncs-directly-with-the-upstream-server.md) | Desktop syncs directly with the upstream server | Replaced by ADR-017 |
+| [ADR-015](ADR-015-approval-tied-to-an-exact-change-list.md) | Approval tied to an exact change list | Accepted |
+| [ADR-016](ADR-016-separate-host-agent-for-backup-and-updates.md) | Separate host agent for backup and updates | Accepted |
 | [ADR-017](ADR-017-own-server.md) | 6DAiNAS Cloud is its own server | Accepted |
 | [ADR-018](ADR-018-file-content-by-checksum-everything-else-in-postgresql.md) | File content by checksum, everything else in PostgreSQL | Accepted |
 | [ADR-019](ADR-019-apps-are-approved-with-a-code-in-the-browser.md) | Apps are approved with a code in the browser | Accepted |

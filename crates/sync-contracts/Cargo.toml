@@ -6,6 +6,6 @@ resolver = "2"
 name = "dainas-sync-contracts"
 version = "0.1.0"
 edition = "2021"
-description = "Milestone 01 Rust synchronization journal schema, path validation, and conflict naming contracts for 6DAiNAS Cloud (full desktop sync engine deferred to M04)."
+description = "Journal, path and conflict rules for the desktop sync of 6DAiNAS Cloud. The sync itself comes with milestone 04."
 
 [dependencies]

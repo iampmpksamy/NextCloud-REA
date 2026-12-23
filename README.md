@@ -4,7 +4,7 @@
 
 A cloud server of your own: accounts, files and devices on your own machine, without any other cloud server.
 
-**State:** milestone 02 in development. **For test files only.** There is no backup yet, so this version refuses to store more than 5 GB in total. What works and what is planned: [progress](docs/MILESTONE-02-PROGRESS.md), [roadmap](design/07-implementation-plan/MASTER-ROADMAP.md).
+**State:** version 0.2.0, a test version. **For test files only.** There is no backup yet, so this version refuses to store more than 5 GB in total. What works and what is planned: [release notes](docs/RELEASE.md), [progress](docs/MILESTONE-02-PROGRESS.md), [roadmap](design/07-implementation-plan/MASTER-ROADMAP.md).
 
 ## Install
 
@@ -16,7 +16,7 @@ docker compose up -d --build
 docker compose logs api       # shows the setup code
 ```
 
-Open http://localhost:8080 and enter the code. For access from outside, put an HTTPS proxy in front and set `WEB_ORIGIN`.
+Open http://localhost:8080 and enter the code. Access from other devices, HTTPS, mail, updates and help: [docs/INSTALL.md](docs/INSTALL.md).
 
 Files lie in the volume `dainas_files`, everything else in `dainas_database`. The two belong together; the server refuses to start with a mixed pair.
 

@@ -1,25 +1,30 @@
-# Security Policy — 6DAiNAS Cloud
+# Security
 
-## Supported Versions
-| Milestone / Version | Supported |
+## Supported versions
+
+| Version | State |
 |---|---|
-| `v0.1.0` (Milestone 01) | Active development |
+| 0.2.0 | Test version, for test files only |
+| 0.1.0 | Ended. It connected to another server |
 
-## Reporting a Vulnerability
-**Do not open a public GitHub issue for security vulnerabilities, credentials, or sensitive server configurations.**
-Use GitHub Private Vulnerability Reporting on `pmpksamy/NextCloud-REA` or contact the repository owner privately.
+## Report a problem
 
-## Added in M02 (development)
-- The session token exists only in the HttpOnly cookie; the database holds its SHA-256 hash.
-- Every write needs an own-site origin and, with a session, the `X-CSRF-Token` of that session.
-- Sign-in, discovery and writes are rate limited per address, sign-in also per account.
-- Ordinary account passwords are refused. Stored secrets are erased when a session ends and the app password is revoked.
-- Deployed servers refuse to start without `DATABASE_URL`, and production needs a 32-byte random `SESSION_ENCRYPTION_KEY`.
-- Accounts and devices can be listed, switched and revoked only by the browser or account they belong to. A revoked device loses its app password on the server; if the server is unreachable, this is retried.
-- An app password that another session still uses is not revoked, because that would end both.
-- Known limit: rate limits count in memory, so they reset on restart and assume one API process.
+**Do not open a public issue.** Use private vulnerability reporting on GitHub, or contact the owner privately. Do not include real passwords, tokens or files.
 
-## Security Guarantees in M01
-- Server URL input is protected against SSRF (protocol validation, DNS resolution check, private/loopback/metadata IP blocking unless explicit LAN mode, redirect re-validation, bounded timeouts and byte limits).
-- TLS verification is never disabled in application code.
-- Credentials and tokens are encrypted at rest and redacted from logs and diagnostic responses.
+## What protects the server
+
+- **Passwords** are stored as scrypt hashes. A password that an administrator has set opens no session before the person has chosen an own one.
+- **Second factor and passkeys** are optional for each person. Risky actions need a sign-in or confirmation of the last 10 minutes.
+- **Sessions** live in a cookie that no script can read, devices use their own token. The database holds hashes only.
+- **Writes** need our own origin and the token of the session. Attempts are limited per address, name and session.
+- **Access to files** comes only from membership in a space and is checked again inside each change.
+- **Secrets** that the server must read again are encrypted with the file `server-key` in the data folder.
+- **Outgoing calls** never reach private addresses, except hosts named in `ALLOWED_PRIVATE_HOSTS`. Encryption cannot be turned off.
+- **Files** are compared with their SHA-256 when they arrive.
+
+## Known limits
+
+- There is no backup yet. The version therefore stores at most 5 GB.
+- Files and the database are not encrypted on the disk. Encrypt the disk if somebody could take it.
+- Whoever controls the server machine controls the server.
+- Rate limits count in memory: they start again after a restart, and only one API process may run.

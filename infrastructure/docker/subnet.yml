@@ -1,0 +1,7 @@
+# Optional: a fixed network range. For machines where Docker says
+# "all predefined address pools have been fully subnetted". Turned on in .env, see docs/INSTALL.md.
+networks:
+  dainas:
+    ipam:
+      config:
+        - subnet: ${DOCKER_SUBNET:?Set DOCKER_SUBNET in .env}

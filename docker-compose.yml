@@ -1,6 +1,8 @@
 # 6DAiNAS Cloud: web, API and database. Files live in the volume "dainas_files".
 # Start:       docker compose up -d --build
 # Setup code:  docker compose logs api
+name: dainas-cloud
+
 services:
   postgres:
     image: postgres:17-alpine

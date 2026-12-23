@@ -1,6 +1,6 @@
 name: Bug Report
 description: Report a reproducible defect discovered during testing or usage
-title: "[M01][BUG][MODULE] Concise defect description"
+title: "[M02][BUG][MODULE] Concise defect description"
 labels: ["type:bug"]
 body:
   - type: textarea
@@ -25,7 +25,7 @@ body:
     id: platform
     attributes:
       label: Affected platform, environment & version
-      placeholder: "Web (1920x1080) / Windows 11 / v0.1.0"
+      placeholder: "Firefox on Windows 11, server 0.2.0"
     validations:
       required: true
   - type: dropdown

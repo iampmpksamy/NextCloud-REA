@@ -1,6 +1,0 @@
-# Optional Compose override for live PostgreSQL integration testing via loopback only.
-# Postgres remains unexposed in the default docker-compose.yml (ADR-002 / Section 14).
-services:
-  postgres:
-    ports:
-      - "127.0.0.1:${STAGING_POSTGRES_PORT:-15432}:5432"

@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
-export const APP_VERSION = '0.2.0-dev';
+export const APP_VERSION = '0.2.0';
 
 export interface AppConfig {
   nodeEnv: string;

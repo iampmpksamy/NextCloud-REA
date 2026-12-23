@@ -1,6 +1,6 @@
 # Milestone 02 progress
 
-Own server, after the approved design M01-R2. Branch `milestone/02-own-server`, made from the prototype `milestone/03-own-server`. Not released. The work before, on top of a Nextcloud server, is on `milestone/02-identity-security`.
+Own server, after the approved design M01-R2. Branch `milestone/02-own-server`, made from the prototype `milestone/03-own-server`. Version 0.2.0, a test version, not pushed and not published. The work before, on top of a Nextcloud server, is on `milestone/02-identity-security`.
 
 | # | Work package | State |
 |---:|---|---|
@@ -14,8 +14,8 @@ Own server, after the approved design M01-R2. Branch `milestone/02-own-server`, 
 | 8 | Outgoing mail, forgotten password, reset command | Done |
 | 9 | People: recover with notice, remove | Done |
 | 10 | Setup steps, account switching, connection check, region | Done; the text is in English only, see below |
-| 11 | Remove the Nextcloud parts | Code done; old documents and scripts open |
-| 12 | Release 0.2.0 as a test version | Open |
+| 11 | Remove the Nextcloud parts | Done. Code, tests, documents and scripts are on the old branches, unchanged |
+| 12 | Release 0.2.0 as a test version | Done: [release notes](RELEASE.md), [installation](INSTALL.md) |
 
 ## Spaces and workspaces
 
@@ -151,11 +151,15 @@ These fixes were checked by tests and by us, not by the reviewer again. Without 
 | Check | Result |
 |---|---|
 | Build, type check, lint | PASS |
-| Unit, security, server, browser, Rust | PASS: 15, 8, 123, 26, 4 tests |
+| Unit, security, server, browser, Rust | PASS: 15, 8, 127, 26, 4 tests |
 | Real containers: 9 kills of the server, 1 of the database in the middle of 80 saves, removal and new start | PASS, 20 checks, among them the reset command. Every stored file compared with its checksum |
 | Protections and fixes switched off one by one | A test failed in 69 of 70 cases. The other one is covered twice: uploads of a removed member are deleted, and refused as well |
 
 Open from the review: folder, trash and people lists are not split into pages, and one very large change is one page of the change feed (P3, planned for M03).
+| All suites after a fresh `npm ci` in an empty folder | PASS. `npm audit` for delivered packages: 0 findings |
+| Every route without sign-in, as a member, and with the IDs of somebody else | PASS. 16 routes are open on purpose, listed in `tests/server/routes.test.ts` |
+| Installation from nothing after [INSTALL.md](INSTALL.md), with HTTPS through Caddy, in a real browser | PASS: setup steps, passkey, Secure cookie, 30 MB file identical after `down` and `up`, limits not avoided by an invented sender address |
+| The same without HTTPS on a network address | PASS: warning, upload, second factor, connection check; passkeys explain why they are missing |
 
 ## Known limits
 

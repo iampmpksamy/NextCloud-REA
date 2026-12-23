@@ -29,9 +29,8 @@ test-results/
 *.tmp
 *.bak
 
-# Logs (keep BUILD-ACTIVITY.log tracked as milestone evidence)
+# Logs
 *.log
-!BUILD-ACTIVITY.log
 
 # Reference binaries, recordings, private screenshots & OS junk
 reference/

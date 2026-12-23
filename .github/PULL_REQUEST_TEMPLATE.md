@@ -1,18 +1,15 @@
-## Summary
-- Milestone / Related Issues: #
-- Scope:
+## What changes, and why
 
-## Acceptance Criteria Checklist
-- [ ] Reference & architecture docs updated where applicable
-- [ ] Strict TypeScript type checking passes (`pnpm typecheck`)
-- [ ] Lint checks pass (`pnpm lint`)
-- [ ] Unit, security & integration tests pass (`pnpm test`)
-- [ ] Production builds succeed (`pnpm build`)
-- [ ] No secrets, tokens, private screenshots, or reference binaries included
-- [ ] Production instance `globalconnect.6dainas.cloud` was NOT modified
+Milestone and issues:
 
-## Testing Evidence
-Attach redacted command outputs, test counts, and viewport screenshots/results:
-- Unit & Security:
-- Integration:
-- E2E & Responsive (`1920x1080`, `1366x768`, `768x1024`, `390x844`):
+## Checked
+- [ ] `npm run typecheck` and `npm run lint`
+- [ ] `npm run test:unit`, `test:security`, `test:server`, `test:rust`
+- [ ] `npm run test:e2e` after `npm run build`
+- [ ] `npm run test:stack`, if storage, database or containers changed
+- [ ] A test that fails without this change
+- [ ] Documents and `CHANGELOG.md` updated
+- [ ] No secrets, private screenshots or foreign source code
+
+## Evidence
+Results of the commands, and what was not tested:

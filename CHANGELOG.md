@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] - Milestone 02
+## [0.2.0] - Milestone 02, test version, 23 December 2026
 6DAiNAS Cloud is now a server of its own. **It does not connect to Nextcloud any more, and does not read a database of version 0.1.** Start with empty volumes. For test files only.
 
 ### Added
@@ -15,6 +15,8 @@
 - Apps connect with a code that is approved in the browser, and can be refused there.
 - A copy of the database before every upgrade, and a command to restore it.
 - A test that kills the running containers and compares every stored file.
+### Removed
+- Everything that belonged to the connection with a Nextcloud server. The code, tests and documents are on the branches `milestone/01-foundation` and `milestone/02-identity-security`.
 ### Changed
 - Uploads need a SHA-256 checksum. Finishing one twice gives the same answer.
 - Uploads go on while other pages are open.
