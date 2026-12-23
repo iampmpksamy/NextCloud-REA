@@ -62,3 +62,6 @@ jobs:
 
       - name: Browser tests
         run: npx playwright install --with-deps chromium && npm run test:e2e
+
+      - name: Real containers, killed at bad moments
+        run: npm run test:stack
