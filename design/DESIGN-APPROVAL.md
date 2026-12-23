@@ -5,7 +5,7 @@ Status: PENDING_USER_APPROVAL
 | Field | Value |
 |---|---|
 | Design revision | M01-R2 |
-| Design commit | `written after the commit` on `milestone/01-design-r2` |
+| Design commit | `958575583e12` on `milestone/01-design-r2` |
 | Manifest | `DESIGN-MANIFEST.json`, version 1.0.0, revision M01-R2 |
 | Approved by | Nobody yet |
 | Date | |

@@ -34,10 +34,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "f0a3e317c3e8f486ef326d93b438a93325e90e8311db535a956966c1295f67cd",
-   "bytes": 3532,
+   "sha256": "50785227eff0eb5f3983301c2d5bb76034b378e95d9a04220a5dd3287677531b",
+   "bytes": 3520,
    "dependsOn": [],
-   "modified": "2026-12-23T11:18:37Z"
+   "modified": "2026-12-23T11:21:06Z"
   },
   {
    "artifactId": "ART-26AAAA46",
@@ -5665,10 +5665,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "c7ccc448e9e646e7f5c4c91613dd14d440b92b893cbf25f1a7046e523c738c9b",
-   "bytes": 2111,
+   "sha256": "fc5fd3f1cf79d4d65889f07a48494fb5f918ad690846e2bf970dcba7fb00427a",
+   "bytes": 2099,
    "dependsOn": [],
-   "modified": "2026-12-23T11:18:37Z"
+   "modified": "2026-12-23T11:21:06Z"
   },
   {
    "artifactId": "ART-A191117D",

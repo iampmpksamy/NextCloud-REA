@@ -27,7 +27,7 @@ Screens: web 90, Windows 18, Linux 18, Android phone 55, iPhone 54, Android tabl
 |---|---|
 | Branch | `milestone/01-design-r2`, local only |
 | Before this closure | `d6da550` |
-| Design commit | `written after the commit` |
+| Design commit | `958575583e12` |
 | R1 | `da8097b`, unchanged |
 | Application source, production settings | No difference to `milestone/02-identity-security` |
 | Pushed, merged, released | No |
