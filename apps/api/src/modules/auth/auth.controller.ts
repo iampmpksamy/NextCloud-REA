@@ -1,0 +1,285 @@
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Inject, Injectable, Logger, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
+import {
+  DeviceLoginPollSchema,
+  DeviceLoginStartSchema,
+  LoginRequestSchema,
+  SetupRequestSchema,
+  type DeviceKind,
+  type DeviceLoginPolled,
+  type DeviceLoginStarted,
+  type DeviceSummary,
+  type SessionStatus
+} from '@dainas/shared-types';
+import { csrfTokenFor, hashPassword, hashToken, newToken, readableCode, safeEqual } from '../../common/crypto.util';
+import { BeforeSignIn } from '../../common/csrf.guard';
+import { describeBrowser } from '../../common/device-name';
+import { conflict, fail, notFound } from '../../common/errors';
+import { RateLimit } from '../../common/rate-limit.guard';
+import { readCookie, readSessionCredential } from '../../common/session-credential';
+import { APP_CONFIG, type AppConfig } from '../../config';
+import { Database } from '../../database/database.service';
+import { AuditService } from '../system/audit.service';
+import { UsersService } from '../users/users.service';
+import { type AuthenticatedRequest, SessionGuard } from './session.guard';
+import { SessionsService } from './sessions.service';
+
+const DEVICE_LOGIN_LIFETIME = "INTERVAL '10 minutes'";
+/** The server decides when a session ends; the cookie only has to outlive it. */
+const COOKIE_LIFETIME_MS = 400 * 24 * 60 * 60 * 1000;
+const cleanCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+@Injectable()
+export class AuthService {
+  private readonly logger = new Logger('Setup');
+  /** Proves that whoever sets up the server can read its log. Gone once an administrator exists. */
+  private setupCode: string | null = null;
+
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(Database) private readonly db: Database,
+    @Inject(UsersService) private readonly users: UsersService,
+    @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(AuditService) private readonly audit: AuditService
+  ) {}
+
+  async start(): Promise<string | null> {
+    if (await this.users.exists()) return null;
+    this.setupCode = readableCode(3);
+    this.logger.log(`This server has no administrator yet. Open ${this.config.webOrigin}/setup`);
+    this.logger.log(`Setup code: ${this.setupCode}`);
+    return this.setupCode;
+  }
+
+  get setupNeeded(): boolean {
+    return this.setupCode !== null;
+  }
+
+  async setup(body: unknown, req: Request, res: Response): Promise<SessionStatus> {
+    const input = SetupRequestSchema.parse(body);
+    if (!this.setupCode) conflict('ALREADY_SET_UP', 'This server is already set up.');
+    if (!safeEqual(hashToken(cleanCode(input.code)), hashToken(cleanCode(this.setupCode)))) {
+      fail(HttpStatus.FORBIDDEN, 'WRONG_SETUP_CODE', 'This is not the code from the server log.');
+    }
+    const passwordHash = await hashPassword(input.password);
+    const userId = await this.db.tx(async (tx) => {
+      await tx.query('LOCK TABLE users IN EXCLUSIVE MODE');
+      if (await this.users.exists(tx)) conflict('ALREADY_SET_UP', 'This server is already set up.');
+      return this.users.insert(tx, { ...input, passwordHash, role: 'admin', quotaBytes: null });
+    });
+    this.setupCode = null;
+    await this.audit.record(userId, 'server.set_up');
+    return this.openBrowserSession(userId, req, res);
+  }
+
+  async login(body: unknown, req: Request, res: Response): Promise<SessionStatus> {
+    const { username, password } = LoginRequestSchema.parse(body);
+    const userId = await this.users.checkPassword(username, password);
+    if (!userId) {
+      // The typed name is not recorded: people sometimes type their password there.
+      await this.audit.record(null, 'sign_in.failed');
+      fail(HttpStatus.UNAUTHORIZED, 'WRONG_CREDENTIALS', 'Username or password is not right.');
+    }
+    await this.audit.record(userId, 'sign_in', describeBrowser(req.headers['user-agent']));
+    return this.openBrowserSession(userId, req, res);
+  }
+
+  private async openBrowserSession(userId: string, req: Request, res: Response): Promise<SessionStatus> {
+    const previous = readCookie(req, this.config.sessionCookieName);
+    if (previous) await this.db.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(previous)]);
+    const token = await this.sessions.create(this.db, userId, 'web', describeBrowser(req.headers['user-agent']));
+    res.cookie(this.config.sessionCookieName, token, { ...this.cookieOptions, maxAge: COOKIE_LIFETIME_MS });
+    return this.describe(userId, token);
+  }
+
+  private get cookieOptions() {
+    return { httpOnly: true, sameSite: 'lax' as const, secure: this.config.sessionCookieSecure, path: '/' };
+  }
+
+  private async describe(userId: string, cookieToken?: string): Promise<SessionStatus> {
+    return {
+      authenticated: true,
+      user: await this.users.summary(userId),
+      preferences: await this.users.preferences(userId),
+      ...(cookieToken ? { csrfToken: csrfTokenFor(cookieToken) } : {})
+    };
+  }
+
+  async status(req: Request): Promise<SessionStatus> {
+    const credential = readSessionCredential(req, this.config);
+    if (!credential) return { authenticated: false };
+    const cookieToken = credential.source === 'cookie' ? credential.token : undefined;
+    const session = await this.sessions.find(credential.token, credential.source);
+    if (session) return this.describe(session.userId, cookieToken);
+    return { authenticated: false, ...(cookieToken ? { csrfToken: csrfTokenFor(cookieToken) } : {}) };
+  }
+
+  async logout(req: Request, res: Response): Promise<void> {
+    const credential = readSessionCredential(req, this.config);
+    const session = credential && (await this.sessions.find(credential.token, credential.source));
+    if (session) {
+      await this.sessions.end(session.userId, session.sessionId);
+      await this.audit.record(session.userId, 'sign_out');
+    }
+    res.clearCookie(this.config.sessionCookieName, this.cookieOptions);
+  }
+
+  // ── Devices: the app shows a code, the person approves it in a signed-in browser ──
+
+  async startDeviceLogin(body: unknown): Promise<DeviceLoginStarted> {
+    const { kind, name } = DeviceLoginStartSchema.parse(body);
+    const pollToken = newToken('poll');
+    const userCode = readableCode(2);
+    const [r] = await this.db.query(
+      `INSERT INTO device_logins (poll_hash, user_code, kind, name, expires_at)
+       VALUES ($1, $2, $3, $4, NOW() + ${DEVICE_LOGIN_LIFETIME}) RETURNING expires_at`,
+      [hashToken(pollToken), cleanCode(userCode), kind, name]
+    );
+    return {
+      pollToken,
+      userCode,
+      approveUrl: `${this.config.webOrigin}/link?code=${userCode}`,
+      expiresAt: (r!['expires_at'] as Date).toISOString(),
+      pollIntervalSeconds: 3
+    };
+  }
+
+  async pollDeviceLogin(body: unknown): Promise<DeviceLoginPolled> {
+    const hash = hashToken(DeviceLoginPollSchema.parse(body).pollToken);
+    const result = await this.db.tx(async (tx) => {
+      const { rows } = await tx.query('SELECT * FROM device_logins WHERE poll_hash = $1 AND expires_at > NOW() FOR UPDATE', [
+        hash
+      ]);
+      const login = rows[0];
+      if (!login) return 'expired' as const;
+      if (!login['approved_by']) return 'pending' as const;
+      await tx.query('DELETE FROM device_logins WHERE poll_hash = $1', [hash]);
+      const userId = String(login['approved_by']);
+      const name = String(login['name']);
+      return { userId, name, token: await this.sessions.create(tx, userId, login['kind'] as DeviceKind, name) };
+    });
+    if (typeof result === 'string') return { status: result };
+    await this.audit.record(result.userId, 'device.connected', result.name);
+    return { status: 'approved', deviceToken: result.token, user: await this.users.summary(result.userId) };
+  }
+
+  async describeDeviceLogin(code: string): Promise<{ kind: DeviceKind; name: string }> {
+    const [r] = await this.db.query(
+      'SELECT kind, name FROM device_logins WHERE user_code = $1 AND approved_by IS NULL AND expires_at > NOW()',
+      [cleanCode(code)]
+    );
+    return (r as { kind: DeviceKind; name: string } | undefined) ?? notFound('This code is not valid or has expired.');
+  }
+
+  async approveDeviceLogin(userId: string, code: string): Promise<void> {
+    const rows = await this.db.query(
+      `UPDATE device_logins SET approved_by = $2
+       WHERE user_code = $1 AND approved_by IS NULL AND expires_at > NOW() RETURNING name`,
+      [cleanCode(code), userId]
+    );
+    if (!rows.length) notFound('This code is not valid or has expired.');
+  }
+}
+
+@ApiTags('Sign-in')
+@Controller('api/v1')
+export class AuthController {
+  constructor(@Inject(AuthService) private readonly auth: AuthService) {}
+
+  @Get('setup')
+  setupState(): { needed: boolean } {
+    return { needed: this.auth.setupNeeded };
+  }
+
+  @Post('setup')
+  @BeforeSignIn()
+  @RateLimit({ max: 10, windowSeconds: 60 })
+  setup(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<SessionStatus> {
+    return this.auth.setup(body, req, res);
+  }
+
+  @Post('auth/login')
+  @HttpCode(200)
+  @BeforeSignIn()
+  @RateLimit({ max: 10, windowSeconds: 300, sharedBy: { fields: ['username'], max: 20 } })
+  login(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<SessionStatus> {
+    return this.auth.login(body, req, res);
+  }
+
+  @Get('auth/session')
+  session(@Req() req: Request): Promise<SessionStatus> {
+    return this.auth.status(req);
+  }
+
+  @Post('auth/logout')
+  @HttpCode(204)
+  logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    return this.auth.logout(req, res);
+  }
+}
+
+@ApiTags('Devices')
+@Controller('api/v1/devices')
+export class DevicesController {
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(Database) private readonly db: Database
+  ) {}
+
+  @Post('login')
+  @BeforeSignIn()
+  @RateLimit({ max: 10, windowSeconds: 60 })
+  start(@Body() body: unknown): Promise<DeviceLoginStarted> {
+    return this.auth.startDeviceLogin(body);
+  }
+
+  @Post('login/poll')
+  @HttpCode(200)
+  @BeforeSignIn()
+  @RateLimit({ max: 60, windowSeconds: 60 })
+  poll(@Body() body: unknown): Promise<DeviceLoginPolled> {
+    return this.auth.pollDeviceLogin(body);
+  }
+
+  @Get('login/:code')
+  @UseGuards(SessionGuard)
+  @RateLimit({ max: 20, windowSeconds: 60 })
+  describe(@Param('code') code: string): Promise<{ kind: DeviceKind; name: string }> {
+    return this.auth.describeDeviceLogin(code);
+  }
+
+  @Post('login/:code/approve')
+  @HttpCode(204)
+  @UseGuards(SessionGuard)
+  @RateLimit({ max: 20, windowSeconds: 60 })
+  async approve(@Req() req: AuthenticatedRequest, @Param('code') code: string): Promise<void> {
+    if (req.auth!.kind !== 'web') fail(HttpStatus.FORBIDDEN, 'BROWSER_ONLY', 'Approve devices in the browser.');
+    await this.auth.approveDeviceLogin(req.auth!.userId, code);
+  }
+
+  @Get()
+  @UseGuards(SessionGuard)
+  async list(@Req() req: AuthenticatedRequest): Promise<{ items: DeviceSummary[] }> {
+    return { items: await this.sessions.list(req.auth!) };
+  }
+
+  @Post('revoke-others')
+  @HttpCode(204)
+  @UseGuards(SessionGuard)
+  async revokeOthers(@Req() req: AuthenticatedRequest): Promise<void> {
+    await this.sessions.endOthers(this.db, req.auth!.userId, req.auth!.sessionId);
+    await this.audit.record(req.auth!.userId, 'device.revoked', 'all others');
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @UseGuards(SessionGuard)
+  async revoke(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+    const name = await this.sessions.end(req.auth!.userId, id);
+    if (name === undefined) notFound('This device is not signed in.');
+    await this.audit.record(req.auth!.userId, 'device.revoked', name);
+  }
+}

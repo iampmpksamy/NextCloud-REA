@@ -33,7 +33,7 @@ const scopeDir = path.join(rootDir, 'node_modules', '@dainas');
 
 fs.mkdirSync(scopeDir, { recursive: true });
 
-for (const pkgName of ['design-tokens', 'shared-types', 'cloud-sdk', 'nextcloud-provider', 'ui']) {
+for (const pkgName of ['design-tokens', 'shared-types', 'cloud-sdk', 'ui']) {
   const srcPkgDir = path.join(packagesDir, pkgName);
   const destPkgDir = path.join(scopeDir, pkgName);
   cleanDirectory(destPkgDir);

@@ -1,0 +1,108 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import type { FileItem } from '@dainas/shared-types';
+import { DainasIconComponent } from '@dainas/ui';
+import { CloudStateService } from '../../core/cloud-state.service';
+import { formatBytes, formatWhen } from '../../core/format';
+
+@Component({
+  selector: 'app-home',
+  standalone: true,
+  imports: [RouterLink, DainasIconComponent],
+  template: `
+    <div class="page-stack">
+      <div class="page-header">
+        <h1>Hello, {{ state.user()?.displayName }}</h1>
+        <a routerLink="/files" class="btn btn-primary">Open files</a>
+      </div>
+      @if (nearlyFull()) {
+        <div class="alert-banner" data-tone="warning" role="status">
+          <span>Your storage is almost full. Emptying the trash frees space.</span>
+          <a routerLink="/trash" class="btn btn-secondary btn-sm">Open trash</a>
+        </div>
+      }
+      <div class="card-grid">
+        <section class="surface-card">
+          <h2>Storage</h2>
+          <p class="big">{{ bytes(state.user()?.usedBytes ?? 0) }}</p>
+          <p class="page-subtitle">{{ state.user()?.quotaBytes === null ? 'used, no limit set' : 'used of ' + bytes(state.user()?.quotaBytes ?? 0) }}</p>
+        </section>
+        <section class="surface-card">
+          <h2>In your top folder</h2>
+          @if (items().length) {
+            <ul>
+              @for (item of items(); track item.id) {
+                <li>
+                  <dainas-icon [name]="item.kind === 'folder' ? 'folder' : 'file'" [size]="18" />
+                  @if (item.kind === 'folder') {
+                    <a [routerLink]="['/files', item.id]">{{ item.name }}</a>
+                  } @else {
+                    <span>{{ item.name }}</span>
+                  }
+                  <small>{{ when(item.modifiedAt) }}</small>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="page-subtitle">{{ loaded() ? 'Nothing here yet. Upload your first file.' : 'Loading…' }}</p>
+          }
+        </section>
+      </div>
+    </div>
+  `,
+  styles: [
+    `
+      h2 {
+        margin: 0 0 0.5rem;
+        font-size: 1rem;
+      }
+      .big {
+        margin: 0;
+        font-size: 1.6rem;
+        font-weight: 700;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      li {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        min-height: 36px;
+      }
+      li a,
+      li span {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      small {
+        color: var(--dainas-text-muted);
+      }
+    `
+  ]
+})
+export class HomeComponent {
+  readonly state = inject(CloudStateService);
+  readonly items = signal<FileItem[]>([]);
+  readonly loaded = signal(false);
+  readonly nearlyFull = computed(() => {
+    const u = this.state.user();
+    return Boolean(u && u.quotaBytes && u.usedBytes > u.quotaBytes * 0.9);
+  });
+  readonly bytes = formatBytes;
+  readonly when = formatWhen;
+
+  constructor() {
+    void this.state.client
+      .listFolder(null)
+      .then(({ items }) => this.items.set([...items].sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 6)))
+      .catch(() => undefined)
+      .finally(() => this.loaded.set(true));
+    void this.state.refreshAccount().catch(() => undefined);
+  }
+}

@@ -12,6 +12,7 @@ RUN npm run build:packages && npm run build:api
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+RUN mkdir /data && chown node:node /data
 USER node
 
 COPY --from=builder /workspace/node_modules ./node_modules
@@ -19,5 +20,6 @@ COPY --from=builder /workspace/packages ./packages
 COPY --from=builder /workspace/apps/api/dist ./apps/api/dist
 COPY --from=builder /workspace/apps/api/package.json ./apps/api/package.json
 
+VOLUME /data
 EXPOSE 3000
 CMD ["node", "apps/api/dist/main.js"]

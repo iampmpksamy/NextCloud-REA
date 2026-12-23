@@ -9,8 +9,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ZodError } from 'zod';
-import { ProviderNetworkError } from '@dainas/nextcloud-provider';
-import { redactSensitiveData, redactString, type StructuredErrorResponse } from '@dainas/shared-types';
+import { redactString, type StructuredErrorResponse } from '@dainas/shared-types';
 
 @Catch()
 export class StructuredExceptionFilter implements ExceptionFilter {
@@ -31,14 +30,7 @@ export class StructuredExceptionFilter implements ExceptionFilter {
     let message = 'An unexpected error occurred.';
     let details: Record<string, unknown> | undefined;
 
-    if (exception instanceof ProviderNetworkError) {
-      statusCode = exception.statusCode;
-      code = exception.code;
-      message = redactString(exception.message);
-      if (exception.upstreamStatus) {
-        details = { upstreamStatus: exception.upstreamStatus };
-      }
-    } else if (exception instanceof ZodError) {
+    if (exception instanceof ZodError) {
       statusCode = HttpStatus.BAD_REQUEST;
       code = 'VALIDATION_ERROR';
       message = exception.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
@@ -57,6 +49,7 @@ export class StructuredExceptionFilter implements ExceptionFilter {
             : Array.isArray(obj['message'])
               ? redactString(obj['message'].join('; '))
               : exception.message;
+        details = obj['details'] as Record<string, unknown> | undefined;
       }
     } else {
       // The client gets only the request ID; the cause goes to the log.
@@ -71,9 +64,13 @@ export class StructuredExceptionFilter implements ExceptionFilter {
       statusCode,
       requestId,
       timestamp: new Date().toISOString(),
-      ...(details ? { details: redactSensitiveData(details) } : {})
+      ...(details ? { details } : {})
     };
 
+    if (res.headersSent) {
+      res.destroy(); // A download broke off half way: do not pretend it is complete
+      return;
+    }
     res.status(statusCode).json(payload);
   }
 }

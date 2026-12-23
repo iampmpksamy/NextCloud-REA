@@ -1,11 +1,11 @@
-import { Component, ElementRef, HostListener, computed, effect, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { DainasBrandMarkComponent, DainasIconComponent, type IconName, StatusBadgeComponent } from '@dainas/ui';
 import { filter, map } from 'rxjs';
-import type { AccountSummary } from '@dainas/shared-types';
 import { CloudStateService } from './core/cloud-state.service';
-import { SessionEndedComponent } from './features/auth/session-ended.component';
+import { formatBytes } from './core/format';
+import { SessionEndedComponent } from './features/start/session-ended.component';
 
 interface NavItem {
   icon: IconName;
@@ -14,15 +14,20 @@ interface NavItem {
 }
 
 const MAIN_NAV: NavItem[] = [
-  { icon: 'home', label: 'Home', link: '/dashboard' },
-  { icon: 'files', label: 'Files', link: '/files' }
+  { icon: 'home', label: 'Home', link: '/home' },
+  { icon: 'files', label: 'Files', link: '/files' },
+  { icon: 'trash', label: 'Trash', link: '/trash' }
 ];
 const SETTINGS_NAV: NavItem[] = [
   { icon: 'user', label: 'Account', link: '/settings/account' },
   { icon: 'sun', label: 'Appearance', link: '/settings/appearance' },
   { icon: 'shield', label: 'Security and devices', link: '/settings/devices' },
-  { icon: 'activity', label: 'Diagnostics', link: '/settings/diagnostics' },
   { icon: 'info', label: 'Release status', link: '/settings/release' }
+];
+const ADMIN_NAV: NavItem[] = [
+  { icon: 'users', label: 'People', link: '/admin/people' },
+  { icon: 'server', label: 'Server', link: '/admin/server' },
+  { icon: 'log', label: 'Audit log', link: '/admin/audit' }
 ];
 
 @Component({
@@ -57,7 +62,7 @@ const SETTINGS_NAV: NavItem[] = [
           }
 
           <a
-            [routerLink]="state.isAuthenticated() ? '/dashboard' : '/welcome'"
+            routerLink="/home"
             class="brand-link"
             (click)="closeMobileNav()"
           >
@@ -75,69 +80,40 @@ const SETTINGS_NAV: NavItem[] = [
             <dainas-status-badge tone="success">Connected</dainas-status-badge>
           }
 
-          @if (state.session(); as sess) {
+          @if (state.user(); as user) {
             <div class="account">
               <button
                 type="button"
                 class="avatar-button"
                 aria-controls="account-menu"
                 [attr.aria-expanded]="accountMenuOpen()"
-                [attr.aria-label]="'Account menu, ' + sess.displayName"
+                [attr.aria-label]="'Account menu, ' + user.displayName"
                 (click)="accountMenuOpen.set(!accountMenuOpen())"
               >
-                <span class="avatar" aria-hidden="true">{{ initials(sess.displayName) }}</span>
+                <span class="avatar" aria-hidden="true">{{ initials(user.displayName) }}</span>
               </button>
               @if (accountMenuOpen()) {
                 <div id="account-menu" class="account-menu">
-                  <ul aria-label="Accounts on this browser">
-                    @for (acc of state.accounts(); track acc.id) {
-                      <li>
-                        <button
-                          type="button"
-                          class="account-row"
-                          [class.current]="acc.current"
-                          [attr.aria-current]="acc.current ? 'true' : null"
-                          (click)="chooseAccount(acc)"
-                        >
-                          <span class="avatar" aria-hidden="true">{{ initials(acc.displayName) }}</span>
-                          <span class="account-text">
-                            <strong>{{ acc.displayName }}</strong>
-                            @if (acc.state === 'ready') {
-                              <small>{{ acc.loginName }}, {{ host(acc.serverUrl) }}</small>
-                            } @else {
-                              <small class="again">Sign in again to use it</small>
-                            }
-                          </span>
-                          @if (acc.current) {
-                            <dainas-icon name="check" [size]="18" />
-                          }
-                        </button>
-                      </li>
-                    }
-                  </ul>
+                  <div class="who">
+                    <strong>{{ user.displayName }}</strong>
+                    <small>{{ user.username }}</small>
+                  </div>
+                  <hr />
                   @if (menuError()) {
                     <p class="menu-error" role="alert">{{ menuError() }}</p>
                   }
-                  <hr />
-                  <a routerLink="/connect" (click)="accountMenuOpen.set(false)">
-                    <dainas-icon name="plus" /> Add account
-                  </a>
                   <a routerLink="/settings/account" (click)="accountMenuOpen.set(false)">
                     <dainas-icon name="settings" /> Settings
                   </a>
+                  @if (state.isAdmin()) {
+                    <a routerLink="/admin/people" (click)="accountMenuOpen.set(false)">
+                      <dainas-icon name="server" /> Administration
+                    </a>
+                  }
                   <button type="button" (click)="signOut()"><dainas-icon name="logout" /> Sign out</button>
                 </div>
               }
             </div>
-          } @else {
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
-              (click)="cycleTheme()"
-              [attr.aria-label]="'Switch theme (current: ' + state.theme() + ')'"
-            >
-              Theme: {{ state.theme() }}
-            </button>
           }
         </div>
       </header>
@@ -147,21 +123,21 @@ const SETTINGS_NAV: NavItem[] = [
           <div class="drawer-backdrop" (click)="closeMobileNav()" aria-hidden="true"></div>
         }
 
-        @if (state.session(); as sess) {
+        @if (state.user(); as user) {
           <aside
             id="primary-sidebar"
             class="sidebar"
             [class.open]="mobileNavOpen()"
             aria-label="Primary navigation"
           >
-            <nav [attr.aria-label]="inSettings() ? 'Settings' : 'Workspace'">
-              @if (inSettings()) {
+            <nav [attr.aria-label]="section().label">
+              @if (section().label !== 'Workspace') {
                 <a routerLink="/files" (click)="closeMobileNav()">
                   <dainas-icon name="arrowl" /> Back to files
                 </a>
-                <div class="nav-label">Settings</div>
+                <div class="nav-label">{{ section().label }}</div>
               }
-              @for (item of inSettings() ? settingsNav : mainNav; track item.link) {
+              @for (item of section().items; track item.link) {
                 <a
                   [routerLink]="item.link"
                   routerLinkActive="active"
@@ -173,19 +149,21 @@ const SETTINGS_NAV: NavItem[] = [
               }
             </nav>
 
-            @if (sess.quotaUsedBytes !== null && sess.quotaUsedBytes !== undefined && sess.quotaTotalBytes) {
-              <div class="quota">
-                <span>{{ gigabytes(sess.quotaUsedBytes) }} of {{ gigabytes(sess.quotaTotalBytes) }} GB used</span>
-                <progress [value]="sess.quotaUsedBytes" [max]="sess.quotaTotalBytes" aria-label="Storage used"></progress>
-              </div>
-            }
+            <div class="quota">
+              @if (user.quotaBytes !== null) {
+                <span>{{ bytes(user.usedBytes) }} of {{ bytes(user.quotaBytes) }} used</span>
+                <progress [value]="user.usedBytes" [max]="user.quotaBytes || 1" aria-label="Storage used"></progress>
+              } @else {
+                <span>{{ bytes(user.usedBytes) }} used</span>
+              }
+            </div>
           </aside>
         }
 
         <main id="main-content" class="main-content" tabindex="-1">
           @if (state.isOffline()) {
             <div class="alert-banner" data-tone="warning" role="status">
-              <span>You appear to be offline. Live Nextcloud discovery and WebDAV browsing require network access.</span>
+              <span>You appear to be offline. Changes need a connection to the server.</span>
             </div>
           }
           <router-outlet />
@@ -378,10 +356,14 @@ const SETTINGS_NAV: NavItem[] = [
         box-shadow: var(--dainas-shadow-md);
         white-space: normal;
       }
-      .account-menu ul {
-        list-style: none;
-        margin: 0;
-        padding: 0;
+      .who {
+        display: flex;
+        flex-direction: column;
+        padding: 0.4rem 0.6rem;
+        overflow-wrap: anywhere;
+      }
+      .who small {
+        color: var(--dainas-text-secondary);
       }
       .account-menu hr {
         border: 0;
@@ -409,22 +391,6 @@ const SETTINGS_NAV: NavItem[] = [
       .account-menu a:hover,
       .account-menu button:hover {
         background: var(--dainas-bg-hover);
-      }
-      .account-menu .current {
-        background: var(--dainas-accent-tint);
-      }
-      .account-text {
-        display: flex;
-        flex-direction: column;
-        flex: 1;
-        min-width: 0;
-        overflow-wrap: anywhere;
-      }
-      .account-text small {
-        color: var(--dainas-text-secondary);
-      }
-      .account-text .again {
-        color: var(--dainas-warning);
       }
       .menu-error {
         margin: 0.4rem 0.6rem;
@@ -529,11 +495,10 @@ export class AppComponent {
   private readonly router = inject(Router);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
-  readonly mainNav = MAIN_NAV;
-  readonly settingsNav = SETTINGS_NAV;
   readonly mobileNavOpen = signal(false);
   readonly accountMenuOpen = signal(false);
   readonly menuError = signal<string | null>(null);
+  readonly bytes = formatBytes;
 
   private readonly url = toSignal(
     this.router.events.pipe(
@@ -542,17 +507,11 @@ export class AppComponent {
     ),
     { initialValue: this.router.url }
   );
-  readonly inSettings = computed(() => this.url().startsWith('/settings'));
-
-  constructor() {
-    // Somebody who is still signed in does not need the welcome page.
-    let checked = false;
-    effect(() => {
-      if (checked || !this.state.isAuthenticated()) return;
-      checked = true;
-      if (this.url() === '/welcome') void this.router.navigateByUrl('/dashboard', { replaceUrl: true });
-    });
-  }
+  readonly section = computed(() => {
+    if (this.url().startsWith('/settings')) return { label: 'Settings', items: SETTINGS_NAV };
+    if (this.url().startsWith('/admin')) return { label: 'Administration', items: ADMIN_NAV };
+    return { label: 'Workspace', items: MAIN_NAV };
+  });
 
   toggleMobileNav(): void {
     this.mobileNavOpen.update((v) => !v);
@@ -578,58 +537,19 @@ export class AppComponent {
     }
   }
 
-  async chooseAccount(acc: AccountSummary): Promise<void> {
-    this.menuError.set(null);
-    if (acc.current) {
-      this.accountMenuOpen.set(false);
-      return;
-    }
-    if (acc.state === 'sign_in_again') {
-      this.accountMenuOpen.set(false);
-      this.state.configuredServerUrl.set(acc.serverUrl);
-      await this.router.navigateByUrl('/auth');
-      return;
-    }
-    try {
-      await this.state.switchAccount(acc.id);
-      this.accountMenuOpen.set(false);
-      // Leave first, so an open page cannot keep data of the previous account
-      await this.router.navigateByUrl('/welcome', { skipLocationChange: true });
-      await this.router.navigateByUrl('/dashboard');
-    } catch (err) {
-      this.menuError.set(this.state.formatErrorMessage(err));
-      await this.state.loadAccounts();
-    }
-  }
-
   async signOut(): Promise<void> {
     this.menuError.set(null);
     try {
       await this.state.logout();
       this.accountMenuOpen.set(false);
-      await this.router.navigateByUrl('/auth');
+      await this.router.navigateByUrl('/sign-in');
     } catch (err) {
-      this.menuError.set(this.state.formatErrorMessage(err));
+      this.menuError.set(this.state.errorText(err));
     }
   }
 
   initials(name: string): string {
     const words = name.trim().split(/\s+/);
     return ((words[0]?.[0] ?? '?') + (words.length > 1 ? (words.at(-1)?.[0] ?? '') : '')).toUpperCase();
-  }
-
-  host(url: string): string {
-    return new URL(url).host;
-  }
-
-  gigabytes(bytes: number): string {
-    return (bytes / 1024 ** 3).toFixed(1);
-  }
-
-  cycleTheme(): void {
-    const order = ['light', 'dark', 'system'] as const;
-    const idx = order.indexOf(this.state.theme());
-    const next = order[(idx + 1) % order.length] ?? 'light';
-    void this.state.setTheme(next);
   }
 }

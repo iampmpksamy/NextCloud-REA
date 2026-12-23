@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
-import { API_RUNTIME_CONFIG, type ApiRuntimeConfig } from '../providers/runtime-config';
+import { APP_CONFIG, type AppConfig } from '../config';
 
 export interface RateLimitRule {
   /** Requests allowed per window and client address. */
@@ -22,7 +22,7 @@ export interface RateLimitRule {
 const RULE = 'dainas:rate-limit';
 export const RateLimit = (rule: RateLimitRule) => SetMetadata(RULE, rule);
 
-const DEFAULT_WRITE_RULE: RateLimitRule = { max: 120, windowSeconds: 60 };
+const DEFAULT_WRITE_RULE: RateLimitRule = { max: 1200, windowSeconds: 60 };
 const MAX_KEYS = 20_000;
 
 /** Counts in memory, which is enough while the API runs as one process. */
@@ -31,7 +31,7 @@ export class RateLimitGuard implements CanActivate {
   private readonly windows = new Map<string, { count: number; resetAt: number }>();
 
   constructor(
-    @Inject(API_RUNTIME_CONFIG) private readonly config: ApiRuntimeConfig,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(Reflector) private readonly reflector: Reflector
   ) {}
 

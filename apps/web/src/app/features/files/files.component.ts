@@ -1,400 +1,333 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import type { CloudFileItem } from '@dainas/shared-types';
-import { EmptyStateComponent, StatusBadgeComponent } from '@dainas/ui';
+import { Router, RouterLink } from '@angular/router';
+import type { CompleteUpload, FileItem, FolderListing } from '@dainas/shared-types';
+import { DainasIconComponent, type IconName } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
+import { formatBytes, formatWhen } from '../../core/format';
+import { DialogComponent } from './dialog.component';
+
+interface Transfer {
+  id: number;
+  name: string;
+  size: number;
+  sent: number;
+  state: 'waiting' | 'sending' | 'done' | 'failed' | 'skipped';
+  message?: string;
+  abort: AbortController;
+}
+interface Question {
+  existing: FileItem;
+  answer: (choice: 'replace' | 'both' | 'skip') => void;
+}
+
+const PARALLEL_UPLOADS = 2;
 
 @Component({
   selector: 'app-files',
   standalone: true,
-  imports: [FormsModule, RouterLink, StatusBadgeComponent, EmptyStateComponent],
+  imports: [FormsModule, RouterLink, DainasIconComponent, DialogComponent],
   template: `
-    <div class="page-stack">
+    <div class="page-stack" (dragover)="onDrag($event, true)" (dragleave)="onDrag($event, false)" (drop)="onDrop($event)">
+      <h1 class="sr-only">Files</h1>
       <div class="page-header">
-        <div>
-          <h1>Files Explorer</h1>
-          <p class="page-subtitle">
-            Live WebDAV folder navigation. Upload, rename, delete, and sharing arrive in Milestone 03.
-          </p>
-        </div>
-        <div class="header-badges">
-          <dainas-status-badge tone="accent">Read-Only M01</dainas-status-badge>
-          @if (state.isAuthenticated()) {
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
-              [disabled]="loading()"
-              (click)="refresh()"
-            >
-              {{ loading() ? 'Refreshing…' : 'Refresh' }}
-            </button>
+        <nav class="crumbs" aria-label="Folder path">
+          <a routerLink="/files" [attr.aria-current]="path().length ? null : 'page'">Files</a>
+          @for (part of path(); track part.id; let last = $last) {
+            <dainas-icon name="chevr" [size]="16" />
+            <a [routerLink]="['/files', part.id]" [attr.aria-current]="last ? 'page' : null">{{ part.name }}</a>
           }
+        </nav>
+        <div class="tools">
+          <button type="button" class="btn btn-secondary" (click)="open('new-folder')"><dainas-icon name="plus" [size]="18" /> New folder</button>
+          <button type="button" class="btn btn-primary" (click)="picker.click()"><dainas-icon name="upload" [size]="18" /> Upload</button>
+          <input #picker type="file" multiple hidden aria-label="Choose files to upload" (change)="onPicked(picker)" />
         </div>
       </div>
 
-      @if (!state.isAuthenticated()) {
-        <dainas-empty-state
-          title="Authentication required"
-          description="Sign in to an approved Nextcloud server to browse real files and folders over WebDAV."
-        >
-          <a routerLink="/connect" class="btn btn-primary">Connect Server</a>
-          <a routerLink="/auth" class="btn btn-secondary">Sign In</a>
-        </dainas-empty-state>
-      } @else {
-        <div class="explorer-toolbar surface-card">
-          <nav class="breadcrumbs" aria-label="Folder breadcrumbs">
-            @for (crumb of breadcrumbs(); track crumb.path; let last = $last) {
-              @if (last) {
-                <span class="crumb current" aria-current="page">{{ crumb.name }}</span>
-              } @else {
-                <button
-                  type="button"
-                  class="crumb link"
-                  (click)="navigateTo(crumb.path)"
-                >
-                  {{ crumb.name }}
-                </button>
-                <span class="sep" aria-hidden="true">/</span>
-              }
-            }
-          </nav>
-
-          <div class="toolbar-controls">
-            <label for="file-filter" class="sr-only">Filter current folder</label>
-            <input
-              id="file-filter"
-              type="search"
-              class="form-input filter-input"
-              placeholder="Filter current folder…"
-              [(ngModel)]="filterQuery"
-            />
-          </div>
-        </div>
-
-        @if (errorMessage()) {
-          <div class="alert-banner" data-tone="error" role="alert">
-            <span>{{ errorMessage() }}</span>
-            <button type="button" class="btn btn-secondary btn-sm" (click)="refresh()">Retry</button>
-          </div>
+      <div aria-live="polite">
+        @if (error()) {
+          <div class="alert-banner" data-tone="error"><span>{{ error() }}</span></div>
+        } @else if (notice()) {
+          <div class="alert-banner" data-tone="success"><span>{{ notice() }}</span></div>
         }
+      </div>
 
-        <div class="explorer-layout" [class.has-details]="selectedItem() !== null">
-          <section class="surface-card files-pane" aria-label="Directory contents">
-            @if (loading() && !state.filesListing()) {
-              <div class="loading-box" role="status" aria-live="polite">
-                Loading directory contents from WebDAV…
-              </div>
-            } @else if (filteredItems().length === 0) {
-              <dainas-empty-state
-                title="No matching items"
-                description="This folder is empty or no items match your filter."
-              />
-            } @else {
-              <div class="table-scroll">
-                <table class="files-table" [class.compact]="state.density() === 'compact'">
-                  <thead>
-                    <tr>
-                      <th scope="col">Name</th>
-                      <th scope="col">Type</th>
-                      <th scope="col">Size</th>
-                      <th scope="col">Modified</th>
-                      <th scope="col">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (item of filteredItems(); track item.path) {
-                      <tr
-                        [class.selected]="selectedItem()?.path === item.path"
-                        tabindex="0"
-                        (keydown.enter)="onRowPrimaryAction(item)"
-                        (keydown.space)="$event.preventDefault(); onRowPrimaryAction(item)"
-                      >
-                        <td class="name-cell">
-                          <span class="item-badge" [attr.data-dir]="item.isDirectory" aria-hidden="true">
-                            {{ item.isDirectory ? 'DIR' : 'FILE' }}
-                          </span>
-                          @if (item.isDirectory) {
-                            <button
-                              type="button"
-                              class="item-link"
-                              (click)="navigateTo(item.path)"
-                            >
-                              {{ item.name }}
-                            </button>
-                          } @else {
-                            <button
-                              type="button"
-                              class="item-link"
-                              (click)="inspectItem(item)"
-                            >
-                              {{ item.name }}
-                            </button>
-                          }
-                        </td>
-                        <td class="muted-cell">{{ item.isDirectory ? 'Folder' : item.mimeType }}</td>
-                        <td class="mono muted-cell">{{ item.isDirectory ? '—' : formatBytes(item.sizeBytes) }}</td>
-                        <td class="muted-cell">{{ formatDate(item.lastModified) }}</td>
-                        <td>
-                          <button
-                            type="button"
-                            class="btn btn-secondary btn-sm"
-                            (click)="inspectItem(item)"
-                          >
-                            Details
-                          </button>
-                        </td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
+      @if (dragging()) {
+        <div class="drop-hint">Drop files to upload them here</div>
+      }
+
+      <div class="surface-card table-card" [class.compact]="state.density() === 'compact'">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col" class="size">Size</th>
+              <th scope="col" class="date">Modified</th>
+              <th scope="col"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of items(); track item.id) {
+              <tr>
+                <td class="name">
+                  <dainas-icon [name]="iconOf(item)" />
+                  @if (item.kind === 'folder') {
+                    <a [routerLink]="['/files', item.id]">{{ item.name }}</a>
+                  } @else {
+                    <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
+                  }
+                </td>
+                <td class="size">{{ item.kind === 'file' ? bytes(item.size) : '' }}</td>
+                <td class="date">{{ when(item.modifiedAt) }}</td>
+                <td class="actions">
+                  <button type="button" class="icon-button" [attr.aria-label]="'Rename ' + item.name" title="Rename" (click)="open('rename', item)"><dainas-icon name="edit" [size]="18" /></button>
+                  <button type="button" class="icon-button" [attr.aria-label]="'Move ' + item.name" title="Move" (click)="open('move', item)"><dainas-icon name="move" [size]="18" /></button>
+                  <button type="button" class="icon-button" [attr.aria-label]="'Delete ' + item.name" title="Move to trash" (click)="trash(item)"><dainas-icon name="trash" [size]="18" /></button>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="4" class="empty">{{ loading() ? 'Loading…' : 'This folder is empty. Drop files here or choose Upload.' }}</td>
+              </tr>
             }
-          </section>
+          </tbody>
+        </table>
+      </div>
 
-          @if (selectedItem(); as details) {
-            <aside class="surface-card details-pane" aria-label="File details panel">
-              <div class="details-head">
-                <div>
-                  <dainas-status-badge tone="accent">
-                    {{ details.isDirectory ? 'Folder' : 'File' }}
-                  </dainas-status-badge>
-                  <h2>{{ details.name }}</h2>
-                </div>
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-sm"
-                  aria-label="Close file details"
-                  (click)="closeDetails()"
-                >
-                  Close
-                </button>
-              </div>
-
-              @if (detailsLoading()) {
-                <p class="field-hint">Refreshing metadata via WebDAV…</p>
+      @if (transfers().length) {
+        <section class="surface-card transfers" aria-label="Uploads">
+          <div class="transfer-head">
+            <h2>Uploads</h2>
+            @if (!busyTransfers()) {
+              <button type="button" class="btn btn-secondary btn-sm" (click)="transfers.set([])">Clear</button>
+            }
+          </div>
+          @for (t of transfers(); track t.id) {
+            <div class="transfer">
+              <span class="transfer-name">{{ t.name }}</span>
+              @switch (t.state) {
+                @case ('sending') {
+                  <progress [value]="t.sent" [max]="t.size || 1" [attr.aria-label]="'Upload of ' + t.name"></progress>
+                  <button type="button" class="icon-button" [attr.aria-label]="'Cancel ' + t.name" (click)="t.abort.abort()"><dainas-icon name="close" [size]="18" /></button>
+                }
+                @case ('waiting') { <small>Waiting</small> }
+                @case ('done') { <small>Uploaded</small> }
+                @case ('skipped') { <small>Not uploaded</small> }
+                @case ('failed') { <small class="failed">{{ t.message }}</small> }
               }
-
-              <dl class="details-dl">
-                <div>
-                  <dt>Path</dt>
-                  <dd class="mono">{{ details.path }}</dd>
-                </div>
-                <div>
-                  <dt>Size</dt>
-                  <dd>{{ formatBytes(details.sizeBytes) }}</dd>
-                </div>
-                <div>
-                  <dt>MIME Type</dt>
-                  <dd class="mono">{{ details.mimeType }}</dd>
-                </div>
-                <div>
-                  <dt>ETag</dt>
-                  <dd class="mono">{{ details.etag || '—' }}</dd>
-                </div>
-                <div>
-                  <dt>WebDAV ID</dt>
-                  <dd class="mono">{{ details.id }}</dd>
-                </div>
-                <div>
-                  <dt>Permissions</dt>
-                  <dd class="mono">{{ details.permissions }}</dd>
-                </div>
-                <div>
-                  <dt>Owner</dt>
-                  <dd>{{ details.ownerDisplayName || details.ownerId || '—' }}</dd>
-                </div>
-                <div>
-                  <dt>Modified</dt>
-                  <dd>{{ formatDate(details.lastModified) }}</dd>
-                </div>
-              </dl>
-
-              <p class="field-hint">
-                Write actions (download, rename, move, delete, share) are scheduled for Milestone 03.
-              </p>
-            </aside>
+            </div>
           }
-        </div>
+        </section>
       }
     </div>
+
+    @if (dialog(); as d) {
+      <app-dialog [heading]="d.kind === 'rename' ? 'Rename' : d.kind === 'move' ? 'Move “' + d.item!.name + '”' : 'New folder'" (closed)="dialog.set(null)">
+        @if (d.kind === 'move') {
+          <p class="move-path">To: <strong>{{ moveTarget()?.path?.length ? '/' + pathText(moveTarget()!) : 'Files (top folder)' }}</strong></p>
+          <ul class="move-list">
+            @if (moveTarget()?.path?.length) {
+              <li><button type="button" (click)="browse(moveTarget()!.path.at(-2)?.id ?? null)"><dainas-icon name="arrowl" [size]="18" /> Up</button></li>
+            }
+            @for (f of moveFolders(); track f.id) {
+              <li><button type="button" (click)="browse(f.id)"><dainas-icon name="folder" [size]="18" /> {{ f.name }}</button></li>
+            } @empty {
+              <li class="none">No folders inside.</li>
+            }
+          </ul>
+          @if (dialogError()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ dialogError() }}</span></div> }
+          <div class="dialog-actions">
+            <button type="button" class="btn btn-secondary" (click)="dialog.set(null)">Cancel</button>
+            <button type="button" class="btn btn-primary" [disabled]="sameFolder()" (click)="submitDialog()">Move here</button>
+          </div>
+        } @else {
+          <form (ngSubmit)="submitDialog()">
+            <div class="form-field">
+              <label for="item-name">Name</label>
+              <input id="item-name" name="itemName" class="form-input" autocomplete="off" [(ngModel)]="nameInput" required maxlength="255" />
+            </div>
+            @if (dialogError()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ dialogError() }}</span></div> }
+            <div class="dialog-actions">
+              <button type="button" class="btn btn-secondary" (click)="dialog.set(null)">Cancel</button>
+              <button type="submit" class="btn btn-primary">{{ d.kind === 'rename' ? 'Rename' : 'Create' }}</button>
+            </div>
+          </form>
+        }
+      </app-dialog>
+    }
+
+    @if (question(); as q) {
+      <app-dialog heading="This name is already used" (closed)="q.answer('skip')">
+        <p>“{{ q.existing.name }}” is already in this folder, changed {{ when(q.existing.modifiedAt) }}.</p>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-secondary" (click)="q.answer('skip')">Skip</button>
+          <button type="button" class="btn btn-secondary" (click)="q.answer('both')">Keep both</button>
+          @if (q.existing.kind === 'file') {
+            <button type="button" class="btn btn-primary" (click)="q.answer('replace')">Replace</button>
+          }
+        </div>
+      </app-dialog>
+    }
   `,
   styles: [
     `
-      .header-badges {
+      .crumbs {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
+        gap: 0.35rem;
+        font-size: 1.05rem;
+        min-height: 40px;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .crumbs a[aria-current] {
+        color: var(--dainas-text-primary);
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .tools {
+        display: flex;
         gap: 0.5rem;
       }
-      .explorer-toolbar {
-        padding: 0.75rem 1rem;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem;
-      }
-      .breadcrumbs {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.3rem;
-        font-size: 0.875rem;
-      }
-      .crumb.link {
-        border: none;
-        background: transparent;
-        color: var(--dainas-accent);
-        cursor: pointer;
-        padding: 0.2rem 0.35rem;
-        border-radius: 4px;
-        font-weight: 600;
-      }
-      .crumb.link:hover {
-        background: var(--dainas-accent-tint);
-      }
-      .crumb.current {
-        font-weight: 700;
-        color: var(--dainas-text-primary);
-        padding: 0.2rem 0.35rem;
-      }
-      .sep {
-        color: var(--dainas-text-muted);
-      }
-      .filter-input {
-        min-width: 200px;
-        padding: 0.42rem 0.65rem;
-      }
-      .explorer-layout {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 1rem;
-        align-items: start;
-      }
-      @media (min-width: 960px) {
-        .explorer-layout.has-details {
-          grid-template-columns: minmax(0, 1fr) 320px;
-        }
-      }
-      .files-pane {
+      .table-card {
         padding: 0;
         overflow: hidden;
       }
-      .table-scroll {
-        overflow-x: auto;
-      }
-      .files-table {
+      table {
         width: 100%;
         border-collapse: collapse;
-        font-size: 0.875rem;
+        table-layout: fixed;
       }
-      .files-table th,
-      .files-table td {
-        padding: 0.7rem 0.9rem;
+      th {
         text-align: left;
-        border-bottom: 1px solid var(--dainas-border-subtle);
-      }
-      .files-table.compact th,
-      .files-table.compact td {
-        padding: 0.42rem 0.75rem;
-      }
-      .files-table th {
-        font-size: 0.75rem;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
+        font-size: 0.78rem;
         color: var(--dainas-text-muted);
         background: var(--dainas-bg-subtle);
+        padding: 0.6rem 0.9rem;
       }
-      .files-table tbody tr:hover,
-      .files-table tbody tr.selected {
-        background: var(--dainas-bg-hover);
+      td {
+        padding: 0.55rem 0.9rem;
+        border-top: 1px solid var(--dainas-border-subtle);
       }
-      .name-cell {
+      .compact td {
+        padding-block: 0.15rem;
+      }
+      .name {
         display: flex;
         align-items: center;
-        gap: 0.55rem;
+        gap: 0.7rem;
       }
-      .item-badge {
-        font-size: 0.68rem;
-        font-weight: 700;
-        padding: 0.12rem 0.38rem;
-        border-radius: 4px;
-        background: var(--dainas-bg-subtle);
-        color: var(--dainas-text-secondary);
-      }
-      .item-badge[data-dir='true'] {
-        background: var(--dainas-accent-tint);
+      .name dainas-icon {
         color: var(--dainas-accent);
       }
-      .item-link {
-        border: none;
-        background: transparent;
+      .name a {
         color: var(--dainas-text-primary);
-        font-weight: 600;
-        cursor: pointer;
-        padding: 0;
-        text-align: left;
-        font-family: inherit;
-        font-size: inherit;
+        text-decoration: none;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        line-height: 1.9;
       }
-      .item-link:hover {
-        color: var(--dainas-accent);
+      .name a:hover {
         text-decoration: underline;
       }
-      .muted-cell {
+      .size {
+        width: 6.5rem;
+        text-align: right;
         color: var(--dainas-text-secondary);
+      }
+      .date {
+        width: 9.5rem;
+        color: var(--dainas-text-secondary);
+      }
+      .actions,
+      th:last-child {
+        width: 9rem;
+        text-align: right;
         white-space: nowrap;
       }
-      .loading-box {
-        padding: 2rem;
+      .empty {
+        padding: 2.5rem 1rem;
         text-align: center;
-        color: var(--dainas-text-secondary);
-      }
-      .details-pane {
-        display: flex;
-        flex-direction: column;
-        gap: 0.85rem;
-      }
-      .details-head {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 0.5rem;
-      }
-      .details-head h2 {
-        margin: 0.35rem 0 0;
-        font-size: 1.05rem;
-        word-break: break-word;
-      }
-      .details-dl {
-        margin: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 0.65rem;
-      }
-      .details-dl dt {
-        font-size: 0.72rem;
-        text-transform: uppercase;
         color: var(--dainas-text-muted);
       }
-      .details-dl dd {
-        margin: 0.1rem 0 0;
-        font-size: 0.84rem;
-        word-break: break-all;
+      .drop-hint {
+        padding: 1rem;
+        border: 2px dashed var(--dainas-accent);
+        border-radius: var(--dainas-radius-md);
+        background: var(--dainas-accent-tint);
+        text-align: center;
+      }
+      .transfer-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .transfer-head h2 {
+        margin: 0;
+        font-size: 1rem;
+      }
+      .transfer {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        min-height: 40px;
+      }
+      .transfer-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      progress {
+        width: 35%;
+        accent-color: var(--dainas-accent);
+      }
+      .failed {
+        color: var(--dainas-danger);
+        max-width: 60%;
+      }
+      .move-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-height: 40vh;
+        overflow-y: auto;
+        border: 1px solid var(--dainas-border-subtle);
+        border-radius: var(--dainas-radius-sm);
+      }
+      .move-list button {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        width: 100%;
+        min-height: 44px;
+        padding: 0 0.8rem;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .move-list button:hover {
+        background: var(--dainas-bg-hover);
+      }
+      .move-list .none {
+        padding: 0.8rem;
+        color: var(--dainas-text-muted);
       }
       @media (max-width: 639px) {
-        .files-table th:nth-child(2),
-        .files-table td:nth-child(2),
-        .files-table th:nth-child(4),
-        .files-table td:nth-child(4) {
+        .size,
+        .date {
           display: none;
         }
-        .filter-input {
-          width: 100%;
-          min-width: 0;
-        }
-        .toolbar-controls {
-          width: 100%;
+        .tools,
+        .tools .btn {
+          flex: 1;
         }
       }
     `
@@ -402,92 +335,212 @@ import { CloudStateService } from '../../core/cloud-state.service';
 })
 export class FilesComponent {
   readonly state = inject(CloudStateService);
+  private readonly router = inject(Router);
 
+  /** From the address; missing for the top folder. */
+  readonly folder = input<string>();
+
+  readonly listing = signal<FolderListing | null>(null);
+  readonly items = computed(() => this.listing()?.items ?? []);
+  readonly path = computed(() => this.listing()?.path ?? []);
   readonly loading = signal(false);
-  readonly detailsLoading = signal(false);
-  readonly errorMessage = signal<string | null>(null);
-  readonly currentPath = signal('/');
-  readonly selectedItem = signal<CloudFileItem | null>(null);
-  filterQuery = '';
+  readonly error = signal<string | null>(null);
+  readonly notice = signal<string | null>(null);
+  readonly dragging = signal(false);
 
-  readonly breadcrumbs = computed(() => {
-    return this.state.filesListing()?.breadcrumbs ?? [{ name: 'All Files', path: '/' }];
-  });
+  readonly dialog = signal<{ kind: 'new-folder' | 'rename' | 'move'; item?: FileItem } | null>(null);
+  readonly dialogError = signal<string | null>(null);
+  nameInput = '';
+  readonly moveTarget = signal<FolderListing | null>(null);
+  readonly moveFolders = computed(() => (this.moveTarget()?.items ?? []).filter((i) => i.kind === 'folder' && i.id !== this.dialog()?.item?.id));
+  readonly sameFolder = computed(() => (this.moveTarget()?.path.at(-1)?.id ?? null) === (this.dialog()?.item?.parentId ?? null));
 
-  readonly filteredItems = computed(() => {
-    const items = this.state.filesListing()?.items ?? [];
-    const q = this.filterQuery.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((item) => item.name.toLowerCase().includes(q));
-  });
+  readonly transfers = signal<Transfer[]>([]);
+  readonly busyTransfers = computed(() => this.transfers().some((t) => t.state === 'sending' || t.state === 'waiting'));
+  readonly question = signal<Question | null>(null);
+  private questions: Promise<unknown> = Promise.resolve();
+  private readonly queue: Array<() => Promise<void>> = [];
+  private running = 0;
+  private counter = 0;
+
+  readonly bytes = formatBytes;
+  readonly when = formatWhen;
 
   constructor() {
-    // After a reload the session arrives a moment later than the page.
     effect(() => {
-      if (!this.state.isAuthenticated()) return;
-      untracked(() => void this.navigateTo(this.state.filesListing()?.path ?? '/'));
+      this.folder();
+      untracked(() => {
+        this.listing.set(null);
+        this.notice.set(null);
+        void this.load();
+      });
     });
   }
 
-  async navigateTo(folderPath: string): Promise<void> {
-    this.currentPath.set(folderPath);
-    this.selectedItem.set(null);
-    await this.loadPath(folderPath);
+  private get folderId(): string | null {
+    return this.folder() ?? null;
   }
 
-  async refresh(): Promise<void> {
-    await this.loadPath(this.currentPath());
-  }
-
-  async inspectItem(item: CloudFileItem): Promise<void> {
-    this.selectedItem.set(item);
-    this.detailsLoading.set(true);
-    try {
-      const fresh = await this.state.loadFileDetails(item.path);
-      this.selectedItem.set(fresh);
-    } catch {
-      // Keep the already loaded row item visible if depth-0 refresh transiently fails
-    } finally {
-      this.detailsLoading.set(false);
-    }
-  }
-
-  closeDetails(): void {
-    this.selectedItem.set(null);
-  }
-
-  onRowPrimaryAction(item: CloudFileItem): void {
-    if (item.isDirectory) {
-      void this.navigateTo(item.path);
-    } else {
-      void this.inspectItem(item);
-    }
-  }
-
-  formatBytes(bytes: number): string {
-    if (bytes < 1024) return `${bytes} B`;
-    const kb = bytes / 1024;
-    if (kb < 1024) return `${kb.toFixed(1)} KB`;
-    const mb = kb / 1024;
-    if (mb < 1024) return `${mb.toFixed(1)} MB`;
-    return `${(mb / 1024).toFixed(2)} GB`;
-  }
-
-  formatDate(iso: string): string {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime()) || d.getTime() === 0) return '—';
-    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-  }
-
-  private async loadPath(folderPath: string): Promise<void> {
-    this.errorMessage.set(null);
+  async load(): Promise<void> {
+    const wanted = this.folderId;
     this.loading.set(true);
     try {
-      await this.state.loadFiles(folderPath);
+      const listing = await this.state.client.listFolder(wanted);
+      if (wanted !== this.folderId) return; // Another folder was opened meanwhile
+      this.listing.set(listing);
+      this.error.set(null);
     } catch (err) {
-      this.errorMessage.set(this.state.formatErrorMessage(err));
+      if (wanted === this.folderId) this.error.set(this.state.errorText(err));
     } finally {
       this.loading.set(false);
     }
+  }
+
+  iconOf(item: FileItem): IconName {
+    if (item.kind === 'folder') return 'folder';
+    const type = item.mimeType ?? '';
+    if (type.startsWith('image/')) return 'image';
+    if (type.startsWith('video/')) return 'video';
+    if (type.startsWith('audio/')) return 'music';
+    if (/zip|compressed|tar|gzip/.test(type)) return 'archive';
+    if (/sheet|excel|csv/.test(type)) return 'sheet';
+    if (/^text\/|pdf|word|document/.test(type)) return 'filetext';
+    return 'file';
+  }
+
+  pathText(listing: FolderListing): string {
+    return listing.path.map((p) => p.name).join('/');
+  }
+
+  // ── New folder, rename, move, delete ──
+
+  open(kind: 'new-folder' | 'rename' | 'move', item?: FileItem): void {
+    this.nameInput = item?.name ?? '';
+    this.dialogError.set(null);
+    this.dialog.set({ kind, ...(item ? { item } : {}) });
+    if (kind === 'move') void this.browse(this.folderId);
+  }
+
+  async browse(id: string | null): Promise<void> {
+    try {
+      this.moveTarget.set(await this.state.client.listFolder(id));
+    } catch (err) {
+      this.dialogError.set(this.state.errorText(err));
+    }
+  }
+
+  async submitDialog(): Promise<void> {
+    const d = this.dialog();
+    if (!d) return;
+    try {
+      const client = this.state.client;
+      if (d.kind === 'new-folder') await client.createFolder({ parentId: this.folderId, name: this.nameInput });
+      else if (d.kind === 'rename') await client.updateItem(d.item!.id, { name: this.nameInput });
+      else await client.updateItem(d.item!.id, { parentId: this.moveTarget()?.path.at(-1)?.id ?? null });
+      this.dialog.set(null);
+      await this.load();
+    } catch (err) {
+      this.dialogError.set(this.state.errorText(err));
+    }
+  }
+
+  async trash(item: FileItem): Promise<void> {
+    try {
+      await this.state.client.trashItem(item.id);
+      await this.load();
+      this.notice.set(`“${item.name}” is in the trash. You can restore it for 30 days.`);
+    } catch (err) {
+      this.error.set(this.state.errorText(err));
+    }
+  }
+
+  // ── Uploads ──
+
+  onPicked(picker: HTMLInputElement): void {
+    this.add([...(picker.files ?? [])]);
+    picker.value = '';
+  }
+
+  onDrag(event: DragEvent, over: boolean): void {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    this.dragging.set(over);
+  }
+
+  onDrop(event: DragEvent): void {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    this.dragging.set(false);
+    const entries = [...event.dataTransfer.items].map((i) => ({ file: i.getAsFile(), folder: i.webkitGetAsEntry()?.isDirectory }));
+    if (entries.some((e) => e.folder)) this.error.set('Whole folders cannot be uploaded yet. Create the folder here and upload its files.');
+    this.add(entries.filter((e) => !e.folder && e.file).map((e) => e.file!));
+  }
+
+  private add(files: File[]): void {
+    const parentId = this.folderId;
+    for (const file of files) {
+      const t: Transfer = { id: (this.counter += 1), name: file.name, size: file.size, sent: 0, state: 'waiting', abort: new AbortController() };
+      this.transfers.update((all) => [...all, t]);
+      this.queue.push(() => this.send(file, t.id, t.abort.signal, parentId));
+    }
+    while (this.running < PARALLEL_UPLOADS && this.queue.length) void this.work();
+  }
+
+  private async work(): Promise<void> {
+    this.running += 1;
+    for (let next = this.queue.shift(); next; next = this.queue.shift()) await next();
+    this.running -= 1;
+    if (this.running === 0) await this.state.refreshAccount().catch(() => undefined);
+  }
+
+  private set(id: number, change: Partial<Transfer>): void {
+    this.transfers.update((all) => all.map((t) => (t.id === id ? { ...t, ...change } : t)));
+  }
+
+  private async send(file: File, id: number, signal: AbortSignal, parentId: string | null): Promise<void> {
+    this.set(id, { state: 'sending' });
+    try {
+      const done = await this.state.client.upload(file, {
+        parentId,
+        signal,
+        onProgress: (sent) => this.set(id, { sent }),
+        onConflict: (existing) => this.ask(existing, file.name)
+      });
+      this.set(id, { state: done ? 'done' : 'skipped' });
+      if (parentId === this.folderId) await this.load();
+    } catch (err) {
+      this.set(id, signal.aborted ? { state: 'skipped' } : { state: 'failed', message: this.state.errorText(err) });
+    }
+  }
+
+  /** One question at a time, also when several uploads meet a taken name. */
+  private ask(existing: FileItem, name: string): Promise<CompleteUpload | null> {
+    const answer = this.questions.then(
+      () =>
+        new Promise<'replace' | 'both' | 'skip'>((resolve) =>
+          this.question.set({
+            existing,
+            answer: (choice) => {
+              this.question.set(null);
+              resolve(choice);
+            }
+          })
+        )
+    );
+    this.questions = answer;
+    return answer.then((choice) => {
+      if (choice === 'skip') return null;
+      if (choice === 'replace') return { replaces: existing.versionId! };
+      return { name: this.freeName(name) };
+    });
+  }
+
+  private freeName(name: string): string {
+    const taken = new Set(this.items().map((i) => i.name.toLowerCase()));
+    const dot = name.lastIndexOf('.');
+    const [stem, ending] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+    let n = 2;
+    while (taken.has(`${stem} (${n})${ending}`.toLowerCase())) n += 1;
+    return `${stem} (${n})${ending}`;
   }
 }

@@ -1,19 +1,19 @@
 import 'reflect-metadata';
-import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
-import { AppModule, type AppModuleOptions } from './app.module';
+import { AppModule } from './app.module';
 import { StructuredExceptionFilter } from './common/api-exception.filter';
 import { RedactingLogger } from './common/redacting-logger';
 import { securityHeaders } from './common/security-headers';
-import { loadApiRuntimeConfig } from './providers/runtime-config';
+import { APP_VERSION, type AppConfig, loadConfig } from './config';
 
-export async function createConfiguredApp(options: AppModuleOptions = {}): Promise<INestApplication> {
-  const cfg = loadApiRuntimeConfig(options.config);
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(options), {
-    logger: new RedactingLogger()
+export async function createConfiguredApp(overrides: Partial<AppConfig> = {}): Promise<NestExpressApplication> {
+  const cfg = loadConfig(overrides);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(cfg), {
+    logger: new RedactingLogger(),
+    abortOnError: false
   });
 
   app.disable('x-powered-by');
@@ -21,20 +21,13 @@ export async function createConfiguredApp(options: AppModuleOptions = {}): Promi
   app.use(securityHeaders({ hsts: cfg.webOrigin.startsWith('https://') }));
   app.use(cookieParser());
   app.useGlobalFilters(new StructuredExceptionFilter());
-  app.enableCors({
-    origin: cfg.webOrigin,
-    credentials: true
-  });
 
   if (cfg.apiDocsEnabled) {
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle('6DAiNAS Cloud API')
-      .setDescription('Modular Monolith Gateway & Nextcloud Provider Contracts')
-      .setVersion('0.2.0-dev')
-      .build();
-    const doc = SwaggerModule.createDocument(app, swaggerConfig);
+    const doc = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('6DAiNAS Cloud API').setVersion(APP_VERSION).build()
+    );
     SwaggerModule.setup('api/docs', app, doc);
   }
-
   return app;
 }

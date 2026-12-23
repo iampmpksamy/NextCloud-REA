@@ -1,7 +1,7 @@
 {
   "name": "6DAiNAS Cloud",
   "short_name": "6DAiNAS",
-  "description": "Your Data. Your AI. Your Cloud. Self-hosted Nextcloud-compatible workspace.",
+  "description": "Your files on your own server.",
   "theme_color": "#006ebb",
   "background_color": "#090e17",
   "display": "standalone",

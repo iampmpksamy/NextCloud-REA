@@ -6,247 +6,233 @@ export type ThemeMode = z.infer<typeof ThemeModeSchema>;
 export const DensityModeSchema = z.enum(['comfortable', 'compact']);
 export type DensityMode = z.infer<typeof DensityModeSchema>;
 
-export const ServerDiscoverRequestSchema = z.object({
-  serverUrl: z.string().trim().min(1).max(2048),
-  allowPrivateLan: z.boolean().optional().default(false)
-});
-export type ServerDiscoverRequest = z.infer<typeof ServerDiscoverRequestSchema>;
-
-export const NextcloudStatusSchema = z.object({
-  installed: z.boolean(),
-  maintenance: z.boolean(),
-  needsDbUpgrade: z.boolean(),
-  version: z.string(),
-  versionString: z.string(),
-  edition: z.string().default(''),
-  productName: z.string().default('Nextcloud'),
-  extendedSupport: z.boolean().optional().default(false)
-});
-export type NextcloudStatus = z.infer<typeof NextcloudStatusSchema>;
-
-export const ServerCapabilitiesSummarySchema = z.object({
-  webdavRoot: z.string().default('remote.php/webdav'),
-  pollIntervalSeconds: z.number().int().nonnegative().default(60),
-  themingName: z.string().optional(),
-  themingColor: z.string().optional(),
-  filesSharingEnabled: z.boolean().default(false),
-  canCreateAppToken: z.boolean().optional(),
-  enabledModules: z.array(z.string()).default([])
-});
-export type ServerCapabilitiesSummary = z.infer<typeof ServerCapabilitiesSummarySchema>;
-
-export const ServerDiscoverResponseSchema = z.object({
-  normalizedUrl: z.string().url(),
-  reachable: z.boolean(),
-  tlsVerified: z.boolean(),
-  isPrivateLan: z.boolean(),
-  latencyMs: z.number().int().nonnegative(),
-  status: NextcloudStatusSchema,
-  capabilities: ServerCapabilitiesSummarySchema.optional(),
-  checkedAt: z.string()
-});
-export type ServerDiscoverResponse = z.infer<typeof ServerDiscoverResponseSchema>;
-
-export const LoginFlowStartRequestSchema = z.object({
-  serverUrl: z.string().trim().min(1).max(2048),
-  allowPrivateLan: z.boolean().optional().default(false)
-});
-export type LoginFlowStartRequest = z.infer<typeof LoginFlowStartRequestSchema>;
-
-export const LoginFlowStartResponseSchema = z.object({
-  flowId: z.string().min(1),
-  loginUrl: z.string().url(),
-  normalizedServerUrl: z.string().url(),
-  expiresAt: z.string()
-});
-export type LoginFlowStartResponse = z.infer<typeof LoginFlowStartResponseSchema>;
-
-export const LoginFlowPollRequestSchema = z.object({
-  flowId: z.string().min(1)
-});
-export type LoginFlowPollRequest = z.infer<typeof LoginFlowPollRequestSchema>;
-
-export const CredentialsAuthRequestSchema = z.object({
-  serverUrl: z.string().trim().min(1).max(2048),
-  username: z.string().trim().min(1).max(255),
-  secret: z.string().min(1).max(1024),
-  allowPrivateLan: z.boolean().optional().default(false)
-});
-export type CredentialsAuthRequest = z.infer<typeof CredentialsAuthRequestSchema>;
-
-export const AuthMethodSchema = z.enum(['login_flow_v2', 'app_password']);
-export type AuthMethod = z.infer<typeof AuthMethodSchema>;
-
-export const DeviceKindSchema = z.enum(['web', 'windows', 'linux', 'macos', 'android', 'ios']);
-export type DeviceKind = z.infer<typeof DeviceKindSchema>;
-
-export const SessionSummarySchema = z.object({
-  serverUrl: z.string().url(),
-  serverProductName: z.string(),
-  serverVersion: z.string(),
-  userId: z.string(),
-  loginName: z.string(),
-  displayName: z.string(),
-  email: z.string().nullable().optional(),
-  quotaUsedBytes: z.number().nonnegative().nullable().optional(),
-  quotaTotalBytes: z.number().nonnegative().nullable().optional(),
-  authMethod: AuthMethodSchema,
-  allowPrivateLan: z.boolean(),
-  capabilities: ServerCapabilitiesSummarySchema.optional(),
-  createdAt: z.string(),
-  expiresAt: z.string()
-});
-export type SessionSummary = z.infer<typeof SessionSummarySchema>;
-
 export const UserPreferencesSchema = z.object({
   theme: ThemeModeSchema.default('system'),
-  density: DensityModeSchema.default('comfortable'),
-  updatedAt: z.string().optional()
+  density: DensityModeSchema.default('comfortable')
 });
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 
-export const SessionStatusResponseSchema = z.object({
-  authenticated: z.boolean(),
-  session: SessionSummarySchema.optional(),
+// ── People ──
+export const UserRoleSchema = z.enum(['admin', 'member']);
+export type UserRole = z.infer<typeof UserRoleSchema>;
+
+export const UsernameSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$/, 'Use 2 to 64 letters, digits, dots, dashes or underscores.');
+export const PasswordSchema = z.string().min(10, 'Use at least 10 characters.').max(200);
+const DisplayNameSchema = z.string().trim().min(1).max(100);
+const QuotaSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
+
+export interface UserSummary {
+  id: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  /** Null: no limit. */
+  quotaBytes: number | null;
+  usedBytes: number;
+}
+export interface AdminUser extends UserSummary {
+  disabled: boolean;
+  createdAt: string;
+  lastSeenAt: string | null;
+}
+
+export const SetupRequestSchema = z.object({
+  code: z.string().trim().min(1).max(64),
+  username: UsernameSchema,
+  displayName: DisplayNameSchema,
+  password: PasswordSchema
+});
+export type SetupRequest = z.infer<typeof SetupRequestSchema>;
+
+export const LoginRequestSchema = z.object({
+  username: z.string().trim().min(1).max(64),
+  password: z.string().min(1).max(200)
+});
+export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+export const ChangePasswordSchema = z.object({ current: z.string().min(1).max(200), next: PasswordSchema });
+export type ChangePassword = z.infer<typeof ChangePasswordSchema>;
+
+export const CreateUserSchema = z.object({
+  username: UsernameSchema,
+  displayName: DisplayNameSchema,
+  password: PasswordSchema,
+  role: UserRoleSchema.default('member'),
+  quotaBytes: QuotaSchema.default(null)
+});
+export type CreateUser = z.input<typeof CreateUserSchema>;
+
+export const UpdateUserSchema = z
+  .object({
+    displayName: DisplayNameSchema,
+    role: UserRoleSchema,
+    quotaBytes: QuotaSchema,
+    disabled: z.boolean(),
+    password: PasswordSchema
+  })
+  .partial();
+export type UpdateUser = z.infer<typeof UpdateUserSchema>;
+
+export interface SessionStatus {
+  authenticated: boolean;
+  user?: UserSummary;
   /** Send back as X-CSRF-Token with every write. */
-  csrfToken: z.string().optional(),
-  preferences: UserPreferencesSchema.optional()
-});
-export type SessionStatusResponse = z.infer<typeof SessionStatusResponseSchema>;
+  csrfToken?: string;
+  preferences?: UserPreferences;
+}
 
-export const LoginFlowPollResponseSchema = z.object({
-  status: z.enum(['pending', 'authenticated', 'expired']),
-  session: SessionSummarySchema.optional(),
-  csrfToken: z.string().optional(),
-  preferences: UserPreferencesSchema.optional()
-});
-export type LoginFlowPollResponse = z.infer<typeof LoginFlowPollResponseSchema>;
+// ── Devices ──
+export const DeviceKindSchema = z.enum(['web', 'windows', 'linux', 'macos', 'android', 'ios']);
+export type DeviceKind = z.infer<typeof DeviceKindSchema>;
 
-export const AccountSummarySchema = z.object({
-  id: z.string(),
-  displayName: z.string(),
-  loginName: z.string(),
-  serverUrl: z.string(),
-  current: z.boolean(),
-  state: z.enum(['ready', 'sign_in_again'])
-});
-export type AccountSummary = z.infer<typeof AccountSummarySchema>;
+export interface DeviceSummary {
+  id: string;
+  kind: DeviceKind;
+  name: string;
+  current: boolean;
+  createdAt: string;
+  lastSeenAt: string;
+}
 
-export const DeviceSummarySchema = z.object({
-  id: z.string(),
-  kind: DeviceKindSchema,
-  name: z.string(),
-  current: z.boolean(),
-  authMethod: AuthMethodSchema,
-  createdAt: z.string(),
-  lastSeenAt: z.string(),
-  /** "revoking": access has ended here, the server has not confirmed yet. */
-  state: z.enum(['active', 'revoking'])
+export const DeviceLoginStartSchema = z.object({
+  kind: DeviceKindSchema.exclude(['web']),
+  name: z.string().trim().min(1).max(80)
 });
-export type DeviceSummary = z.infer<typeof DeviceSummarySchema>;
+export type DeviceLoginStart = z.infer<typeof DeviceLoginStartSchema>;
 
-export const DeviceLoginStartRequestSchema = LoginFlowStartRequestSchema.extend({
-  deviceKind: DeviceKindSchema.exclude(['web']),
-  deviceName: z.string().trim().min(1).max(80)
-});
-export type DeviceLoginStartRequest = z.infer<typeof DeviceLoginStartRequestSchema>;
+export interface DeviceLoginStarted {
+  /** Only the app knows this one. */
+  pollToken: string;
+  /** The person compares this with what the web page shows. */
+  userCode: string;
+  approveUrl: string;
+  expiresAt: string;
+  pollIntervalSeconds: number;
+}
+export const DeviceLoginPollSchema = z.object({ pollToken: z.string().min(1).max(100) });
+export interface DeviceLoginPolled {
+  status: 'pending' | 'approved' | 'expired';
+  /** Returned once. Send as "Authorization: Bearer"; keep it in the system keystore. */
+  deviceToken?: string;
+  user?: UserSummary;
+}
 
-export const DeviceLoginPollResponseSchema = z.object({
-  status: z.enum(['pending', 'authenticated', 'expired']),
-  session: SessionSummarySchema.optional(),
-  /** Shown once. Send as "Authorization: Bearer", keep only in the system keystore. */
-  deviceToken: z.string().optional(),
-  /** Desktop only, for direct sync (ADR-014). Shown once. */
-  upstream: z.object({ serverUrl: z.string(), loginName: z.string(), appPassword: z.string() }).optional()
-});
-export type DeviceLoginPollResponse = z.infer<typeof DeviceLoginPollResponseSchema>;
+// ── Files ──
+export const FileNameSchema = z
+  .string()
+  .transform((s) => s.normalize('NFC'))
+  .refine((s) => s.length > 0 && new TextEncoder().encode(s).length <= 255, 'Names have 1 to 255 bytes.')
+  .refine((s) => s !== '.' && s !== '..', 'This name is reserved.')
+  // eslint-disable-next-line no-control-regex
+  .refine((s) => !/[/\\\u0000-\u001f\u007f]/.test(s), 'Names cannot contain / \\ or control characters.');
+const IdSchema = z.uuid();
+/** Null is the top folder. */
+const ParentSchema = IdSchema.nullable();
 
-export const RevocationResultSchema = z.object({
-  revoked: z.number().int().nonnegative(),
-  pending: z.number().int().nonnegative()
-});
-export type RevocationResult = z.infer<typeof RevocationResultSchema>;
+export const CreateFolderSchema = z.object({ parentId: ParentSchema, name: FileNameSchema });
+export type CreateFolder = z.input<typeof CreateFolderSchema>;
 
-export const CloudFileItemSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  path: z.string(),
-  isDirectory: z.boolean(),
-  sizeBytes: z.number().int().nonnegative(),
-  mimeType: z.string(),
-  etag: z.string(),
-  lastModified: z.string(),
-  permissions: z.string(),
-  ownerId: z.string().optional(),
-  ownerDisplayName: z.string().optional(),
-  hasPreview: z.boolean().default(false),
-  checksums: z.string().optional(),
-  favorite: z.boolean().default(false)
-});
-export type CloudFileItem = z.infer<typeof CloudFileItemSchema>;
+export const UpdateNodeSchema = z
+  .object({ name: FileNameSchema, parentId: ParentSchema })
+  .partial()
+  .refine((v) => v.name !== undefined || v.parentId !== undefined, 'Nothing to change.');
+export type UpdateNode = z.input<typeof UpdateNodeSchema>;
 
-export const BreadcrumbSegmentSchema = z.object({
-  name: z.string(),
-  path: z.string()
+export const StartUploadSchema = z.object({
+  parentId: ParentSchema,
+  name: FileNameSchema,
+  size: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  modifiedAt: z.iso.datetime().optional(),
+  /** Version the uploader last saw. The upload becomes its successor, or is refused if it changed. */
+  replaces: IdSchema.optional()
 });
-export type BreadcrumbSegment = z.infer<typeof BreadcrumbSegmentSchema>;
+export type StartUpload = z.input<typeof StartUploadSchema>;
 
-export const FileListingResponseSchema = z.object({
-  path: z.string(),
-  parentPath: z.string().nullable(),
-  breadcrumbs: z.array(BreadcrumbSegmentSchema),
-  items: z.array(CloudFileItemSchema),
-  fetchedAt: z.string(),
-  readOnly: z.literal(true),
-  source: z.literal('webdav')
+export const CompleteUploadSchema = z.object({
+  sha256: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+  /** Settle a name conflict without sending the file again. */
+  name: FileNameSchema.optional(),
+  replaces: IdSchema.optional()
 });
-export type FileListingResponse = z.infer<typeof FileListingResponseSchema>;
+export type CompleteUpload = z.input<typeof CompleteUploadSchema>;
 
-export const PublicConfigSchema = z.object({
-  suggestedReferenceServerUrl: z.string(),
-  allowPrivateLanDefault: z.boolean()
-});
-export type PublicConfig = z.infer<typeof PublicConfigSchema>;
+export interface UploadState {
+  id: string;
+  /** Bytes the server holds. Continue from here after an interruption. */
+  received: number;
+  size: number;
+  maxChunkBytes: number;
+}
 
-export const DiagnosticEventSchema = z.object({
-  id: z.string(),
-  eventType: z.string(),
-  targetOrigin: z.string(),
-  statusCode: z.number().int().nullable(),
-  latencyMs: z.number().int().nonnegative(),
-  ok: z.boolean(),
-  summary: z.string(),
-  createdAt: z.string()
-});
-export type DiagnosticEvent = z.infer<typeof DiagnosticEventSchema>;
+export interface FileItem {
+  id: string;
+  parentId: string | null;
+  name: string;
+  kind: 'file' | 'folder';
+  size: number;
+  mimeType: string | null;
+  /** Changes with every new content. */
+  versionId: string | null;
+  sha256: string | null;
+  createdAt: string;
+  modifiedAt: string;
+}
+export interface FolderListing {
+  /** From the top folder down to this one, which is last. Empty for the top folder. */
+  path: Array<{ id: string; name: string }>;
+  items: FileItem[];
+}
+export interface TrashItem extends FileItem {
+  trashedAt: string;
+  /** Where it was, for display. */
+  from: string;
+}
 
-export const DiagnosticsResponseSchema = z.object({
-  apiVersion: z.string(),
-  databaseMode: z.enum(['postgres', 'memory']),
-  databaseConnected: z.boolean(),
-  ssrfProtectionEnabled: z.literal(true),
-  tlsVerificationEnabled: z.literal(true),
-  allowPrivateLanDefault: z.boolean(),
-  recentEvents: z.array(DiagnosticEventSchema)
-});
-export type DiagnosticsResponse = z.infer<typeof DiagnosticsResponseSchema>;
+export interface SyncChange extends FileItem {
+  revision: number;
+  /** In the trash or gone. Applies to everything inside a folder. */
+  deleted: boolean;
+}
+export interface SyncChanges {
+  changes: SyncChange[];
+  /** Pass as "since" next time. */
+  cursor: number;
+  hasMore: boolean;
+}
 
-export const RoadmapMilestoneItemSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  targetRelease: z.string(),
-  status: z.enum(['active', 'planned', 'gated']),
-  summary: z.string(),
-  readOnlyNotice: z.string().optional()
-});
-export type RoadmapMilestoneItem = z.infer<typeof RoadmapMilestoneItemSchema>;
+// ── Administration ──
+export interface AuditEvent {
+  id: number;
+  at: string;
+  user: string | null;
+  action: string;
+  target: string | null;
+}
+export interface ServerStatus {
+  version: string;
+  users: number;
+  storedBytes: number;
+  freeBytes: number;
+}
 
-export const StructuredErrorResponseSchema = z.object({
-  code: z.string(),
-  message: z.string(),
-  statusCode: z.number().int(),
-  requestId: z.string(),
-  timestamp: z.string(),
-  details: z.record(z.string(), z.unknown()).optional()
-});
-export type StructuredErrorResponse = z.infer<typeof StructuredErrorResponseSchema>;
+export interface RoadmapItem {
+  id: string;
+  title: string;
+  status: 'done' | 'active' | 'planned';
+  summary: string;
+}
+
+export interface StructuredErrorResponse {
+  code: string;
+  message: string;
+  statusCode: number;
+  requestId: string;
+  timestamp: string;
+  details?: Record<string, unknown>;
+}

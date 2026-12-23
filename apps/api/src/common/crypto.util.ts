@@ -1,34 +1,52 @@
 import crypto from 'node:crypto';
 
-export function deriveKey(secretInput: string): Buffer {
-  return crypto.createHash('sha256').update(secretInput, 'utf8').digest();
+const SCRYPT = { N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
+
+function scrypt(password: string, salt: Buffer, options: crypto.ScryptOptions): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password.normalize('NFKC'), salt, 32, options, (err, key) => (err ? reject(err) : resolve(key)));
+  });
 }
 
-export function encryptSecret(plaintext: string, key: Buffer): string {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `${iv.toString('base64')}.${tag.toString('base64')}.${encrypted.toString('base64')}`;
+/** The cost is stored with the hash, so it can be raised later. */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16);
+  const key = await scrypt(password, salt, SCRYPT);
+  return ['scrypt', SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString('base64'), key.toString('base64')].join('$');
 }
 
-export function decryptSecret(payload: string, key: Buffer): string {
-  const parts = payload.split('.');
-  if (parts.length !== 3) {
-    throw new Error('Malformed encrypted secret payload');
-  }
-  const [ivB64, tagB64, dataB64] = parts;
-  const iv = Buffer.from(ivB64!, 'base64');
-  const tag = Buffer.from(tagB64!, 'base64');
-  const encrypted = Buffer.from(dataB64!, 'base64');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [kind, n, r, p, salt, key] = stored.split('$');
+  if (kind !== 'scrypt' || !salt || !key) return false;
+  const expected = Buffer.from(key, 'base64');
+  const actual = await scrypt(password, Buffer.from(salt, 'base64'), {
+    N: Number(n),
+    r: Number(r),
+    p: Number(p),
+    maxmem: SCRYPT.maxmem
+  });
+  return crypto.timingSafeEqual(actual, expected);
 }
 
-/** Token a page must send with every write. Bound to one session, useless without its cookie. */
-export function csrfTokenFor(sessionToken: string, key: Buffer): string {
-  return crypto.createHmac('sha256', key).update(`csrf:${sessionToken}`, 'utf8').digest('hex');
+export function newToken(prefix: string): string {
+  return `${prefix}_${crypto.randomBytes(32).toString('hex')}`;
+}
+
+/** Clients hold tokens; the database only ever sees their hash. */
+export function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+/** Without letters and digits that are easily confused. */
+export function readableCode(groups: number): string {
+  const alphabet = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
+  const group = () => Array.from({ length: 4 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
+  return Array.from({ length: groups }, group).join('-');
+}
+
+/** Token a page must send with every write. Derived from the cookie, which scripts cannot read. */
+export function csrfTokenFor(sessionToken: string): string {
+  return crypto.createHmac('sha256', sessionToken).update('dainas-csrf').digest('hex');
 }
 
 export function safeEqual(a: string, b: string): boolean {

@@ -1,81 +1,61 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { type CanActivateFn, Router, type Routes } from '@angular/router';
+import { CloudStateService } from './core/cloud-state.service';
+
+/** Sends people to the page that fits: set up, sign in, or where they wanted to go. */
+const signedIn: CanActivateFn = async (_route, target) => {
+  const router = inject(Router);
+  const who = await inject(CloudStateService).whoIsThere();
+  if (who === 'signed-in') return true;
+  return who === 'setup'
+    ? router.createUrlTree(['/setup'])
+    : router.createUrlTree(['/sign-in'], target.url === '/' ? {} : { queryParams: { next: target.url } });
+};
+const notSignedIn =
+  (page: 'setup' | 'signed-out'): CanActivateFn =>
+  async () => {
+    const router = inject(Router);
+    const who = await inject(CloudStateService).whoIsThere();
+    if (who === page) return true;
+    return router.createUrlTree([who === 'signed-in' ? '/home' : who === 'setup' ? '/setup' : '/sign-in']);
+  };
+const adminOnly: CanActivateFn = () => inject(CloudStateService).isAdmin() || inject(Router).createUrlTree(['/home']);
+
+const title = (page: string) => `${page} · 6DAiNAS Cloud`;
 
 export const routes: Routes = [
-  { path: '', redirectTo: 'welcome', pathMatch: 'full' },
   {
-    path: 'welcome',
-    title: 'Welcome — 6DAiNAS Cloud',
-    loadComponent: () =>
-      import('./features/welcome/welcome.component').then((m) => m.WelcomeComponent)
+    path: 'setup',
+    title: title('Set up'),
+    canActivate: [notSignedIn('setup')],
+    loadComponent: () => import('./features/start/setup.component').then((m) => m.SetupComponent)
   },
   {
-    path: 'connect',
-    title: 'Connect Server — 6DAiNAS Cloud',
-    loadComponent: () =>
-      import('./features/connect/connect.component').then((m) => m.ConnectComponent)
+    path: 'sign-in',
+    title: title('Sign in'),
+    canActivate: [notSignedIn('signed-out')],
+    loadComponent: () => import('./features/start/sign-in.component').then((m) => m.SignInComponent)
   },
   {
-    path: 'server-status',
-    title: 'Server Status — 6DAiNAS Cloud',
-    loadComponent: () =>
-      import('./features/connect/server-status.component').then((m) => m.ServerStatusComponent)
+    path: '',
+    canActivate: [signedIn],
+    children: [
+      { path: '', pathMatch: 'full', redirectTo: 'home' },
+      { path: 'home', title: title('Home'), loadComponent: () => import('./features/home/home.component').then((m) => m.HomeComponent) },
+      { path: 'files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
+      { path: 'files/:folder', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
+      { path: 'trash', title: title('Trash'), loadComponent: () => import('./features/files/trash.component').then((m) => m.TrashComponent) },
+      { path: 'link', title: title('Connect a device'), loadComponent: () => import('./features/start/link-device.component').then((m) => m.LinkDeviceComponent) },
+      { path: 'settings', pathMatch: 'full', redirectTo: 'settings/account' },
+      { path: 'settings/account', title: title('Account'), loadComponent: () => import('./features/settings/account-settings.component').then((m) => m.AccountSettingsComponent) },
+      { path: 'settings/appearance', title: title('Appearance'), loadComponent: () => import('./features/settings/appearance-settings.component').then((m) => m.AppearanceSettingsComponent) },
+      { path: 'settings/devices', title: title('Security and devices'), loadComponent: () => import('./features/settings/devices.component').then((m) => m.DevicesComponent) },
+      { path: 'settings/release', title: title('Release status'), loadComponent: () => import('./features/settings/release.component').then((m) => m.ReleaseComponent) },
+      { path: 'admin', pathMatch: 'full', redirectTo: 'admin/people' },
+      { path: 'admin/people', title: title('People'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/people.component').then((m) => m.PeopleComponent) },
+      { path: 'admin/server', title: title('Server'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/server.component').then((m) => m.ServerComponent) },
+      { path: 'admin/audit', title: title('Audit log'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/audit.component').then((m) => m.AuditComponent) }
+    ]
   },
-  {
-    path: 'auth',
-    title: 'Sign In — 6DAiNAS Cloud',
-    loadComponent: () => import('./features/auth/auth.component').then((m) => m.AuthComponent)
-  },
-  {
-    path: 'dashboard',
-    title: 'Home — 6DAiNAS Cloud',
-    loadComponent: () =>
-      import('./features/dashboard/dashboard.component').then((m) => m.DashboardComponent)
-  },
-  {
-    path: 'files',
-    title: 'Files Explorer — 6DAiNAS Cloud',
-    loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent)
-  },
-  {
-    path: 'files/details',
-    title: 'File Details — 6DAiNAS Cloud',
-    loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent)
-  },
-  {
-    path: 'settings/account',
-    title: 'Account — 6DAiNAS Cloud',
-    loadComponent: () =>
-      import('./features/settings/account-settings.component').then(
-        (m) => m.AccountSettingsComponent
-      )
-  },
-  {
-    path: 'settings/appearance',
-    title: 'Appearance — 6DAiNAS Cloud',
-    loadComponent: () =>
-      import('./features/settings/appearance-settings.component').then(
-        (m) => m.AppearanceSettingsComponent
-      )
-  },
-  {
-    path: 'settings/devices',
-    title: 'Security and devices — 6DAiNAS Cloud',
-    loadComponent: () => import('./features/settings/devices.component').then((m) => m.DevicesComponent)
-  },
-  {
-    path: 'settings/diagnostics',
-    title: 'Diagnostics — 6DAiNAS Cloud',
-    loadComponent: () =>
-      import('./features/diagnostics/diagnostics.component').then((m) => m.DiagnosticsComponent)
-  },
-  {
-    path: 'settings/release',
-    title: 'Release status — 6DAiNAS Cloud',
-    loadComponent: () =>
-      import('./features/roadmap/roadmap.component').then((m) => m.RoadmapComponent)
-  },
-  { path: 'settings', redirectTo: 'settings/account', pathMatch: 'full' },
-  { path: 'diagnostics', redirectTo: 'settings/diagnostics' },
-  { path: 'roadmap', redirectTo: 'settings/release' },
-  { path: '**', redirectTo: 'welcome' }
+  { path: '**', redirectTo: 'home' }
 ];

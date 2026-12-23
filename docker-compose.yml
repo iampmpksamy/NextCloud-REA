@@ -1,44 +1,20 @@
+# 6DAiNAS Cloud: web, API and database. Files live in the volume "dainas_files".
+# Start:       docker compose up -d --build
+# Setup code:  docker compose logs api
 services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: dainas_cloud
+      POSTGRES_DB: dainas
       POSTGRES_USER: dainas
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_dev_only}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
-      - dainas_pg_data:/var/lib/postgresql/data
-    networks:
-      - dainas_internal
+      - dainas_database:/var/lib/postgresql/data
+    networks: [dainas]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dainas -d dainas_cloud"]
+      test: ["CMD-SHELL", "pg_isready -U dainas -d dainas"]
       interval: 5s
-      timeout: 5s
-      retries: 10
-
-  nextcloud-staging:
-    image: nextcloud:30.0-apache
-    restart: unless-stopped
-    environment:
-      NEXTCLOUD_ADMIN_USER: ${STAGING_NEXTCLOUD_ADMIN_USER:-dainas_admin}
-      NEXTCLOUD_ADMIN_PASSWORD: ${STAGING_NEXTCLOUD_ADMIN_PASSWORD:-change_me_staging_admin}
-      NEXTCLOUD_TRUSTED_DOMAINS: "${STAGING_NEXTCLOUD_TRUSTED_DOMAINS:-localhost 127.0.0.1 127.0.0.1:18080 nextcloud-staging}"
-      SQLITE_DATABASE: nextcloud_staging
-      STAGING_USER_A: ${STAGING_USER_A:-testuser_a}
-      STAGING_USER_A_PASSWORD: ${STAGING_USER_A_PASSWORD:-change_me_user_a}
-      STAGING_USER_B: ${STAGING_USER_B:-testuser_b}
-      STAGING_USER_B_PASSWORD: ${STAGING_USER_B_PASSWORD:-change_me_user_b}
-      STAGING_NEXTCLOUD_PORT: ${STAGING_NEXTCLOUD_PORT:-18080}
-    volumes:
-      - nextcloud_staging_data:/var/www/html
-      - ./infrastructure/docker/nextcloud-init/provision-fixtures.sh:/docker-entrypoint-hooks.d/post-installation/10-provision-fixtures.sh:ro
-    ports:
-      - "127.0.0.1:${STAGING_NEXTCLOUD_PORT:-18080}:80"
-    networks:
-      - dainas_internal
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/status.php | grep -q '\"installed\":true'"]
-      interval: 10s
       timeout: 5s
       retries: 20
 
@@ -47,26 +23,22 @@ services:
       context: .
       dockerfile: infrastructure/docker/api.Dockerfile
     restart: unless-stopped
+    # Time to finish running uploads before a stop
+    stop_grace_period: 30s
     depends_on:
       postgres:
         condition: service_healthy
-      nextcloud-staging:
-        condition: service_healthy
     environment:
-      NODE_ENV: staging
-      API_PORT: 3000
-      WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:14200}
-      DATABASE_URL: postgresql://dainas:${POSTGRES_PASSWORD:-change_me_dev_only}@postgres:5432/dainas_cloud
-      SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:?Set SESSION_ENCRYPTION_KEY in .env before starting Docker Compose}
+      NODE_ENV: production
+      DATABASE_URL: postgresql://dainas:${POSTGRES_PASSWORD}@postgres:5432/dainas
+      DATA_DIR: /data
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:8080}
+      # Browsers accept this on https:// and on localhost. Set false only for plain HTTP in a trusted network.
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
-      TRUST_PROXY_HOPS: 1
-      ALLOW_PRIVATE_LAN_SERVERS: ${ALLOW_PRIVATE_LAN_SERVERS:-false}
-      ALLOW_INSECURE_HTTP_LAN: ${ALLOW_INSECURE_HTTP_LAN:-false}
-      SUGGESTED_REFERENCE_SERVER_URL: ${SUGGESTED_REFERENCE_SERVER_URL:-}
-    ports:
-      - "127.0.0.1:${STAGING_API_PORT:-13000}:3000"
-    networks:
-      - dainas_internal
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+    volumes:
+      - dainas_files:/data
+    networks: [dainas]
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 10s
@@ -82,32 +54,17 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${STAGING_WEB_PORT:-14200}:80"
-    networks:
-      - dainas_internal
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80"
+    networks: [dainas]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 6
 
-  # Redis included strictly behind an optional profile until background queues are active in later milestones
-  redis:
-    image: redis:7-alpine
-    profiles: ["queue"]
-    restart: unless-stopped
-    networks:
-      - dainas_internal
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
 networks:
-  dainas_internal:
-    driver: bridge
+  dainas:
 
 volumes:
-  dainas_pg_data:
-  nextcloud_staging_data:
+  dainas_database:
+  dainas_files:

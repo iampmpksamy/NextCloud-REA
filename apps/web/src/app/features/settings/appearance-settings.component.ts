@@ -13,14 +13,14 @@ import { CloudStateService } from '../../core/cloud-state.service';
         <div>
           <h1>Appearance</h1>
           <p class="page-subtitle">
-            Choose Light, Dark, or System appearance with 6DAiNAS neon-blue accessible contrast.
+            Saved to your account, so every browser looks the same.
           </p>
         </div>
         <dainas-status-badge tone="accent">Active: {{ state.theme() }}</dainas-status-badge>
       </div>
 
       <section class="surface-card pref-section">
-        <h2>Color Theme</h2>
+        <h2>Theme</h2>
         <div class="option-grid" role="radiogroup" aria-label="Color theme">
           @for (opt of themeOptions; track opt.id) {
             <button
@@ -39,7 +39,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
       </section>
 
       <section class="surface-card pref-section">
-        <h2>Explorer Density</h2>
+        <h2>File list</h2>
         <div class="option-grid" role="radiogroup" aria-label="File list density">
           @for (d of densityOptions; track d.id) {
             <button
@@ -102,21 +102,21 @@ export class AppearanceSettingsComponent {
   readonly state = inject(CloudStateService);
 
   readonly themeOptions: Array<{ id: ThemeMode; label: string; desc: string }> = [
-    { id: 'light', label: 'Light', desc: 'High-clarity neutral daytime workspace' },
-    { id: 'dark', label: 'Dark', desc: 'Deep slate surface with neon-blue focus accents' },
-    { id: 'system', label: 'System', desc: 'Follows your operating system preference' }
+    { id: 'light', label: 'Light', desc: 'Dark text on a bright page' },
+    { id: 'dark', label: 'Dark', desc: 'Bright text on a dark page' },
+    { id: 'system', label: 'System', desc: 'Changes with your device' }
   ];
 
   readonly densityOptions: Array<{ id: DensityMode; label: string; desc: string }> = [
-    { id: 'comfortable', label: 'Comfortable', desc: 'Generous row spacing for desktop & touch' },
-    { id: 'compact', label: 'Compact', desc: 'Higher information density in file tables' }
+    { id: 'comfortable', label: 'Comfortable', desc: 'More space, easier to touch' },
+    { id: 'compact', label: 'Compact', desc: 'More files on the screen' }
   ];
 
   selectTheme(mode: ThemeMode): void {
-    void this.state.setTheme(mode);
+    this.state.setTheme(mode);
   }
 
   selectDensity(density: DensityMode): void {
-    void this.state.setDensity(density);
+    this.state.setDensity(density);
   }
 }

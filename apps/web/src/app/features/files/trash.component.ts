@@ -1,0 +1,116 @@
+import { Component, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import type { TrashItem } from '@dainas/shared-types';
+import { DainasIconComponent } from '@dainas/ui';
+import { CloudStateService } from '../../core/cloud-state.service';
+import { formatWhen } from '../../core/format';
+import { DialogComponent } from './dialog.component';
+
+@Component({
+  selector: 'app-trash',
+  standalone: true,
+  imports: [FormsModule, DainasIconComponent, DialogComponent],
+  template: `
+    <div class="page-stack">
+      <div class="page-header">
+        <div>
+          <h1>Trash</h1>
+          <p class="page-subtitle">Items are deleted for good 30 days after they arrive here. Until then they use storage.</p>
+        </div>
+        <button type="button" class="btn btn-secondary" [disabled]="!items().length" (click)="ask(null)">Empty trash</button>
+      </div>
+      <div aria-live="polite">
+        @if (message(); as m) {
+          <div class="alert-banner" [attr.data-tone]="m.tone"><span>{{ m.text }}</span></div>
+        }
+      </div>
+      <ul class="surface-card rows">
+        @for (item of items(); track item.id) {
+          <li>
+            <dainas-icon [name]="item.kind === 'folder' ? 'folder' : 'file'" />
+            <div class="text">
+              <strong>{{ item.name }}</strong>
+              <small>From {{ item.from }} · deleted {{ when(item.trashedAt) }}</small>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Restore ' + item.name" (click)="restore(item)">Restore</button>
+            <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Delete ' + item.name + ' for good'" (click)="ask(item)">Delete</button>
+          </li>
+        } @empty {
+          <li class="none">{{ loaded() ? 'The trash is empty.' : 'Loading…' }}</li>
+        }
+      </ul>
+    </div>
+    @if (asking(); as a) {
+      <app-dialog [heading]="a.item ? 'Delete for good?' : 'Empty the trash?'" (closed)="asking.set(null)">
+        <form (ngSubmit)="confirm()">
+          <p>
+            {{ a.item ? '“' + a.item.name + '”' : items().length === 1 ? '1 item' : items().length + ' items' }}
+            will be deleted for good. This cannot be undone.
+          </p>
+          <div class="form-field">
+            <label for="confirm-word">Type DELETE to confirm</label>
+            <input id="confirm-word" name="word" class="form-input" autocomplete="off" [(ngModel)]="word" />
+          </div>
+          <div class="dialog-actions">
+            <button type="button" class="btn btn-secondary" (click)="asking.set(null)">Cancel</button>
+            <button type="submit" class="btn btn-danger" [disabled]="word !== 'DELETE'">Delete for good</button>
+          </div>
+        </form>
+      </app-dialog>
+    }
+  `
+})
+export class TrashComponent {
+  private readonly state = inject(CloudStateService);
+  readonly items = signal<TrashItem[]>([]);
+  readonly loaded = signal(false);
+  readonly message = signal<{ tone: 'success' | 'error'; text: string } | null>(null);
+  readonly asking = signal<{ item: TrashItem | null } | null>(null);
+  word = '';
+  readonly when = formatWhen;
+
+  constructor() {
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    try {
+      this.items.set(await this.state.client.listTrash());
+    } catch (err) {
+      this.message.set({ tone: 'error', text: this.state.errorText(err) });
+    } finally {
+      this.loaded.set(true);
+    }
+  }
+
+  ask(item: TrashItem | null): void {
+    this.word = '';
+    this.asking.set({ item });
+  }
+
+  restore(item: TrashItem): Promise<void> {
+    return this.run(async () => {
+      const back = await this.state.client.restoreItem(item.id);
+      return back.name === item.name ? `“${item.name}” is restored.` : `“${item.name}” is restored as “${back.name}”.`;
+    });
+  }
+
+  async confirm(): Promise<void> {
+    const item = this.asking()?.item;
+    this.asking.set(null);
+    await this.run(async () => {
+      const { deleted } = item ? await this.state.client.deleteForGood(item.id) : await this.state.client.emptyTrash();
+      await this.state.refreshAccount();
+      return deleted === 1 ? '1 item deleted for good.' : `${deleted} items deleted for good.`;
+    });
+  }
+
+  private async run(action: () => Promise<string>): Promise<void> {
+    try {
+      this.message.set({ tone: 'success', text: await action() });
+    } catch (err) {
+      this.message.set({ tone: 'error', text: this.state.errorText(err) });
+    }
+    await this.load();
+  }
+}

@@ -1,48 +1,43 @@
 import {
   type CanActivate,
   type ExecutionContext,
+  HttpStatus,
   Inject,
-  Injectable,
-  UnauthorizedException
+  Injectable
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { fail } from '../../common/errors';
 import { readSessionCredential } from '../../common/session-credential';
-import {
-  MetadataStoreService,
-  type StoredSessionRecord
-} from '../../database/metadata-store.service';
-import { API_RUNTIME_CONFIG, type ApiRuntimeConfig } from '../../providers/runtime-config';
+import { APP_CONFIG, type AppConfig } from '../../config';
+import { type ActiveSession, SessionsService } from './sessions.service';
 
 export interface AuthenticatedRequest extends Request {
-  cloudSession?: StoredSessionRecord;
+  auth?: ActiveSession;
 }
 
 @Injectable()
 export class SessionGuard implements CanActivate {
   constructor(
-    @Inject(API_RUNTIME_CONFIG) private readonly config: ApiRuntimeConfig,
-    @Inject(MetadataStoreService) private readonly store: MetadataStoreService
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(SessionsService) private readonly sessions: SessionsService
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const credential = readSessionCredential(req, this.config);
-    if (!credential) {
-      throw new UnauthorizedException({
-        code: 'SESSION_REQUIRED',
-        message: 'Authentication required. Connect to a Nextcloud server first.'
-      });
-    }
+    const session = credential && (await this.sessions.find(credential.token, credential.source));
+    if (!session) fail(HttpStatus.UNAUTHORIZED, 'SESSION_REQUIRED', 'Sign in to continue.');
+    req.auth = session;
+    return true;
+  }
+}
 
-    const session = await this.store.getSession(credential.token, credential.source);
-    if (!session) {
-      throw new UnauthorizedException({
-        code: 'SESSION_EXPIRED',
-        message: 'Your session is invalid or has been terminated.'
-      });
-    }
-
-    req.cloudSession = session;
+/** Use after SessionGuard. The role is read with every request, so a change applies at once. */
+@Injectable()
+export class AdminGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    if (req.auth?.role !== 'admin') fail(HttpStatus.FORBIDDEN, 'ADMIN_ONLY', 'Only administrators can do this.');
     return true;
   }
 }

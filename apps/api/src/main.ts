@@ -1,17 +1,15 @@
-import 'reflect-metadata';
 import { createConfiguredApp } from './create-app';
-import { loadApiRuntimeConfig } from './providers/runtime-config';
+import { loadConfig } from './config';
 
 async function bootstrap(): Promise<void> {
-  const cfg = loadApiRuntimeConfig();
-  const app = await createConfiguredApp({ config: cfg });
+  const cfg = loadConfig();
+  const app = await createConfiguredApp(cfg);
+  app.enableShutdownHooks();
   await app.listen(cfg.port, '0.0.0.0');
-  console.log(
-    `6DAiNAS Cloud API listening on http://0.0.0.0:${cfg.port}${cfg.apiDocsEnabled ? ' (docs: /api/docs)' : ''}`
-  );
+  console.log(`6DAiNAS Cloud listens on port ${cfg.port}`);
 }
 
-bootstrap().catch((err) => {
-  console.error('Fatal startup error:', err);
+bootstrap().catch((err: unknown) => {
+  console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });

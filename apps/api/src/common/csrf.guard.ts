@@ -8,8 +8,8 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import { API_RUNTIME_CONFIG, type ApiRuntimeConfig } from '../providers/runtime-config';
-import { csrfTokenFor, deriveKey, safeEqual } from './crypto.util';
+import { APP_CONFIG, type AppConfig } from '../config';
+import { csrfTokenFor, safeEqual } from './crypto.util';
 
 export const CSRF_HEADER = 'x-csrf-token';
 const BEFORE_SIGN_IN = 'dainas:before-sign-in';
@@ -23,16 +23,10 @@ export const BeforeSignIn = () => SetMetadata(BEFORE_SIGN_IN, true);
  */
 @Injectable()
 export class CsrfGuard implements CanActivate {
-  private readonly key: Buffer;
-  private readonly webOrigin: string;
-
   constructor(
-    @Inject(API_RUNTIME_CONFIG) private readonly config: ApiRuntimeConfig,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(Reflector) private readonly reflector: Reflector
-  ) {
-    this.key = deriveKey(config.sessionEncryptionKey);
-    this.webOrigin = new URL(config.webOrigin).origin;
-  }
+  ) {}
 
   canActivate(context: ExecutionContext): boolean {
     const req = context.switchToHttp().getRequest<Request>();
@@ -53,7 +47,7 @@ export class CsrfGuard implements CanActivate {
     if (!sessionToken) return true; // Nothing to abuse; SessionGuard answers where a session is needed.
 
     const sent = req.headers[CSRF_HEADER];
-    if (typeof sent !== 'string' || !safeEqual(sent, csrfTokenFor(sessionToken, this.key))) {
+    if (typeof sent !== 'string' || !safeEqual(sent, csrfTokenFor(sessionToken))) {
       throw new ForbiddenException({
         code: 'CSRF_INVALID',
         message: 'The page is out of date. Reload it and try again.'
@@ -66,10 +60,10 @@ export class CsrfGuard implements CanActivate {
     const site = req.headers['sec-fetch-site'];
     if (typeof site === 'string' && site !== 'same-origin' && site !== 'none') {
       // The development server runs on another port, which browsers call same-site or cross-site.
-      return req.headers.origin === this.webOrigin;
+      return req.headers.origin === this.config.webOrigin;
     }
     const origin = req.headers.origin;
-    if (!origin || origin === this.webOrigin) return true; // Without Origin it is not a browser page.
+    if (!origin || origin === this.config.webOrigin) return true; // Without Origin it is not a browser page.
     try {
       return new URL(origin).host === req.headers.host || site === 'same-origin';
     } catch {

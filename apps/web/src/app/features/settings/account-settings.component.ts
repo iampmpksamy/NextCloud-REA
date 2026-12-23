@@ -1,122 +1,65 @@
 import { Component, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
-import { EmptyStateComponent, StatusBadgeComponent } from '@dainas/ui';
+import { FormsModule } from '@angular/forms';
 import { CloudStateService } from '../../core/cloud-state.service';
 
 @Component({
   selector: 'app-account-settings',
   standalone: true,
-  imports: [RouterLink, StatusBadgeComponent, EmptyStateComponent],
+  imports: [FormsModule],
   template: `
-    <div class="page-stack">
-      <div class="page-header">
-        <div>
-          <h1>Account</h1>
-          <p class="page-subtitle">Manage your active 6DAiNAS Cloud session and credential revocation.</p>
-        </div>
-      </div>
-
-      @if (logoutNotice()) {
-        <div class="alert-banner" data-tone="success" role="status">
-          <span>{{ logoutNotice() }}</span>
-        </div>
+    <div class="page-stack narrow">
+      <h1>Account</h1>
+      @if (state.user(); as u) {
+        <dl class="kv-list surface-card">
+          <div class="kv-item"><dt>Name</dt><dd>{{ u.displayName }}</dd></div>
+          <div class="kv-item"><dt>Username</dt><dd>{{ u.username }}</dd></div>
+          <div class="kv-item"><dt>Role</dt><dd>{{ u.role === 'admin' ? 'Administrator' : 'Member' }}</dd></div>
+        </dl>
       }
-
-      @if (state.session(); as sess) {
-        <section class="surface-card account-card">
-          <div class="account-head">
-            <div>
-              <h2>{{ sess.displayName }}</h2>
-              <p class="page-subtitle mono">{{ sess.loginName }} · {{ sess.serverUrl }}</p>
-            </div>
-            <dainas-status-badge tone="success" [dot]="true">Authenticated</dainas-status-badge>
+      <form class="surface-card stack" (ngSubmit)="change()">
+        <h2>Change password</h2>
+        <p class="page-subtitle">Every other browser and device is signed out.</p>
+          <div class="form-field">
+            <label for="current-password">Current password</label>
+            <input id="current-password" name="current-password" type="password" class="form-input" autocomplete="current-password" [(ngModel)]="current" required />
           </div>
-
-          <dl class="kv-list">
-            <div class="kv-item">
-              <dt>User ID</dt>
-              <dd class="mono">{{ sess.userId }}</dd>
-            </div>
-            <div class="kv-item">
-              <dt>Email</dt>
-              <dd>{{ sess.email || 'Not exposed by server' }}</dd>
-            </div>
-            <div class="kv-item">
-              <dt>Auth Method</dt>
-              <dd class="mono">{{ sess.authMethod }}</dd>
-            </div>
-            <div class="kv-item">
-              <dt>Session Expires</dt>
-              <dd>{{ formatDate(sess.expiresAt) }}</dd>
-            </div>
-          </dl>
-
-          <div class="account-actions">
-            <button
-              type="button"
-              class="btn btn-danger"
-              [disabled]="busy()"
-              (click)="signOut()"
-            >
-              {{ busy() ? 'Signing out…' : 'Sign Out & Revoke Session' }}
-            </button>
-            <a routerLink="/settings/devices" class="btn btn-secondary">Security and devices</a>
+          <div class="form-field">
+            <label for="new-password">New password</label>
+            <input id="new-password" name="new-password" type="password" class="form-input" autocomplete="new-password" [(ngModel)]="next" required aria-describedby="new-password-hint" minlength="10" />
+            <span class="field-hint" id="new-password-hint">At least 10 characters.</span>
           </div>
-        </section>
-      } @else {
-        <dainas-empty-state
-          title="No active account session"
-          description="Sign in to inspect your account details or revoke an App Password session."
-        >
-          <a routerLink="/auth" class="btn btn-primary">Sign In</a>
-        </dainas-empty-state>
-      }
+        @if (error()) {
+          <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div>
+        }
+        @if (done()) {
+          <div class="alert-banner" data-tone="success" role="status"><span>Your password is changed.</span></div>
+        }
+        <div><button type="submit" class="btn btn-primary" [disabled]="busy()">Change password</button></div>
+      </form>
     </div>
-  `,
-  styles: [
-    `
-      .account-card {
-        display: flex;
-        flex-direction: column;
-        gap: 1rem;
-      }
-      .account-head {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        flex-wrap: wrap;
-        gap: 0.75rem;
-      }
-      .account-head h2 {
-        margin: 0;
-      }
-      .account-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.65rem;
-      }
-    `
-  ]
+  `
 })
 export class AccountSettingsComponent {
   readonly state = inject(CloudStateService);
-  private readonly router = inject(Router);
-
+  current = '';
+  next = '';
   readonly busy = signal(false);
-  readonly logoutNotice = signal<string | null>(null);
+  readonly done = signal(false);
+  readonly error = signal<string | null>(null);
 
-  async signOut(): Promise<void> {
+  async change(): Promise<void> {
     this.busy.set(true);
+    this.error.set(null);
+    this.done.set(false);
     try {
-      const res = await this.state.logout();
-      this.logoutNotice.set(res.message);
-      await this.router.navigateByUrl('/auth');
+      await this.state.client.changePassword({ current: this.current, next: this.next });
+      this.done.set(true);
+      this.next = '';
+    } catch (err) {
+      this.error.set(this.state.errorText(err));
     } finally {
+      this.current = '';
       this.busy.set(false);
     }
-  }
-
-  formatDate(iso: string): string {
-    return new Date(iso).toLocaleString();
   }
 }

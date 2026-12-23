@@ -1,0 +1,93 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import {
+  ChangePasswordSchema,
+  UserPreferencesSchema,
+  type AdminUser,
+  type AuditEvent,
+  type ServerStatus,
+  type UserPreferences,
+  type UserSummary
+} from '@dainas/shared-types';
+import { fail } from '../../common/errors';
+import { RateLimit } from '../../common/rate-limit.guard';
+import { APP_VERSION } from '../../config';
+import { Database } from '../../database/database.service';
+import { AdminGuard, type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
+import { BlobStore } from '../files/blob-store';
+import { AuditService } from '../system/audit.service';
+import { UsersService } from './users.service';
+
+@ApiTags('Account')
+@UseGuards(SessionGuard)
+@Controller('api/v1/account')
+export class AccountController {
+  constructor(@Inject(UsersService) private readonly users: UsersService) {}
+
+  @Get()
+  me(@Req() req: AuthenticatedRequest): Promise<UserSummary> {
+    return this.users.summary(req.auth!.userId);
+  }
+
+  /** Signs out every other browser and device. */
+  @Post('password')
+  @HttpCode(204)
+  @RateLimit({ max: 10, windowSeconds: 300 })
+  async password(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<void> {
+    const { current, next } = ChangePasswordSchema.parse(body);
+    await this.users.changePassword(req.auth!.userId, current, next, req.auth!.sessionId);
+  }
+
+  @Put('preferences')
+  preferences(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<UserPreferences> {
+    return this.users.savePreferences(req.auth!.userId, UserPreferencesSchema.parse(body));
+  }
+}
+
+@ApiTags('Administration')
+@UseGuards(SessionGuard, AdminGuard)
+@Controller('api/v1/admin')
+export class AdminController {
+  constructor(
+    @Inject(UsersService) private readonly users: UsersService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(BlobStore) private readonly blobs: BlobStore,
+    @Inject(Database) private readonly db: Database
+  ) {}
+
+  @Get('users')
+  async list(): Promise<{ items: AdminUser[] }> {
+    return { items: await this.users.list() };
+  }
+
+  @Post('users')
+  create(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<UserSummary> {
+    return this.users.create(req.auth!.userId, body);
+  }
+
+  @Patch('users/:id')
+  update(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: unknown): Promise<UserSummary> {
+    return this.users.update(req.auth!.userId, id, body);
+  }
+
+  @Get('audit')
+  async events(@Query('before') before?: string): Promise<{ items: AuditEvent[] }> {
+    if (before !== undefined && !/^\d{1,15}$/.test(String(before))) {
+      fail(HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR', 'before must be a whole number.');
+    }
+    return { items: await this.audit.list(before === undefined ? null : Number(before)) };
+  }
+
+  @Get('status')
+  async status(): Promise<ServerStatus> {
+    const [r] = await this.db.query(
+      'SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COALESCE(SUM(size), 0) FROM blobs) AS stored'
+    );
+    return {
+      version: APP_VERSION,
+      users: Number(r!['users']),
+      storedBytes: Number(r!['stored']),
+      freeBytes: await this.blobs.freeBytes()
+    };
+  }
+}
