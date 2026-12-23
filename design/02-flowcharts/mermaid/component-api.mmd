@@ -1,0 +1,24 @@
+flowchart LR
+  subgraph g0["Modules"]
+    id["Accounts<br/>users, sessions, devices"]
+    ws["Workspaces<br/>members, rules"]
+    fi["Files<br/>tree, uploads, trash, changes"]
+    sh["Sharing<br/>people, links"]
+    pr["Work modules<br/>calendar, mail, notes, boards"]
+    tk["Talk"]
+    ai["Assistant<br/>retrieval, proposals"]
+    ad["Administration<br/>backup, updates, storage"]
+  end
+  gw["Guards<br/>session, role, CSRF, limits"]
+  bs[("Content store<br/>SHA-256 files")]
+  ev[("Audit log")]
+  gw --> id
+  gw --> ws
+  gw --> fi
+  gw --> sh
+  gw --> pr
+  gw --> tk
+  gw --> ai
+  gw --> ad
+  fi --> bs
+  ai -->|"every module writes"| ev

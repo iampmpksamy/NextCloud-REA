@@ -1,0 +1,12 @@
+flowchart LR
+  E(["Account menu, Workspaces"]) --> P{"Allowed? Member. Signed in"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Create workspace"]
+  S0 --> S1["invite people"]
+  S1 --> S2["choose rules"]
+  S2 --> S3["share folders"]
+  S3 --> K{"Worked?"}
+  K -->|"Yes"| O(["People work together under clear rules"])
+  S1 -->|"Other route"| A["Leave or hand over a workspace"]
+  K -->|"No"| F["Last owner cannot leave: name another first. Rule stricter than an existing link: list the links it ends"]
+  F -.-> S0

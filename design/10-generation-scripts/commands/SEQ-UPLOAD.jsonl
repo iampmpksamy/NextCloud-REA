@@ -1,0 +1,29 @@
+{"command":"file.newBoard","params":{"name":"Upload that survives a broken line"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Diagram"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Upload that survives a broken line","text":"Upload that survives a broken line","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Prototype exists.","text":"Prototype exists.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":150,"width":220,"height":72,"text":"App","color":"#cfe8fb"},"as":"n5"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n5"}],"fontSize":16},"as":"n6"}
+{"command":"board.connector","params":{"from":{"x":110,"y":222},"to":{"x":110,"y":1124},"style":"straight","endCap":"none"},"as":"n7"}
+{"command":"board.shape","params":{"shape":"rectangle","x":340,"y":150,"width":220,"height":72,"text":"API","color":"#cfe8fb"},"as":"n8"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n8"}],"fontSize":16},"as":"n9"}
+{"command":"board.connector","params":{"from":{"x":450,"y":222},"to":{"x":450,"y":1124},"style":"straight","endCap":"none"},"as":"n10"}
+{"command":"board.shape","params":{"shape":"rectangle","x":680,"y":150,"width":220,"height":72,"text":"Data folder","color":"#cfe8fb"},"as":"n11"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
+{"command":"board.connector","params":{"from":{"x":790,"y":222},"to":{"x":790,"y":1124},"style":"straight","endCap":"none"},"as":"n13"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1020,"y":150,"width":220,"height":72,"text":"PostgreSQL","color":"#cfe8fb"},"as":"n14"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n14"}],"fontSize":16},"as":"n15"}
+{"command":"board.connector","params":{"from":{"x":1130,"y":222},"to":{"x":1130,"y":1124},"style":"straight","endCap":"none"},"as":"n16"}
+{"command":"board.connector","params":{"from":{"x":110,"y":280},"to":{"x":450,"y":280},"style":"straight","label":"POST /uploads"},"as":"n17"}
+{"command":"board.connector","params":{"from":{"x":450,"y":352},"to":{"x":1130,"y":352},"style":"straight","label":"space left?"},"as":"n18"}
+{"command":"board.connector","params":{"from":{"x":110,"y":424},"to":{"x":450,"y":424},"style":"straight","label":"PUT bytes from 0"},"as":"n19"}
+{"command":"board.connector","params":{"from":{"x":450,"y":496},"to":{"x":790,"y":496},"style":"straight","label":"append"},"as":"n20"}
+{"command":"board.shape","params":{"shape":"rectangle","x":-20,"y":544,"width":260,"height":48,"text":"connection lost","color":"#fdecc8"},"as":"n21"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n21"}],"fontSize":14},"as":"n22"}
+{"command":"board.connector","params":{"from":{"x":110,"y":640},"to":{"x":450,"y":640},"style":"straight","label":"GET how much arrived"},"as":"n23"}
+{"command":"board.connector","params":{"from":{"x":110,"y":712},"to":{"x":450,"y":712},"style":"straight","label":"PUT the rest"},"as":"n24"}
+{"command":"board.connector","params":{"from":{"x":110,"y":784},"to":{"x":450,"y":784},"style":"straight","label":"complete, with checksum"},"as":"n25"}
+{"command":"board.connector","params":{"from":{"x":450,"y":856},"to":{"x":790,"y":856},"style":"straight","label":"read back, compute SHA-256"},"as":"n26"}
+{"command":"board.connector","params":{"from":{"x":450,"y":928},"to":{"x":1130,"y":928},"style":"straight","label":"new version in one transaction"},"as":"n27"}
+{"command":"board.connector","params":{"from":{"x":450,"y":1000},"to":{"x":790,"y":1000},"style":"straight","label":"rename to its final place"},"as":"n28"}
+{"command":"board.connector","params":{"from":{"x":450,"y":1072},"to":{"x":110,"y":1072},"style":"straight","label":"done, or 409 with both versions"},"as":"n29"}

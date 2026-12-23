@@ -1,0 +1,15 @@
+sequenceDiagram
+  participant P as Person
+  participant W as Web app
+  participant A as API
+  participant D as PostgreSQL
+  P->>W: username and password
+  W->>A: POST /auth/login
+  A->>D: read password hash
+  Note over A: scrypt check, also for unknown names
+  A->>W: second factor needed (if on)
+  P->>W: six digits or passkey
+  W->>A: POST /auth/second-factor
+  A->>D: store hash of a new session token
+  A->>W: HttpOnly cookie, CSRF token
+  A->>D: audit entry

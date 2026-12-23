@@ -16,7 +16,7 @@ def inspect(n):
     if i.returncode: return n, None, i.stderr[-200:], None, None, None
     d = json.loads(i.stdout); t = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
     steps = [{"command": "page.list", "params": {}}, {"command": "annotation.list", "params": {"page": "all"}}]
-    if BD.FILES_OUT[n][0] != "02-flowcharts": steps += [{"command": "design.audit", "params": {"scope": "document", "modes": {"Theme": m}, "limit": 200000}} for m in (["Wireframe"] if "WIRE" in n else ["Light", "Dark"])]
+    if not BD.FILES_OUT[n][0].startswith("02-flowcharts"): steps += [{"command": "design.audit", "params": {"scope": "document", "modes": {"Theme": m}, "limit": 200000}} for m in (["Wireframe"] if "WIRE" in n else ["Light", "Dark"])]
     t.write("\n".join(map(json.dumps, steps))); t.close()
     r = subprocess.run(["figcraft-cli", "run", t.name, "--in", path(n), "--no-system-fonts"], capture_output=True, text=True); os.unlink(t.name)
     lines = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
@@ -73,7 +73,7 @@ for k, (h, bgs) in SHIP.items(): shipped[k] = {"value": h, "inShippedCss": h.low
 
 # 4 links
 rep = {}
-for n in ("WEB-PROTOTYPE", "DESKTOP-PROTOTYPE", "MOBILE-PROTOTYPE"):
+for n in [x for x in BD.FILES_OUT if x.endswith("-PROTOTYPE")]:
     N = DOC[n]["nodes"]; acts = [t for x in N.values() for t in x.get("interactions", [])]; rep[n] = {"links": len(acts), "flows": sum(len(N[str(p)].get("flows", [])) for p in DOC[n]["pages"]), "deadTargets": sum(1 for t in acts for d in re.findall(r'"dest(?:ination)?(?:Id)?": (\d+)', json.dumps(t)) if d not in N)}
 rec("prototype", "Interactions stored in the files point to existing frames", not any(v["deadTargets"] for v in rep.values()), str(rep))
 import build_data as D  # noqa: E402  (also rewrites the generated tables, so they always match)

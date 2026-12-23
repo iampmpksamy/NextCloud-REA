@@ -1,0 +1,32 @@
+{"command":"file.newBoard","params":{"name":"Question, answer, approved action"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Diagram"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Question with sources, then an approved ","text":"Question with sources, then an approved action","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Planned for M08. File text is data and c","text":"Planned for M08. File text is data and cannot call tools.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":150,"width":220,"height":72,"text":"Person","color":"#cfe8fb"},"as":"n5"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n5"}],"fontSize":16},"as":"n6"}
+{"command":"board.connector","params":{"from":{"x":110,"y":222},"to":{"x":110,"y":1052},"style":"straight","endCap":"none"},"as":"n7"}
+{"command":"board.shape","params":{"shape":"rectangle","x":340,"y":150,"width":220,"height":72,"text":"Assistant","color":"#cfe8fb"},"as":"n8"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n8"}],"fontSize":16},"as":"n9"}
+{"command":"board.connector","params":{"from":{"x":450,"y":222},"to":{"x":450,"y":1052},"style":"straight","endCap":"none"},"as":"n10"}
+{"command":"board.shape","params":{"shape":"rectangle","x":680,"y":150,"width":220,"height":72,"text":"Search","color":"#cfe8fb"},"as":"n11"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
+{"command":"board.connector","params":{"from":{"x":790,"y":222},"to":{"x":790,"y":1052},"style":"straight","endCap":"none"},"as":"n13"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1020,"y":150,"width":220,"height":72,"text":"Local model","color":"#cfe8fb"},"as":"n14"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n14"}],"fontSize":16},"as":"n15"}
+{"command":"board.connector","params":{"from":{"x":1130,"y":222},"to":{"x":1130,"y":1052},"style":"straight","endCap":"none"},"as":"n16"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1360,"y":150,"width":220,"height":72,"text":"Files","color":"#cfe8fb"},"as":"n17"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}
+{"command":"board.connector","params":{"from":{"x":1470,"y":222},"to":{"x":1470,"y":1052},"style":"straight","endCap":"none"},"as":"n19"}
+{"command":"board.connector","params":{"from":{"x":110,"y":280},"to":{"x":450,"y":280},"style":"straight","label":"question, own or workspace"},"as":"n20"}
+{"command":"board.connector","params":{"from":{"x":450,"y":352},"to":{"x":790,"y":352},"style":"straight","label":"search as this person"},"as":"n21"}
+{"command":"board.connector","params":{"from":{"x":790,"y":424},"to":{"x":1470,"y":424},"style":"straight","label":"check access now"},"as":"n22"}
+{"command":"board.connector","params":{"from":{"x":790,"y":496},"to":{"x":450,"y":496},"style":"straight","label":"permitted passages"},"as":"n23"}
+{"command":"board.connector","params":{"from":{"x":450,"y":568},"to":{"x":1130,"y":568},"style":"straight","label":"question and passages as data"},"as":"n24"}
+{"command":"board.connector","params":{"from":{"x":1130,"y":640},"to":{"x":450,"y":640},"style":"straight","label":"answer, citations, proposed action"},"as":"n25"}
+{"command":"board.shape","params":{"shape":"rectangle","x":320,"y":688,"width":260,"height":48,"text":"drop claims without a source","color":"#fdecc8"},"as":"n26"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n26"}],"fontSize":14},"as":"n27"}
+{"command":"board.connector","params":{"from":{"x":450,"y":784},"to":{"x":110,"y":784},"style":"straight","label":"answer and exact changes"},"as":"n28"}
+{"command":"board.connector","params":{"from":{"x":110,"y":856},"to":{"x":450,"y":856},"style":"straight","label":"approve"},"as":"n29"}
+{"command":"board.connector","params":{"from":{"x":450,"y":928},"to":{"x":1470,"y":928},"style":"straight","label":"do only what was approved"},"as":"n30"}
+{"command":"board.shape","params":{"shape":"rectangle","x":320,"y":976,"width":260,"height":48,"text":"write audit entry","color":"#fdecc8"},"as":"n31"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n31"}],"fontSize":14},"as":"n32"}

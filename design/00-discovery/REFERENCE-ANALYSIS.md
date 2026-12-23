@@ -1,5 +1,7 @@
 # Reference analysis
 
+In M01-R2 the reference shows what people expect from such a product. It is no longer a server we connect to.
+
 Sources: `docs/REFERENCE-INVENTORY.md` and `docs/REFERENCE-ANALYSIS.md`. Files were read statically. No installer or binary was executed. No Nextcloud source, icon or brand asset was copied into this design.
 
 ## Inventory

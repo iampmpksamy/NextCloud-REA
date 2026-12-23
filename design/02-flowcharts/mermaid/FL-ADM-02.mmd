@@ -8,6 +8,6 @@ flowchart LR
   S3 --> S4["audit entry"]
   S4 --> K{"Worked?"}
   K -->|"Yes"| O(["Access changed"])
-  S1 -->|"Other route"| A["Group change"]
+  S1 -->|"Other route"| A["Set a new password for somebody"]
   K -->|"No"| F["Last admin cannot be removed. Limit reached: say which"]
   F -.-> S0

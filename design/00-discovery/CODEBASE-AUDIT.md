@@ -1,5 +1,28 @@
 # Codebase audit
 
+## State for M01-R2
+
+Read on 23 December 2026. Nothing in the application was changed for this revision. Test results are from the sessions that built each branch; they were not repeated for R2.
+
+| | `milestone/02-identity-security` (f44a2ff) | `milestone/03-own-server` (f6412de) |
+|---|---|---|
+| Purpose | M02, steps 1 to 6 of the R1 plan | Prototype of the own server |
+| Files | Read-only from a Nextcloud server | Own storage: upload, download, folders, rename, move, trash, change feed; old versions are kept, but no route shows them |
+| Accounts | From the other server | Own accounts, roles, setup, limits |
+| Checks | Unit, database, integration, security, browser and live tests PASS | Build checks, 35 server and 6 browser tests PASS |
+| Not finished | Workspaces, roles, audit page | Full Docker stack and crash test: NOT finished |
+| Approved | Built on approved M01-R1 | No, paused |
+
+Known gaps of the prototype: rename, move and delete do not check the version; no copy; restore from trash goes to the top folder when the old one is gone, without asking; name and picture cannot be changed; people can be disabled, not removed; account switching, the diagnostics page and the address guard of the M02 branch were dropped. Language cannot be chosen in either branch.
+
+Missing in both: sharing, versions in the interface, search, previews, backup, workspaces, second factor, desktop and phone apps, work modules, AI.
+
+What stays and what is replaced: [reuse map](../02-flowcharts/mermaid/arch-reuse.mmd) and the [implementation plan](../07-implementation-plan/IMPLEMENTATION-PLAN.md).
+
+---
+
+## Original audit for M01-R1
+
 Commit `1163b70`, read on 23 December 2026. About 8,900 lines. Nothing in the application was changed.
 
 ## Inventory
@@ -69,4 +92,4 @@ Run on Linux, Node 22, in a separate copy of the commit made with `git archive`.
 | 14 | The product name is clipped in the signed-in header at 390 px on Linux Chromium. Likely cause (inferred): the font is named but not shipped, and a wider fallback is used | `apps/web`, end-to-end test line 146 | M02: ship the font, retest |
 | 15 | The end-to-end test needs Microsoft Edge, so it cannot run on a plain Linux machine | `tests/e2e/web-ui.e2e.test.ts` | M02 test task |
 
-Current-state diagrams: [architecture](../02-flowcharts/mermaid/arch-current.mmd), [API components](../02-flowcharts/mermaid/component-api-current.mmd), [database](../02-flowcharts/mermaid/erd-current.mmd). The editable versions are in `02-flowcharts/SYSTEM-ARCHITECTURE.figcraft` and `DATA-FLOW.figcraft`.
+Observations 1 to 8 and 12 to 15 were handled on `milestone/02-identity-security`, except shipping the font (14). The diagrams of v0.1.0 are in the Git history of M01-R1.

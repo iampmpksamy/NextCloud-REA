@@ -1,36 +1,35 @@
 flowchart LR
-  s(["First launch"])
-  o["Welcome<br/>WEB-ONBOARD-001"]
-  c["Connect a server<br/>WEB-CONNECT-001"]
-  k{"Supported and healthy?"}
-  er["Say what is wrong<br/>edit or retry"]
-  su["Set up a server<br/>ADMIN-SETUP-001"]
-  au["Sign in<br/>WEB-AUTH-001, 002"]
-  se{"Session valid?"}
-  ex["Session ended<br/>WEB-AUTH-003"]
+  s(["Open the address"])
+  k{"Server set up?"}
+  su["Set up the server<br/>ADMIN-SETUP-002, 001"]
+  au["Sign in<br/>WEB-AUTH-001"]
+  f2{"Second factor on?"}
+  fc["Code or passkey<br/>WEB-AUTH-005"]
   h["Home<br/>WEB-DASH-001"]
+  li["Connect a device<br/>WEB-LINK-001"]
+  ap(["Desktop or phone app<br/>address, then code"])
   dr["Drive<br/>files, share, trash, versions"]
   wk["Work<br/>mail, calendar, notes, tasks"]
   tk["Talk<br/>messages and calls"]
-  ai["Assistant<br/>asks before changes"]
-  ap["Apps and automations"]
-  st["Settings and devices"]
+  ai["Assistants<br/>personal and business"]
+  at["Apps and automations"]
+  st["Settings, devices<br/>workspaces"]
   ro{"Administrator?"}
   ad["Administration<br/>people, storage, backup"]
-  s --> o
-  o --> c
-  o -->|"no server yet"| su
-  c --> k
-  k -->|"No"| er
+  s --> k
+  k -->|"No"| su
   k -->|"Yes"| au
-  au --> se
-  se -->|"Yes"| h
-  se -->|"No"| ex
+  au --> f2
+  f2 -->|"Yes"| fc
+  f2 -->|"No"| h
+  fc --> h
+  ap --> li
+  li --> h
   h --> dr
-  h -->|"if installed"| wk
-  h -->|"if installed"| tk
+  h --> wk
+  h --> tk
   h --> ai
   h --> st
-  ai --> ap
+  ai --> at
   st --> ro
   ro -->|"Yes"| ad

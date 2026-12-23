@@ -3,18 +3,16 @@ flowchart LR
     w["web :80"]
     a["api :3000"]
     p[("postgres :5432<br/>no published port")]
-    n["nextcloud :80"]
   end
   i(["Internet client"])
   l(["Home or office client"])
   e["Edge 443"]
   tu["TURN 3478, 5349<br/>M07"]
-  x["Private and metadata ranges"]
+  x["Addresses inside your network"]
   i -->|"TLS"| e
   l -->|"TLS"| e
   e --> w
   w --> a
   a --> p
-  a --> n
   l -->|"media"| tu
-  a -->|"blocked unless allowed"| x
+  a -->|"refused unless allowed"| x

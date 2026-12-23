@@ -1,14 +1,17 @@
 sequenceDiagram
   participant P as App
-  participant A as 6DAiNAS API
-  participant U as Their server
+  participant A as API
+  participant F as Data folder
+  participant B as PostgreSQL
   P->>A: POST /uploads
-  A->>U: MKCOL uploads folder
-  P->>A: PUT chunk n
-  A->>U: stream chunk n
-  Note over P: connection lost, retry with backoff
-  P->>A: GET which chunks exist
-  A->>P: 1 to n
-  P->>A: POST complete, checksum
-  A->>U: MOVE to target, If-Match
-  U->>P: 201, or 412 and ask
+  A->>B: space left?
+  P->>A: PUT bytes from 0
+  A->>F: append
+  Note over P: connection lost
+  P->>A: GET how much arrived
+  P->>A: PUT the rest
+  P->>A: complete, with checksum
+  A->>F: read back, compute SHA-256
+  A->>B: new version in one transaction
+  A->>F: rename to its final place
+  A->>P: done, or 409 with both versions

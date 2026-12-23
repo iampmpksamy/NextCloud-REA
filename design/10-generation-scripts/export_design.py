@@ -35,8 +35,8 @@ if __name__ == "__main__":
     names = sys.argv[1:] or list(BD.FILES_OUT); jobs = []
     for n in names:
         if n.endswith("-UI"): jobs += [(screens, (n, p)) for p in pages(n) if p not in ("Read me", "Components")]
-        elif BD.FILES_OUT[n][0] == "02-flowcharts": jobs += [(board, (n, p)) for p in pages(n)]
-        elif n in ("DESIGN-SYSTEM", "COMPONENT-LIBRARY", "MASTER-DESIGN"):
-            jobs += [(vector, (n, p, f)) for p in pages(n) if p not in ("Read me", "Components") for f in (("pdf",) if n == "MASTER-DESIGN" else ("svg", "pdf"))]
+        elif BD.FILES_OUT[n][0].startswith("02-flowcharts"): jobs += [(board, (n, p)) for p in pages(n)]
+        elif n in ("DESIGN-SYSTEM", "COMPONENT-LIBRARY", BD.MASTER):
+            jobs += [(vector, (n, p, f)) for p in pages(n) if p not in ("Read me", "Components") for f in (("pdf",) if n == BD.MASTER else ("svg", "pdf"))]
     with ThreadPoolExecutor(6) as ex: r = list(ex.map(lambda j: j[0](j[1]), jobs))
     print(len(jobs), "jobs,", sum(r), "files")

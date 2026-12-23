@@ -1,16 +1,16 @@
 flowchart LR
-  c["App"]
+  c["Browser or app"]
   a["API"]
-  f[("Files, shares, versions")]
-  m[("Sessions, preferences, diagnostics")]
-  x[("Chunks and vectors<br/>M08, only chosen sources")]
+  f[("Data folder<br/>file content")]
+  m[("PostgreSQL<br/>accounts, tree, versions")]
+  x[("Passages and vectors<br/>M08, only chosen sources")]
   l["Local model<br/>M08"]
-  q[("Offline cache<br/>device only")]
-  au[("Audit entries<br/>M02, no secrets")]
+  q[("Offline copy<br/>encrypted by the device")]
+  k[("Backup<br/>both parts together")]
   c -->|"requests"| a
-  a -->|"stream, not stored"| f
-  a -->|"metadata"| m
+  a -->|"stream"| f
+  a -->|"one transaction"| m
   a -->|"after consent"| x
   x -->|"permitted passages"| l
   c -->|"kept files"| q
-  m -->|"actions"| au
+  f -->|"checksums"| k

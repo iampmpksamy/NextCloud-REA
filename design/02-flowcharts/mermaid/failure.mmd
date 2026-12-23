@@ -2,25 +2,35 @@ flowchart LR
   n["No network"]
   n1["Saved copy with its time<br/>edits queue"]
   n2["Queue replays, conflicts asked"]
-  u["Upstream down or in maintenance"]
-  u1["Named state, retry with backoff"]
-  u2["Resumes when status is good"]
+  s["Interrupted upload"]
+  s1["Received bytes are kept"]
+  s2["Continue, verify checksum"]
   d["Database down"]
-  d1["Health fails, no sign-in"]
-  d2["Restart, else restore backup"]
-  s["Interrupted transfer"]
-  s1["Finished chunks kept"]
-  s2["Resume, verify checksum"]
+  d1["Clear message, nothing is faked"]
+  d2["Returns by itself, else restore"]
+  w["Wrong data folder"]
+  w1["Server refuses to start"]
+  w2["Mount the right folder"]
+  k["Files lost, server runs"]
+  k1["Restore to a copy, check it"]
+  k2["Copy becomes the live server"]
+  m["Machine lost"]
+  m1["Empty server: setup code<br/>backup, recovery key"]
+  m2["Everybody signs in again<br/>devices compare all files"]
   v["Bad update"]
   v1["Health check fails"]
-  v2["Roll back to backup"]
+  v2["Previous version returns"]
   n --> n1
-  u --> u1
-  d --> d1
   s --> s1
+  d --> d1
+  w --> w1
+  k --> k1
+  m --> m1
   v --> v1
   n1 --> n2
-  u1 --> u2
-  d1 --> d2
   s1 --> s2
+  d1 --> d2
+  w1 --> w2
+  k1 --> k2
+  m1 --> m2
   v1 --> v2

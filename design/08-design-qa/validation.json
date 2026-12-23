@@ -1,17 +1,17 @@
 {
- "revision": "M01-R1",
+ "revision": "M01-R2",
  "results": [
   {
    "area": "native",
    "check": "All files open in the FigCraft engine",
    "result": "PASS",
-   "detail": "24 of 24"
+   "detail": "54 of 54"
   },
   {
    "area": "native",
    "check": "Container is the engine's own: document.json marked figcraft, written by the CLI",
    "result": "PASS",
-   "detail": "135920 editable layers in 24 files"
+   "detail": "174522 editable layers in 54 files"
   },
   {
    "area": "native",
@@ -23,25 +23,25 @@
    "area": "native",
    "check": "Engine design audit reaches every layer",
    "result": "PASS",
-   "detail": "125063 layer checks in 31 runs"
+   "detail": "162108 layer checks in 41 runs"
   },
   {
    "area": "native",
    "check": "Engine audit: no unexplained high finding",
    "result": "PASS",
-   "detail": "0 left; 36 are marked scroll regions, 316 are canvas captions the engine measures on the light canvas "
+   "detail": "0 left; 44 are marked scroll regions, 414 are canvas captions the engine measures on the light canvas "
   },
   {
    "area": "coverage",
    "check": "Every screen has a frame in WIREFRAMES",
    "result": "PASS",
-   "detail": "192 of 192 "
+   "detail": "265 of 265 "
   },
   {
    "area": "coverage",
    "check": "Every screen has a frame in UI",
    "result": "PASS",
-   "detail": "192 of 192 "
+   "detail": "265 of 265 "
   },
   {
    "area": "coverage",
@@ -59,7 +59,7 @@
    "area": "coverage",
    "check": "Every screen has a frame in PROTOTYPE",
    "result": "PASS",
-   "detail": "192 of 192 "
+   "detail": "265 of 265 "
   },
   {
    "area": "contrast",
@@ -71,97 +71,97 @@
    "area": "prototype",
    "check": "Interactions stored in the files point to existing frames",
    "result": "PASS",
-   "detail": "{'WEB-PROTOTYPE': {'links': 1004, 'flows': 20, 'deadTargets': 0}, 'DESKTOP-PROTOTYPE': {'links': 133, 'flows': 15, 'deadTargets': 0}, 'MOBILE-PROTOTYPE': {'links': 426, 'flows': 46, 'deadTargets': 0}}"
+   "detail": "{'WEB-PROTOTYPE': {'links': 1249, 'flows': 23, 'deadTargets': 0}, 'WINDOWS-PROTOTYPE': {'links': 65, 'flows': 8, 'deadTargets': 0}, 'LINUX-PROTOTYPE': {'links': 72, 'flows': 7, 'deadTargets': 0}, 'ANDROID-PROTOTYPE': {'links': 164, 'flows': 19, 'deadTargets': 0}, 'ANDROID-TABLET-PROTOTYPE': {'links': 206, 'flows': 9, 'deadTargets': 0}, 'IOS-PROTOTYPE': {'links': 165, 'flows': 19, 'deadTargets': 0}, 'IPAD-PROTOTYPE': {'links': 205, 'flows': 9, 'deadTargets': 0}}"
   },
   {
    "area": "prototype",
    "check": "Every link has a target",
    "result": "PASS",
-   "detail": "1563 interactions, 81 start points "
+   "detail": "2126 interactions, 94 start points "
   },
   {
    "area": "prototype",
    "check": "web: every screen is reachable by clicking or from a named start point",
    "result": "PASS",
-   "detail": "62 of 69 by clicking; start points only: WEB-ACT-001, WEB-AUTH-003, WEB-FILES-002, WEB-FILES-006, WEB-FILES-007, WEB-MEDIA-001, WEB-SHARE-003"
+   "detail": "70 of 82 by clicking; start points only: ADMIN-RESTORE-001, ADMIN-SETUP-001, ADMIN-SETUP-002, WEB-ACT-001, WEB-AUTH-003, WEB-AUTH-007, WEB-FILES-002, WEB-FILES-006, WEB-FILES-007, WEB-MEDIA-001, WEB-SETTINGS-005, WEB-SHARE-003"
   },
   {
    "area": "prototype",
    "check": "windows: every screen is reachable by clicking or from a named start point",
    "result": "PASS",
-   "detail": "14 of 17 by clicking; start points only: WIN-MAIN-002, WIN-NOTIF-001, WIN-TRAY-001"
+   "detail": "15 of 18 by clicking; start points only: WIN-MAIN-002, WIN-NOTIF-001, WIN-TRAY-001"
   },
   {
    "area": "prototype",
    "check": "linux: every screen is reachable by clicking or from a named start point",
    "result": "PASS",
-   "detail": "14 of 17 by clicking; start points only: LNX-MAIN-002, LNX-NOTIF-001, LNX-TRAY-001"
+   "detail": "15 of 18 by clicking; start points only: LNX-MAIN-002, LNX-NOTIF-001, LNX-TRAY-001"
   },
   {
    "area": "prototype",
    "check": "android: every screen is reachable by clicking or from a named start point",
    "result": "PASS",
-   "detail": "31 of 32 by clicking; start points only: AND-SHARE-001"
+   "detail": "49 of 50 by clicking; start points only: AND-SHARE-001"
   },
   {
    "area": "prototype",
    "check": "ios: every screen is reachable by clicking or from a named start point",
    "result": "PASS",
-   "detail": "30 of 32 by clicking; start points only: IOS-FILES-003, IOS-SHARE-001"
+   "detail": "48 of 50 by clicking; start points only: IOS-FILES-003, IOS-SHARE-001"
   },
   {
    "area": "prototype",
    "check": "android-tablet: every screen is reachable by clicking or from a named start point",
    "result": "PASS",
-   "detail": "12 of 13 by clicking; start points only: TAB-FILES-002"
+   "detail": "23 of 24 by clicking; start points only: TAB-FILES-002"
   },
   {
    "area": "prototype",
    "check": "ipad: every screen is reachable by clicking or from a named start point",
    "result": "PASS",
-   "detail": "11 of 12 by clicking; start points only: IPAD-FILES-002"
+   "detail": "22 of 23 by clicking; start points only: IPAD-FILES-002"
   },
   {
    "area": "prototype",
    "check": "android-tablet.html is self-contained",
    "result": "PASS",
-   "detail": "1933 KB"
+   "detail": "3603 KB"
   },
   {
    "area": "prototype",
    "check": "android.html is self-contained",
    "result": "PASS",
-   "detail": "2787 KB"
+   "detail": "4131 KB"
   },
   {
    "area": "prototype",
    "check": "ios.html is self-contained",
    "result": "PASS",
-   "detail": "2763 KB"
+   "detail": "4064 KB"
   },
   {
    "area": "prototype",
    "check": "ipad.html is self-contained",
    "result": "PASS",
-   "detail": "1748 KB"
+   "detail": "3592 KB"
   },
   {
    "area": "prototype",
    "check": "linux.html is self-contained",
    "result": "PASS",
-   "detail": "2441 KB"
+   "detail": "2509 KB"
   },
   {
    "area": "prototype",
    "check": "web.html is self-contained",
    "result": "PASS",
-   "detail": "15811 KB"
+   "detail": "19163 KB"
   },
   {
    "area": "prototype",
    "check": "windows.html is self-contained",
    "result": "PASS",
-   "detail": "2090 KB"
+   "detail": "2153 KB"
   },
   {
    "area": "traceability",
@@ -173,13 +173,13 @@
    "area": "traceability",
    "check": "Inventory matches the registry",
    "result": "PASS",
-   "detail": "192"
+   "detail": "265"
   },
   {
    "area": "exports",
    "check": "Every screen has a light and a dark preview",
    "result": "PASS",
-   "detail": "192 light, 192 dark"
+   "detail": "265 light, 265 dark"
   },
   {
    "area": "exports",
@@ -197,7 +197,7 @@
    "area": "package",
    "check": "Every required file exists",
    "result": "PASS",
-   "detail": "63 of 63 "
+   "detail": "94 of 94 "
   },
   {
    "area": "package",
@@ -904,23 +904,23 @@
  "shippedTokens": {
   "text/muted": {
    "value": "#64748b",
-   "inShippedCss": true,
+   "inShippedCss": false,
    "bg/canvas": 4.43,
    "bg/subtle": 4.27
   },
   "accent/default": {
    "value": "#0077cc",
-   "inShippedCss": true,
+   "inShippedCss": false,
    "accent/tint": 4.03
   },
   "success/default": {
    "value": "#0d8a52",
-   "inShippedCss": true,
+   "inShippedCss": false,
    "success/tint": 3.81
   },
   "warning/default": {
    "value": "#b45309",
-   "inShippedCss": true,
+   "inShippedCss": false,
    "warning/tint": 4.4
   },
   "border/strong": {
@@ -931,18 +931,38 @@
  },
  "prototype": {
   "WEB-PROTOTYPE": {
-   "links": 1004,
-   "flows": 20,
+   "links": 1249,
+   "flows": 23,
    "deadTargets": 0
   },
-  "DESKTOP-PROTOTYPE": {
-   "links": 133,
-   "flows": 15,
+  "WINDOWS-PROTOTYPE": {
+   "links": 65,
+   "flows": 8,
    "deadTargets": 0
   },
-  "MOBILE-PROTOTYPE": {
-   "links": 426,
-   "flows": 46,
+  "LINUX-PROTOTYPE": {
+   "links": 72,
+   "flows": 7,
+   "deadTargets": 0
+  },
+  "ANDROID-PROTOTYPE": {
+   "links": 164,
+   "flows": 19,
+   "deadTargets": 0
+  },
+  "ANDROID-TABLET-PROTOTYPE": {
+   "links": 206,
+   "flows": 9,
+   "deadTargets": 0
+  },
+  "IOS-PROTOTYPE": {
+   "links": 165,
+   "flows": 19,
+   "deadTargets": 0
+  },
+  "IPAD-PROTOTYPE": {
+   "links": 205,
+   "flows": 9,
    "deadTargets": 0
   }
  },
@@ -1006,29 +1026,29 @@
    "unchecked": []
   },
   "WEB-WIREFRAMES Wireframe": {
-   "nodes": 11915,
+   "nodes": 13181,
    "truncated": false,
    "high": 5,
-   "low": 1086,
-   "medium": 224,
+   "low": 1180,
+   "medium": 236,
    "byRule": {
-    "color.border-opacity": 651,
-    "copy.trailing-period": 13,
+    "color.border-opacity": 731,
+    "copy.trailing-period": 12,
     "layout.clipped": 5,
-    "spacing.off-grid": 224,
+    "spacing.off-grid": 236,
     "token.hardcoded-color": 5,
-    "token.hardcoded-number": 417
+    "token.hardcoded-number": 432
    },
    "unchecked": []
   },
   "WINDOWS-WIREFRAMES Wireframe": {
-   "nodes": 2035,
+   "nodes": 2083,
    "truncated": false,
    "high": 0,
-   "low": 159,
+   "low": 160,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 89,
+    "color.border-opacity": 90,
     "copy.trailing-period": 7,
     "spacing.off-grid": 2,
     "token.hardcoded-number": 63
@@ -1036,131 +1056,131 @@
    "unchecked": []
   },
   "LINUX-WIREFRAMES Wireframe": {
-   "nodes": 2226,
+   "nodes": 2275,
    "truncated": false,
    "high": 0,
-   "low": 196,
+   "low": 198,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 108,
+    "color.border-opacity": 109,
     "copy.trailing-period": 6,
-    "spacing.off-grid": 2,
-    "token.hardcoded-number": 82
-   },
-   "unchecked": []
-  },
-  "ANDROID-WIREFRAMES Wireframe": {
-   "nodes": 2776,
-   "truncated": false,
-   "high": 1,
-   "low": 202,
-   "medium": 2,
-   "byRule": {
-    "color.border-opacity": 80,
-    "copy.trailing-period": 11,
-    "layout.clipped": 1,
-    "spacing.off-grid": 2,
-    "token.hardcoded-number": 111
-   },
-   "unchecked": []
-  },
-  "ANDROID-TABLET-WIREFRAMES Wireframe": {
-   "nodes": 1777,
-   "truncated": false,
-   "high": 0,
-   "low": 168,
-   "medium": 2,
-   "byRule": {
-    "color.border-opacity": 64,
-    "copy.trailing-period": 7,
-    "spacing.off-grid": 2,
-    "token.hardcoded-number": 97
-   },
-   "unchecked": []
-  },
-  "IOS-WIREFRAMES Wireframe": {
-   "nodes": 2868,
-   "truncated": false,
-   "high": 1,
-   "low": 212,
-   "medium": 2,
-   "byRule": {
-    "color.border-opacity": 91,
-    "copy.trailing-period": 10,
-    "layout.clipped": 1,
-    "spacing.off-grid": 2,
-    "token.hardcoded-number": 111
-   },
-   "unchecked": []
-  },
-  "IPAD-WIREFRAMES Wireframe": {
-   "nodes": 1696,
-   "truncated": false,
-   "high": 1,
-   "low": 142,
-   "medium": 2,
-   "byRule": {
-    "color.border-opacity": 53,
-    "copy.trailing-period": 6,
-    "layout.clipped": 1,
     "spacing.off-grid": 2,
     "token.hardcoded-number": 83
    },
    "unchecked": []
   },
-  "WEB-UI Light": {
-   "nodes": 15804,
+  "ANDROID-WIREFRAMES Wireframe": {
+   "nodes": 3891,
    "truncated": false,
-   "high": 5,
-   "low": 853,
-   "medium": 347,
+   "high": 1,
+   "low": 270,
+   "medium": 2,
    "byRule": {
-    "color.border-opacity": 244,
+    "color.border-opacity": 115,
+    "copy.trailing-period": 11,
+    "layout.clipped": 1,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 144
+   },
+   "unchecked": []
+  },
+  "ANDROID-TABLET-WIREFRAMES Wireframe": {
+   "nodes": 2788,
+   "truncated": false,
+   "high": 0,
+   "low": 281,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 120,
+    "copy.trailing-period": 8,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 153
+   },
+   "unchecked": []
+  },
+  "IOS-WIREFRAMES Wireframe": {
+   "nodes": 4034,
+   "truncated": false,
+   "high": 3,
+   "low": 280,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 126,
+    "copy.trailing-period": 10,
+    "layout.clipped": 3,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 144
+   },
+   "unchecked": []
+  },
+  "IPAD-WIREFRAMES Wireframe": {
+   "nodes": 2808,
+   "truncated": false,
+   "high": 1,
+   "low": 251,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 114,
+    "copy.trailing-period": 8,
+    "layout.clipped": 1,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 129
+   },
+   "unchecked": []
+  },
+  "WEB-UI Light": {
+   "nodes": 17640,
+   "truncated": false,
+   "high": 2,
+   "low": 913,
+   "medium": 371,
+   "byRule": {
+    "color.border-opacity": 274,
     "copy.trailing-period": 12,
-    "layout.clipped": 5,
-    "spacing.off-grid": 347,
+    "layout.clipped": 2,
+    "spacing.off-grid": 371,
     "token.hardcoded-color": 10,
-    "token.hardcoded-number": 587
+    "token.hardcoded-number": 617
    },
    "unchecked": [
     {
-     "layers": 90,
+     "layers": 160,
      "reason": "measure-cap",
      "rule": "layout.clipped"
     }
    ]
   },
   "WEB-UI Dark": {
-   "nodes": 15804,
+   "nodes": 17640,
    "truncated": false,
-   "high": 143,
-   "low": 853,
-   "medium": 347,
+   "high": 153,
+   "low": 913,
+   "medium": 371,
    "byRule": {
-    "color.border-opacity": 244,
-    "color.contrast": 138,
+    "color.border-opacity": 274,
+    "color.contrast": 151,
     "copy.trailing-period": 12,
-    "layout.clipped": 5,
-    "spacing.off-grid": 347,
+    "layout.clipped": 2,
+    "spacing.off-grid": 371,
     "token.hardcoded-color": 10,
-    "token.hardcoded-number": 587
+    "token.hardcoded-number": 617
    },
    "unchecked": [
     {
-     "layers": 90,
+     "layers": 160,
      "reason": "measure-cap",
      "rule": "layout.clipped"
     }
    ]
   },
   "WINDOWS-UI Light": {
-   "nodes": 2430,
+   "nodes": 2470,
    "truncated": false,
    "high": 0,
-   "low": 168,
+   "low": 170,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 79,
+    "color.border-opacity": 81,
     "copy.trailing-period": 7,
     "spacing.off-grid": 2,
     "token.hardcoded-number": 82
@@ -1168,14 +1188,14 @@
    "unchecked": []
   },
   "WINDOWS-UI Dark": {
-   "nodes": 2430,
+   "nodes": 2470,
    "truncated": false,
-   "high": 22,
-   "low": 168,
+   "high": 23,
+   "low": 170,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 79,
-    "color.contrast": 22,
+    "color.border-opacity": 81,
+    "color.contrast": 23,
     "copy.trailing-period": 7,
     "spacing.off-grid": 2,
     "token.hardcoded-number": 82
@@ -1183,244 +1203,393 @@
    "unchecked": []
   },
   "LINUX-UI Light": {
-   "nodes": 2813,
+   "nodes": 2855,
    "truncated": false,
    "high": 0,
-   "low": 210,
+   "low": 214,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 83,
+    "color.border-opacity": 85,
     "copy.trailing-period": 7,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 120
+    "token.hardcoded-number": 122
    },
    "unchecked": []
   },
   "LINUX-UI Dark": {
-   "nodes": 2813,
+   "nodes": 2855,
    "truncated": false,
-   "high": 22,
-   "low": 210,
+   "high": 23,
+   "low": 214,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 83,
-    "color.contrast": 22,
+    "color.border-opacity": 85,
+    "color.contrast": 23,
     "copy.trailing-period": 7,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 120
+    "token.hardcoded-number": 122
    },
    "unchecked": []
   },
   "ANDROID-UI Light": {
-   "nodes": 3080,
+   "nodes": 4311,
    "truncated": false,
    "high": 2,
-   "low": 224,
+   "low": 292,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 35,
+    "color.border-opacity": 37,
     "copy.trailing-period": 11,
     "layout.clipped": 2,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 178
+    "token.hardcoded-number": 244
    },
    "unchecked": []
   },
   "ANDROID-UI Dark": {
-   "nodes": 3080,
+   "nodes": 4311,
    "truncated": false,
-   "high": 39,
-   "low": 224,
+   "high": 57,
+   "low": 292,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 35,
-    "color.contrast": 37,
+    "color.border-opacity": 37,
+    "color.contrast": 55,
     "copy.trailing-period": 11,
     "layout.clipped": 2,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 178
+    "token.hardcoded-number": 244
    },
    "unchecked": []
   },
   "IOS-UI Light": {
-   "nodes": 3264,
+   "nodes": 4597,
    "truncated": false,
-   "high": 2,
-   "low": 224,
+   "high": 6,
+   "low": 292,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 35,
+    "color.border-opacity": 37,
     "copy.trailing-period": 11,
-    "layout.clipped": 2,
+    "layout.clipped": 6,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 178
+    "token.hardcoded-number": 244
    },
    "unchecked": []
   },
   "IOS-UI Dark": {
-   "nodes": 3264,
+   "nodes": 4597,
    "truncated": false,
-   "high": 39,
-   "low": 224,
+   "high": 61,
+   "low": 292,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 35,
-    "color.contrast": 37,
+    "color.border-opacity": 37,
+    "color.contrast": 55,
     "copy.trailing-period": 11,
-    "layout.clipped": 2,
+    "layout.clipped": 6,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 178
+    "token.hardcoded-number": 244
    },
    "unchecked": []
   },
-  "TABLET-UI Light": {
-   "nodes": 3443,
+  "ANDROID-TABLET-UI Light": {
+   "nodes": 3539,
+   "truncated": false,
+   "high": 0,
+   "low": 314,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 45,
+    "copy.trailing-period": 7,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 262
+   },
+   "unchecked": []
+  },
+  "ANDROID-TABLET-UI Dark": {
+   "nodes": 3539,
+   "truncated": false,
+   "high": 29,
+   "low": 314,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 45,
+    "color.contrast": 29,
+    "copy.trailing-period": 7,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 262
+   },
+   "unchecked": []
+  },
+  "IPAD-UI Light": {
+   "nodes": 3634,
    "truncated": false,
    "high": 2,
-   "low": 314,
+   "low": 306,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 81,
-    "copy.trailing-period": 5,
+    "color.border-opacity": 85,
+    "copy.trailing-period": 7,
     "layout.clipped": 2,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 228
+    "token.hardcoded-number": 214
    },
    "unchecked": []
   },
-  "TABLET-UI Dark": {
-   "nodes": 3443,
+  "IPAD-UI Dark": {
+   "nodes": 3634,
    "truncated": false,
-   "high": 32,
-   "low": 314,
+   "high": 30,
+   "low": 306,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 81,
-    "color.contrast": 30,
-    "copy.trailing-period": 5,
+    "color.border-opacity": 85,
+    "color.contrast": 28,
+    "copy.trailing-period": 7,
     "layout.clipped": 2,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 228
+    "token.hardcoded-number": 214
    },
    "unchecked": []
   },
   "WEB-PROTOTYPE Light": {
-   "nodes": 6455,
+   "nodes": 7376,
    "truncated": false,
    "high": 0,
-   "low": 330,
-   "medium": 125,
+   "low": 360,
+   "medium": 137,
    "byRule": {
-    "color.border-opacity": 104,
+    "color.border-opacity": 119,
     "copy.trailing-period": 7,
-    "spacing.off-grid": 125,
+    "spacing.off-grid": 137,
     "token.hardcoded-color": 5,
-    "token.hardcoded-number": 214
+    "token.hardcoded-number": 229
    },
    "unchecked": []
   },
   "WEB-PROTOTYPE Dark": {
-   "nodes": 6455,
+   "nodes": 7376,
    "truncated": false,
    "high": 5,
-   "low": 330,
-   "medium": 125,
+   "low": 360,
+   "medium": 137,
    "byRule": {
-    "color.border-opacity": 104,
+    "color.border-opacity": 119,
     "color.contrast": 5,
     "copy.trailing-period": 7,
-    "spacing.off-grid": 125,
+    "spacing.off-grid": 137,
     "token.hardcoded-color": 5,
-    "token.hardcoded-number": 214
+    "token.hardcoded-number": 229
    },
    "unchecked": []
   },
-  "DESKTOP-PROTOTYPE Light": {
-   "nodes": 2604,
+  "WINDOWS-PROTOTYPE Light": {
+   "nodes": 1576,
    "truncated": false,
    "high": 0,
-   "low": 189,
+   "low": 121,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 81,
-    "copy.trailing-period": 7,
+    "color.border-opacity": 52,
+    "copy.trailing-period": 6,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 101
+    "token.hardcoded-number": 63
    },
    "unchecked": []
   },
-  "DESKTOP-PROTOTYPE Dark": {
-   "nodes": 2604,
+  "WINDOWS-PROTOTYPE Dark": {
+   "nodes": 1576,
    "truncated": false,
    "high": 5,
-   "low": 189,
+   "low": 121,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 81,
+    "color.border-opacity": 52,
     "color.contrast": 5,
-    "copy.trailing-period": 7,
+    "copy.trailing-period": 6,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 101
+    "token.hardcoded-number": 63
    },
    "unchecked": []
   },
-  "MOBILE-PROTOTYPE Light": {
-   "nodes": 4488,
+  "LINUX-PROTOTYPE Light": {
+   "nodes": 1769,
+   "truncated": false,
+   "high": 0,
+   "low": 143,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 54,
+    "copy.trailing-period": 6,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 83
+   },
+   "unchecked": []
+  },
+  "LINUX-PROTOTYPE Dark": {
+   "nodes": 1769,
+   "truncated": false,
+   "high": 5,
+   "low": 143,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 54,
+    "color.contrast": 5,
+    "copy.trailing-period": 6,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 83
+   },
+   "unchecked": []
+  },
+  "ANDROID-PROTOTYPE Light": {
+   "nodes": 2473,
+   "truncated": false,
+   "high": 1,
+   "low": 182,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 30,
+    "copy.trailing-period": 8,
+    "layout.clipped": 1,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 144
+   },
+   "unchecked": []
+  },
+  "ANDROID-PROTOTYPE Dark": {
+   "nodes": 2473,
+   "truncated": false,
+   "high": 6,
+   "low": 182,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 30,
+    "color.contrast": 5,
+    "copy.trailing-period": 8,
+    "layout.clipped": 1,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 144
+   },
+   "unchecked": []
+  },
+  "ANDROID-TABLET-PROTOTYPE Light": {
+   "nodes": 2102,
+   "truncated": false,
+   "high": 0,
+   "low": 193,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 34,
+    "copy.trailing-period": 6,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 153
+   },
+   "unchecked": []
+  },
+  "ANDROID-TABLET-PROTOTYPE Dark": {
+   "nodes": 2102,
+   "truncated": false,
+   "high": 5,
+   "low": 193,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 34,
+    "color.contrast": 5,
+    "copy.trailing-period": 6,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 153
+   },
+   "unchecked": []
+  },
+  "IOS-PROTOTYPE Light": {
+   "nodes": 2616,
    "truncated": false,
    "high": 3,
-   "low": 345,
+   "low": 182,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 64,
-    "copy.trailing-period": 11,
+    "color.border-opacity": 30,
+    "copy.trailing-period": 8,
     "layout.clipped": 3,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 270
+    "token.hardcoded-number": 144
    },
    "unchecked": []
   },
-  "MOBILE-PROTOTYPE Dark": {
-   "nodes": 4488,
+  "IOS-PROTOTYPE Dark": {
+   "nodes": 2616,
    "truncated": false,
    "high": 8,
-   "low": 345,
+   "low": 182,
    "medium": 2,
    "byRule": {
-    "color.border-opacity": 64,
+    "color.border-opacity": 30,
     "color.contrast": 5,
-    "copy.trailing-period": 11,
+    "copy.trailing-period": 8,
     "layout.clipped": 3,
     "spacing.off-grid": 2,
-    "token.hardcoded-number": 270
+    "token.hardcoded-number": 144
    },
    "unchecked": []
   },
-  "MASTER-DESIGN Light": {
-   "nodes": 3036,
+  "IPAD-PROTOTYPE Light": {
+   "nodes": 2150,
+   "truncated": false,
+   "high": 1,
+   "low": 189,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 54,
+    "copy.trailing-period": 6,
+    "layout.clipped": 1,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 129
+   },
+   "unchecked": []
+  },
+  "IPAD-PROTOTYPE Dark": {
+   "nodes": 2150,
+   "truncated": false,
+   "high": 6,
+   "low": 189,
+   "medium": 2,
+   "byRule": {
+    "color.border-opacity": 54,
+    "color.contrast": 5,
+    "copy.trailing-period": 6,
+    "layout.clipped": 1,
+    "spacing.off-grid": 2,
+    "token.hardcoded-number": 129
+   },
+   "unchecked": []
+  },
+  "6DAiNAS-CLOUD-MASTER-DESIGN Light": {
+   "nodes": 3948,
    "truncated": false,
    "high": 0,
-   "low": 184,
-   "medium": 26,
+   "low": 218,
+   "medium": 32,
    "byRule": {
-    "color.border-opacity": 61,
+    "color.border-opacity": 73,
     "copy.trailing-period": 5,
-    "spacing.off-grid": 26,
-    "token.hardcoded-number": 118
+    "spacing.off-grid": 32,
+    "token.hardcoded-number": 140
    },
    "unchecked": []
   },
-  "MASTER-DESIGN Dark": {
-   "nodes": 3036,
+  "6DAiNAS-CLOUD-MASTER-DESIGN Dark": {
+   "nodes": 3948,
    "truncated": false,
    "high": 5,
-   "low": 184,
-   "medium": 26,
+   "low": 218,
+   "medium": 32,
    "byRule": {
-    "color.border-opacity": 61,
+    "color.border-opacity": 73,
     "color.contrast": 5,
     "copy.trailing-period": 5,
-    "spacing.off-grid": 26,
-    "token.hardcoded-number": 118
+    "spacing.off-grid": 32,
+    "token.hardcoded-number": 140
    },
    "unchecked": []
   }

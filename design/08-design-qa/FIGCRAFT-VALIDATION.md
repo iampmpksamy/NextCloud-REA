@@ -1,15 +1,15 @@
 # FigCraft validation
 
-Tool: figcraft-cli 0.21.0. All 24 files were created by its `run` command from the scripts in `10-generation-scripts/commands`. No file was renamed or converted from another format.
+Tool: figcraft-cli 0.21.0. Revision M01-R2. All 54 files were created by its `run` command from the scripts in `10-generation-scripts/commands`. No file was renamed or converted from another format.
 
 | Check | Result | Evidence |
 |---|---|---|
-| Files open in the engine | PASS | 24 of 24 |
+| Files open in the engine | PASS | 54 of 54 |
 | Native container | PASS | Each holds the engine's `document.json`, format `figcraft` |
 | Editable, not pictures | PASS | No image fill in any file |
 | Library, variables, text styles | PASS | 37 component sets, 29 colour and 11 number variables, Light, Dark and Wireframe modes |
 | Real prototype links | PASS | Stored interactions, no missing target |
-| Engine design audit | PASS with notes | 31 runs, no unexplained high finding |
+| Engine design audit | PASS with notes | 41 runs, no unexplained high finding |
 | Previews rendered by the engine | PASS | PNG, SVG and PDF in `09-exports`, none blank |
 | Opened in the FigCraft desktop app | NOT TESTED | Only the command-line engine was used |
 

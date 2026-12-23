@@ -7,5 +7,5 @@ flowchart LR
   S2 --> K{"Worked?"}
   K -->|"Yes"| O(["Work continues where it stopped"])
   S1 -->|"Other route"| A["Switch account; sign out"]
-  K -->|"No"| F["Device was revoked: say so, clear local tokens, start at sign in"]
+  K -->|"No"| F["Device was revoked: say so, clear local tokens, start at sign in. Server was restored: say that instead, keep local files, then compare everything"]
   F -.-> S0

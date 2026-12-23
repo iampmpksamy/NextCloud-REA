@@ -40,38 +40,38 @@ Zero in the last column means the component is in the library but no screen uses
 <!-- usage:start -->
 | Component | Variants | Screens using it |
 |---|---|---|
-| Alert | accent, success, warning, danger | 48 |
+| Alert | accent, success, warning, danger | 68 |
 | AppCard | one | 2 |
-| Avatar | 24, 32, 40, 72 | 76 |
-| Badge | neutral, accent, success, warning, danger | 66 |
-| Bubble | Them, Me | 13 |
-| Button | Primary/md, Primary/md/icon, Primary/sm, Primary/sm/icon, Primary/lg, Primary/lg/icon, Secondary/md, Secondary/md/icon, Secondary/sm, Secondary/sm/icon, Secondary/lg, Secondary/lg/icon, Ghost/md, Ghost/md/icon, Ghost/sm, Ghost/sm/icon, Ghost/lg, Ghost/lg/icon, Danger/md, Danger/md/icon, Danger/sm, Danger/sm/icon, Danger/lg, Danger/lg/icon, Primary/md/Hover, Primary/md/Focus, Primary/md/Disabled | 139 |
-| Checkbox | Off, On, Mixed | 22 |
-| Citation | one | 5 |
-| Crumb | Link, Current | 15 |
+| Avatar | 24, 32, 40, 72 | 107 |
+| Badge | neutral, accent, success, warning, danger | 84 |
+| Bubble | Them, Me | 18 |
+| Button | Primary/md, Primary/md/icon, Primary/sm, Primary/sm/icon, Primary/lg, Primary/lg/icon, Secondary/md, Secondary/md/icon, Secondary/sm, Secondary/sm/icon, Secondary/lg, Secondary/lg/icon, Ghost/md, Ghost/md/icon, Ghost/sm, Ghost/sm/icon, Ghost/lg, Ghost/lg/icon, Danger/md, Danger/md/icon, Danger/sm, Danger/sm/icon, Danger/lg, Danger/lg/icon, Primary/md/Hover, Primary/md/Focus, Primary/md/Disabled | 176 |
+| Checkbox | Off, On, Mixed | 27 |
+| Citation | one | 10 |
+| Crumb | Link, Current | 16 |
 | Dialog | Default, Destructive | 0 |
 | EmptyState | one | 0 |
 | Event | accent, success, warning, danger | 2 |
 | FileCard | Default, Selected | 1 |
-| FileHeader | one | 11 |
-| FileRow | Default, Hover, Selected | 11 |
-| IconButton | Ghost, Outline, Primary, Touch, Danger | 132 |
-| Input | Default, Focus, Error, Disabled | 22 |
-| ListItem | Menu, Chevron, Value, On, Off, Unread, None | 57 |
+| FileHeader | one | 12 |
+| FileRow | Default, Hover, Selected | 12 |
+| IconButton | Ghost, Outline, Primary, Touch, Danger | 199 |
+| Input | Default, Focus, Error, Disabled | 31 |
+| ListItem | Menu, Chevron, Value, On, Off, Unread, None | 86 |
 | MenuItem | Default, Hover, Danger | 4 |
-| NavItem | Default, Hover, Active | 76 |
+| NavItem | Default, Hover, Active | 100 |
 | Pagination | one | 2 |
 | Progress | 0, 25, 60, 100 | 0 |
-| Radio | Off, On | 19 |
-| Search | md, lg | 67 |
-| Segment | Default, Active | 19 |
-| Select | one | 13 |
-| SettingRow | On, Off, Button, Value | 11 |
+| Radio | Off, On | 20 |
+| Search | md, lg | 84 |
+| Segment | Default, Active | 26 |
+| Select | one | 17 |
+| SettingRow | On, Off, Button, Value | 13 |
 | Skeleton | Row, Card | 0 |
-| Stat | one | 4 |
-| Step | Done, Current, Todo | 5 |
+| Stat | one | 6 |
+| Step | Done, Current, Todo | 1 |
 | Tab | Default, Active | 5 |
-| TabItem | Default, Active | 29 |
+| TabItem | Default, Active | 40 |
 | Textarea | one | 1 |
 | Toast | one | 0 |
 | Toggle | Off, On | 6 |

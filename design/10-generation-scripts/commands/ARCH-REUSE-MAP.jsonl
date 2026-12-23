@@ -1,0 +1,24 @@
+{"command":"file.newBoard","params":{"name":"What stays and what is replaced"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Diagram"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"What stays and what is replaced","text":"What stays and what is replaced","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Green stays as it is, amber exists as a ","text":"Green stays as it is, amber exists as a tested prototype on milestone/03-own-server, grey is new, red goes.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":160,"width":340,"height":100,"text":"Angular app, design tokens\nmenu, settings, themes","color":"#d3efdf"},"as":"n5"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n5"}],"fontSize":16},"as":"n6"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":160,"width":340,"height":100,"text":"Security\nCSRF, limits, headers, CSP","color":"#d3efdf"},"as":"n7"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n7"}],"fontSize":16},"as":"n8"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":160,"width":340,"height":100,"text":"Migrations, Docker, CI\nRust sync contracts","color":"#d3efdf"},"as":"n9"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n9"}],"fontSize":16},"as":"n10"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":350,"width":340,"height":100,"text":"Own accounts and roles\nsetup, audit log","color":"#fdecc8"},"as":"n11"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":350,"width":340,"height":100,"text":"Own file storage\nuploads, trash, change feed","color":"#fdecc8"},"as":"n13"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n13"}],"fontSize":16},"as":"n14"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":350,"width":340,"height":100,"text":"Apps connect with a code","color":"#fdecc8"},"as":"n15"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n15"}],"fontSize":16},"as":"n16"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":540,"width":340,"height":100,"text":"Backup, sharing, versions\nsearch, previews","color":"#dddcd4"},"as":"n17"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":540,"width":340,"height":100,"text":"Sync engine, phone apps\nWebDAV, CalDAV, CardDAV","color":"#dddcd4"},"as":"n19"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n19"}],"fontSize":16},"as":"n20"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":540,"width":340,"height":100,"text":"Work modules, Talk, AI","color":"#dddcd4"},"as":"n21"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n21"}],"fontSize":16},"as":"n22"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":730,"width":340,"height":100,"text":"Connection to another server\nlogin flow, provider, SSRF for it","color":"#fbd9d9"},"as":"n23"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n23"}],"fontSize":16},"as":"n24"}

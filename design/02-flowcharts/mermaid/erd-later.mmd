@@ -1,0 +1,93 @@
+erDiagram
+  workspaces {
+    uuid id PK
+    text name
+    text kind
+    jsonb rules
+  }
+  memberships {
+    uuid workspace_id FK
+    uuid user_id FK
+    text role
+  }
+  shares {
+    uuid id PK
+    uuid node_id FK
+    uuid user_id FK
+    text rights
+    text link_hash
+    text password_hash
+    timestamptz expires_at
+  }
+  app_passwords {
+    uuid id PK
+    uuid user_id FK
+    text hash
+    text scope
+    timestamptz last_used_at
+  }
+  passkeys {
+    uuid id PK
+    uuid user_id FK
+    bytea public_key
+    text name
+  }
+  password_resets {
+    text token_hash PK
+    uuid user_id FK
+    timestamptz expires_at
+  }
+  user_secrets {
+    uuid user_id FK
+    text kind
+    bytea encrypted
+  }
+  backups {
+    uuid id PK
+    timestamptz started_at
+    text state
+    bigint files
+    timestamptz checked_at
+  }
+  conflicts {
+    uuid id PK
+    uuid session_id FK
+    uuid node_id FK
+    text decision
+    timestamptz decided_at
+  }
+  ai_sources {
+    uuid id PK
+    uuid workspace_id FK
+    uuid node_id FK
+    timestamptz external_consented_at
+  }
+  ai_chunks {
+    uuid id PK
+    uuid source_id FK
+    uuid version_id FK
+    text content
+    vector embedding
+  }
+  action_proposals {
+    uuid id PK
+    uuid user_id FK
+    jsonb changes
+    text status
+    timestamptz expires_at
+  }
+  automations {
+    uuid id PK
+    uuid user_id FK
+    jsonb definition
+    bool enabled
+  }
+  automation_runs {
+    uuid id PK
+    uuid automation_id FK
+    text status
+    timestamptz started_at
+  }
+  workspaces ||--o{ memberships : "has"
+  ai_sources ||--o{ ai_chunks : "split into"
+  automations ||--o{ automation_runs : "runs"

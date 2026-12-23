@@ -1,0 +1,29 @@
+{"command":"file.newBoard","params":{"name":"Network topology"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Diagram"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Network topology","text":"Network topology","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Main connections. Outgoing calls to mail","text":"Main connections. Outgoing calls to mail, push, backup and AI services pass the address guard.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"node.create","params":{"select":false,"type":"frame","name":"Boundary: Internal network","x":830,"y":104,"width":830,"height":370,"props":{"fill":"#eef3f9","stroke":"#74859b","strokeWeight":2,"cornerRadius":14,"clip":false}},"as":"n5"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Internal network","text":"Internal network","x":850,"y":118,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":600,"fill":"#0f172a"}},"as":"n6"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":160,"width":240,"height":100,"text":"Internet client","color":"#cfe8fb"},"as":"n7"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n7"}],"fontSize":16},"as":"n8"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":350,"width":240,"height":100,"text":"Home or office client","color":"#cfe8fb"},"as":"n9"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n9"}],"fontSize":16},"as":"n10"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":160,"width":240,"height":100,"text":"Edge 443","color":"#ffffff"},"as":"n11"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":160,"width":240,"height":100,"text":"web :80","color":"#ffffff"},"as":"n13"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n13"}],"fontSize":16},"as":"n14"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":350,"width":240,"height":100,"text":"api :3000","color":"#ffffff"},"as":"n15"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n15"}],"fontSize":16},"as":"n16"}
+{"command":"board.shape","params":{"shape":"database","x":1290,"y":350,"width":240,"height":100,"text":"postgres :5432\nno published port","color":"#dfe7f1"},"as":"n17"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":540,"width":240,"height":100,"text":"TURN 3478, 5349\nM07","color":"#dddcd4"},"as":"n19"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n19"}],"fontSize":16},"as":"n20"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1290,"y":540,"width":240,"height":100,"text":"Addresses inside your network","color":"#fbd9d9"},"as":"n21"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n21"}],"fontSize":16},"as":"n22"}
+{"command":"board.connector","params":{"from":{"$ref":"n13"},"to":{"$ref":"n15"},"style":"elbow","fromSide":"bottom","toSide":"top"},"as":"n23"}
+{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n13"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n24"}
+{"command":"board.connector","params":{"from":{"$ref":"n15"},"to":{"$ref":"n17"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n25"}
+{"command":"board.connector","params":{"from":{"$ref":"n9"},"to":{"$ref":"n11"},"style":"elbow","label":"TLS","fromSide":"right","toSide":"left"},"as":"n26"}
+{"command":"board.connector","params":{"from":{"$ref":"n9"},"to":{"$ref":"n19"},"style":"elbow","label":"media","fromSide":"right","toSide":"left"},"as":"n27"}
+{"command":"board.connector","params":{"from":{"$ref":"n15"},"to":{"$ref":"n21"},"style":"elbow","label":"refused unless allowed","fromSide":"right","toSide":"left"},"as":"n28"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n11"},"style":"elbow","label":"TLS","fromSide":"right","toSide":"left"},"as":"n29"}

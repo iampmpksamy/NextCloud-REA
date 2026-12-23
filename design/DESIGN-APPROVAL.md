@@ -1,19 +1,44 @@
 # Design approval
 
-Status: APPROVED
+Status: PENDING_USER_APPROVAL
 
 | Field | Value |
 |---|---|
-| Design revision | M01-R1 |
+| Design revision | M01-R2 |
 | Manifest version | 1.0.0 |
-| Approved by | Repository owner, in the working session: "M01-R1 approved", no exceptions |
-| Date | 2026-12-23 |
+| Approved by | Nobody yet |
+| Date | |
 
 Only the owner may change the status.
 
-## Decisions
+## Decisions for M01-R2
 
-Approved without exceptions, so the recommendations below are accepted. Point 8 recommends waiting, so approval is not permission to push. Points 9 and 10 still need action by the owner.
+| # | Question | Recommendation |
+|---|---|---|
+| 1 | Accept ADR-017: own server, no Nextcloud connection? It replaces ADR-003, 004, 005, 010 and 014 | Yes, this is the owner's request |
+| 2 | Accept ADR-018 to 020: storage by checksum, apps approved with a code, open standards and one worker? | Yes |
+| 3 | Adopt the paused prototype on `milestone/03-own-server` as the base, after a review? | Yes; starting again would cost the tests that already pass |
+| 4 | Move backup and restore from M10 to M03, and store no real files before the restore drill passed? | Yes |
+| 5 | Workspaces instead of separate user groups? | Yes; one idea less to learn |
+| 6 | On desktop, open Mail, Calendar and the other work modules in the web app? | Yes; otherwise each is built twice |
+| 7 | Remove four screens that chose or approved another server, and add those listed in the changelog? | Yes |
+| 8 | Accept that files are not encrypted by us, and that whoever controls the machine can read them? | Yes for 1.0, stated in the setup guide |
+
+Still open from before, not needed for this approval:
+
+| # | Topic |
+|---|---|
+| 9 | Permission to push to the public repository. Nothing has been pushed |
+| 10 | Write access to GitHub for issues and milestones |
+| 11 | A Mac, signing accounts and test devices before M05 |
+
+## What happens next
+
+After approval, work stops until the owner asks for a milestone by name. The recommended one is M02.
+
+## History
+
+**M01-R1**: approved by the repository owner on 2026-12-23, in the working session: "M01-R1 approved", no exceptions. Its decisions, all accepted as recommended:
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -28,6 +53,4 @@ Approved without exceptions, so the recommendations below are accepted. Point 8 
 | 9 | Restore write access to GitHub for issues and milestones? | Needed before M02; until then the local backlog applies |
 | 10 | Provide a Mac, signing accounts and test devices before M05? | Needed only from M05 |
 
-## What happens next
-
-Implementation starts only with a separate instruction that names this revision.
+Decisions 4 and 6 of R1 are changed by R2: ADR-014 is replaced, and the password is now ours.

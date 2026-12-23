@@ -1,43 +1,48 @@
 # Security architecture
 
-## In the code today
+## Controls
 
-| Control | Detail |
-|---|---|
-| SSRF guard | Address checks, private ranges refused unless an administrator allows them, cross-origin redirects blocked on signed-in requests |
-| TLS | Certificate checks cannot be turned off for HTTPS. Plain HTTP to a home network is possible, and the staging Compose file allows it by default |
-| Secrets | Upstream password encrypted with AES-256-GCM; start is refused with a weak key in production-like settings |
-| Cookie | HttpOnly, SameSite=Lax, Secure when configured. Weakened today because the same value is also returned in JSON |
-| Sign-out | Revokes locally and upstream, and reports the upstream result |
-| Logs | Secrets removed before writing |
+"Built" means in the code of `milestone/02-identity-security`. "Prototype" means tested on `milestone/03-own-server`, not approved.
 
-## Gaps, proposed for M02
-
-| Gap | Risk | Control |
+| Control | State | Detail |
 |---|---|---|
-| Session ID in JSON and in plain text in the database | Script or a database reader could take over a live session | Remove from responses; store only a hash |
-| Secret kept after sign-out | More secrets than needed if the database leaks | Erase on revocation; delete expired rows daily |
-| Ordinary passwords accepted | Cannot be revoked separately | Accept app passwords only |
-| Plain HTTP allowed by default in Compose | Passwords could cross the network unprotected | Off by default; lasting warning on screen when used |
-| No CSRF token | SameSite=Lax blocks most cases, not all | Token on every write |
-| No CSP or security headers | Injected script would run | Strict CSP, `nosniff`, frame and referrer rules |
-| No rate limits | Password guessing, address scanning through `/servers/discover` | Limits by address and account |
-| Plain `poll_token` | Database reader could finish a pending sign-in | Encrypt; delete after use |
-| API documentation public at `/api/docs` | Extra information | Off in production |
-| Key is hashed once | Weak keys are easier to guess | Require 32 random bytes |
+| Session token | Built | Random; only its hash is stored; cookie that scripts cannot read; ends after 7 days without use |
+| CSRF token, origin check, rate limits, CSP and other headers | Built | Limits are kept in memory of one process |
+| Devices | Built, new flow as prototype | Own token each, 90 days without use, revoked at once |
+| Passwords | Prototype | scrypt (N 32768, r 8, p 3), at least 10 characters, same answer for unknown names |
+| Sign-in limit | Prototype | 10 tries in 5 minutes, plus 20 per username |
+| First administrator | Prototype | Setup needs a code from the server log and works once |
+| Roles | Prototype | Administrator and member; the last administrator cannot be removed |
+| Isolation | Prototype | Another person's file answers like a missing one |
+| Downloads | Prototype | Always as a download, never run as a page |
+| Audit log | Prototype | Sign-in, people, devices, deletion |
+| Address guard (SSRF) | Built for the old connection | Code is restored in M02, then used for backup targets (M03), mail servers and remote images (M06), AI providers (M08), webhooks and link previews (M09) |
+| Second factor, passkeys, workspace rules | M02 | Designed |
+| Share rules, backup encryption | M03 | Designed |
 
 ## Threats
 
 | Threat | Answer |
 |---|---|
-| Another account's data | Account filter in the data layer, two-account tests |
-| Stolen device | Our server keeps an encrypted copy of that device's own app password and uses it to revoke the password upstream. Biometric lock and system keystore protect the device meanwhile |
-| Someone else sets up the server first | A setup code printed on the machine; setup closes for good afterwards |
+| Another person's data | Filter in the data layer, two-account tests on every route |
+| Stolen password | Second factor; list of devices; changing the password ends other sessions |
+| Stolen device | Revoke it. The system keystore and app lock protect it meanwhile. Files already on it stay on it |
+| Tricked into approving a foreign code | The page names the device and its rights; the code lasts 10 minutes |
+| Someone else sets up the server first | Setup code from the machine itself |
+| Database copied | Passwords, tokens and links only as hashes. Secrets that must be readable (authenticator, mailbox, AI keys) are encrypted with the server key, which is not in the database |
+| Backup stolen | Encrypted; useless without the recovery key |
+| Old backup restored | All sessions, devices, app passwords and links end. If the old server still runs, accounts disabled since stay disabled. On a new machine this cannot be known, so the page asks the administrator to check who should have access. Old passwords and passkeys are valid again; the page says so. A manual rollback follows the same rules |
+| Intruder added a passkey | A new password, by mail, by an administrator or by the command, removes all passkeys and app passwords |
+| Administrator takes over an account | Possible by setting a new password. Needs a recent sign-in, writes an audit entry and tells the person |
+| Only administrator locked out | A command on the server machine resets the password, removes second factor and passkeys, ends sessions and writes an audit entry. Whoever controls the machine controls the server anyway |
+| Password mail abused | Same answer for unknown names, one use, 30 minutes, rate limit; the second factor stays on |
+| Disk stolen | Files are **not** encrypted by us. Use disk encryption of the NAS. The setup guide must say so |
+| Administrator reads files | Possible for whoever controls the machine. Stated openly; end-to-end encryption is not planned for 1.0 |
 | Harmful file in preview | Separate origin, no scripts, size limits |
-| Leaked public link | Expiry and password from server policy; revoke at once |
-| Path tricks in sync | Normalisation in `sync-contracts`; writes stay in the chosen folder |
-| Harmful extension | Signed manifest, scoped token, sandbox (M09) |
-| Tampered update | Signature check before installing |
+| Leaked public link | End date and password by workspace rule; revoke at once |
+| Path tricks in sync | Checks in `sync-contracts`; writes stay in the chosen folder |
+| Lost or changed data | Checksums, versions, trash, backup with a tested restore |
+| Harmful extension or update | Signed manifest, limited token; signature check |
 
 ## AI
 
@@ -47,7 +52,8 @@
 | Model choice | Administrator allows models; the answer names the model used |
 | Local and external | Content leaves the server only if the administrator enabled the provider and the person gave that source a second, separate permission |
 | Data access | Only chosen sources, and only files the person can open at that moment |
-| Retrieval | Passages carry owner, path and ETag; changed or forbidden passages are dropped |
+| Business assistant | Sources are chosen by the workspace owner. Each member gets only what their own rights allow. The answer never says that other files exist, not even how many. Guests cannot use it |
+| Retrieval | Passages carry owner, file and version; changed or forbidden passages are dropped |
 | Citations | A claim without a passage is removed; a citation opens the exact place |
 | Prompt injection | File text is marked as data and cannot call tools. Tools come from a fixed list with checked parameters |
 | Approval | Every write shows the exact changes. Approval is tied to that list and expires after 15 minutes. Files changed since are skipped. Undo works for 30 days if the file is unchanged |
@@ -62,4 +68,7 @@ Injection cannot be fully prevented. The design limits what a successful injecti
 
 ## Secrets
 
-In environment files or Docker secrets, never in the repository. Rotating the encryption key needs re-encryption or a new sign-in; M02 must pick one.
+In environment files or Docker secrets, never in the repository. Today only the database password is required.
+
+- **Server key** (M02): made at the first start, kept in the data folder with narrow rights, never in the database. It encrypts secrets that must be readable.
+- **Recovery key** (M03): encrypts every backup, which contains the server key. The owner must save it before backups start; it is not stored where the backup is. A new key works for new backups only. Each backup shows the number of its key, and the old key must be kept as long as its backups.

@@ -1,0 +1,63 @@
+{"command":"file.newBoard","params":{"name":"Apps and automation"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Apps and automation"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Apps and automation","text":"Apps and automation","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"From the registry. Blue is an entry, amb","text":"From the registry. Blue is an entry, amber a decision, violet an alternate path, red a failure branch, green the outcome.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-APP-01  Enable an app","text":"FL-APP-01  Enable an app","x":0,"y":130,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n5"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-APP-01 F-APP-02.  Screens WEB","text":"Features F-APP-01 F-APP-02.  Screens WEB-APPS-001, WEB-APPS-002.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n6"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":230,"width":230,"height":110,"text":"Apps","color":"#cfe8fb"},"as":"n7"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n7"}],"fontSize":16},"as":"n8"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":200,"width":240,"height":170,"text":"Allowed?\nAdmin. Signed package","color":"#fdecc8"},"as":"n9"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n9"}],"fontSize":14},"as":"n10"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n9"},"style":"elbow"},"as":"n11"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":440,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n12"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n12"}],"fontSize":14},"as":"n13"}
+{"command":"board.connector","params":{"from":{"$ref":"n9"},"to":{"$ref":"n12"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n14"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":230,"width":220,"height":110,"text":"Review publisher and permissions","color":"#ffffff"},"as":"n15"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n15"}],"fontSize":16},"as":"n16"}
+{"command":"board.connector","params":{"from":{"$ref":"n9"},"to":{"$ref":"n15"},"style":"elbow","label":"Yes"},"as":"n17"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":230,"width":220,"height":110,"text":"Enable","color":"#ffffff"},"as":"n18"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n18"}],"fontSize":16},"as":"n19"}
+{"command":"board.connector","params":{"from":{"$ref":"n15"},"to":{"$ref":"n18"},"style":"elbow"},"as":"n20"}
+{"command":"board.shape","params":{"shape":"diamond","x":1160,"y":220,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n21"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n21"}],"fontSize":16},"as":"n22"}
+{"command":"board.connector","params":{"from":{"$ref":"n18"},"to":{"$ref":"n21"},"style":"elbow"},"as":"n23"}
+{"command":"board.shape","params":{"shape":"ellipse","x":1450,"y":230,"width":240,"height":110,"text":"App on with listed permissions","color":"#d3efdf"},"as":"n24"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n24"}],"fontSize":14},"as":"n25"}
+{"command":"board.connector","params":{"from":{"$ref":"n21"},"to":{"$ref":"n24"},"style":"elbow","label":"Yes"},"as":"n26"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":440,"width":480,"height":110,"text":"Alternate paths\nLimit to workspaces; disable","color":"#e4e0f7"},"as":"n27"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n27"}],"fontSize":14},"as":"n28"}
+{"command":"board.connector","params":{"from":{"$ref":"n18"},"to":{"$ref":"n27"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n29"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":440,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nSignature or version mismatch: cannot enable","color":"#fbd9d9"},"as":"n30"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n30"}],"fontSize":14},"as":"n31"}
+{"command":"board.connector","params":{"from":{"$ref":"n21"},"to":{"$ref":"n30"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n32"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-FLW-01  Create an automation","text":"FL-FLW-01  Create an automation","x":0,"y":660,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n33"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-FLW-01 F-FLW-02.  Screens WEB","text":"Features F-FLW-01 F-FLW-02.  Screens WEB-FLOW-001, WEB-FLOW-002, AND-FLOW-001, IOS-FLOW-001, TAB-FLOW-001, IPAD-FLOW-001.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n34"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":760,"width":230,"height":110,"text":"Automations","color":"#cfe8fb"},"as":"n35"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n35"}],"fontSize":16},"as":"n36"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":730,"width":240,"height":170,"text":"Allowed?\nMember. Permission on target","color":"#fdecc8"},"as":"n37"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n37"}],"fontSize":14},"as":"n38"}
+{"command":"board.connector","params":{"from":{"$ref":"n35"},"to":{"$ref":"n37"},"style":"elbow"},"as":"n39"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":970,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n40"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n40"}],"fontSize":14},"as":"n41"}
+{"command":"board.connector","params":{"from":{"$ref":"n37"},"to":{"$ref":"n40"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n42"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":760,"width":220,"height":110,"text":"Choose trigger, condition, action","color":"#ffffff"},"as":"n43"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n43"}],"fontSize":16},"as":"n44"}
+{"command":"board.connector","params":{"from":{"$ref":"n37"},"to":{"$ref":"n43"},"style":"elbow","label":"Yes"},"as":"n45"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":760,"width":220,"height":110,"text":"Test","color":"#ffffff"},"as":"n46"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n46"}],"fontSize":16},"as":"n47"}
+{"command":"board.connector","params":{"from":{"$ref":"n43"},"to":{"$ref":"n46"},"style":"elbow"},"as":"n48"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":760,"width":220,"height":110,"text":"Turn on","color":"#ffffff"},"as":"n49"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n49"}],"fontSize":16},"as":"n50"}
+{"command":"board.connector","params":{"from":{"$ref":"n46"},"to":{"$ref":"n49"},"style":"elbow"},"as":"n51"}
+{"command":"board.shape","params":{"shape":"diamond","x":1450,"y":750,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n52"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n52"}],"fontSize":16},"as":"n53"}
+{"command":"board.connector","params":{"from":{"$ref":"n49"},"to":{"$ref":"n52"},"style":"elbow"},"as":"n54"}
+{"command":"board.shape","params":{"shape":"ellipse","x":1740,"y":760,"width":240,"height":110,"text":"Automation active, runs logged","color":"#d3efdf"},"as":"n55"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n55"}],"fontSize":14},"as":"n56"}
+{"command":"board.connector","params":{"from":{"$ref":"n52"},"to":{"$ref":"n55"},"style":"elbow","label":"Yes"},"as":"n57"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":970,"width":480,"height":110,"text":"Alternate paths\nStart from template","color":"#e4e0f7"},"as":"n58"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n58"}],"fontSize":14},"as":"n59"}
+{"command":"board.connector","params":{"from":{"$ref":"n46"},"to":{"$ref":"n58"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n60"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":970,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nRun failed: retry, then pause after 3 failures and notify","color":"#fbd9d9"},"as":"n61"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n61"}],"fontSize":14},"as":"n62"}
+{"command":"board.connector","params":{"from":{"$ref":"n52"},"to":{"$ref":"n61"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n63"}

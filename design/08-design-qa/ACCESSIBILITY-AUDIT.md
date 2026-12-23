@@ -1,6 +1,6 @@
 # Accessibility audit
 
-Target: WCAG 2.2 AA. A design can only be checked in part; the built product needs its own test.
+Revision M01-R2. Target: WCAG 2.2 AA. A design can only be checked in part; the built product needs its own test.
 
 | Check | Result | Evidence |
 |---|---|---|

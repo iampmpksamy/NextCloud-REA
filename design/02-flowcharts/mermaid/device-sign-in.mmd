@@ -1,16 +1,16 @@
 sequenceDiagram
   participant D as Desktop or phone
-  participant A as 6DAiNAS API
+  participant A as API
   participant B as PostgreSQL
-  participant U as Their server
-  D->>A: POST /devices/login-flow/start
-  A->>U: Login Flow v2 for this device
-  D->>A: POST /devices/login-flow/poll
-  U->>A: app password of this device
-  A->>B: store encrypted, with token hash
-  A->>D: device token, desktop also gets its app password once
-  D->>U: desktop syncs directly
-  Note over A: person revokes the device
-  A->>U: DELETE app password, signed in with it
-  A->>B: mark revoked, erase the secret
-  U->>D: 401, sync stops
+  participant P as Person in the browser
+  D->>A: POST /devices/login
+  A->>D: code CZFX-VPH6 and secret poll token
+  P->>A: open /link, compare the code
+  P->>A: approve
+  D->>A: POST /devices/login/poll
+  A->>B: store hash of the device token
+  A->>D: device token, once
+  D->>A: sync with the token
+  P->>A: revoke the device
+  A->>B: delete the session row
+  A->>D: 401, sync stops

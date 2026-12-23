@@ -6,79 +6,79 @@ Milestones, versions and week ranges come from the approved brief. They are plan
 | Milestone | Release | Weeks | Depends on |
 |---|---|---|---|
 | M01 Foundation, reference engineering and design approval | v0.1.0 | W1 to W3 | None |
-| M02 Authentication, identity and security | v0.2.0 | W3 to W8, shared with M03 | M01 |
-| M03 Cloud Drive and file management | v0.3.0 | W3 to W8, shared with M02 | M02 |
+| M02 Own server: accounts, devices and security | v0.2.0 | W3 to W8, shared with M03 | M01-R2 approved |
+| M03 Own drive, sharing and backup | v0.3.0 | W3 to W8, shared with M02 | M02 |
 | M04 Windows and Linux native synchronization | v0.4.0 | W8 to W14 | M03 |
-| M05 Android, iOS and tablets | v0.5.0 | W13 to W19 | M03; sync rules of M04 |
+| M05 Android, iOS and tablets | v0.5.0 | W13 to W19 | M03, M04 |
 | M06 Productivity, Office and media | v0.6.0 | W18 to W25, shared with M07 | M03 |
-| M07 Talk and collaboration | v0.7.0 | W18 to W25, shared with M06 | M05 for push |
-| M08 Personal and business AI assistant | v0.8.0 | W24 to W31, shared with M09 | M03, M06 |
+| M07 Talk and collaboration | v0.7.0 | W18 to W25, shared with M06 | M05 for push, M06 for calendar |
+| M08 Personal and business AI assistant | v0.8.0 | W24 to W31, shared with M09 | M03, M06, M07 for call transcripts |
 | M09 App ecosystem and automation | v0.9.0 | W24 to W31, shared with M08 | M02, M08 |
-| M10 Self-hosted administration and NAS | v0.10.0 | W30 to W34 | M02, M03 |
-| M11 Independent server architecture gate | v0.11.0 | W33 to W39 | M10 |
+| M10 Server administration and NAS | v0.10.0 | W30 to W34 | M02, M03 |
+| M11 Bring files in and scale out | v0.11.0 | W33 to W39 | M03, M10 |
 | M12 Production release and distribution | v1.0.0 | W37 to W44 | M02 to M10 |
 
 ## Release stages
 
 | Stage | Contents | Entry condition |
 |---|---|---|
-| MVP | M01 to M03, web | Checksums match after every transfer test |
+| MVP | M02 and M03, web | Restore onto an empty machine passed. Before that: test files only |
 | Alpha | plus M04 and M05 | Two-client convergence proved on real devices |
 | Beta | plus M06 to M09 | Permission and injection tests pass |
-| Release candidate | plus M10 and M12 checks | Restore onto an empty machine proved |
+| Release candidate | plus M10 and M12 checks | Update and rollback proved |
 | Production | v1.0.0 | Every checklist item has evidence, signed builds |
 
-M11 is a decision gate. It does not block 1.0.
+The decision that M11 was meant to prepare is made in this revision (ADR-017); its storage work moved to M02 and M03. M11 now holds import and growth, and does not block 1.0.
 
 ## M01 Foundation, reference engineering and design approval
 
-- Objective: Prove the connection, sign-in and read-only files, and approve one design.
+- Objective: Foundation, first web app and one approved design.
 - Release: v0.1.0. Depends on: None.
-- Features (11): F-CONN-01, F-CONN-02, F-CONN-03, F-CONN-05, F-AUTH-01, F-AUTH-02, F-DRV-01, F-HOME-01, F-SET-01, F-SET-02, F-RDM-01
-- Screens (12): WEB-ONBOARD-001, WEB-CONNECT-001, WEB-CONNECT-002, WEB-AUTH-001, WEB-AUTH-002, WEB-DASH-001, WEB-FILES-001, WEB-FILES-003, WEB-SETTINGS-001, WEB-SETTINGS-002, WEB-DIAG-001, WEB-ABOUT-001
-- Development tasks: M01.01, M01.02, M01.03, M01.04, M01.05, M01.06, M01.07, M01.08, M01.09, M01.10, M01.11, M01.12, M01.13, M01.14, M01.15
+- Features (6): F-CONN-05, F-DRV-01, F-HOME-01, F-SET-01, F-SET-02, F-RDM-01
+- Screens (7): WEB-DASH-001, WEB-FILES-001, WEB-FILES-003, WEB-SETTINGS-001, WEB-SETTINGS-002, WEB-DIAG-001, WEB-ABOUT-001
+- Development tasks: M01.01, M01.02, M01.03, M01.04, M01.05, M01.06, M01.07, M01.09, M01.10, M01.11, M01.12, M01.13, M01.14, M01.15, M11.01
 - Tests: Unit, security, integration, end to end on staging.
 - Security: Origin checks, encrypted secrets, log redaction.
-- Deliverables: Web v0.1.0, design package.
-- Complete when: A functional web application connects to a test Nextcloud server, authenticates a user and displays actual files.
+- Deliverables: Web v0.1.0, design packages M01-R1 and M01-R2.
+- Complete when: Done in v0.1.0: a web app showed files of another server. Kept in the history.
 - Risks: Design approved without checking real device limits.
 - Rollback: Design files only; revert the branch.
 
-## M02 Authentication, identity and security
+## M02 Own server: accounts, devices and security
 
-- Objective: Several people and devices, each isolated and revocable.
-- Release: v0.2.0. Depends on: M01.
-- Features (8): F-CONN-04, F-AUTH-03, F-AUTH-04, F-AUTH-05, F-AUTH-06, F-AUTH-07, F-AUTH-08, F-ADM-06
-- Screens (4): WEB-AUTH-003, WEB-AUTH-004, WEB-SETTINGS-003, ADMIN-AUDIT-001
-- Development tasks: M02.01, M02.02, M02.03, M02.04, M02.05, M02.06, M02.07, M02.08, M02.09, M02.10
+- Objective: A server that needs no other server: setup, people, roles, devices and security.
+- Release: v0.2.0. Depends on: M01-R2 approved.
+- Features (13): F-CONN-02, F-CONN-04, F-AUTH-01, F-AUTH-02, F-AUTH-03, F-AUTH-04, F-AUTH-05, F-AUTH-06, F-AUTH-07, F-AUTH-08, F-ADM-02, F-ADM-06, F-ADM-07
+- Screens (18): WEB-AUTH-001, WEB-AUTH-005, WEB-AUTH-006, WEB-AUTH-007, WEB-LINK-001, WEB-AUTH-003, WEB-AUTH-004, WEB-SETTINGS-003, WEB-SETTINGS-005, WEB-SETTINGS-007, WEB-WORK-001, WEB-WORK-002, ADMIN-SETUP-001, ADMIN-SETUP-002, ADMIN-USERS-001, ADMIN-USERS-002, ADMIN-MAIL-001, ADMIN-AUDIT-001
+- Development tasks: M02.01, M02.03, M02.04, M02.05, M02.06, M02.07, M02.08, M02.09, M02.10, M10.01, M10.02, M10.06, M10.07, M11.02
 - Tests: Cross-account access attempts on every route; revocation while in use.
-- Security: CSRF token, CSP and security headers, rate limits, encrypted poll token, permission on every route, audit log.
-- Deliverables: API v0.2.0, account and device screens.
-- Complete when: Multiple users can authenticate independently, with proper isolation, logout and credential revocation.
-- Risks: Role model disagrees with upstream groups.
-- Rollback: Down migration; sessions are re-created by signing in.
+- Security: Slow password hashes, second factor, CSRF token, headers, rate limits, audit log, setup code.
+- Deliverables: Server v0.2.0, accounts, devices, workspaces.
+- Complete when: Two people use one server; neither can reach anything of the other on any route, and a revoked device is cut off at once.
+- Risks: Losing the only administrator: removal is blocked, and a reset command on the machine rescues a forgotten password or lost second factor.
+- Rollback: Migrations have a way back; the earlier version stays on its branch.
 
-## M03 Cloud Drive and file management
+## M03 Own drive, sharing and backup
 
-- Objective: Safe write operations on real files.
+- Objective: Files that are safe on our own storage: upload, trash, versions, sharing, search, backup.
 - Release: v0.3.0. Depends on: M02.
-- Features (14): F-DRV-02, F-DRV-03, F-DRV-04, F-DRV-05, F-DRV-06, F-DRV-07, F-DRV-08, F-DRV-09, F-DRV-10, F-DRV-11, F-SHR-01, F-SHR-02, F-SHR-03, F-NTF-01
-- Screens (15): WEB-FILES-002, WEB-FILES-004, WEB-FILES-005, WEB-FILES-006, WEB-FILES-007, WEB-FILES-008, WEB-FILES-009, WEB-FILES-010, WEB-FILES-011, WEB-FILES-015, WEB-SHARE-001, WEB-SHARE-002, WEB-SHARE-003, WEB-NOTIF-001, WEB-SETTINGS-004
-- Development tasks: M03.01, M03.02, M03.03, M03.04, M03.05, M03.06, M03.07, M03.08, M03.09, M03.10, M03.11, M03.12
-- Tests: Checksum after every transfer; interruption at every chunk; two writers on one file.
-- Security: Path traversal tests, content type isolation for previews, share defaults from server policy.
-- Deliverables: Web drive v0.3.0.
-- Complete when: Real file operations must work between 6DAiNAS Cloud and Nextcloud without corrupting existing files.
-- Risks: Data loss through overwrite.
-- Rollback: Writes behind a server flag; Trash and versions stay on.
+- Features (15): F-DRV-02, F-DRV-03, F-DRV-04, F-DRV-05, F-DRV-06, F-DRV-07, F-DRV-08, F-DRV-09, F-DRV-10, F-DRV-11, F-SHR-01, F-SHR-02, F-SHR-03, F-NTF-01, F-ADM-04
+- Screens (19): WEB-FILES-002, WEB-FILES-004, WEB-FILES-005, WEB-FILES-006, WEB-FILES-007, WEB-FILES-008, WEB-FILES-009, WEB-FILES-010, WEB-FILES-011, WEB-FILES-015, WEB-SHARE-001, WEB-SHARE-002, WEB-SHARE-003, WEB-NOTIF-001, WEB-SETTINGS-004, ADMIN-RESTORE-001, ADMIN-BACKUP-001, ADMIN-BACKUP-003, ADMIN-BACKUP-002
+- Development tasks: M03.01, M03.02, M03.03, M03.04, M03.05, M03.06, M03.07, M03.08, M03.09, M03.10, M03.11, M03.12, M10.10, M11.03, M11.04, M11.06, M11.07, M11.08
+- Tests: Fault injection at every step of an upload; two writers; restore drill; rights of others on every route.
+- Security: Checksums on every write, no silent overwrite, downloads never run as pages, share rules.
+- Deliverables: Drive v0.3.0 with backup.
+- Complete when: Every file comes back with the same checksum after broken uploads, a killed server, and a restore onto an empty machine that has only the backup and its recovery key.
+- Risks: Data loss through our own mistakes. No real files before the restore drill passed.
+- Rollback: Database and data folder are restored together from the last backup.
 
 ## M04 Windows and Linux native synchronization
 
-- Objective: Two-way sync that never loses an edit.
+- Objective: Windows and Linux apps that never lose an edit, and other apps through WebDAV.
 - Release: v0.4.0. Depends on: M03.
-- Features (8): F-SYN-01, F-SYN-02, F-SYN-03, F-SYN-04, F-SYN-05, F-SYN-06, F-SYN-07, F-SYN-08
-- Screens (37): WEB-FILES-012, WEB-FILES-013, WEB-FILES-014, WIN-INSTALL-001, WIN-SETUP-001, WIN-SETUP-002, WIN-MAIN-001, WIN-MAIN-002, WIN-MAIN-003, WIN-SYNC-001, WIN-SYNC-002, WIN-SYNC-003, WIN-SYNC-004, WIN-SYNC-005, WIN-TRAY-001, WIN-SHELL-001, WIN-NOTIF-001, WIN-SETTINGS-001, WIN-ACCOUNT-001, WIN-UPDATE-001, LNX-INSTALL-001, LNX-SETUP-001, LNX-SETUP-002, LNX-MAIN-001, LNX-MAIN-002, LNX-SYNC-001, LNX-SYNC-002, LNX-SYNC-003, LNX-SYNC-004, LNX-SYNC-005, LNX-TRAY-001, LNX-SHELL-001, LNX-PERM-001, LNX-NOTIF-001, LNX-SETTINGS-001, LNX-ACCOUNT-001, LNX-UPDATE-001
-- Development tasks: M04.01, M04.02, M04.03, M04.04, M04.05, M04.06, M04.07, M04.08, M04.09, M04.10, M04.11, M04.12, M04.13, M04.14, M04.15
+- Features (11): F-CONN-01, F-CONN-03, F-SYN-01, F-SYN-02, F-SYN-03, F-SYN-04, F-SYN-05, F-SYN-06, F-SYN-07, F-SYN-08, F-SYN-09
+- Screens (40): WEB-FILES-012, WEB-FILES-013, WEB-FILES-014, WEB-SETTINGS-006, WIN-INSTALL-001, WIN-SETUP-001, WIN-SETUP-002, WIN-SETUP-003, WIN-MAIN-001, WIN-MAIN-002, WIN-MAIN-003, WIN-SYNC-001, WIN-SYNC-002, WIN-SYNC-003, WIN-SYNC-004, WIN-SYNC-005, WIN-TRAY-001, WIN-SHELL-001, WIN-NOTIF-001, WIN-SETTINGS-001, WIN-ACCOUNT-001, WIN-UPDATE-001, LNX-INSTALL-001, LNX-SETUP-001, LNX-SETUP-002, LNX-SETUP-003, LNX-MAIN-001, LNX-MAIN-002, LNX-SYNC-001, LNX-SYNC-002, LNX-SYNC-003, LNX-SYNC-004, LNX-SYNC-005, LNX-TRAY-001, LNX-SHELL-001, LNX-PERM-001, LNX-NOTIF-001, LNX-SETTINGS-001, LNX-ACCOUNT-001, LNX-UPDATE-001
+- Development tasks: M01.08, M02.02, M04.01, M04.02, M04.03, M04.04, M04.05, M04.06, M04.07, M04.08, M04.09, M04.10, M04.11, M04.12, M04.13, M04.14, M04.15, M11.05
 - Tests: Fault injection: kill, full disk, clock change, case and reserved names; two-client convergence.
 - Security: Keystore only, signed updates, path normalisation, no elevated service.
 - Deliverables: MSI, Flatpak, deb, rpm, AppImage.
@@ -89,9 +89,9 @@ M11 is a decision gate. It does not block 1.0.
 ## M05 Android, iOS and tablets
 
 - Objective: Files, backup and sharing within mobile system limits.
-- Release: v0.5.0. Depends on: M03; sync rules of M04.
+- Release: v0.5.0. Depends on: M03, M04.
 - Features (8): F-AUTH-09, F-MOB-01, F-MOB-02, F-MOB-03, F-MOB-04, F-MOB-05, F-MOB-06, F-MOB-07
-- Screens (71): AND-SPLASH-001, AND-ONBOARD-001, AND-AUTH-001, AND-AUTH-002, AND-AUTH-003, AND-PERM-001, AND-HOME-001, AND-FILES-001, AND-FILES-002, AND-FILES-003, AND-FILES-004, AND-FILES-005, AND-FILES-006, AND-SYNC-001, AND-SYNC-002, AND-SYNC-003, AND-UPLOAD-001, AND-SEARCH-001, AND-BACKUP-001, AND-BACKUP-002, AND-TRANSFER-001, AND-SHARE-001, AND-SHARE-002, AND-NOTIF-001, AND-SETTINGS-001, AND-PROFILE-001, AND-PROFILE-002, IOS-ONBOARD-001, IOS-AUTH-001, IOS-AUTH-002, IOS-AUTH-003, IOS-PERM-001, IOS-HOME-001, IOS-FILES-001, IOS-FILES-002, IOS-FILES-003, IOS-FILES-004, IOS-FILES-005, IOS-FILES-006, IOS-FILES-007, IOS-SYNC-001, IOS-SYNC-002, IOS-SYNC-003, IOS-UPLOAD-001, IOS-SEARCH-001, IOS-BACKUP-001, IOS-BACKUP-002, IOS-TRANSFER-001, IOS-SHARE-001, IOS-SHARE-002, IOS-NOTIF-001, IOS-SETTINGS-001, IOS-PROFILE-001, IOS-PROFILE-002, TAB-DASHBOARD-001, TAB-FILES-001, TAB-FILES-002, TAB-FILES-003, TAB-SHARE-001, TAB-SYNC-001, TAB-SYNC-002, TAB-SYNC-003, TAB-SETTINGS-001, IPAD-FILES-001, IPAD-FILES-002, IPAD-FILES-003, IPAD-SHARE-001, IPAD-SYNC-001, IPAD-SYNC-002, IPAD-SYNC-003, IPAD-SETTINGS-001
+- Screens (76): AND-SPLASH-001, AND-ONBOARD-001, AND-AUTH-001, AND-AUTH-004, AND-AUTH-002, AND-AUTH-003, AND-PERM-001, AND-HOME-001, AND-FILES-001, AND-FILES-002, AND-FILES-003, AND-FILES-004, AND-FILES-005, AND-FILES-006, AND-SYNC-001, AND-SYNC-002, AND-SYNC-003, AND-UPLOAD-001, AND-SEARCH-001, AND-BACKUP-001, AND-BACKUP-002, AND-TRANSFER-001, AND-SHARE-001, AND-SHARE-002, AND-NOTIF-001, AND-SETTINGS-001, AND-PROFILE-001, AND-PROFILE-002, AND-WORK-001, IOS-ONBOARD-001, IOS-AUTH-001, IOS-AUTH-004, IOS-AUTH-002, IOS-AUTH-003, IOS-PERM-001, IOS-HOME-001, IOS-FILES-001, IOS-FILES-002, IOS-FILES-003, IOS-FILES-004, IOS-FILES-005, IOS-FILES-006, IOS-FILES-007, IOS-SYNC-001, IOS-SYNC-002, IOS-SYNC-003, IOS-UPLOAD-001, IOS-SEARCH-001, IOS-BACKUP-001, IOS-BACKUP-002, IOS-TRANSFER-001, IOS-SHARE-001, IOS-SHARE-002, IOS-NOTIF-001, IOS-SETTINGS-001, IOS-PROFILE-001, IOS-PROFILE-002, IOS-WORK-001, TAB-DASHBOARD-001, TAB-FILES-001, TAB-FILES-002, TAB-FILES-003, TAB-SHARE-001, TAB-SYNC-001, TAB-SYNC-002, TAB-SYNC-003, TAB-SETTINGS-001, IPAD-FILES-001, IPAD-FILES-002, IPAD-FILES-003, IPAD-SHARE-001, IPAD-SYNC-001, IPAD-SYNC-002, IPAD-SYNC-003, IPAD-SETTINGS-001, IPAD-DASHBOARD-001
 - Development tasks: M05.01, M05.02, M05.03, M05.04, M05.05, M05.06, M05.07, M05.08, M05.09, M05.10, M05.11, M05.12, M05.13, M05.14
 - Tests: Real devices: background limits, low storage, permission refusal.
 - Security: Biometric lock, no names in push payloads, encrypted cache.
@@ -102,38 +102,38 @@ M11 is a decision gate. It does not block 1.0.
 
 ## M06 Productivity, Office and media
 
-- Objective: Work modules that read and save real data.
+- Objective: Work modules with their own storage and open standards.
 - Release: v0.6.0. Depends on: M03.
 - Features (10): F-ACT-01, F-OFC-01, F-CAL-01, F-CON-01, F-MAIL-01, F-NOTE-01, F-TASK-01, F-BRD-01, F-PHO-01, F-MED-01
-- Screens (16): WEB-ACT-001, WEB-PHOTOS-001, WEB-MEDIA-001, WEB-OFFICE-001, WEB-CAL-001, WEB-CAL-002, WEB-CONTACTS-001, WEB-MAIL-001, WEB-NOTES-001, WEB-TASKS-001, WEB-BOARDS-001, AND-PHOTOS-001, IOS-PHOTOS-001, TAB-PHOTOS-001, IPAD-PHOTOS-001, IPAD-NOTES-001
+- Screens (57): WEB-ACT-001, WEB-PHOTOS-001, WEB-MEDIA-001, WEB-OFFICE-001, WEB-CAL-001, WEB-CAL-002, WEB-CONTACTS-001, WEB-MAIL-001, WEB-NOTES-001, WEB-TASKS-001, WEB-BOARDS-001, AND-PHOTOS-001, AND-MODULES-001, AND-MAIL-001, AND-MAIL-002, AND-CAL-001, AND-CONTACTS-001, AND-CONTACTS-002, AND-NOTES-001, AND-NOTES-002, AND-TASKS-001, AND-BOARDS-001, AND-OFFICE-001, AND-MEDIA-001, IOS-PHOTOS-001, IOS-MODULES-001, IOS-MAIL-001, IOS-MAIL-002, IOS-CAL-001, IOS-CONTACTS-001, IOS-CONTACTS-002, IOS-NOTES-001, IOS-NOTES-002, IOS-TASKS-001, IOS-BOARDS-001, IOS-OFFICE-001, IOS-MEDIA-001, TAB-PHOTOS-001, TAB-MODULES-001, TAB-MAIL-001, TAB-CAL-001, TAB-CONTACTS-001, TAB-TASKS-001, TAB-BOARDS-001, TAB-OFFICE-001, TAB-MEDIA-001, TAB-NOTES-001, IPAD-PHOTOS-001, IPAD-NOTES-001, IPAD-MODULES-001, IPAD-MAIL-001, IPAD-CAL-001, IPAD-CONTACTS-001, IPAD-TASKS-001, IPAD-BOARDS-001, IPAD-OFFICE-001, IPAD-MEDIA-001
 - Development tasks: M06.01, M06.02, M06.03, M06.04, M06.05, M06.06, M06.07, M06.08, M06.09, M06.10
-- Tests: Round trip with a second client for each protocol.
+- Tests: Round trip with other CalDAV, CardDAV and IMAP software.
 - Security: Mail HTML isolation, WOPI token scope.
 - Deliverables: Ten modules.
-- Complete when: Supported productivity applications must read and save real user data through their respective APIs.
-- Risks: Upstream apps not installed on the server.
+- Complete when: Calendar, contacts and tasks survive a round trip with another app; documents and notes are files in the drive.
+- Risks: Office needs a separate service; mail depends on the person's mailbox.
 - Rollback: Each module has its own flag.
 
 ## M07 Talk and collaboration
 
 - Objective: Messages and calls between accounts.
-- Release: v0.7.0. Depends on: M05 for push.
+- Release: v0.7.0. Depends on: M05 for push, M06 for calendar.
 - Features (4): F-TLK-01, F-TLK-02, F-TLK-03, F-TLK-04
-- Screens (9): WEB-TALK-001, WEB-TALK-002, WEB-TALK-003, AND-TALK-001, AND-TALK-002, IOS-TALK-001, IOS-TALK-002, TAB-TALK-001, IPAD-TALK-001
+- Screens (11): WEB-TALK-001, WEB-TALK-002, WEB-TALK-003, AND-TALK-001, AND-TALK-002, AND-TALK-003, IOS-TALK-001, IOS-TALK-002, IOS-TALK-003, TAB-TALK-001, IPAD-TALK-001
 - Development tasks: M07.01, M07.02, M07.03, M07.04, M07.05, M07.06, M07.07, M07.08, M07.09, M07.10, M07.11, M07.12
 - Tests: Calls across NAT, network switch during a call.
 - Security: Short-lived TURN credentials, room membership checks.
 - Deliverables: Talk on every platform.
 - Complete when: Two separate accounts must be able to exchange messages and establish audio/video calls over LAN and WAN connections.
-- Risks: Signaling backend licence and compatibility.
+- Risks: Calls across strict networks need a TURN server.
 - Rollback: Module flag.
 
 ## M08 Personal and business AI assistant
 
-- Objective: Answers with sources, and actions only after approval.
-- Release: v0.8.0. Depends on: M03, M06.
-- Features (7): F-AI-01, F-AI-02, F-AI-03, F-AI-04, F-AI-05, F-AI-06, F-AI-07
-- Screens (16): WEB-TALK-004, WEB-TALK-005, WEB-TALK-006, WEB-AI-001, WEB-AI-002, WEB-AI-003, WEB-AI-004, WEB-AI-005, WEB-AI-006, AND-AI-001, AND-AI-002, IOS-AI-001, IOS-AI-002, TAB-AI-001, TAB-AI-002, IPAD-MULTI-001
+- Objective: A personal and a business assistant: answers with sources, actions only after approval.
+- Release: v0.8.0. Depends on: M03, M06, M07 for call transcripts.
+- Features (8): F-AI-01, F-AI-02, F-AI-03, F-AI-04, F-AI-05, F-AI-06, F-AI-07, F-AI-09
+- Screens (23): WEB-TALK-004, WEB-TALK-005, WEB-TALK-006, WEB-AI-001, WEB-AI-002, WEB-AI-003, WEB-AI-004, WEB-AI-005, WEB-AI-006, WEB-BIZ-001, WEB-BIZ-002, WEB-BIZ-003, AND-AI-001, AND-AI-002, AND-BIZ-001, IOS-AI-001, IOS-AI-002, IOS-BIZ-001, TAB-AI-001, TAB-AI-002, TAB-BIZ-001, IPAD-MULTI-001, IPAD-BIZ-001
 - Development tasks: M08.01, M08.02, M08.03, M08.04, M08.05, M08.06, M08.07, M08.08, M08.09, M08.10, M08.11, M08.12, M08.13, M08.14, M08.15, M08.16
 - Tests: Permission-change tests on the index; injection corpus; refusal without sources.
 - Security: Injection tests, consent per source, secret redaction, external models off by default.
@@ -147,7 +147,7 @@ M11 is a decision gate. It does not block 1.0.
 - Objective: Extensions and automations with narrow permissions.
 - Release: v0.9.0. Depends on: M02, M08.
 - Features (5): F-AI-08, F-APP-01, F-APP-02, F-FLW-01, F-FLW-02
-- Screens (4): WEB-APPS-001, WEB-APPS-002, WEB-FLOW-001, WEB-FLOW-002
+- Screens (8): WEB-APPS-001, WEB-APPS-002, WEB-FLOW-001, WEB-FLOW-002, AND-FLOW-001, IOS-FLOW-001, TAB-FLOW-001, IPAD-FLOW-001
 - Development tasks: M09.01, M09.02, M09.03, M09.04, M09.05, M09.06, M09.07, M09.08, M09.09, M09.10, M09.11, M09.12
 - Tests: Permission escape attempts; retry and duplicate delivery.
 - Security: Signed manifests, sandbox, scoped tokens.
@@ -156,33 +156,33 @@ M11 is a decision gate. It does not block 1.0.
 - Risks: Third-party code quality.
 - Rollback: Disable one app without restarting.
 
-## M10 Self-hosted administration and NAS
+## M10 Server administration and NAS
 
-- Objective: A person can install, back up, restore and update a server.
+- Objective: Keep a server healthy: updates, storage on a NAS, monitoring, many people.
 - Release: v0.10.0. Depends on: M02, M03.
-- Features (6): F-ADM-01, F-ADM-02, F-ADM-03, F-ADM-04, F-ADM-05, F-ADM-07
-- Screens (8): ADMIN-SETUP-001, ADMIN-SETUP-002, ADMIN-OVERVIEW-001, ADMIN-USERS-001, ADMIN-USERS-002, ADMIN-STORAGE-001, ADMIN-BACKUP-001, ADMIN-UPDATES-001
-- Development tasks: M10.01, M10.02, M10.03, M10.04, M10.05, M10.06, M10.07, M10.08, M10.09, M10.10, M10.11, M10.12, M10.13, M10.14
+- Features (3): F-ADM-01, F-ADM-03, F-ADM-05
+- Screens (5): ADMIN-OVERVIEW-001, ADMIN-STORAGE-001, ADMIN-UPDATES-001, AND-ADMIN-001, IOS-ADMIN-001
+- Development tasks: M10.03, M10.04, M10.05, M10.08, M10.09, M10.11, M10.12, M10.13, M10.14
 - Tests: Restore onto an empty machine, failed update.
-- Security: Setup token used once, least-privilege host agent, encrypted backups.
+- Security: Recent sign-in for risky actions, least-privilege host agent, encrypted backups.
 - Deliverables: Compose bundle, administration.
-- Complete when: A clean staging installation can be deployed, backed up, restored and upgraded without data loss.
+- Complete when: An update that fails its check returns to the previous version without losing data.
 - Risks: A host agent needs strong rights.
 - Rollback: Automatic return to the last backup.
 
-## M11 Independent server architecture gate
+## M11 Bring files in and scale out
 
-- Objective: Decide with evidence whether to build an own storage engine.
-- Release: v0.11.0. Depends on: M10.
-- Features (0): none, engineering only
-- Screens (0): none
-- Development tasks: M11.01, M11.02, M11.03, M11.04, M11.05, M11.06, M11.07, M11.08, M11.09, M11.10, M11.11
-- Tests: Migration integrity on a copy.
-- Security: Threat model of the storage engine.
-- Deliverables: Research report, prototype.
-- Complete when: Architecture decision gate: needs its own approval.
-- Risks: Scope of several years.
-- Rollback: Stay on the compatible provider.
+- Objective: Bring files in from disks and exports, and grow beyond one machine.
+- Release: v0.11.0. Depends on: M03, M10.
+- Features (1): F-ADM-08
+- Screens (1): ADMIN-IMPORT-001
+- Development tasks: M11.03, M11.09, M11.10, M11.11
+- Tests: Import on a copy, repeated and interrupted.
+- Security: Import runs with read-only access to the source.
+- Deliverables: Import, S3 storage.
+- Complete when: An import of 100,000 files matches its source by checksum, and the source is unchanged.
+- Risks: Names that differ only in capitals.
+- Rollback: Imported items carry a mark and can be removed together.
 
 ## M12 Production release and distribution
 

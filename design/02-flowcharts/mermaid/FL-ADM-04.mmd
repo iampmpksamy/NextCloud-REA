@@ -1,0 +1,15 @@
+flowchart LR
+  E(["Setup page of an empty server"]) --> P{"Allowed? Owner. A backup and its recovery key"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Enter setup code"]
+  S0 --> S1["choose the backup"]
+  S1 --> S2["enter recovery key"]
+  S2 --> S3["check every file"]
+  S3 --> S4["take over the server ID"]
+  S4 --> S5["start a new generation"]
+  S5 --> S6["everybody signs in again"]
+  S6 --> K{"Worked?"}
+  K -->|"Yes"| O(["Same files and people as in the backup, no old sessions"])
+  S1 -->|"Other route"| A["Restore on the running server as a separate copy"]
+  K -->|"No"| F["Key wrong: nothing changes. A file is damaged: name it, offer the previous backup. Interrupted: continue"]
+  F -.-> S0

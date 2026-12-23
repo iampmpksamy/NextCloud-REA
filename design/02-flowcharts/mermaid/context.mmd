@@ -2,15 +2,15 @@ flowchart LR
   p(["Member"])
   a(["Administrator"])
   g(["Guest with a link"])
-  s["6DAiNAS Cloud"]
-  n["Nextcloud-compatible server<br/>owner of files"]
-  ps["Push services<br/>APNs, FCM, UnifiedPush"]
-  ai["External model providers<br/>off by default"]
-  of["Office backend<br/>Collabora or ONLYOFFICE"]
+  s["6DAiNAS Cloud<br/>owner of accounts and files"]
+  o["Other apps<br/>WebDAV, CalDAV, CardDAV"]
+  ps["Push services<br/>never get file names"]
+  ml["Mailbox of the person<br/>if set up"]
+  ai["External AI models<br/>off, needs consent"]
   p --> s
   a --> s
   g --> s
-  s -->|"OCS, DAV"| n
-  s -->|"no file names"| ps
-  s -->|"after consent"| ai
-  s -->|"WOPI"| of
+  s --> o
+  s --> ps
+  s --> ml
+  s --> ai
