@@ -247,6 +247,76 @@ describe('6DAiNAS Cloud in the browser', () => {
     await link('notes.txt').waitFor(); // Same folder
   });
 
+  it('goes on uploading while the person looks at other pages, and asks there about a taken name', async () => {
+    await page.goto(`${web.url}/files`);
+    await link('Projects').waitFor();
+    // Nothing arrives before the page has been left
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    await page.route('**/api/v1/uploads/*?offset=*', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    const big = crypto.randomBytes(12_000_000);
+    await page.getByLabel('Choose files to upload').setInputFiles([localFile('moving.bin', big), localFile('Projects', 'a file named like the folder')]);
+    await link('Trash').click();
+    await page.getByRole('heading', { name: 'Trash', level: 1 }).waitFor();
+    open();
+    const question = page.getByRole('dialog', { name: 'This name is already used' });
+    await question.waitFor();
+    expect(await question.getByRole('button', { name: 'Replace' }).count()).toBe(0); // A file cannot replace a folder
+    await shot('question-elsewhere');
+    await question.getByRole('button', { name: 'Keep both' }).click();
+    await page.getByRole('region', { name: 'Uploads' }).getByText('Uploaded').nth(1).waitFor();
+    await page.unroute('**/api/v1/uploads/*?offset=*');
+    await link('Files').click();
+    await link('moving.bin').waitFor();
+    await link('Projects (2)').waitFor();
+    const { rows } = await server.storage.pool.query(`SELECT blob_hash FROM nodes n JOIN versions v ON v.id = n.version_id WHERE n.name = 'moving.bin'`);
+    expect(rows[0].blob_hash).toBe(crypto.createHash('sha256').update(big).digest('hex'));
+    await button('Clear').click();
+  });
+
+  it('stops when somebody else signs in in another tab', async () => {
+    const second = await context.newPage();
+    second.setDefaultTimeout(8000);
+    await second.goto(`${web.url}/home`);
+    await second.getByRole('button', { name: /Account menu/ }).click();
+    await second.locator('#account-menu').getByText('Sign out', { exact: true }).click();
+    await second.getByLabel('Username').fill('tom');
+    await second.getByLabel('Password').fill(PASSWORD);
+    await second.getByRole('button', { name: 'Sign in' }).click();
+    await second.getByRole('heading', { name: 'Hello, Tom Okafor' }).waitFor();
+
+    await button('New folder').click(); // This tab still shows Meera
+    await page.getByLabel('Name', { exact: true }).fill('For Meera only');
+    await button('Create').click();
+    const warning = page.getByRole('dialog', { name: 'Another account is open' });
+    await warning.waitFor();
+    await shot('another-account');
+    const { rows } = await server.storage.pool.query(`SELECT 1 FROM nodes WHERE name = 'For Meera only'`);
+    expect(rows).toHaveLength(0);
+
+    await second.getByRole('button', { name: /Account menu/ }).click();
+    await second.locator('#account-menu').getByText('Sign out', { exact: true }).click();
+    await second.getByLabel('Username').fill('meera');
+    await second.getByLabel('Password').fill(PASSWORD);
+    await second.getByRole('button', { name: 'Sign in' }).click();
+    await second.getByRole('heading', { name: 'Hello, Meera Nair' }).waitFor();
+    await second.close();
+    await warning.getByRole('button', { name: 'Reload' }).click();
+    await link('Projects').waitFor();
+  });
+
+  it('refuses a device that nobody knows', async () => {
+    const start = await server.http().post('/api/v1/devices/login').send({ kind: 'linux', name: 'stranger' }).expect(201);
+    await page.goto(`${web.url}/link?code=${start.body.userCode}`);
+    await button('This was not me').click();
+    await page.getByText('Nothing was connected.').waitFor();
+    const poll = await server.http().post('/api/v1/devices/login/poll').send({ pollToken: start.body.pollToken }).expect(200);
+    expect(poll.body.status).toBe('expired');
+  });
+
   it('fits a phone, keeps the closed menu out of reach, and signs out', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const place of ['/home', '/files', '/trash', '/settings/devices', '/admin/people', '/settings/account']) {

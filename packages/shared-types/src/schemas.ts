@@ -21,7 +21,16 @@ export const UsernameSchema = z
   .trim()
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$/, 'Use 2 to 64 letters, digits, dots, dashes or underscores.');
 export const PasswordSchema = z.string().min(10, 'Use at least 10 characters.').max(200);
-const DisplayNameSchema = z.string().trim().min(1).max(100);
+/** Text for people to read. PostgreSQL cannot store NUL, and other control characters only confuse. */
+const line = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    // eslint-disable-next-line no-control-regex
+    .refine((s) => !/[\u0000-\u001f\u007f]/.test(s), 'Control characters are not allowed.');
+const DisplayNameSchema = line(100);
 const QuotaSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
 
 export interface UserSummary {
@@ -99,7 +108,7 @@ export interface DeviceSummary {
 
 export const DeviceLoginStartSchema = z.object({
   kind: DeviceKindSchema.exclude(['web']),
-  name: z.string().trim().min(1).max(80)
+  name: line(80)
 });
 export type DeviceLoginStart = z.infer<typeof DeviceLoginStartSchema>;
 
@@ -145,17 +154,18 @@ export const StartUploadSchema = z.object({
   parentId: ParentSchema,
   name: FileNameSchema,
   size: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  modifiedAt: z.iso.datetime().optional(),
+  modifiedAt: z.iso
+    .datetime()
+    .refine((s) => Date.parse(s) >= Date.UTC(1601, 0, 1), 'This date is too far in the past.')
+    .optional(),
   /** Version the uploader last saw. The upload becomes its successor, or is refused if it changed. */
   replaces: IdSchema.optional()
 });
 export type StartUpload = z.input<typeof StartUploadSchema>;
 
 export const CompleteUploadSchema = z.object({
-  sha256: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/)
-    .optional(),
+  /** Checksum of the whole file, computed by the sender. */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/, 'Send the SHA-256 checksum of the file.'),
   /** Settle a name conflict without sending the file again. */
   name: FileNameSchema.optional(),
   replaces: IdSchema.optional()
@@ -219,6 +229,8 @@ export interface ServerStatus {
   users: number;
   storedBytes: number;
   freeBytes: number;
+  /** Most that this version stores in total. */
+  limitBytes: number;
 }
 
 export interface RoadmapItem {

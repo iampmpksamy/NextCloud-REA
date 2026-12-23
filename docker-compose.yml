@@ -12,6 +12,7 @@ services:
     volumes:
       - dainas_database:/var/lib/postgresql/data
     networks: [dainas]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U dainas -d dainas"]
       interval: 5s
@@ -30,15 +31,24 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://dainas:${POSTGRES_PASSWORD}@postgres:5432/dainas
+      PGHOST: postgres
+      PGDATABASE: dainas
+      PGUSER: dainas
+      PGPASSWORD: ${POSTGRES_PASSWORD}
       DATA_DIR: /data
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:8080}
       # Browsers accept this on https:// and on localhost. Set false only for plain HTTP in a trusted network.
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      # Uploads stop when less than this would stay free on the disk
+      RESERVED_DISK_BYTES: ${RESERVED_DISK_BYTES:-1073741824}
     volumes:
       - dainas_files:/data
     networks: [dainas]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 10s
@@ -56,6 +66,11 @@ services:
     ports:
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80"
     networks: [dainas]
+    read_only: true
+    tmpfs: [/var/cache/nginx, /run]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID, NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
       interval: 10s

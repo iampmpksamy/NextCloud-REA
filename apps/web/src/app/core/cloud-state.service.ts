@@ -11,6 +11,8 @@ export class CloudStateService {
   readonly isOffline = signal(!navigator.onLine);
   /** The server refused the session this page was using. The page stays; a dialog offers to sign in again. */
   readonly sessionEnded = signal(false);
+  /** Somebody else signed in in another tab. Nothing on this page may be used any more. */
+  readonly accountChanged = signal(false);
   readonly user = signal<UserSummary | null>(null);
   readonly isAuthenticated = computed(() => this.user() !== null);
   readonly isAdmin = computed(() => this.user()?.role === 'admin');
@@ -24,6 +26,7 @@ export class CloudStateService {
     this.client.onSessionEnded = () => {
       if (this.user()) this.sessionEnded.set(true);
     };
+    this.client.onAccountChanged = () => this.accountChanged.set(true);
     window.addEventListener('online', () => this.isOffline.set(false));
     window.addEventListener('offline', () => this.isOffline.set(true));
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyTheme());
@@ -47,6 +50,11 @@ export class CloudStateService {
 
   apply(status: SessionStatus): void {
     if (!status.authenticated || !status.user) return;
+    const before = this.user();
+    if (before && before.id !== status.user.id) {
+      this.accountChanged.set(true);
+      return;
+    }
     this.user.set(status.user);
     this.sessionEnded.set(false);
     if (status.preferences) {

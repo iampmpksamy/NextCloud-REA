@@ -86,7 +86,8 @@ CREATE TABLE nodes (
   -- Deleted for good. The row stays, so that clients which were offline learn about it.
   purged_at TIMESTAMPTZ,
   CHECK (parent_id <> id),
-  CHECK (kind = 'folder' OR version_id IS NOT NULL OR purged_at IS NOT NULL)
+  CHECK (kind = 'folder' OR version_id IS NOT NULL OR purged_at IS NOT NULL),
+  CHECK (kind = 'file' OR version_id IS NULL)
 );
 CREATE UNIQUE INDEX nodes_name ON nodes (owner_id, COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'), name_key)
   WHERE trashed_at IS NULL AND purged_at IS NULL;
@@ -114,8 +115,13 @@ CREATE TABLE uploads (
   size BIGINT NOT NULL,
   modified_at TIMESTAMPTZ,
   replaces UUID,
-  expires_at TIMESTAMPTZ NOT NULL
+  expires_at TIMESTAMPTZ NOT NULL,
+  -- Where the bytes went, noted before they are moved. Needed after a crash in between.
+  sealed_hash TEXT,
+  -- The answer of a finished upload, for clients that did not receive it.
+  result JSONB
 );
+CREATE INDEX uploads_user ON uploads (user_id);
 `,
     down: `
 ALTER TABLE nodes DROP CONSTRAINT nodes_version;

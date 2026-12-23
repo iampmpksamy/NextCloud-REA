@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { loadConfig } from '../../apps/api/src/config';
 import { hashPassword, verifyPassword } from '../../apps/api/src/common/crypto.util';
 import { createStorage, PASSWORD, startServer, type Person, type TestServer } from '../helpers/test-server';
 
@@ -190,6 +191,64 @@ describe('People, sessions and devices', () => {
     expect(await poll(login.pollToken)).toEqual({ status: 'expired' });
   });
 
+  it('forgets approved but uncollected codes when the password changes or others are signed out', async () => {
+    await write(admin, 'post', '/admin/users').send({ username: 'codes', displayName: 'Codes', password: PASSWORD }).expect(201);
+    const p = await server.signIn('codes');
+    const approved = async () => {
+      const login = await connect();
+      await write(p, 'post', `/devices/login/${login.userCode}/approve`).expect(204);
+      return login.pollToken;
+    };
+    let token = await approved();
+    await write(p, 'post', '/devices/revoke-others').expect(204);
+    expect(await poll(token)).toEqual({ status: 'expired' });
+
+    token = await approved();
+    await write(p, 'post', '/account/password').send({ current: PASSWORD, next: 'another good password' }).expect(204);
+    expect(await poll(token)).toEqual({ status: 'expired' });
+
+    token = await approved();
+    await write(admin, 'patch', `/admin/users/${p.id}`).send({ disabled: true }).expect(200);
+    await write(admin, 'patch', `/admin/users/${p.id}`).send({ disabled: false }).expect(200);
+    expect(await poll(token)).toEqual({ status: 'expired' });
+    const { rows } = await server.storage.pool.query('SELECT 1 FROM sessions WHERE user_id = $1', [p.id]);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('opens no session with a password that is being changed at that moment', async () => {
+    const p = await server.signIn('codes', 'another good password');
+    for (let round = 0; round < 4; round += 1) {
+      const [old, next] = [`password number ${round}`, `password number ${round + 1}`];
+      if (round === 0) await write(p, 'post', '/account/password').send({ current: 'another good password', next: old }).expect(204);
+      const signIns = Array.from({ length: 4 }, () => server.http().post('/api/v1/auth/login').send({ username: 'codes', password: old }));
+      await Promise.all([write(p, 'post', '/account/password').send({ current: old, next }).expect(204), ...signIns]);
+      const { rows } = await server.storage.pool.query('SELECT 1 FROM sessions WHERE user_id = $1', [p.id]);
+      expect(rows, `round ${round}`).toHaveLength(1); // Only the browser that changed it
+    }
+  });
+
+  it('refuses a device that the person does not know', async () => {
+    const login = await connect('linux', 'stranger');
+    await server.http().delete(`/api/v1/devices/login/${login.userCode}`).expect(401);
+    await write(tom, 'delete', `/devices/login/${login.userCode}`).expect(204);
+    expect(await poll(login.pollToken)).toEqual({ status: 'expired' });
+    await write(tom, 'post', `/devices/login/${login.userCode}/approve`).expect(404);
+  });
+
+  it('does nothing for a page that still shows another person', async () => {
+    const expected = (id: string) => tom.agent.get('/api/v1/files').set('X-Account', id);
+    await expected(tom.id).expect(200);
+    expect((await expected(lena.id).expect(409)).body.code).toBe('ACCOUNT_CHANGED');
+    await write(tom, 'post', '/files/folders').set('X-Account', lena.id).send({ parentId: null, name: 'wrong place' }).expect(409);
+  });
+
+  it('answers odd input with an explanation, not with an internal error', async () => {
+    await server.http().post('/api/v1/auth/login').send({ username: 'to\u0000m', password: 'x' }).expect(401);
+    await server.http().post('/api/v1/auth/login').send({ username: 'adm\u0130n', password: PASSWORD }).expect(401);
+    await server.http().post('/api/v1/devices/login').send({ kind: 'linux', name: 'a\u0000b' }).expect(400);
+    await write(tom, 'post', '/uploads').send({ parentId: null, name: 'x', size: 1, modifiedAt: '0000-01-01T00:00:00Z' }).expect(400);
+  });
+
   it('ends all other sessions, and its own on signing out', async () => {
     const other = await server.signIn('lena');
     await write(lena, 'post', '/devices/revoke-others').expect(204);
@@ -232,11 +291,21 @@ describe('Limits and start-up checks', () => {
     try {
       const attempt = (ip: string, username: string) =>
         limited.http().post('/api/v1/auth/login').set('X-Forwarded-For', ip).send({ username, password: 'wrong' });
-      for (let i = 0; i < 10; i += 1) await attempt('198.51.100.1', `u${i}`).expect(401);
+      for (let i = 0; i < 10; i += 1) await attempt('198.51.100.1', 'admin').expect(401);
+      // Refused requests do not use up the tries that everybody shares for this name
+      for (let i = 0; i < 30; i += 1) await attempt('198.51.100.1', 'admin').expect(429);
       const blocked = await attempt('198.51.100.1', 'other').expect(429);
       expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
-      for (let i = 0; i < 20; i += 1) await attempt(`203.0.113.${i}`, 'admin').expect(401);
+      // Only the entry of our own proxy counts, whatever the client writes before it
+      await attempt('203.0.113.77, 198.51.100.1', 'other').expect(429);
+
+      for (let i = 0; i < 10; i += 1) await attempt(`203.0.113.${i}`, 'admin').expect(401);
       await attempt('203.0.113.99', 'ADMIN').expect(429);
+
+      // One IPv6 network is one client
+      for (let i = 0; i < 10; i += 1) await attempt(`2001:db8:1:2::${i + 1}`, `v6-${i}`).expect(401);
+      await attempt('2001:db8:1:2:ffff::9', 'v6').expect(429);
+      await attempt('2001:db8:1:3::1', 'v6').expect(401);
     } finally {
       await limited.close();
       await server.storage.remove();
@@ -260,5 +329,28 @@ describe('Limits and start-up checks', () => {
       await a.storage.remove();
       await b.remove();
     }
+  });
+});
+
+describe('Settings', () => {
+  const names = ['SESSION_COOKIE_SECURE', 'RATE_LIMIT_ENABLED', 'RESERVED_DISK_BYTES', 'TRUST_PROXY_HOPS', 'API_PORT', 'PGHOST'];
+  const before = names.map((n) => process.env[n]);
+  afterEach(() => names.forEach((n, i) => (before[i] === undefined ? delete process.env[n] : (process.env[n] = before[i]))));
+
+  it('refuses to start with a value it does not understand', () => {
+    for (const [name, value] of [
+      ['SESSION_COOKIE_SECURE', '1'],
+      ['RATE_LIMIT_ENABLED', 'yes'],
+      ['RESERVED_DISK_BYTES', '5GB'],
+      ['TRUST_PROXY_HOPS', 'one'],
+      ['API_PORT', '70000']
+    ] as const) {
+      process.env[name] = value;
+      expect(() => loadConfig({ databaseUrl: 'postgresql://x', dataDir: '/x' }), name).toThrow(name);
+      delete process.env[name];
+    }
+    expect(() => loadConfig({ dataDir: '/x', databaseUrl: '' })).toThrow('DATABASE_URL');
+    process.env['PGHOST'] = 'postgres';
+    expect(loadConfig({ dataDir: '/x' }).databaseUrl).toBe('');
   });
 });

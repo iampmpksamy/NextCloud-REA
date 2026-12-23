@@ -1,32 +1,22 @@
 # Changelog
 
 ## [Unreleased] - Milestone 02
-### Added
-- Several accounts in one browser, with a switcher in the account menu.
-- Security and devices: see every signed-in browser and device, revoke one or all others.
-- Sign-in for desktop and mobile apps (API only).
-- A dialog when a session ends; signing in again returns to the same page.
-### Changed
-- The menu shows Home and Files. Setup pages left it; Diagnostics and Release status are in Settings.
-### Fixed
-- Files stayed empty after reloading the page.
-- The closed phone menu could be reached with the keyboard.
+6DAiNAS Cloud is now a server of its own. **It does not connect to Nextcloud any more, and does not read a database of version 0.1.** Start with empty volumes. For test files only.
 
-### Earlier in this milestone
-### Security
-- The session token is no longer returned to scripts and is stored only as a hash.
-- Stored app passwords are erased at sign-out. If the server is unreachable, revocation is retried; expired sessions are revoked too.
-- Ordinary account passwords are refused; use browser sign-in or an app password.
-- CSRF protection, security headers, Content Security Policy, rate limits, encrypted Login Flow poll tokens.
-- Unexpected errors no longer show internal text to the client.
+### Added
+- Setup with a code from the server log; own accounts, administrators and members, storage limits, audit log.
+- Files: folders, uploads that continue after a broken connection, rename, move, trash. Changes for sync clients.
+- Apps connect with a code that is approved in the browser, and can be refused there.
+- A copy of the database before every upgrade, and a command to restore it.
+- A test that kills the running containers and compares every stored file.
 ### Changed
-- Numbered database migrations replace `init.sql`. A v0.1.0 database is upgraded at start, and people stay signed in, except sessions opened with an account password.
-- Docker Compose no longer allows private addresses or plain HTTP by default, and marks the session cookie Secure. **The bundled staging Nextcloud now needs `ALLOW_PRIVATE_LAN_SERVERS=true` and `ALLOW_INSECURE_HTTP_LAN=true` in `.env`.**
-- No server address is suggested unless `SUGGESTED_REFERENCE_SERVER_URL` is set.
-- Light theme colours and control borders meet WCAG AA. A warning appears on unencrypted connections.
-### Fixed
-- The product name was clipped at 390 px after sign-in.
-- The end-to-end tests run on Linux.
+- Uploads need a SHA-256 checksum. Finishing one twice gives the same answer.
+- Uploads go on while other pages are open.
+- At most 5 GB are stored in total until backup exists.
+- Containers run with fewer rights. `DATABASE_URL` is no longer needed in Docker.
+### Security
+- See the review table in [docs/MILESTONE-02-PROGRESS.md](docs/MILESTONE-02-PROGRESS.md).
+- Addresses in the private network are allowed one by one instead of all together.
 
 ## [0.1.0] - Milestone 01 (Unpublished Development Candidate)
 ### Added

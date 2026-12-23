@@ -37,6 +37,8 @@ describe('Files on the own server', () => {
     if (buf.length) await send(p, id, 0, buf).expect(200);
     return (await write(p, 'post', `/uploads/${id}/complete`).send({ sha256: sha(buf) }).expect(200)).body;
   };
+  const complete = (p: Person, id: string, data: string | Buffer, more: object = {}) =>
+    write(p, 'post', `/uploads/${id}/complete`).send({ sha256: sha(data), ...more });
   const folder = async (p: Person, name: string, parentId: string | null = null): Promise<FileItem> =>
     (await write(p, 'post', '/files/folders').send({ name, parentId }).expect(201)).body;
   const list = async (p: Person, id?: string) =>
@@ -105,8 +107,9 @@ describe('Files on the own server', () => {
     await send(tom, id, 0, Buffer.from('12345')).expect(200);
     await send(tom, id, 5, Buffer.from('1234567890')).expect(413);
     expect((await tom.agent.get(`/api/v1/uploads/${id}`)).body.received).toBe(5);
-    expect((await write(tom, 'post', `/uploads/${id}/complete`).send({}).expect(409)).body.code).toBe('INCOMPLETE');
+    expect((await complete(tom, id, '1234567890').expect(409)).body.code).toBe('INCOMPLETE');
     await send(tom, id, 5, Buffer.from('67890')).expect(200);
+    await write(tom, 'post', `/uploads/${id}/complete`).send({}).expect(400); // The checksum is no option
     const bad = await write(tom, 'post', `/uploads/${id}/complete`).send({ sha256: '0'.repeat(64) }).expect(422);
     expect(bad.body.code).toBe('CHECKSUM_MISMATCH');
     expect((await list(tom)).items.some((i) => i.name === 'strict.txt')).toBe(false);
@@ -117,19 +120,19 @@ describe('Files on the own server', () => {
     const first = await put(tom, 'Plan.txt', 'one');
     const id = await begin(tom, 'plan.TXT', 3); // Same name on Windows
     await send(tom, id, 0, Buffer.from('two')).expect(200);
-    const taken = await write(tom, 'post', `/uploads/${id}/complete`).send({}).expect(409);
+    const taken = await complete(tom, id, 'two').expect(409);
     expect(taken.body).toMatchObject({ code: 'NAME_TAKEN', details: { existing: { id: first.id } } });
 
     // Settled without sending the data again
-    const second = await write(tom, 'post', `/uploads/${id}/complete`).send({ replaces: first.versionId }).expect(200);
+    const second = await complete(tom, id, 'two', { replaces: first.versionId }).expect(200);
     expect(second.body).toMatchObject({ id: first.id, sha256: sha('two') });
 
     // Somebody still working from the first version
     const late = await begin(tom, 'Plan.txt', 5, { replaces: first.versionId });
     await send(tom, late, 0, Buffer.from('three')).expect(200);
-    const conflict = await write(tom, 'post', `/uploads/${late}/complete`).send({}).expect(409);
+    const conflict = await complete(tom, late, 'three').expect(409);
     expect(conflict.body.code).toBe('VERSION_CONFLICT');
-    await write(tom, 'post', `/uploads/${late}/complete`).send({ name: 'Plan (conflicted copy).txt' }).expect(200);
+    await complete(tom, late, 'three', { name: 'Plan (conflicted copy).txt' }).expect(200);
     expect((await read(tom, first.id)).toString()).toBe('two');
     const kept = await server.storage.pool.query('SELECT blob_hash FROM versions WHERE node_id = $1', [first.id]);
     expect(kept.rows.map((r) => r.blob_hash).sort()).toEqual([sha('one'), sha('two')].sort());
@@ -137,20 +140,22 @@ describe('Files on the own server', () => {
 
   it('lets only one of two simultaneous uploads win, and finishes an upload only once', async () => {
     const base = await put(tom, 'race.txt', 'base');
+    const texts = ['left!', 'right'];
     const ids = await Promise.all(
-      ['left!', 'right'].map(async (text) => {
+      texts.map(async (text) => {
         const id = await begin(tom, 'race.txt', 5, { replaces: base.versionId });
         await send(tom, id, 0, Buffer.from(text)).expect(200);
         return id;
       })
     );
-    const results = await Promise.all(ids.map((id) => write(tom, 'post', `/uploads/${id}/complete`).send({})));
+    const results = await Promise.all(ids.map((id, i) => complete(tom, id, texts[i]!)));
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
 
     const once = await begin(tom, 'once.txt', 4);
     await send(tom, once, 0, Buffer.from('once')).expect(200);
-    const twice = await Promise.all([1, 2].map(() => write(tom, 'post', `/uploads/${once}/complete`).send({})));
-    expect(twice.map((r) => r.status).sort()).toEqual([200, 404]);
+    const twice = await Promise.all([1, 2].map(() => complete(tom, once, 'once')));
+    expect(twice.map((r) => r.status)).toContain(200);
+    for (const other of twice.filter((r) => r.status !== 200)) expect(other.body.code).toBe('UPLOAD_BUSY');
     expect((await list(tom)).items.filter((i) => i.name === 'once.txt')).toHaveLength(1);
   });
 
@@ -170,7 +175,7 @@ describe('Files on the own server', () => {
     await write(lena, 'post', '/uploads').send({ name: 'in', size: 1, parentId: dir.id }).expect(404);
     await lena.agent.get(`/api/v1/uploads/${upload}`).expect(404);
     await send(lena, upload, 0, Buffer.from('evil')).expect(404);
-    await write(lena, 'post', `/uploads/${upload}/complete`).send({}).expect(404);
+    await complete(lena, upload, 'evil').expect(404);
     await write(lena, 'delete', `/uploads/${upload}`).expect(404);
     await write(lena, 'post', `/trash/${trashed.id}/restore`).expect(404);
     await write(lena, 'delete', `/trash/${trashed.id}`).expect(404);
@@ -286,6 +291,8 @@ describe('Files on the own server', () => {
     expect(whole.headers['content-disposition']).toBe(`attachment; filename*=UTF-8''page%20%22x%22.html`);
     expect(whole.headers['x-content-type-options']).toBe('nosniff');
     expect(whole.headers['content-security-policy']).toContain("default-src 'none'");
+    const head = await tom.agent.head(url).expect(200);
+    expect(head.headers['content-length']).toBe('25');
     await tom.agent.get(url).set('If-None-Match', String(whole.headers['etag'])).expect(304);
     await tom.agent.get(url).set('Range', 'bytes=0-3').set('If-Range', '"other"').expect(200);
   });
@@ -297,15 +304,28 @@ describe('Files on the own server', () => {
     const six = await put(p, 'six.txt', '123456');
     const over = await write(p, 'post', '/uploads').send({ parentId: null, name: 'five.txt', size: 5 }).expect(507);
     expect(over.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { missingBytes: 1 } });
-    // Two uploads that each fit, but not together
-    const ids = await Promise.all(['a.txt', 'b.txt'].map((n) => begin(p, n, 4)));
-    await Promise.all(ids.map((id, i) => send(p, id, 0, Buffer.from(`abc${i}`)).expect(200)));
-    const done = await Promise.all(ids.map((id) => write(p, 'post', `/uploads/${id}/complete`).send({})));
-    expect(done.map((r) => r.status).sort()).toEqual([200, 507]);
+    // Two uploads that each fit, but not together: the space of an open upload is taken already
+    const both = await Promise.all(['a.txt', 'b.txt'].map((name) => write(p, 'post', '/uploads').send({ parentId: null, name, size: 4 })));
+    expect(both.map((r) => r.status).sort()).toEqual([201, 507]);
+    const id = both.find((r) => r.status === 201)!.body.id as string;
+    await send(p, id, 0, Buffer.from('abcd')).expect(200);
+    await complete(p, id, 'abcd').expect(200);
     await write(p, 'delete', `/files/${six.id}`).expect(204);
     await write(p, 'post', '/uploads').send({ parentId: null, name: 'c.txt', size: 5 }).expect(507);
     await write(p, 'delete', '/trash').expect(200);
     await write(p, 'post', '/uploads').send({ parentId: null, name: 'c.txt', size: 5 }).expect(201);
+  });
+
+  it('gives a clear error, not half a file, when stored content is missing', async () => {
+    const item = await put(tom, 'lost.png', 'gone from the disk');
+    const hash = item.sha256!;
+    await fs.rm(path.join(server.storage.dataDir, 'blobs', hash.slice(0, 2), hash.slice(2, 4), hash));
+    const res = await tom.agent.get(`/api/v1/files/${item.id}/content`).expect(500);
+    expect(res.headers['content-type']).toContain('application/json');
+    expect(res.headers['etag'] ?? '').not.toContain(hash);
+    expect(res.headers['content-disposition']).toBeUndefined();
+    await put(lena, 'found.png', 'gone from the disk'); // The same content again repairs it
+    await tom.agent.get(`/api/v1/files/${item.id}/content`).expect(200);
   });
 
   it('refuses uploads that would fill the disk', async () => {
@@ -323,11 +343,11 @@ describe('Files on the own server', () => {
     const id = await begin(tom, 'safe.txt', 5, { replaces: before.versionId });
     await send(tom, id, 0, Buffer.from('after')).expect(200);
     const broken = vi.spyOn(server.app.get(BlobStore), 'adopt').mockRejectedValueOnce(new Error('disk error'));
-    await write(tom, 'post', `/uploads/${id}/complete`).send({}).expect(500);
+    await complete(tom, id, 'after').expect(500);
     broken.mockRestore();
     expect((await read(tom, before.id)).toString()).toBe('before');
     // Nothing was lost: the same upload can be finished now
-    await write(tom, 'post', `/uploads/${id}/complete`).send({}).expect(200);
+    await complete(tom, id, 'after').expect(200);
     expect((await read(tom, before.id)).toString()).toBe('after');
   });
 
@@ -462,15 +482,16 @@ describe('Changes for sync clients', () => {
 
 describe('Migrations', () => {
   it('go up once, survive parallel starts, roll back when they fail, and go down', async () => {
+    const ids = MIGRATIONS.map((m) => m.id);
     const storage = await createStorage();
     try {
       const all = await Promise.all([migrateUp(storage.pool), migrateUp(storage.pool)]);
-      expect(all.flat()).toEqual([1]);
-      const broken = [...MIGRATIONS, { id: 2, name: 'broken', up: 'CREATE TABLE half (x INT); SELECT * FROM nowhere;', down: '' }];
+      expect(all.flat()).toEqual(ids);
+      const broken = [...MIGRATIONS, { id: MIGRATIONS.length + 1, name: 'broken', up: 'CREATE TABLE half (x INT); SELECT * FROM nowhere;', down: '' }];
       await expect(migrateUp(storage.pool, broken)).rejects.toThrow(/nowhere/);
       expect((await storage.pool.query(`SELECT to_regclass('half') AS t`)).rows[0].t).toBeNull();
-      expect(await migrateDown(storage.pool, 0)).toEqual([1]);
-      expect(await migrateUp(storage.pool)).toEqual([1]);
+      expect(await migrateDown(storage.pool, 0)).toEqual([...ids].reverse());
+      expect(await migrateUp(storage.pool)).toEqual(ids);
     } finally {
       await storage.remove();
     }

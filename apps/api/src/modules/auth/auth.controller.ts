@@ -23,7 +23,7 @@ import { Database } from '../../database/database.service';
 import { AuditService } from '../system/audit.service';
 import { UsersService } from '../users/users.service';
 import { type AuthenticatedRequest, SessionGuard } from './session.guard';
-import { SessionsService } from './sessions.service';
+import { type ActiveSession, SessionsService } from './sessions.service';
 
 const DEVICE_LOGIN_LIFETIME = "INTERVAL '10 minutes'";
 /** The server decides when a session ends; the cookie only has to outlive it. */
@@ -75,20 +75,31 @@ export class AuthService {
 
   async login(body: unknown, req: Request, res: Response): Promise<SessionStatus> {
     const { username, password } = LoginRequestSchema.parse(body);
-    const userId = await this.users.checkPassword(username, password);
-    if (!userId) {
+    const person = await this.users.checkPassword(username, password);
+    if (!person) {
       // The typed name is not recorded: people sometimes type their password there.
       await this.audit.record(null, 'sign_in.failed');
       fail(HttpStatus.UNAUTHORIZED, 'WRONG_CREDENTIALS', 'Username or password is not right.');
     }
-    await this.audit.record(userId, 'sign_in', describeBrowser(req.headers['user-agent']));
-    return this.openBrowserSession(userId, req, res);
+    const status = await this.openBrowserSession(person.id, req, res, person.passwordHash);
+    await this.audit.record(person.id, 'sign_in', describeBrowser(req.headers['user-agent']));
+    return status;
   }
 
-  private async openBrowserSession(userId: string, req: Request, res: Response): Promise<SessionStatus> {
+  private async openBrowserSession(
+    userId: string,
+    req: Request,
+    res: Response,
+    passwordHash?: string
+  ): Promise<SessionStatus> {
     const previous = readCookie(req, this.config.sessionCookieName);
-    if (previous) await this.db.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(previous)]);
-    const token = await this.sessions.create(this.db, userId, 'web', describeBrowser(req.headers['user-agent']));
+    const token = await this.db.tx(async (tx) => {
+      if (!(await this.sessions.isEnabled(tx, userId, passwordHash))) {
+        fail(HttpStatus.UNAUTHORIZED, 'WRONG_CREDENTIALS', 'Username or password is not right.');
+      }
+      if (previous) await tx.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(previous)]);
+      return this.sessions.create(tx, userId, 'web', describeBrowser(req.headers['user-agent']));
+    });
     res.cookie(this.config.sessionCookieName, token, { ...this.cookieOptions, maxAge: COOKIE_LIFETIME_MS });
     return this.describe(userId, token);
   }
@@ -148,14 +159,14 @@ export class AuthService {
   async pollDeviceLogin(body: unknown): Promise<DeviceLoginPolled> {
     const hash = hashToken(DeviceLoginPollSchema.parse(body).pollToken);
     const result = await this.db.tx(async (tx) => {
-      const { rows } = await tx.query('SELECT * FROM device_logins WHERE poll_hash = $1 AND expires_at > NOW() FOR UPDATE', [
-        hash
-      ]);
-      const login = rows[0];
-      if (!login) return 'expired' as const;
-      if (!login['approved_by']) return 'pending' as const;
-      await tx.query('DELETE FROM device_logins WHERE poll_hash = $1', [hash]);
-      const userId = String(login['approved_by']);
+      const found = await tx.query('SELECT approved_by FROM device_logins WHERE poll_hash = $1 AND expires_at > NOW()', [hash]);
+      if (!found.rows[0]) return 'expired' as const;
+      if (!found.rows[0]['approved_by']) return 'pending' as const;
+      const userId = String(found.rows[0]['approved_by']);
+      const enabled = await this.sessions.isEnabled(tx, userId);
+      const { rows } = await tx.query('DELETE FROM device_logins WHERE poll_hash = $1 RETURNING kind, name', [hash]);
+      const login = rows[0]; // Gone if another poll or a password change was faster
+      if (!login || !enabled) return 'expired' as const;
       const name = String(login['name']);
       return { userId, name, token: await this.sessions.create(tx, userId, login['kind'] as DeviceKind, name) };
     });
@@ -172,13 +183,26 @@ export class AuthService {
     return (r as { kind: DeviceKind; name: string } | undefined) ?? notFound('This code is not valid or has expired.');
   }
 
-  async approveDeviceLogin(userId: string, code: string): Promise<void> {
-    const rows = await this.db.query(
-      `UPDATE device_logins SET approved_by = $2
-       WHERE user_code = $1 AND approved_by IS NULL AND expires_at > NOW() RETURNING name`,
-      [cleanCode(code), userId]
-    );
+  async approveDeviceLogin(session: ActiveSession, code: string): Promise<void> {
+    await this.db.tx(async (tx) => {
+      await this.sessions.isEnabled(tx, session.userId);
+      const alive = await tx.query('SELECT 1 FROM sessions WHERE id = $1', [session.sessionId]);
+      if (!alive.rowCount) fail(HttpStatus.UNAUTHORIZED, 'SESSION_REQUIRED', 'Sign in to continue.');
+      const { rowCount } = await tx.query(
+        'UPDATE device_logins SET approved_by = $2 WHERE user_code = $1 AND approved_by IS NULL AND expires_at > NOW()',
+        [cleanCode(code), session.userId]
+      );
+      if (!rowCount) notFound('This code is not valid or has expired.');
+    });
+  }
+
+  /** "This was not me": the code stops working, and the app is told that it expired. */
+  async refuseDeviceLogin(userId: string, code: string): Promise<void> {
+    const rows = await this.db.query('DELETE FROM device_logins WHERE user_code = $1 AND approved_by IS NULL RETURNING name', [
+      cleanCode(code)
+    ]);
     if (!rows.length) notFound('This code is not valid or has expired.');
+    await this.audit.record(userId, 'device.refused', String(rows[0]!['name']));
   }
 }
 
@@ -257,7 +281,16 @@ export class DevicesController {
   @RateLimit({ max: 20, windowSeconds: 60 })
   async approve(@Req() req: AuthenticatedRequest, @Param('code') code: string): Promise<void> {
     if (req.auth!.kind !== 'web') fail(HttpStatus.FORBIDDEN, 'BROWSER_ONLY', 'Approve devices in the browser.');
-    await this.auth.approveDeviceLogin(req.auth!.userId, code);
+    await this.auth.approveDeviceLogin(req.auth!, code);
+  }
+
+  @Delete('login/:code')
+  @HttpCode(204)
+  @UseGuards(SessionGuard)
+  @RateLimit({ max: 20, windowSeconds: 60 })
+  async refuse(@Req() req: AuthenticatedRequest, @Param('code') code: string): Promise<void> {
+    if (req.auth!.kind !== 'web') fail(HttpStatus.FORBIDDEN, 'BROWSER_ONLY', 'Approve devices in the browser.');
+    await this.auth.refuseDeviceLogin(req.auth!.userId, code);
   }
 
   @Get()
@@ -270,7 +303,7 @@ export class DevicesController {
   @HttpCode(204)
   @UseGuards(SessionGuard)
   async revokeOthers(@Req() req: AuthenticatedRequest): Promise<void> {
-    await this.sessions.endOthers(this.db, req.auth!.userId, req.auth!.sessionId);
+    await this.db.tx((tx) => this.sessions.endOthers(tx, req.auth!.userId, req.auth!.sessionId));
     await this.audit.record(req.auth!.userId, 'device.revoked', 'all others');
   }
 

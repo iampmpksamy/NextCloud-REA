@@ -25,10 +25,22 @@ export const RateLimit = (rule: RateLimitRule) => SetMetadata(RULE, rule);
 const DEFAULT_WRITE_RULE: RateLimitRule = { max: 1200, windowSeconds: 60 };
 const MAX_KEYS = 20_000;
 
+/** One home connection gets a whole IPv6 network, so its first half counts as one address. */
+export function clientKey(ip: string | undefined): string {
+  const address = (ip ?? 'unknown').replace(/^::ffff:(?=\d+\.)/i, '');
+  if (!address.includes(':')) return address;
+  const [head = '', tail] = address.split('%')[0]!.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const zeros = tail === undefined ? [] : Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0');
+  return [...left, ...zeros, ...right].slice(0, 4).map((g) => Number.parseInt(g, 16).toString(16)).join(':');
+}
+
 /** Counts in memory, which is enough while the API runs as one process. */
 @Injectable()
 export class RateLimitGuard implements CanActivate {
-  private readonly windows = new Map<string, { count: number; resetAt: number }>();
+  /** One list per rule: all its windows are equally long, so the oldest entry also ends first. */
+  private readonly lists = new Map<string, Map<string, { count: number; resetAt: number }>>();
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -44,14 +56,12 @@ export class RateLimitGuard implements CanActivate {
     if (!rule) return true;
 
     const route = own ? `${context.getClass().name}.${context.getHandler().name}` : 'write';
-    let wait = this.hit(`${route}|ip|${req.ip ?? 'unknown'}`, rule.max, rule.windowSeconds);
-    if (rule.sharedBy) {
+    let wait = this.hit(`${route}|ip`, clientKey(req.ip), rule.max, rule.windowSeconds);
+    // Refused requests do not count against the target: one address could lock somebody out with them.
+    if (rule.sharedBy && wait === 0) {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const target = rule.sharedBy.fields.map((f) => String(body[f] ?? '').trim().toLowerCase().slice(0, 300));
-      wait = Math.max(
-        wait,
-        this.hit(`${route}|to|${JSON.stringify(target)}`, rule.sharedBy.max, rule.windowSeconds)
-      );
+      wait = this.hit(`${route}|to`, JSON.stringify(target), rule.sharedBy.max, rule.windowSeconds);
     }
     if (wait > 0) {
       http.getResponse<Response>().setHeader('Retry-After', String(wait));
@@ -64,25 +74,21 @@ export class RateLimitGuard implements CanActivate {
   }
 
   /** Returns the seconds to wait, or 0 when the request is allowed. */
-  private hit(key: string, max: number, windowSeconds: number): number {
+  private hit(list: string, key: string, max: number, windowSeconds: number): number {
     const now = Date.now();
-    let entry = this.windows.get(key);
+    let windows = this.lists.get(list);
+    if (!windows) this.lists.set(list, (windows = new Map()));
+    let entry = windows.get(key);
     if (!entry || entry.resetAt <= now) {
-      if (this.windows.size >= MAX_KEYS) this.makeRoom(now);
+      windows.delete(key); // So that it moves to the end
+      for (const [oldKey, old] of windows) {
+        if (old.resetAt > now && windows.size < MAX_KEYS) break;
+        windows.delete(oldKey);
+      }
       entry = { count: 0, resetAt: now + windowSeconds * 1000 };
-      this.windows.set(key, entry);
+      windows.set(key, entry);
     }
     entry.count += 1;
     return entry.count > max ? Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) : 0;
-  }
-
-  private makeRoom(now: number): void {
-    for (const [key, entry] of this.windows) {
-      if (entry.resetAt <= now) this.windows.delete(key);
-    }
-    for (const key of this.windows.keys()) {
-      if (this.windows.size < MAX_KEYS) break;
-      this.windows.delete(key); // Oldest first
-    }
   }
 }

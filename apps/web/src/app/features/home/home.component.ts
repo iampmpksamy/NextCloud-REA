@@ -15,6 +15,9 @@ import { formatBytes, formatWhen } from '../../core/format';
         <h1>Hello, {{ state.user()?.displayName }}</h1>
         <a routerLink="/files" class="btn btn-primary">Open files</a>
       </div>
+      <div class="alert-banner" data-tone="warning">
+        <span>This is a test version without backup. Use it for test files only.</span>
+      </div>
       @if (nearlyFull()) {
         <div class="alert-banner" data-tone="warning" role="status">
           <span>Your storage is almost full. Emptying the trash frees space.</span>

@@ -21,7 +21,12 @@ const SYSTEMS: Record<DeviceKind, string> = {
   template: `
     <div class="start">
       <h1>Connect a device</h1>
-      @if (done()) {
+      @if (refused()) {
+        <div class="surface-card" role="status">
+          <p><strong>Nothing was connected.</strong> The code no longer works.</p>
+          <a routerLink="/settings/devices" class="btn btn-secondary">See all devices</a>
+        </div>
+      } @else if (done()) {
         <div class="surface-card" role="status">
           <p><strong>{{ device()?.name }} is connected.</strong> Return to the app; it continues by itself.</p>
           <a routerLink="/settings/devices" class="btn btn-secondary">See all devices</a>
@@ -39,7 +44,7 @@ const SYSTEMS: Record<DeviceKind, string> = {
         }
           <div class="actions">
             <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="approve()">Connect</button>
-            <a routerLink="/home" class="btn btn-secondary">Cancel</a>
+            <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="refuse()">This was not me</button>
           </div>
         </div>
       } @else {
@@ -99,6 +104,7 @@ export class LinkDeviceComponent {
   readonly device = signal<{ kind: DeviceKind; name: string } | null>(null);
   readonly busy = signal(false);
   readonly done = signal(false);
+  readonly refused = signal(false);
   readonly error = signal<string | null>(null);
 
   constructor() {
@@ -113,6 +119,13 @@ export class LinkDeviceComponent {
     return this.run(async () => {
       await this.state.client.approveDeviceLogin(this.code);
       this.done.set(true);
+    });
+  }
+
+  refuse(): Promise<void> {
+    return this.run(async () => {
+      await this.state.client.refuseDeviceLogin(this.code);
+      this.refused.set(true);
     });
   }
 

@@ -22,9 +22,9 @@ export interface ActiveSession {
 export class SessionsService {
   constructor(@Inject(Database) private readonly db: Database) {}
 
-  async create(q: Queryable | Database, userId: string, kind: DeviceKind, name: string): Promise<string> {
+  async create(tx: Queryable, userId: string, kind: DeviceKind, name: string): Promise<string> {
     const token = newToken(kind === 'web' ? 'sid' : 'dev');
-    await (q as Queryable).query(
+    await tx.query(
       `INSERT INTO sessions (token_hash, user_id, kind, name, expires_at)
        VALUES ($1, $2, $3, $4, NOW() + ${kind === 'web' ? LIFETIME.web : LIFETIME.device})`,
       [hashToken(token), userId, kind, name]
@@ -83,8 +83,23 @@ export class SessionsService {
     return r && String(r['name']);
   }
 
-  async endOthers(q: Queryable | Database, userId: string, keep: string | null): Promise<void> {
-    await (q as Queryable).query('DELETE FROM sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2', [userId, keep]);
+  /**
+   * Ends every other session, and every device code that was approved but not collected yet.
+   * Whoever creates a session locks the person's row too, so none can slip in at the same moment.
+   */
+  async endOthers(tx: Queryable, userId: string, keep: string | null): Promise<void> {
+    await tx.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    await tx.query('DELETE FROM sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2', [userId, keep]);
+    await tx.query('DELETE FROM device_logins WHERE approved_by = $1', [userId]);
+  }
+
+  /** Holds off password changes and disabling until the transaction ends. */
+  async isEnabled(tx: Queryable, userId: string, passwordHash?: string): Promise<boolean> {
+    const { rowCount } = await tx.query(
+      `SELECT 1 FROM users WHERE id = $1 AND disabled_at IS NULL AND ($2::text IS NULL OR password_hash = $2) FOR SHARE`,
+      [userId, passwordHash ?? null]
+    );
+    return Boolean(rowCount);
   }
 
   async cleanUp(): Promise<void> {

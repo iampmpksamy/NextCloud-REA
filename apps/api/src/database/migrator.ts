@@ -41,7 +41,12 @@ async function runStep(client: PoolClient, sql: string, record: () => Promise<un
 }
 
 /** Applies every missing migration. Refuses a database that is newer than this code. */
-export function migrateUp(pool: Pool, migrations: readonly Migration[] = MIGRATIONS): Promise<number[]> {
+export function migrateUp(
+  pool: Pool,
+  migrations: readonly Migration[] = MIGRATIONS,
+  /** Called before an existing database is changed. If it fails, nothing is changed. */
+  beforeUpgrade?: (client: PoolClient, version: number) => Promise<void>
+): Promise<number[]> {
   return withLock(pool, async (client) => {
     const done = await appliedIds(client);
     const newest = migrations.at(-1)?.id ?? 0;
@@ -49,6 +54,7 @@ export function migrateUp(pool: Pool, migrations: readonly Migration[] = MIGRATI
       throw new Error(`Database schema is newer (${Math.max(...done)}) than this API supports (${newest}).`);
     }
     const applied: number[] = [];
+    if (done.length && migrations.some((m) => !done.includes(m.id))) await beforeUpgrade?.(client, Math.max(...done));
     for (const m of migrations) {
       if (done.includes(m.id)) continue;
       await runStep(client, m.up, () =>

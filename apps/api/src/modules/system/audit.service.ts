@@ -15,6 +15,10 @@ export class AuditService {
     ]);
   }
 
+  async cleanUp(): Promise<void> {
+    await this.db.query("DELETE FROM audit_events WHERE at < NOW() - INTERVAL '1 year'");
+  }
+
   async list(before: number | null, limit = 100): Promise<AuditEvent[]> {
     const rows = await this.db.query(
       `SELECT a.id, a.at, a.action, a.target, u.username FROM audit_events a LEFT JOIN users u ON u.id = a.user_id

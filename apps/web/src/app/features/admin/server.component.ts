@@ -10,13 +10,13 @@ import { formatBytes } from '../../core/format';
     <div class="page-stack">
       <h1>Server</h1>
       <div class="alert-banner" data-tone="warning">
-        <span>Backup is not built yet. Keep another copy of everything you store here.</span>
+        <span>This is a test version without backup. Use it for test files only.</span>
       </div>
       @if (status(); as s) {
         <dl class="kv-list surface-card">
           <div class="kv-item"><dt>Version</dt><dd>{{ s.version }}</dd></div>
           <div class="kv-item"><dt>People</dt><dd>{{ s.users }}</dd></div>
-          <div class="kv-item"><dt>Stored files</dt><dd>{{ bytes(s.storedBytes) }}</dd></div>
+          <div class="kv-item"><dt>Stored files</dt><dd>{{ bytes(s.storedBytes) }} of {{ bytes(s.limitBytes) }} in this test version</dd></div>
           <div class="kv-item"><dt>Free on the disk</dt><dd>{{ bytes(s.freeBytes) }}</dd></div>
         </dl>
       } @else if (error()) {

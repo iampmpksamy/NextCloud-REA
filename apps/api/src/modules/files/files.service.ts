@@ -6,6 +6,7 @@ import {
   CreateFolderSchema,
   StartUploadSchema,
   UpdateNodeSchema,
+  type CompleteUpload,
   type FileItem,
   type FolderListing,
   type SyncChange,
@@ -22,6 +23,9 @@ import { mimeTypeOf } from './mime';
 export const MAX_CHUNK_BYTES = 32 * 1024 * 1024;
 const UPLOAD_LIFETIME = "INTERVAL '7 days'";
 const TRASH_LIFETIME = "INTERVAL '30 days'";
+const MAX_OPEN_UPLOADS = 200;
+/** Arbitrary constant: uploads reserve their space one after the other. */
+const SPACE_LOCK = 620_114_003;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 type Row = Record<string, unknown>;
@@ -38,6 +42,21 @@ async function rowsOf(q: Queryable | Database, sql: string, params: unknown[]): 
 
 const iso = (value: unknown) => (value as Date).toISOString();
 const nameKey = (name: string) => name.toLowerCase();
+
+/** "Plan.txt" becomes "Plan (2).txt", within 255 bytes and without cutting a character in half. */
+export function numberedName(name: string, n: number, isFile: boolean): string {
+  const dot = isFile ? name.lastIndexOf('.') : -1;
+  const bytes = (s: string) => Buffer.byteLength(s, 'utf8');
+  // A very long ending is no file type; treat it as part of the name.
+  const [stem, ending] = dot > 0 && bytes(name.slice(dot)) <= 32 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  const tail = ` (${n})${ending}`;
+  let kept = '';
+  for (const char of stem) {
+    if (bytes(kept + char + tail) > 255) break;
+    kept += char;
+  }
+  return kept + tail;
+}
 
 function toItem(r: Row): FileItem {
   return {
@@ -207,20 +226,43 @@ export class FilesService {
     }
   }
 
+  /** The announced size counts from the start, so that open uploads cannot fill the disk unnoticed. */
   async startUpload(userId: string, body: unknown): Promise<UploadState> {
     const u = StartUploadSchema.parse(body);
     await this.folderPath(this.db, userId, u.parentId);
-    await this.checkSpace(this.db, userId, u.size);
-    if ((await this.blobs.freeBytes()) - u.size < this.config.reservedDiskBytes) {
-      fail(HttpStatus.INSUFFICIENT_STORAGE, 'DISK_FULL', 'The server has not enough free disk space.');
-    }
-    const [row] = await this.db.query(
-      `INSERT INTO uploads (user_id, parent_id, name, size, modified_at, replaces, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW() + ${UPLOAD_LIFETIME}) RETURNING id`,
-      [userId, u.parentId, u.name, u.size, u.modifiedAt ?? null, u.replaces ?? null]
-    );
-    const id = String(row!['id']);
-    await this.blobs.createPart(id);
+    const id = await this.db.tx(async (tx) => {
+      await tx.query('SELECT pg_advisory_xact_lock($1)', [SPACE_LOCK]);
+      const { rows } = await tx.query(
+        `SELECT COUNT(*) FILTER (WHERE user_id = $1) AS mine, COALESCE(SUM(size) FILTER (WHERE user_id = $1), 0) AS my_bytes,
+           COALESCE(SUM(size), 0) AS all_bytes, (SELECT COALESCE(SUM(size), 0) FROM blobs) AS stored
+         FROM uploads WHERE result IS NULL AND expires_at > NOW()`,
+        [userId]
+      );
+      const open = rows[0]!;
+      if (Number(open['mine']) >= MAX_OPEN_UPLOADS) {
+        fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_UPLOADS', 'Finish or cancel some uploads first.');
+      }
+      await this.checkSpace(tx, userId, u.size + Number(open['my_bytes']));
+      if (Number(open['stored']) + Number(open['all_bytes']) + u.size > this.config.storageLimitBytes) {
+        fail(
+          HttpStatus.INSUFFICIENT_STORAGE,
+          'TEST_VERSION_FULL',
+          'This test version stores only a small amount in total, because it has no backup yet.'
+        );
+      }
+      const stillToCome = Number(open['all_bytes']) - (await this.blobs.partBytes());
+      if ((await this.blobs.freeBytes()) - Math.max(0, stillToCome) - u.size < this.config.reservedDiskBytes) {
+        fail(HttpStatus.INSUFFICIENT_STORAGE, 'DISK_FULL', 'The server has not enough free disk space.');
+      }
+      const created = await tx.query(
+        `INSERT INTO uploads (user_id, parent_id, name, size, modified_at, replaces, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, NOW() + ${UPLOAD_LIFETIME}) RETURNING id`,
+        [userId, u.parentId, u.name, u.size, u.modifiedAt ?? null, u.replaces ?? null]
+      );
+      const newId = String(created.rows[0]!['id']);
+      await this.blobs.createPart(newId);
+      return newId;
+    });
     return { id, received: 0, size: u.size, maxChunkBytes: MAX_CHUNK_BYTES };
   }
 
@@ -233,35 +275,52 @@ export class FilesService {
 
   async uploadState(userId: string, id: string): Promise<UploadState> {
     const row = await this.findUpload(userId, id);
-    return {
-      id,
-      received: await this.blobs.receivedBytes(id),
-      size: Number(row['size']),
-      maxChunkBytes: MAX_CHUNK_BYTES
-    };
-  }
-
-  async appendToUpload(userId: string, id: string, offset: number, body: Readable): Promise<UploadState> {
-    const size = Number((await this.findUpload(userId, id))['size']);
-    const received = await this.blobs.append(id, offset, size, MAX_CHUNK_BYTES, body);
+    const size = Number(row['size']);
+    // Moved to its final place already: only finishing is left
+    const received = row['result'] || row['sealed_hash'] ? size : await this.blobs.receivedBytes(id);
     return { id, received, size, maxChunkBytes: MAX_CHUNK_BYTES };
   }
 
-  async cancelUpload(userId: string, id: string): Promise<void> {
-    await this.findUpload(userId, id);
+  async appendToUpload(userId: string, id: string, offset: number, body: Readable): Promise<UploadState> {
+    return this.blobs.exclusive(id, async () => {
+      const size = Number((await this.findUpload(userId, id))['size']);
+      const received = await this.blobs.append(id, offset, size, MAX_CHUNK_BYTES, body);
+      return { id, received, size, maxChunkBytes: MAX_CHUNK_BYTES };
+    });
+  }
+
+  cancelUpload(userId: string, id: string): Promise<void> {
+    return this.blobs.exclusive(id, async () => {
+      const upload = await this.findUpload(userId, id);
+      if (upload['result']) return; // Finished: the file stays
+      await this.dropUpload(id);
+    });
+  }
+
+  private async dropUpload(id: string): Promise<void> {
     await this.db.query('DELETE FROM uploads WHERE id = $1', [id]);
     await this.blobs.discardPart(id);
   }
 
-  async completeUpload(userId: string, id: string, body: unknown): Promise<FileItem> {
+  /** Can be repeated: if the first answer got lost on the way, the same one is given again. */
+  completeUpload(userId: string, id: string, body: unknown): Promise<FileItem> {
     const settle = CompleteUploadSchema.parse(body ?? {});
+    return this.blobs.exclusive(id, () => this.finishUpload(userId, id, settle));
+  }
+
+  private async finishUpload(userId: string, id: string, settle: CompleteUpload): Promise<FileItem> {
     const upload = await this.findUpload(userId, id);
-    const { hash, size } = await this.blobs.seal(id);
+    if (upload['result']) {
+      const done = upload['result'] as FileItem;
+      if (done.sha256 !== settle.sha256) conflict('ALREADY_FINISHED', 'This upload was finished with other content.');
+      return done;
+    }
+    const { hash, size } = await this.blobs.seal(id, upload['sealed_hash'] as string | null);
     if (size !== Number(upload['size'])) {
       conflict('INCOMPLETE', 'Parts of the file are missing.', { received: size });
     }
-    if (settle.sha256 && settle.sha256 !== hash) {
-      await this.cancelUpload(userId, id);
+    if (settle.sha256 !== hash) {
+      await this.dropUpload(id);
       fail(HttpStatus.UNPROCESSABLE_ENTITY, 'CHECKSUM_MISMATCH', 'The file was damaged on the way. Send it again.');
     }
 
@@ -269,14 +328,15 @@ export class FilesService {
     const name = settle.name ?? String(upload['name']);
     const replaces = settle.replaces ?? (upload['replaces'] as string | null);
 
+    // Noted outside the transaction: after a crash it says where the bytes went.
+    await this.db.query('UPDATE uploads SET sealed_hash = $2 WHERE id = $1', [id, hash]);
     return this.change(userId, async (tx, revision) => {
-      // Two requests may finish the same upload: only one still finds it.
-      const mine = await tx.query('DELETE FROM uploads WHERE id = $1 RETURNING id', [id]);
-      if (!mine.rowCount) notFound('This upload is already finished.');
+      const open = await tx.query('SELECT 1 FROM uploads WHERE id = $1 AND result IS NULL FOR UPDATE', [id]);
+      if (!open.rowCount) notFound('This upload does not exist or has expired.');
       await this.folderPath(tx, userId, parentId);
 
       const existing = await this.childNamed(tx, userId, parentId, name);
-      if (existing && existing['version_id'] !== replaces) {
+      if (existing && (existing['kind'] !== 'file' || !replaces || existing['version_id'] !== replaces)) {
         if (existing['kind'] === 'file' && replaces) {
           conflict('VERSION_CONFLICT', 'The file changed on the server in the meantime.', { existing: toItem(existing) });
         }
@@ -311,6 +371,7 @@ export class FilesService {
         [versionId, nodeId, hash, size, mimeTypeOf(name), userId]
       );
       const item = await this.load(tx, nodeId);
+      await tx.query('UPDATE uploads SET result = $2 WHERE id = $1', [id, JSON.stringify(item)]);
       // Last step before the commit: the database never points at content that is not on disk.
       await this.blobs.adopt(id, hash);
       return item;
@@ -364,11 +425,9 @@ export class FilesService {
         }
       }
       const original = String(node['name']);
-      const dot = node['kind'] === 'file' ? original.lastIndexOf('.') : -1;
-      const [stem, ending] = dot > 0 ? [original.slice(0, dot), original.slice(dot)] : [original, ''];
       let name = original;
       for (let n = 2; await this.childNamed(tx, userId, parentId, name); n += 1) {
-        name = `${stem.slice(0, 200)} (${n})${ending}`;
+        name = numberedName(original, n, node['kind'] === 'file');
       }
       await tx.query(
         'UPDATE nodes SET trashed_at = NULL, parent_id = $2, name = $3, name_key = $4, revision = $5 WHERE id = $1',
@@ -476,7 +535,7 @@ export class FilesService {
 
   async cleanUp(): Promise<void> {
     await this.db.query('DELETE FROM uploads WHERE expires_at <= NOW()');
-    const known = new Set((await this.db.query('SELECT id FROM uploads')).map((r) => String(r['id'])));
+    const known = new Set((await this.db.query('SELECT id FROM uploads WHERE result IS NULL')).map((r) => String(r['id'])));
     for (const part of await this.blobs.listParts()) {
       if (known.has(part) || !UUID.test(part)) continue;
       // A finishing upload has already left the table inside its own transaction; look again after a moment.

@@ -1,27 +1,12 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
-import type { CompleteUpload, FileItem, FolderListing } from '@dainas/shared-types';
+import { RouterLink } from '@angular/router';
+import type { FileItem, FolderListing } from '@dainas/shared-types';
 import { DainasIconComponent, type IconName } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
+import { TransfersService } from '../../core/transfers.service';
 import { DialogComponent } from './dialog.component';
-
-interface Transfer {
-  id: number;
-  name: string;
-  size: number;
-  sent: number;
-  state: 'waiting' | 'sending' | 'done' | 'failed' | 'skipped';
-  message?: string;
-  abort: AbortController;
-}
-interface Question {
-  existing: FileItem;
-  answer: (choice: 'replace' | 'both' | 'skip') => void;
-}
-
-const PARALLEL_UPLOADS = 2;
 
 @Component({
   selector: 'app-files',
@@ -94,32 +79,6 @@ const PARALLEL_UPLOADS = 2;
           </tbody>
         </table>
       </div>
-
-      @if (transfers().length) {
-        <section class="surface-card transfers" aria-label="Uploads">
-          <div class="transfer-head">
-            <h2>Uploads</h2>
-            @if (!busyTransfers()) {
-              <button type="button" class="btn btn-secondary btn-sm" (click)="transfers.set([])">Clear</button>
-            }
-          </div>
-          @for (t of transfers(); track t.id) {
-            <div class="transfer">
-              <span class="transfer-name">{{ t.name }}</span>
-              @switch (t.state) {
-                @case ('sending') {
-                  <progress [value]="t.sent" [max]="t.size || 1" [attr.aria-label]="'Upload of ' + t.name"></progress>
-                  <button type="button" class="icon-button" [attr.aria-label]="'Cancel ' + t.name" (click)="t.abort.abort()"><dainas-icon name="close" [size]="18" /></button>
-                }
-                @case ('waiting') { <small>Waiting</small> }
-                @case ('done') { <small>Uploaded</small> }
-                @case ('skipped') { <small>Not uploaded</small> }
-                @case ('failed') { <small class="failed">{{ t.message }}</small> }
-              }
-            </div>
-          }
-        </section>
-      }
     </div>
 
     @if (dialog(); as d) {
@@ -154,19 +113,6 @@ const PARALLEL_UPLOADS = 2;
             </div>
           </form>
         }
-      </app-dialog>
-    }
-
-    @if (question(); as q) {
-      <app-dialog heading="This name is already used" (closed)="q.answer('skip')">
-        <p>“{{ q.existing.name }}” is already in this folder, changed {{ when(q.existing.modifiedAt) }}.</p>
-        <div class="dialog-actions">
-          <button type="button" class="btn btn-secondary" (click)="q.answer('skip')">Skip</button>
-          <button type="button" class="btn btn-secondary" (click)="q.answer('both')">Keep both</button>
-          @if (q.existing.kind === 'file') {
-            <button type="button" class="btn btn-primary" (click)="q.answer('replace')">Replace</button>
-          }
-        </div>
       </app-dialog>
     }
   `,
@@ -260,36 +206,6 @@ const PARALLEL_UPLOADS = 2;
         background: var(--dainas-accent-tint);
         text-align: center;
       }
-      .transfer-head {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-      }
-      .transfer-head h2 {
-        margin: 0;
-        font-size: 1rem;
-      }
-      .transfer {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        min-height: 40px;
-      }
-      .transfer-name {
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      progress {
-        width: 35%;
-        accent-color: var(--dainas-accent);
-      }
-      .failed {
-        color: var(--dainas-danger);
-        max-width: 60%;
-      }
       .move-list {
         list-style: none;
         margin: 0;
@@ -335,7 +251,7 @@ const PARALLEL_UPLOADS = 2;
 })
 export class FilesComponent {
   readonly state = inject(CloudStateService);
-  private readonly router = inject(Router);
+  private readonly transfers = inject(TransfersService);
 
   /** From the address; missing for the top folder. */
   readonly folder = input<string>();
@@ -355,14 +271,6 @@ export class FilesComponent {
   readonly moveFolders = computed(() => (this.moveTarget()?.items ?? []).filter((i) => i.kind === 'folder' && i.id !== this.dialog()?.item?.id));
   readonly sameFolder = computed(() => (this.moveTarget()?.path.at(-1)?.id ?? null) === (this.dialog()?.item?.parentId ?? null));
 
-  readonly transfers = signal<Transfer[]>([]);
-  readonly busyTransfers = computed(() => this.transfers().some((t) => t.state === 'sending' || t.state === 'waiting'));
-  readonly question = signal<Question | null>(null);
-  private questions: Promise<unknown> = Promise.resolve();
-  private readonly queue: Array<() => Promise<void>> = [];
-  private running = 0;
-  private counter = 0;
-
   readonly bytes = formatBytes;
   readonly when = formatWhen;
 
@@ -373,6 +281,12 @@ export class FilesComponent {
         this.listing.set(null);
         this.notice.set(null);
         void this.load();
+      });
+    });
+    effect(() => {
+      const arrived = this.transfers.arrived();
+      untracked(() => {
+        if (arrived && arrived.folderId === this.folderId) void this.load();
       });
     });
   }
@@ -457,7 +371,7 @@ export class FilesComponent {
   // ── Uploads ──
 
   onPicked(picker: HTMLInputElement): void {
-    this.add([...(picker.files ?? [])]);
+    this.transfers.add([...(picker.files ?? [])], this.folderId);
     picker.value = '';
   }
 
@@ -473,74 +387,9 @@ export class FilesComponent {
     this.dragging.set(false);
     const entries = [...event.dataTransfer.items].map((i) => ({ file: i.getAsFile(), folder: i.webkitGetAsEntry()?.isDirectory }));
     if (entries.some((e) => e.folder)) this.error.set('Whole folders cannot be uploaded yet. Create the folder here and upload its files.');
-    this.add(entries.filter((e) => !e.folder && e.file).map((e) => e.file!));
-  }
-
-  private add(files: File[]): void {
-    const parentId = this.folderId;
-    for (const file of files) {
-      const t: Transfer = { id: (this.counter += 1), name: file.name, size: file.size, sent: 0, state: 'waiting', abort: new AbortController() };
-      this.transfers.update((all) => [...all, t]);
-      this.queue.push(() => this.send(file, t.id, t.abort.signal, parentId));
-    }
-    while (this.running < PARALLEL_UPLOADS && this.queue.length) void this.work();
-  }
-
-  private async work(): Promise<void> {
-    this.running += 1;
-    for (let next = this.queue.shift(); next; next = this.queue.shift()) await next();
-    this.running -= 1;
-    if (this.running === 0) await this.state.refreshAccount().catch(() => undefined);
-  }
-
-  private set(id: number, change: Partial<Transfer>): void {
-    this.transfers.update((all) => all.map((t) => (t.id === id ? { ...t, ...change } : t)));
-  }
-
-  private async send(file: File, id: number, signal: AbortSignal, parentId: string | null): Promise<void> {
-    this.set(id, { state: 'sending' });
-    try {
-      const done = await this.state.client.upload(file, {
-        parentId,
-        signal,
-        onProgress: (sent) => this.set(id, { sent }),
-        onConflict: (existing) => this.ask(existing, file.name)
-      });
-      this.set(id, { state: done ? 'done' : 'skipped' });
-      if (parentId === this.folderId) await this.load();
-    } catch (err) {
-      this.set(id, signal.aborted ? { state: 'skipped' } : { state: 'failed', message: this.state.errorText(err) });
-    }
-  }
-
-  /** One question at a time, also when several uploads meet a taken name. */
-  private ask(existing: FileItem, name: string): Promise<CompleteUpload | null> {
-    const answer = this.questions.then(
-      () =>
-        new Promise<'replace' | 'both' | 'skip'>((resolve) =>
-          this.question.set({
-            existing,
-            answer: (choice) => {
-              this.question.set(null);
-              resolve(choice);
-            }
-          })
-        )
+    this.transfers.add(
+      entries.filter((e) => !e.folder && e.file).map((e) => e.file!),
+      this.folderId
     );
-    this.questions = answer;
-    return answer.then((choice) => {
-      if (choice === 'skip') return null;
-      if (choice === 'replace') return { replaces: existing.versionId! };
-      return { name: this.freeName(name) };
-    });
-  }
-
-  private freeName(name: string): string {
-    const taken = new Set(this.items().map((i) => i.name.toLowerCase()));
-    const dot = name.lastIndexOf('.');
-    const [stem, ending] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
-    let n = 2;
-    while (taken.has(`${stem} (${n})${ending}`.toLowerCase())) n += 1;
-    return `${stem} (${n})${ending}`;
   }
 }

@@ -65,10 +65,21 @@ export class FilesController {
   async content(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Res() res: Response): Promise<void> {
     const { item, read } = await this.files.openContent(req.auth!.userId, id);
     const etag = `"${item.sha256!}"`;
+    const ifRange = req.headers['if-range'];
+    const range = ifRange && ifRange !== etag ? null : parseRange(req.headers.range, item.size);
+    if (range === 'invalid') {
+      res.setHeader('Content-Range', `bytes */${item.size}`);
+      fail(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, 'INVALID_RANGE', 'This part of the file does not exist.');
+    }
+    const { start, end } = range ?? { start: 0, end: item.size - 1 };
+    const unchanged = req.headers['if-none-match'] === etag;
+    // Opened before any header is set: an error must not look like the file.
+    const source = unchanged || req.method === 'HEAD' || item.size === 0 ? null : await read(start, end);
+
     res.setHeader('ETag', etag);
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'private, no-cache');
-    if (req.headers['if-none-match'] === etag) {
+    if (unchanged) {
       res.status(HttpStatus.NOT_MODIFIED).end();
       return;
     }
@@ -78,23 +89,15 @@ export class FilesController {
       'Content-Disposition',
       `attachment; filename*=UTF-8''${encodeURIComponent(item.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`
     );
-    const ifRange = req.headers['if-range'];
-    const range = ifRange && ifRange !== etag ? null : parseRange(req.headers.range, item.size);
-    if (range === 'invalid') {
-      res.setHeader('Content-Range', `bytes */${item.size}`);
-      fail(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, 'INVALID_RANGE', 'This part of the file does not exist.');
-    }
-    const { start, end } = range ?? { start: 0, end: item.size - 1 };
     if (range) {
       res.status(HttpStatus.PARTIAL_CONTENT);
       res.setHeader('Content-Range', `bytes ${start}-${end}/${item.size}`);
     }
     res.setHeader('Content-Length', String(Math.max(0, end - start + 1)));
-    if (item.size === 0) {
+    if (!source) {
       res.end();
       return;
     }
-    const source = await read(start, end);
     await pipeline(source, res).catch(() => res.destroy()); // The reader left, or the disk failed
   }
 

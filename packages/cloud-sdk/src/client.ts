@@ -24,6 +24,8 @@ import type {
   UserSummary
 } from '@dainas/shared-types';
 
+import { Sha256 } from './sha256';
+
 export class CloudApiError extends Error {
   constructor(
     public readonly statusCode: number,
@@ -39,6 +41,12 @@ export class CloudApiError extends Error {
 const CHUNK_BYTES = 8 * 1024 * 1024;
 const RETRY_DELAYS_MS = [1000, 3000, 8000, 20_000];
 
+/** Worth another try with the same data. A full disk or a refusal is not. */
+function isTemporary(err: unknown): boolean {
+  if (!(err instanceof CloudApiError)) return err instanceof TypeError; // No connection
+  return err.code === 'UPLOAD_BUSY' || err.code === 'INTERRUPTED' || err.statusCode === 429 || (err.statusCode >= 500 && err.statusCode !== 507);
+}
+
 export interface UploadOptions {
   parentId: string | null;
   name?: string;
@@ -47,24 +55,35 @@ export interface UploadOptions {
   onProgress?: (sentBytes: number) => void;
   signal?: AbortSignal;
   /** Asked when the name is taken. Return how to settle it, or null to give up. */
-  onConflict?: (existing: FileItem) => Promise<CompleteUpload | null>;
+  onConflict?: (existing: FileItem) => Promise<{ name?: string; replaces?: string } | null>;
 }
 
 export class DainasCloudClient {
   constructor(private readonly baseUrl = '/api/v1') {}
 
   private csrfToken: string | undefined;
+  /** The person this page shows. Sent along, so that nothing lands in the account of somebody else. */
+  private accountId: string | undefined;
   /** Called when the server no longer accepts the session that this page was using. */
   onSessionEnded: (() => void) | undefined;
+  /** Called when somebody else has signed in in another tab. What this page shows is no longer theirs. */
+  onAccountChanged: (() => void) | undefined;
 
   private async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
     try {
       return await this.send<T>(path, method, body, signal);
     } catch (err) {
-      if (err instanceof CloudApiError && err.code === 'SESSION_REQUIRED') this.onSessionEnded?.();
-      // Another tab signed in again, so the token changed. Fetch the new one and try once more.
-      if (!(err instanceof CloudApiError) || err.code !== 'CSRF_INVALID') throw err;
-      await this.getSession();
+      if (!(err instanceof CloudApiError)) throw err;
+      if (err.code === 'SESSION_REQUIRED') this.onSessionEnded?.();
+      if (err.code === 'ACCOUNT_CHANGED') this.onAccountChanged?.();
+      if (err.code !== 'CSRF_INVALID') throw err;
+      // Another tab signed in again, so the token changed. The same person may simply go on.
+      const now = await this.send<SessionStatus>('/auth/session', 'GET');
+      if (now.user && now.user.id !== this.accountId) {
+        this.onAccountChanged?.();
+        throw err;
+      }
+      this.csrfToken = now.csrfToken ?? this.csrfToken;
       return this.send<T>(path, method, body, signal);
     }
   }
@@ -72,6 +91,7 @@ export class DainasCloudClient {
   private async send<T>(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = {};
     if (method !== 'GET' && this.csrfToken) headers['X-CSRF-Token'] = this.csrfToken;
+    if (this.accountId) headers['X-Account'] = this.accountId;
     const raw = body instanceof Blob;
     if (body !== undefined) headers['Content-Type'] = raw ? 'application/octet-stream' : 'application/json';
     const res = await fetch(`${this.baseUrl}${path}`, {
@@ -103,6 +123,7 @@ export class DainasCloudClient {
   private async remember(answer: Promise<SessionStatus>): Promise<SessionStatus> {
     const status = await answer;
     this.csrfToken = status.csrfToken ?? this.csrfToken;
+    if (status.user) this.accountId = status.user.id;
     return status;
   }
 
@@ -119,8 +140,9 @@ export class DainasCloudClient {
   getSession(): Promise<SessionStatus> {
     return this.remember(this.send('/auth/session', 'GET'));
   }
-  logout(): Promise<void> {
-    return this.request('/auth/logout', 'POST');
+  async logout(): Promise<void> {
+    await this.request('/auth/logout', 'POST');
+    this.accountId = undefined;
   }
 
   // ── Account and devices ──
@@ -147,6 +169,10 @@ export class DainasCloudClient {
   }
   approveDeviceLogin(code: string): Promise<void> {
     return this.request(`/devices/login/${encodeURIComponent(code)}/approve`, 'POST');
+  }
+
+  refuseDeviceLogin(code: string): Promise<void> {
+    return this.request(`/devices/login/${encodeURIComponent(code)}`, 'DELETE');
   }
 
   // ── Files ──
@@ -178,7 +204,10 @@ export class DainasCloudClient {
     return this.request('/trash', 'DELETE');
   }
 
-  /** Sends a file in chunks. After a lost connection it continues where the server stopped. */
+  /**
+   * Sends a file in chunks. After a lost connection it continues where the server stopped. If the
+   * server stays away, what it has already received stays there until the upload expires.
+   */
   async upload(file: File, options: UploadOptions): Promise<FileItem | null> {
     const { signal, onProgress } = options;
     const start: StartUpload = {
@@ -190,45 +219,71 @@ export class DainasCloudClient {
     };
     const upload = await this.request<UploadState>('/uploads', 'POST', start, signal);
     const url = `/uploads/${upload.id}`;
+    const cancel = () => this.request(url, 'DELETE').catch(() => undefined);
+    const chunkSize = Math.min(CHUNK_BYTES, upload.maxChunkBytes);
+
+    // Every byte is read once for the checksum, also bytes that the server already has.
+    const hash = new Sha256();
+    let hashed = 0;
+    const hashUpTo = async (end: number) => {
+      while (hashed < end) {
+        const part = await file.slice(hashed, Math.min(end, hashed + chunkSize)).arrayBuffer();
+        hash.update(new Uint8Array(part));
+        hashed += part.byteLength;
+      }
+    };
+
     try {
       let received = 0;
-      let failures = 0;
       while (received < file.size) {
-        try {
-          const chunk = file.slice(received, received + Math.min(CHUNK_BYTES, upload.maxChunkBytes));
-          received = (await this.request<UploadState>(`${url}?offset=${received}`, 'PUT', chunk, signal)).received;
-          failures = 0;
-          onProgress?.(received);
-        } catch (err) {
-          const lasting = err instanceof CloudApiError && err.statusCode < 500 && err.code !== 'WRONG_OFFSET' && err.code !== 'UPLOAD_BUSY';
-          if (lasting || signal?.aborted || failures >= RETRY_DELAYS_MS.length) throw err;
-          await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[failures]));
-          failures += 1;
-          received = await this.request<UploadState>(url, 'GET', undefined, signal).then(
-            (s) => s.received,
-            () => received
-          );
-        }
+        const end = Math.min(file.size, received + chunkSize);
+        await hashUpTo(end);
+        received = await this.patiently(
+          async () => (await this.request<UploadState>(`${url}?offset=${received}`, 'PUT', file.slice(received, end), signal)).received,
+          signal,
+          async () => (await this.request<UploadState>(url, 'GET', undefined, signal)).received
+        );
+        onProgress?.(received);
       }
-      let settle: CompleteUpload = {};
+      await hashUpTo(file.size);
+      const sha256 = hash.hex();
+
+      let settle: Omit<CompleteUpload, 'sha256'> = {};
       for (;;) {
         try {
-          return await this.request<FileItem>(`${url}/complete`, 'POST', settle, signal);
+          // Can be repeated: the server gives the same answer again if the first one got lost.
+          return await this.patiently(() => this.request<FileItem>(`${url}/complete`, 'POST', { ...settle, sha256 }, signal), signal);
         } catch (err) {
           const existing = err instanceof CloudApiError ? (err.details?.['existing'] as FileItem | undefined) : undefined;
           if (!existing || !options.onConflict) throw err;
           const answer = await options.onConflict(existing);
           if (!answer) {
-            await this.request(url, 'DELETE').catch(() => undefined);
+            await cancel();
             return null;
           }
           settle = answer;
         }
       }
     } catch (err) {
-      await this.request(url, 'DELETE').catch(() => undefined);
+      if (signal?.aborted || !isTemporary(err)) await cancel();
       throw err;
     }
+  }
+
+  /** Repeats after temporary failures. `instead` finds out how far the server got, and replaces the next try. */
+  private async patiently<T>(attempt: () => Promise<T>, signal?: AbortSignal, instead?: () => Promise<T>): Promise<T> {
+    let next = attempt;
+    for (const delay of [...RETRY_DELAYS_MS, null]) {
+      try {
+        return await next();
+      } catch (err) {
+        const wrongPosition = err instanceof CloudApiError && err.code === 'WRONG_OFFSET' && instead;
+        if (signal?.aborted || delay === null || !(isTemporary(err) || wrongPosition)) throw err;
+        if (!wrongPosition) await new Promise((r) => setTimeout(r, delay));
+        next = instead ?? attempt;
+      }
+    }
+    throw new Error('Not reached');
   }
 
   // ── Administration ──

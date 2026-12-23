@@ -2,6 +2,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   CreateUserSchema,
   UpdateUserSchema,
+  UsernameSchema,
   type AdminUser,
   type UserPreferences,
   type UserSummary
@@ -43,13 +44,15 @@ export class UsersService {
     return r ? toSummary(r) : notFound('This person does not exist.');
   }
 
-  /** The ID if name and password are right and the account is enabled. */
-  async checkPassword(username: string, password: string): Promise<string | undefined> {
-    const [r] = await this.db.query('SELECT id, password_hash, disabled_at FROM users WHERE LOWER(username) = LOWER($1)', [
-      username
-    ]);
-    const ok = await verifyPassword(password, r ? String(r['password_hash']) : await this.decoy);
-    return r && ok && !r['disabled_at'] ? String(r['id']) : undefined;
+  /** The person, if name and password are right and the account is enabled. */
+  async checkPassword(username: string, password: string): Promise<{ id: string; passwordHash: string } | undefined> {
+    // Nobody can have another name, and other letters may turn into plain ones in lower case.
+    const [r] = UsernameSchema.safeParse(username).success
+      ? await this.db.query('SELECT id, password_hash, disabled_at FROM users WHERE LOWER(username) = LOWER($1)', [username])
+      : [];
+    const stored = r ? String(r['password_hash']) : await this.decoy;
+    const ok = await verifyPassword(password, stored);
+    return r && ok && !r['disabled_at'] ? { id: String(r['id']), passwordHash: stored } : undefined;
   }
 
   async exists(q: Queryable | Database = this.db): Promise<boolean> {
@@ -75,12 +78,16 @@ export class UsersService {
 
   async changePassword(userId: string, current: string, next: string, keepSession: string): Promise<void> {
     const { username } = await this.summary(userId);
-    if ((await this.checkPassword(username, current)) !== userId) {
-      fail(HttpStatus.FORBIDDEN, 'WRONG_PASSWORD', 'The current password is not right.');
-    }
+    const wrong = () => fail(HttpStatus.FORBIDDEN, 'WRONG_PASSWORD', 'The current password is not right.');
+    const person = (await this.checkPassword(username, current)) ?? wrong();
     const hash = await hashPassword(next);
     await this.db.tx(async (tx) => {
-      await tx.query('UPDATE users SET password_hash = $2 WHERE id = $1', [userId, hash]);
+      const { rowCount } = await tx.query('UPDATE users SET password_hash = $2 WHERE id = $1 AND password_hash = $3', [
+        userId,
+        hash,
+        person.passwordHash
+      ]);
+      if (!rowCount) wrong(); // Changed by somebody else a moment ago
       await this.sessions.endOthers(tx, userId, keepSession);
     });
     await this.audit.record(userId, 'account.password_changed');

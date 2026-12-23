@@ -8,7 +8,9 @@ import {
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 import { redactString } from '@dainas/shared-types';
 import { APP_CONFIG, type AppConfig } from '../config';
+import { MIGRATIONS } from './migrations';
 import { migrateUp } from './migrator';
+import { writeSnapshot } from './snapshot';
 
 const START_ATTEMPTS = 15;
 
@@ -18,8 +20,8 @@ export type Queryable = Pick<PoolClient, 'query'>;
 function isConnectivityError(err: unknown): boolean {
   const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
   return (
-    (typeof code === 'string' && (/^(08|57P)/.test(code) || /^(ECONN|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|EPIPE)/.test(code))) ||
-    (typeof message === 'string' && /Connection terminated|timeout exceeded|timeout expired/i.test(message))
+    (typeof code === 'string' && (/^(08|57P)/.test(code) || /^(ECONN|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|EPIPE|EAI_)/.test(code))) ||
+    (typeof message === 'string' && /Connection terminated|timeout exceeded|timeout expired|not queryable/i.test(message))
   );
 }
 
@@ -28,8 +30,8 @@ export class Database implements OnApplicationShutdown {
   private readonly logger = new Logger(Database.name);
   private readonly pool: Pool;
 
-  constructor(@Inject(APP_CONFIG) config: AppConfig) {
-    this.pool = new Pool({ connectionString: config.databaseUrl, connectionTimeoutMillis: 4000, max: 15 });
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
+    this.pool = new Pool({ ...(config.databaseUrl ? { connectionString: config.databaseUrl } : {}), connectionTimeoutMillis: 4000, max: 15 });
     this.pool.on('error', (err) => this.logger.error(`Connection lost: ${redactString(err.message)}`));
   }
 
@@ -51,7 +53,10 @@ export class Database implements OnApplicationShutdown {
           'Use a new, empty database. Nothing was changed.'
       );
     }
-    await migrateUp(this.pool);
+    await migrateUp(this.pool, MIGRATIONS, async (client, version) => {
+      const file = await writeSnapshot(client, this.config.dataDir, version);
+      this.logger.log(`Upgrading the database. A copy of it is in ${file}`);
+    });
   }
 
   async onApplicationShutdown(): Promise<void> {
@@ -74,6 +79,12 @@ export class Database implements OnApplicationShutdown {
       throw this.translate(err);
     }
     let broken = false;
+    // Without a listener, a connection that breaks between two queries would end the whole process.
+    const onError = (err: Error) => {
+      broken = true;
+      this.logger.error(`Connection lost: ${redactString(err.message)}`);
+    };
+    client.on('error', onError);
     try {
       await client.query('BEGIN');
       const result = await work(client);
@@ -85,6 +96,7 @@ export class Database implements OnApplicationShutdown {
       });
       throw this.translate(err);
     } finally {
+      client.removeListener('error', onError);
       client.release(broken);
     }
   }

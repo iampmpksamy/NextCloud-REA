@@ -38,7 +38,8 @@ export class Lifecycle implements OnApplicationBootstrap, OnApplicationShutdown 
     @Inject(BlobStore) private readonly blobs: BlobStore,
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
-    @Inject(FilesService) private readonly files: FilesService
+    @Inject(FilesService) private readonly files: FilesService,
+    @Inject(AuditService) private readonly audit: AuditService
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -61,6 +62,7 @@ export class Lifecycle implements OnApplicationBootstrap, OnApplicationShutdown 
     this.running ??= (async () => {
       try {
         await this.sessions.cleanUp();
+        await this.audit.cleanUp();
         await this.files.cleanUp();
       } catch (err) {
         this.logger.warn(`Housekeeping stopped: ${err instanceof Error ? err.message : 'unknown error'}`);

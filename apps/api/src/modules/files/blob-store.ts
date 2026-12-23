@@ -10,6 +10,15 @@ import { APP_CONFIG, type AppConfig } from '../../config';
 
 const HASH = /^[0-9a-f]{64}$/;
 
+const exists = (file: string) =>
+  fs.stat(file).then(
+    () => true,
+    (err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') return false;
+      throw err;
+    }
+  );
+
 async function syncDirectory(dir: string): Promise<void> {
   const handle = await fs.open(dir, 'r');
   try {
@@ -29,7 +38,7 @@ export class BlobStore {
   private readonly blobs: string;
   private readonly uploads: string;
   private readonly marker: string;
-  private readonly writing = new Set<string>();
+  private readonly busy = new Set<string>();
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
     this.blobs = path.join(config.dataDir, 'blobs');
@@ -70,6 +79,22 @@ export class BlobStore {
     return s.bavail * s.bsize;
   }
 
+  /**
+   * Runs one thing at a time on an upload: sending bytes, finishing or cancelling. Otherwise bytes
+   * that arrive after the checksum was computed could end up in stored content.
+   */
+  async exclusive<T>(uploadId: string, work: () => Promise<T>): Promise<T> {
+    if (this.busy.has(uploadId)) {
+      fail(HttpStatus.CONFLICT, 'UPLOAD_BUSY', 'The server is still working on this upload. Try again in a moment.');
+    }
+    this.busy.add(uploadId);
+    try {
+      return await work();
+    } finally {
+      this.busy.delete(uploadId);
+    }
+  }
+
   private partPath(uploadId: string): string {
     return path.join(this.uploads, uploadId);
   }
@@ -92,49 +117,54 @@ export class BlobStore {
     }
   }
 
-  /** Appends a chunk. After an interruption the bytes that did arrive are kept. */
-  async append(uploadId: string, offset: number, total: number, maxChunk: number, body: Readable): Promise<number> {
-    if (this.writing.has(uploadId)) {
-      fail(HttpStatus.CONFLICT, 'UPLOAD_BUSY', 'Another part of this upload is still arriving.');
-    }
-    this.writing.add(uploadId);
-    const file = this.partPath(uploadId);
-    try {
-      const received = await this.receivedBytes(uploadId);
-      if (received !== offset) {
-        fail(HttpStatus.CONFLICT, 'WRONG_OFFSET', 'Continue from the position the server reports.', { received });
-      }
-      const allowed = Math.min(maxChunk, total - offset);
-      let seen = 0;
-      const limit = new Transform({
-        transform(chunk: Buffer, _enc, done) {
-          seen += chunk.length;
-          done(seen > allowed ? new RangeError('too much data') : null, chunk);
-        }
-      });
-      try {
-        await pipeline(body, limit, createWriteStream(file, { flags: 'a' }));
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ERR_STREAM_PREMATURE_CLOSE') {
-          fail(HttpStatus.BAD_REQUEST, 'INTERRUPTED', 'The connection broke off. Continue from the received bytes.');
-        }
-        if (!(err instanceof RangeError)) throw err;
-        await fs.truncate(file, offset);
-        fail(HttpStatus.PAYLOAD_TOO_LARGE, 'TOO_MUCH_DATA', 'More data arrived than was announced.');
-      }
-      return offset + seen;
-    } finally {
-      this.writing.delete(uploadId);
-    }
+  /** Bytes of all uploads that are still arriving. */
+  async partBytes(): Promise<number> {
+    const sizes = await Promise.all(
+      (await this.listParts()).map((part) => fs.stat(this.partPath(part)).then((s) => s.size, () => 0))
+    );
+    return sizes.reduce((sum, size) => sum + size, 0);
   }
 
-  /** Reads the whole upload back from disk, so the hash describes what was really stored. */
-  async seal(uploadId: string): Promise<{ hash: string; size: number }> {
-    if (this.writing.has(uploadId)) {
-      fail(HttpStatus.CONFLICT, 'UPLOAD_BUSY', 'Another part of this upload is still arriving.');
-    }
-    await this.receivedBytes(uploadId);
+  /** Appends a chunk, inside exclusive(). After an interruption the bytes that did arrive are kept. */
+  async append(uploadId: string, offset: number, total: number, maxChunk: number, body: Readable): Promise<number> {
     const file = this.partPath(uploadId);
+    const received = await this.receivedBytes(uploadId);
+    if (received !== offset) {
+      fail(HttpStatus.CONFLICT, 'WRONG_OFFSET', 'Continue from the position the server reports.', { received });
+    }
+    const allowed = Math.min(maxChunk, total - offset);
+    if ((await this.freeBytes()) - allowed < this.config.reservedDiskBytes) {
+      fail(HttpStatus.INSUFFICIENT_STORAGE, 'DISK_FULL', 'The server has not enough free disk space.');
+    }
+    let seen = 0;
+    const limit = new Transform({
+      transform(chunk: Buffer, _enc, done) {
+        seen += chunk.length;
+        done(seen > allowed ? new RangeError('too much data') : null, chunk);
+      }
+    });
+    try {
+      await pipeline(body, limit, createWriteStream(file, { flags: 'a' }));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ERR_STREAM_PREMATURE_CLOSE') {
+        fail(HttpStatus.BAD_REQUEST, 'INTERRUPTED', 'The connection broke off. Continue from the received bytes.');
+      }
+      if (!(err instanceof RangeError)) throw err;
+      await fs.truncate(file, offset);
+      fail(HttpStatus.PAYLOAD_TOO_LARGE, 'TOO_MUCH_DATA', 'More data arrived than was announced.');
+    }
+    return offset + seen;
+  }
+
+  /**
+   * Reads the whole upload back from disk, so the hash describes what was really stored. Inside
+   * exclusive(). If a crash came between the rename and the commit, the bytes already lie under
+   * the hash that was noted before.
+   */
+  async seal(uploadId: string, notedHash: string | null): Promise<{ hash: string; size: number }> {
+    let file = this.partPath(uploadId);
+    if (notedHash && !(await exists(file))) file = this.blobPath(notedHash);
+    if (!(await exists(file))) notFound('This upload is no longer available. Start again.');
     const handle = await fs.open(file, 'r+');
     try {
       await handle.sync();
@@ -156,6 +186,11 @@ export class BlobStore {
    */
   async adopt(uploadId: string, hash: string): Promise<void> {
     const target = this.blobPath(hash);
+    if (!(await exists(this.partPath(uploadId)))) {
+      // Moved before a crash, and checked by seal(). It may have been cleaned up since.
+      if (await exists(target)) return;
+      notFound('This upload is no longer available. Start again.');
+    }
     const dir = path.dirname(target);
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
     await fs.rename(this.partPath(uploadId), target);

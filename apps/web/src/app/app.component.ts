@@ -5,6 +5,8 @@ import { DainasBrandMarkComponent, DainasIconComponent, type IconName, StatusBad
 import { filter, map } from 'rxjs';
 import { CloudStateService } from './core/cloud-state.service';
 import { formatBytes } from './core/format';
+import { DialogComponent } from './features/files/dialog.component';
+import { TransfersComponent } from './features/files/transfers.component';
 import { SessionEndedComponent } from './features/start/session-ended.component';
 
 interface NavItem {
@@ -39,8 +41,10 @@ const ADMIN_NAV: NavItem[] = [
     RouterLinkActive,
     DainasBrandMarkComponent,
     DainasIconComponent,
+    DialogComponent,
     SessionEndedComponent,
-    StatusBadgeComponent
+    StatusBadgeComponent,
+    TransfersComponent
   ],
   template: `
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -174,7 +178,16 @@ const ADMIN_NAV: NavItem[] = [
         <span>6DAiNAS Cloud</span>
         <span>Your Data. Your AI. Your Cloud.</span>
       </footer>
+      <app-transfers />
       <app-session-ended />
+      @if (state.accountChanged()) {
+        <app-dialog heading="Another account is open" (closed)="reload()">
+          <p>Somebody else has signed in in this browser. Reload to see their files; nothing more was changed here.</p>
+          <div class="dialog-actions">
+            <button type="button" class="btn btn-primary" (click)="reload()">Reload</button>
+          </div>
+        </app-dialog>
+      }
     </div>
   `,
   styles: [
@@ -535,6 +548,10 @@ export class AppComponent {
     if (this.accountMenuOpen() && target instanceof Element && target.isConnected && !target.closest('.account')) {
       this.accountMenuOpen.set(false);
     }
+  }
+
+  reload(): void {
+    location.reload();
   }
 
   async signOut(): Promise<void> {

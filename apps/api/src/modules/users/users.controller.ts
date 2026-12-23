@@ -11,7 +11,7 @@ import {
 } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
 import { RateLimit } from '../../common/rate-limit.guard';
-import { APP_VERSION } from '../../config';
+import { APP_CONFIG, APP_VERSION, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
 import { AdminGuard, type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
 import { BlobStore } from '../files/blob-store';
@@ -52,6 +52,7 @@ export class AdminController {
     @Inject(UsersService) private readonly users: UsersService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(BlobStore) private readonly blobs: BlobStore,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(Database) private readonly db: Database
   ) {}
 
@@ -87,7 +88,8 @@ export class AdminController {
       version: APP_VERSION,
       users: Number(r!['users']),
       storedBytes: Number(r!['stored']),
-      freeBytes: await this.blobs.freeBytes()
+      freeBytes: await this.blobs.freeBytes(),
+      limitBytes: this.config.storageLimitBytes
     };
   }
 }
