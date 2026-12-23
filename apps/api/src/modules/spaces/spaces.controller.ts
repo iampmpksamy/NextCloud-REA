@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Pu
 import { ApiTags } from '@nestjs/swagger';
 import type { AdminWorkspace, Space, SyncScope, Workspace } from '@dainas/shared-types';
 import { RateLimit } from '../../common/rate-limit.guard';
+import { IdPipe } from '../../common/id.pipe';
 import { AdminGuard, type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
 import { SpacesService } from './spaces.service';
 
@@ -29,33 +30,33 @@ export class SpacesController {
   }
 
   @Get('workspaces/:id')
-  get(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<Workspace> {
+  get(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<Workspace> {
     return this.spaces.get(req.auth!.userId, id);
   }
 
   @Patch('workspaces/:id')
-  rename(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: unknown): Promise<Workspace> {
+  rename(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<Workspace> {
     return this.spaces.rename(req.auth!.userId, id, body);
   }
 
   @Delete('workspaces/:id')
   @HttpCode(204)
-  remove(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+  remove(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
     return this.spaces.remove(req.auth!.userId, id);
   }
 
   /** Limited, because the answer tells whether a username exists. */
   @Post('workspaces/:id/members')
   @RateLimit({ max: 30, windowSeconds: 60 })
-  addMember(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: unknown): Promise<Workspace> {
+  addMember(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<Workspace> {
     return this.spaces.addMember(req.auth!.userId, id, body);
   }
 
   @Put('workspaces/:id/members/:userId')
   changeMember(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-    @Param('userId') userId: string,
+    @Param('id', IdPipe) id: string,
+    @Param('userId', IdPipe) userId: string,
     @Body() body: unknown
   ): Promise<Workspace> {
     return this.spaces.changeMember(req.auth!.userId, id, userId, body);
@@ -63,7 +64,7 @@ export class SpacesController {
 
   @Delete('workspaces/:id/members/:userId')
   @HttpCode(204)
-  removeMember(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Param('userId') userId: string): Promise<void> {
+  removeMember(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Param('userId', IdPipe) userId: string): Promise<void> {
     return this.spaces.removeMember(req.auth!.userId, id, userId);
   }
 }
@@ -81,7 +82,7 @@ export class AdminSpacesController {
 
   @Patch(':id')
   @HttpCode(204)
-  update(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: unknown): Promise<void> {
+  update(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<void> {
     return this.spaces.adminUpdate(req.auth!.userId, id, body);
   }
 }

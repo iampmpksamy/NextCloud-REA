@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { MIGRATIONS, type Migration } from './migrations';
 
@@ -14,6 +15,7 @@ async function withLock<T>(pool: Pool, work: (client: PoolClient) => Promise<T>)
         name TEXT NOT NULL,
         applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`);
+      await client.query('ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS fingerprint TEXT');
       return await work(client);
     } finally {
       await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]).catch(() => undefined);
@@ -40,12 +42,31 @@ async function runStep(client: PoolClient, sql: string, record: () => Promise<un
   }
 }
 
+const fingerprint = (m: Migration) => crypto.createHash('sha256').update(m.up).digest('hex');
+
+/** A development version may have created other tables under the same number. */
+async function assertSameHistory(client: PoolClient, migrations: readonly Migration[]): Promise<void> {
+  const { rows } = await client.query<{ id: number; fingerprint: string | null }>('SELECT id, fingerprint FROM schema_migrations');
+  const other = rows.find((r) => migrations.some((m) => m.id === r.id && fingerprint(m) !== r.fingerprint));
+  if (other) {
+    throw new Error(
+      `FATAL: This database was made by a development version (step ${other.id} differs). Use a new, empty database. Nothing was changed.`
+    );
+  }
+}
+
+export interface UpgradeHooks {
+  /** Before an existing database is changed. If it fails, nothing is changed. */
+  before?: (client: PoolClient, version: number) => Promise<void>;
+  /** When nothing is left to do, also if a start before this one did the work. */
+  done?: () => Promise<void>;
+}
+
 /** Applies every missing migration. Refuses a database that is newer than this code. */
 export function migrateUp(
   pool: Pool,
   migrations: readonly Migration[] = MIGRATIONS,
-  /** Called before an existing database is changed. If it fails, nothing is changed. */
-  beforeUpgrade?: (client: PoolClient, version: number) => Promise<void>
+  hooks: UpgradeHooks = {}
 ): Promise<number[]> {
   return withLock(pool, async (client) => {
     const done = await appliedIds(client);
@@ -53,15 +74,17 @@ export function migrateUp(
     if (done.some((id) => id > newest)) {
       throw new Error(`Database schema is newer (${Math.max(...done)}) than this API supports (${newest}).`);
     }
+    await assertSameHistory(client, migrations);
     const applied: number[] = [];
-    if (done.length && migrations.some((m) => !done.includes(m.id))) await beforeUpgrade?.(client, Math.max(...done));
+    if (done.length && migrations.some((m) => !done.includes(m.id))) await hooks.before?.(client, Math.max(...done));
     for (const m of migrations) {
       if (done.includes(m.id)) continue;
       await runStep(client, m.up, () =>
-        client.query('INSERT INTO schema_migrations (id, name) VALUES ($1, $2)', [m.id, m.name])
+        client.query('INSERT INTO schema_migrations (id, name, fingerprint) VALUES ($1, $2, $3)', [m.id, m.name, fingerprint(m)])
       );
       applied.push(m.id);
     }
+    await hooks.done?.();
     return applied;
   });
 }

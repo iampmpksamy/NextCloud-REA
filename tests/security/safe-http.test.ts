@@ -159,6 +159,9 @@ describe('requests', () => {
     );
     await expect(safeRequest({ url: `http://${slow}`, policy: { ...LOCAL, timeoutMs: 200 } })).rejects.toMatchObject({ code: 'TIMEOUT' });
 
+    const never: LookupAllFn = () => new Promise(() => undefined);
+    await expect(safeRequest({ url: 'https://example.com', policy: { timeoutMs: 100 }, lookupAll: never })).rejects.toMatchObject({ code: 'TIMEOUT' });
+
     const huge = await listen(http.createServer((_req, res) => void res.end(Buffer.alloc(2_000_000))));
     await expect(safeRequest({ url: `http://${huge}`, policy: { ...LOCAL, maxResponseBytes: 1_000_000 } })).rejects.toMatchObject({
       code: 'RESPONSE_TOO_LARGE'

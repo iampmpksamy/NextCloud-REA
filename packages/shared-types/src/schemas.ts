@@ -129,7 +129,7 @@ export interface DeviceLoginPolled {
   user?: UserSummary;
 }
 
-const IdSchema = z.uuid();
+const IdSchema = z.uuid().transform((id) => id.toLowerCase());
 
 // ── Spaces ──
 export const SpaceRoleSchema = z.enum(['owner', 'manager', 'member']);

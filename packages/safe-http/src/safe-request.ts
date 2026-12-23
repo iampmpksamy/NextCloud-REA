@@ -92,6 +92,22 @@ function translate(err: unknown): OutgoingRequestError {
     : new OutgoingRequestError('NETWORK_ERROR', `The other server could not be reached (${code ?? message ?? 'unknown'}).`);
 }
 
+/** A slow name server must not hold the caller longer than the whole request may take. */
+async function inTime<T>(work: Promise<T>, deadline: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new OutgoingRequestError('TIMEOUT', 'The address was not found in time.')),
+      Math.max(1, deadline - Date.now())
+    );
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The only way this server calls an address that somebody typed in. */
 export async function safeRequest(request: SafeRequest): Promise<SafeResponse> {
   const deadline = Date.now() + (request.policy.timeoutMs ?? 10_000);
@@ -99,7 +115,7 @@ export async function safeRequest(request: SafeRequest): Promise<SafeResponse> {
   let current = request;
 
   for (let hop = 0; ; hop += 1) {
-    const url = await checkUrl(current.url, current.policy, current.lookupAll);
+    const url = await inTime(checkUrl(current.url, current.policy, current.lookupAll), deadline);
     const res = await sendOnce(url, current, Math.max(1, deadline - Date.now()));
     const location = res.headers.location;
     if (res.status < 300 || res.status >= 400 || !location) return res;

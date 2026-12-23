@@ -10,7 +10,7 @@ import { redactString } from '@dainas/shared-types';
 import { APP_CONFIG, type AppConfig } from '../config';
 import { MIGRATIONS } from './migrations';
 import { migrateUp } from './migrator';
-import { writeSnapshot } from './snapshot';
+import { copyBeforeUpgrade } from './snapshot';
 
 const START_ATTEMPTS = 15;
 
@@ -53,10 +53,7 @@ export class Database implements OnApplicationShutdown {
           'Use a new, empty database. Nothing was changed.'
       );
     }
-    await migrateUp(this.pool, MIGRATIONS, async (client, version) => {
-      const file = await writeSnapshot(client, this.config.dataDir, version);
-      this.logger.log(`Upgrading the database. A copy of it is in ${file}`);
-    });
+    await migrateUp(this.pool, MIGRATIONS, copyBeforeUpgrade(this.config.dataDir, (text) => this.logger.log(text)));
   }
 
   async onApplicationShutdown(): Promise<void> {

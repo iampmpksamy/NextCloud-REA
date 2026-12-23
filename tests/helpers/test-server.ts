@@ -27,7 +27,7 @@ export async function createStorage(): Promise<TestStorage> {
   await admin.query(`CREATE DATABASE ${name}`);
   const databaseUrl = Object.assign(new URL(adminUrl), { pathname: `/${name}` }).toString();
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dainas-data-'));
-  const pool = new Pool({ connectionString: databaseUrl, max: 2 });
+  const pool = new Pool({ connectionString: databaseUrl, max: 4 });
   pool.on('error', () => undefined);
   return {
     databaseUrl,

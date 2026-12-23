@@ -215,6 +215,24 @@ describe('People, sessions and devices', () => {
     expect(rows).toHaveLength(0);
   });
 
+  it('forgets the codes that a browser approved when only that browser is revoked', async () => {
+    const [owner, intruder] = [await server.signIn('codes', 'another good password'), await server.signIn('codes', 'another good password')];
+    const login = await connect();
+    await write(intruder, 'post', `/devices/login/${login.userCode}/approve`).expect(204);
+    const mine = await connect();
+    await write(owner, 'post', `/devices/login/${mine.userCode}/approve`).expect(204);
+    const devices = (await intruder.agent.get('/api/v1/devices')).body.items as Array<{ id: string; current: boolean }>;
+    await write(owner, 'delete', `/devices/${devices.find((d) => d.current)!.id}`).expect(204);
+    expect(await poll(login.pollToken)).toEqual({ status: 'expired' });
+    expect((await poll(mine.pollToken)).status).toBe('approved');
+  });
+
+  it('protects the last administrator also when the address has capital letters', async () => {
+    const id = admin.id.toUpperCase();
+    expect((await write(admin, 'patch', `/admin/users/${id}`).send({ disabled: true }).expect(409)).body.code).toBe('LAST_ADMIN');
+    await write(admin, 'patch', `/admin/users/${id}`).send({ role: 'member' }).expect(409);
+  });
+
   it('opens no session with a password that is being changed at that moment', async () => {
     const p = await server.signIn('codes', 'another good password');
     for (let round = 0; round < 4; round += 1) {

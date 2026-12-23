@@ -90,7 +90,7 @@ import { DialogComponent } from './dialog.component';
             @if (target.path.length) {
               <li><button type="button" (click)="browse(target.space.id, target.path.at(-2)?.id ?? null)"><dainas-icon name="arrowl" [size]="18" /> Up</button></li>
             } @else if (canLeaveSpace()) {
-              <li><button type="button" (click)="moveTarget.set(null)"><dainas-icon name="arrowl" [size]="18" /> Other spaces</button></li>
+              <li><button type="button" (click)="chooseSpace()"><dainas-icon name="arrowl" [size]="18" /> Other spaces</button></li>
             }
             @for (f of moveFolders(); track f.id) {
               <li><button type="button" (click)="browse(target.space.id, f.id)"><dainas-icon name="folder" [size]="18" /> {{ f.name }}</button></li>
@@ -101,12 +101,14 @@ import { DialogComponent } from './dialog.component';
           @if (target.space.id !== listing()?.space?.id) {
             <p>{{ listing()?.space?.kind === 'personal' ? 'Everybody in “' + target.space.name + '” will be able to change it.' : 'The other members of “' + title() + '” will no longer see it.' }}</p>
           }
-          } @else {
+          } @else if (choosingSpace()) {
           <ul class="move-list">
             @for (s of state.spaces(); track s.id) {
               <li><button type="button" (click)="browse(s.id, null)"><dainas-icon [name]="s.kind === 'personal' ? 'user' : 'users'" [size]="18" /> {{ s.kind === 'personal' ? 'My files' : s.name }}</button></li>
             }
           </ul>
+          } @else if (!dialogError()) {
+            <p>Loading…</p>
           }
           @if (dialogError()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ dialogError() }}</span></div> }
           <div class="dialog-actions">
@@ -284,6 +286,8 @@ export class FilesComponent {
   readonly dialogError = signal<string | null>(null);
   nameInput = '';
   readonly moveTarget = signal<FolderListing | null>(null);
+  readonly choosingSpace = signal(false);
+  private browsing = 0;
   readonly moveFolders = computed(() => (this.moveTarget()?.items ?? []).filter((i) => i.kind === 'folder' && i.id !== this.dialog()?.item?.id));
   readonly sameFolder = computed(
     () =>
@@ -304,6 +308,7 @@ export class FilesComponent {
         this.state.workspaceId.set(space);
         this.listing.set(null);
         this.notice.set(null);
+        this.dialog.set(null); // It belonged to the other folder
         void this.load();
       });
     });
@@ -361,32 +366,46 @@ export class FilesComponent {
   open(kind: 'new-folder' | 'rename' | 'move', item?: FileItem): void {
     this.nameInput = item?.name ?? '';
     this.dialogError.set(null);
+    this.moveTarget.set(null);
+    this.choosingSpace.set(false);
     this.dialog.set({ kind, ...(item ? { item } : {}) });
     if (kind === 'move') void this.browse(this.place.spaceId, this.folderId);
   }
 
   async browse(spaceId: string | null, id: string | null): Promise<void> {
+    const request = (this.browsing += 1);
+    this.moveTarget.set(null); // Nothing can be moved to a place that is not shown
+    this.choosingSpace.set(false);
+    this.dialogError.set(null);
     try {
-      this.moveTarget.set(await this.state.client.listFolder(id, spaceId));
+      const listing = await this.state.client.listFolder(id, spaceId);
+      if (request === this.browsing) this.moveTarget.set(listing);
     } catch (err) {
-      this.dialogError.set(this.state.errorText(err));
+      if (request === this.browsing) this.dialogError.set(this.state.errorText(err));
     }
+  }
+
+  chooseSpace(): void {
+    this.browsing += 1;
+    this.moveTarget.set(null);
+    this.choosingSpace.set(true);
   }
 
   async submitDialog(): Promise<void> {
     const d = this.dialog();
-    if (!d) return;
+    const place = this.place;
+    const target = this.moveTarget();
+    if (!d || (d.kind === 'move' && !target)) return;
     try {
       const client = this.state.client;
       if (d.kind === 'new-folder') {
-        const { spaceId, folderId } = this.place;
+        const { spaceId, folderId } = place;
         await client.createFolder({ ...(spaceId ? { spaceId } : {}), parentId: folderId, name: this.nameInput });
       }
       else if (d.kind === 'rename') await client.updateItem(d.item!.id, { name: this.nameInput });
       else {
-        const target = this.moveTarget()!;
-        await client.updateItem(d.item!.id, { spaceId: target.space.id, parentId: target.path.at(-1)?.id ?? null });
-        if (target.space.id !== this.listing()?.space.id) void this.state.refreshAccount().catch(() => undefined);
+        await client.updateItem(d.item!.id, { spaceId: target!.space.id, parentId: target!.path.at(-1)?.id ?? null });
+        if (target!.space.id !== this.listing()?.space.id) void this.state.refreshAccount().catch(() => undefined);
       }
       this.dialog.set(null);
       await this.load();

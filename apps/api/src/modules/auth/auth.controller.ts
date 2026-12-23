@@ -16,6 +16,7 @@ import { csrfTokenFor, hashPassword, hashToken, newToken, readableCode, safeEqua
 import { BeforeSignIn } from '../../common/csrf.guard';
 import { describeBrowser } from '../../common/device-name';
 import { conflict, fail, notFound } from '../../common/errors';
+import { IdPipe } from '../../common/id.pipe';
 import { RateLimit } from '../../common/rate-limit.guard';
 import { readCookie, readSessionCredential } from '../../common/session-credential';
 import { APP_CONFIG, type AppConfig } from '../../config';
@@ -159,6 +160,7 @@ export class AuthService {
   async pollDeviceLogin(body: unknown): Promise<DeviceLoginPolled> {
     const hash = hashToken(DeviceLoginPollSchema.parse(body).pollToken);
     const result = await this.db.tx(async (tx) => {
+      // A code disappears with the browser that approved it, so revoking an intruder's session also stops its codes.
       const found = await tx.query('SELECT approved_by FROM device_logins WHERE poll_hash = $1 AND expires_at > NOW()', [hash]);
       if (!found.rows[0]) return 'expired' as const;
       if (!found.rows[0]['approved_by']) return 'pending' as const;
@@ -186,11 +188,11 @@ export class AuthService {
   async approveDeviceLogin(session: ActiveSession, code: string): Promise<void> {
     await this.db.tx(async (tx) => {
       await this.sessions.isEnabled(tx, session.userId);
-      const alive = await tx.query('SELECT 1 FROM sessions WHERE id = $1', [session.sessionId]);
+      const alive = await tx.query('SELECT 1 FROM sessions WHERE id = $1 FOR KEY SHARE', [session.sessionId]);
       if (!alive.rowCount) fail(HttpStatus.UNAUTHORIZED, 'SESSION_REQUIRED', 'Sign in to continue.');
       const { rowCount } = await tx.query(
-        'UPDATE device_logins SET approved_by = $2 WHERE user_code = $1 AND approved_by IS NULL AND expires_at > NOW()',
-        [cleanCode(code), session.userId]
+        'UPDATE device_logins SET approved_by = $2, approved_in = $3 WHERE user_code = $1 AND approved_by IS NULL AND expires_at > NOW()',
+        [cleanCode(code), session.userId, session.sessionId]
       );
       if (!rowCount) notFound('This code is not valid or has expired.');
     });
@@ -310,7 +312,7 @@ export class DevicesController {
   @Delete(':id')
   @HttpCode(204)
   @UseGuards(SessionGuard)
-  async revoke(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+  async revoke(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
     const name = await this.sessions.end(req.auth!.userId, id);
     if (name === undefined) notFound('This device is not signed in.');
     await this.audit.record(req.auth!.userId, 'device.revoked', name);

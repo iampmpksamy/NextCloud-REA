@@ -13,6 +13,7 @@ import { fail } from '../../common/errors';
 import { RateLimit } from '../../common/rate-limit.guard';
 import { APP_CONFIG, APP_VERSION, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
+import { IdPipe } from '../../common/id.pipe';
 import { AdminGuard, type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
 import { BlobStore } from '../files/blob-store';
 import { AuditService } from '../system/audit.service';
@@ -67,7 +68,7 @@ export class AdminController {
   }
 
   @Patch('users/:id')
-  update(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: unknown): Promise<UserSummary> {
+  update(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<UserSummary> {
     return this.users.update(req.auth!.userId, id, body);
   }
 

@@ -159,14 +159,22 @@ describe('Workspaces', () => {
     expect((await call(meera, 'delete', `/workspaces/${studio.id}/members/${meera.id}`).expect(409)).body.code).toBe('LAST_OWNER');
     await call(meera, 'put', `/workspaces/${studio.id}/members/${meera.id}`, { role: 'member' }).expect(409);
     await call(meera, 'put', `/workspaces/${studio.id}/members/${tom.id}`, { role: 'owner' }).expect(200);
-    const both = await Promise.all([
-      call(meera, 'delete', `/workspaces/${studio.id}/members/${meera.id}`),
-      call(tom, 'delete', `/workspaces/${studio.id}/members/${tom.id}`)
-    ]);
-    expect(both.map((r) => r.status).sort()).toEqual([204, 409]);
-    // The one who left comes back for the next tests
-    const [stays, left] = both[0]!.status === 409 ? [meera, 'tom'] : [tom, 'meera'];
-    await call(stays, 'post', `/workspaces/${studio.id}/members`, { username: left, role: 'owner' }).expect(201);
+    for (let round = 0; round < 10; round += 1) {
+      const both = await Promise.all([
+        call(meera, 'delete', `/workspaces/${studio.id}/members/${meera.id}`),
+        call(tom, 'delete', `/workspaces/${studio.id}/members/${tom.id}`)
+      ]);
+      expect(both.map((r) => r.status).sort(), `round ${round}`).toEqual([204, 409]);
+      // The one who left comes back for the next round
+      const [stays, left] = both[0]!.status === 409 ? [meera, 'tom'] : [tom, 'meera'];
+      await call(stays, 'post', `/workspaces/${studio.id}/members`, { username: left, role: 'owner' }).expect(201);
+    }
+
+    // An owner who cannot sign in does not count
+    await call(admin, 'patch', `/admin/users/${tom.id}`, { disabled: true }).expect(200);
+    await call(meera, 'delete', `/workspaces/${studio.id}/members/${meera.id}`).expect(409);
+    await call(admin, 'patch', `/admin/users/${tom.id}`, { disabled: false }).expect(200);
+    tom = await server.signIn('tom');
     await call(meera, 'put', `/workspaces/${studio.id}/members/${tom.id}`, { role: 'manager' }).expect(200);
   });
 
@@ -189,17 +197,31 @@ describe('Workspaces', () => {
     expect(await read(lena, work.id)).toBe('stays here');
   });
 
-  it('lets nobody finish a change after being removed, whoever is faster', async () => {
-    for (let round = 0; round < 8; round += 1) {
-      await call(meera, 'post', `/workspaces/${studio.id}/members`, { username: 'eve' }).expect(201);
-      const [made] = await Promise.all([
-        call(eve, 'post', '/files/folders', { parentId: null, spaceId: studio.id, name: `race ${round}` }),
-        call(meera, 'delete', `/workspaces/${studio.id}/members/${eve.id}`).expect(204)
-      ]);
-      expect([201, 404]).toContain(made.status);
-      expect((await names(meera, `?space=${studio.id}`)).includes(`race ${round}`)).toBe(made.status === 201);
-      await call(eve, 'post', '/files/folders', { parentId: null, spaceId: studio.id, name: 'afterwards' }).expect(404);
+  it('lets nobody finish a change that began before being removed', async () => {
+    await call(meera, 'post', `/workspaces/${studio.id}/members`, { username: 'eve' }).expect(201);
+    const mine = await put(eve, 'mine-to-give.txt', 'x');
+    const removal = await server.storage.pool.connect();
+    try {
+      // The removal has begun and holds the space. Eve still counts as a member when her requests arrive.
+      await removal.query('BEGIN');
+      await removal.query('SELECT 1 FROM spaces WHERE id = $1 FOR UPDATE', [studio.id]);
+      await removal.query('DELETE FROM memberships WHERE space_id = $1 AND user_id = $2', [studio.id, eve.id]);
+      const late = [
+        call(eve, 'post', '/files/folders', { parentId: null, spaceId: studio.id, name: 'too late' }),
+        call(eve, 'patch', `/files/${mine.id}`, { parentId: null, spaceId: studio.id }),
+        call(eve, 'patch', `/workspaces/${studio.id}`, { name: 'too late' })
+      ].map((r) => r.then((res) => res.status));
+      await vi.waitFor(async () => {
+        const { rows } = await server.storage.pool.query(`SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+        expect(Number(rows[0].n)).toBe(3); // All of them wait for the space
+      });
+      await removal.query('COMMIT');
+      expect(await Promise.all(late)).toEqual([404, 404, 404]);
+    } finally {
+      removal.release();
     }
+    expect(await names(meera, `?space=${studio.id}`)).not.toContain('too late');
+    expect(await names(eve)).toContain('mine-to-give.txt');
   });
 
   it('moves a folder between spaces with its versions, and tells the devices of both', async () => {
@@ -217,6 +239,7 @@ describe('Workspaces', () => {
     expect(moved).toMatchObject({ name: 'From Tom', parentId: null });
     expect(moved.id).not.toBe(top.id);
     await get(tom, `/files/${top.id}`).expect(404);
+    await get(tom, `/files/${moved.id.toUpperCase()}`).expect(200);
     const inner = (await list(lena, `?folder=${moved.id}`)).items[0]!;
     const doc = (await list(lena, `?folder=${inner.id}`)).items;
     expect(doc.map((i) => i.name)).toEqual(['doc.txt']);
@@ -242,12 +265,14 @@ describe('Workspaces', () => {
 
   it('survives moves in both directions at the same moment', async () => {
     const personal = (await spaces(tom))[0]!.id;
-    const [a, b] = await Promise.all([folder(tom, 'going'), folder(tom, 'coming', { spaceId: studio.id })]);
-    const moves = await Promise.all([
-      call(tom, 'patch', `/files/${a.id}`, { parentId: null, spaceId: studio.id }),
-      call(tom, 'patch', `/files/${b.id}`, { parentId: null, spaceId: personal })
-    ]);
-    expect(moves.map((r) => r.status)).toEqual([200, 200]);
+    for (let round = 0; round < 8; round += 1) {
+      const [a, b] = await Promise.all([folder(tom, `going ${round}`), folder(tom, `coming ${round}`, { spaceId: studio.id })]);
+      const moves = await Promise.all([
+        call(tom, 'patch', `/files/${a.id}`, { parentId: null, spaceId: studio.id }),
+        call(tom, 'patch', `/files/${b.id}`, { parentId: null, spaceId: personal })
+      ]);
+      expect(moves.map((r) => r.status), `round ${round}`).toEqual([200, 200]);
+    }
   });
 
   it('has its own storage limit, which counts open uploads and moves', async () => {
@@ -266,6 +291,13 @@ describe('Workspaces', () => {
     await call(eve, 'post', '/workspaces', { name: 'Second', kind: 'family' }).expect(201);
     await call(eve, 'post', '/workspaces', { name: 'Third', kind: 'family' }).expect(201);
     expect((await call(eve, 'post', '/workspaces', { name: 'Fourth', kind: 'family' }).expect(409)).body.code).toBe('TOO_MANY_WORKSPACES');
+    // Giving one away does not make room for another, and the new owner is not charged for it
+    const third = (await spaces(eve)).find((s) => s.name === 'Third')!.id;
+    await call(eve, 'post', `/workspaces/${third}/members`, { username: 'lena', role: 'owner' }).expect(201);
+    await call(eve, 'delete', `/workspaces/${third}/members/${eve.id}`).expect(204);
+    await call(eve, 'post', '/workspaces', { name: 'Fourth', kind: 'family' }).expect(409);
+    await call(lena, 'delete', `/workspaces/${third}`).expect(204);
+    await call(eve, 'post', '/workspaces', { name: 'Fourth', kind: 'family' }).expect(201);
     expect((await call(admin, 'post', '/workspaces', { name: 'Big', kind: 'business' }).expect(201)).body.quotaBytes).toBeNull();
   });
 
@@ -289,6 +321,7 @@ describe('Workspaces', () => {
     await call(admin, 'patch', `/admin/workspaces/${studio.id}`, { owner: 'tom' }).expect(204);
     expect((await get(tom, `/workspaces/${studio.id}`).expect(200)).body.role).toBe('owner');
     const log = (await get(admin, '/admin/audit').expect(200)).body.items as Array<{ action: string; target: string }>;
+    expect(log.some((e) => e.action === 'files.moved' && e.target === 'Handover: from personal files to Studio North West')).toBe(true);
     expect(log[0]).toMatchObject({ action: 'workspace.owner_named', target: 'Studio North West: tom' });
     for (const action of ['workspace.created', 'workspace.member_added', 'workspace.member_changed', 'workspace.member_removed', 'workspace.left', 'workspace.deleted']) {
       expect(log.map((e) => e.action), action).toContain(action);

@@ -5,7 +5,7 @@ import { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { MIGRATIONS, type Migration } from '../../apps/api/src/database/migrations';
 import { migrateUp } from '../../apps/api/src/database/migrator';
-import { restoreSnapshot, writeSnapshot } from '../../apps/api/src/database/snapshot';
+import { copyBeforeUpgrade, restoreSnapshot, writeSnapshot } from '../../apps/api/src/database/snapshot';
 import { createStorage, startServer, type TestStorage } from '../helpers/test-server';
 
 const next: Migration = {
@@ -41,15 +41,19 @@ describe('Upgrades', () => {
       const before = await content(pool);
 
       let file = '';
-      await migrateUp(pool, [...MIGRATIONS, next], async (client, version) => {
-        expect(version).toBe(MIGRATIONS.length);
-        file = await writeSnapshot(client, dataDir, version);
+      await migrateUp(pool, [...MIGRATIONS, next], {
+        before: async (client, version) => {
+          expect(version).toBe(MIGRATIONS.length);
+          file = await writeSnapshot(client, dataDir, version);
+        }
       });
       expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
       expect(await content(pool)).not.toEqual(before);
 
       await restoreSnapshot(spare.pool, file);
-      expect(await content(spare.pool)).toEqual(before);
+      // Everything except the sessions: somebody may have been signed out since
+      expect(before['sessions']).toHaveLength(3); // Setup, and one sign-in each
+      expect(await content(spare.pool)).toEqual({ ...before, sessions: [], device_logins: [] });
       // New rows continue after the old numbers
       const last = Number((await pool.query('SELECT MAX(id) AS id FROM audit_events')).rows[0].id);
       const added = await spare.pool.query(`INSERT INTO audit_events (action) VALUES ('x') RETURNING id`);
@@ -61,11 +65,46 @@ describe('Upgrades', () => {
     }
   });
 
+  it('keeps the copy from before the first attempt, however often a failing upgrade starts again', async () => {
+    const server = await startServer({ people: ['admin'] });
+    try {
+      const { pool, dataDir } = server.storage;
+      const dir = path.join(dataDir, 'before-upgrades');
+      const hooks = copyBeforeUpgrade(dataDir, () => undefined);
+      const broken: Migration = { id: next.id + 1, name: 'broken', up: 'SELECT * FROM nowhere', down: '' };
+      for (let start = 0; start < 7; start += 1) {
+        await expect(migrateUp(pool, [...MIGRATIONS, next, broken], hooks)).rejects.toThrow(/nowhere/);
+      }
+      const [copy, ...others] = await fs.readdir(dir);
+      expect(others).toEqual([]);
+      expect(copy).toMatch(new RegExp(`version-${MIGRATIONS.length}-.*\\.pending$`));
+
+      await migrateUp(pool, [...MIGRATIONS, next, { ...broken, up: 'SELECT 1' }], hooks);
+      expect(await fs.readdir(dir)).toEqual([copy!.replace('.pending', '')]);
+      // The next upgrade makes its own copy
+      await migrateUp(pool, [...MIGRATIONS, next, { ...broken, up: 'SELECT 1' }, { ...broken, id: broken.id + 1, up: 'SELECT 2' }], hooks);
+      expect(await fs.readdir(dir)).toHaveLength(2);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('refuses a database whose tables were made by another version of the same step', async () => {
+    const storage = await createStorage();
+    try {
+      await migrateUp(storage.pool);
+      await storage.pool.query('UPDATE schema_migrations SET fingerprint = NULL');
+      await expect(startServer({ storage })).rejects.toThrow(/development version/);
+    } finally {
+      await storage.remove();
+    }
+  });
+
   it('changes nothing when the copy fails, and refuses an incomplete copy', async () => {
     const [server, spare] = await Promise.all([startServer({ people: ['admin'] }), createStorage()]);
     try {
       const { pool, dataDir } = server.storage;
-      await expect(migrateUp(pool, [...MIGRATIONS, next], () => Promise.reject(new Error('disk full')))).rejects.toThrow('disk full');
+      await expect(migrateUp(pool, [...MIGRATIONS, next], { before: () => Promise.reject(new Error('disk full')) })).rejects.toThrow('disk full');
       expect((await pool.query(`SELECT COUNT(*) AS n FROM schema_migrations`)).rows[0].n).toBe(String(MIGRATIONS.length));
 
       const client = await pool.connect();

@@ -72,7 +72,8 @@ export class TrashComponent {
   readonly items = signal<TrashItem[]>([]);
   readonly loaded = signal(false);
   readonly message = signal<{ tone: 'success' | 'error'; text: string } | null>(null);
-  readonly asking = signal<{ item: TrashItem | null } | null>(null);
+  /** Remembers the space it was opened for: the address may change while the question is open. */
+  readonly asking = signal<{ item: TrashItem | null; space: string | null } | null>(null);
   word = '';
   readonly when = formatWhen;
 
@@ -81,24 +82,31 @@ export class TrashComponent {
       const space = this.space() ?? null;
       untracked(() => {
         this.state.workspaceId.set(space);
+        this.asking.set(null);
+        this.items.set([]);
+        this.loaded.set(false);
+        this.message.set(null);
         void this.load();
       });
     });
   }
 
   private async load(): Promise<void> {
+    const wanted = this.space();
+    const stillHere = () => wanted === this.space();
     try {
-      this.items.set(await this.state.client.listTrash(this.space() ?? null));
+      const items = await this.state.client.listTrash(wanted ?? null);
+      if (stillHere()) this.items.set(items);
     } catch (err) {
-      this.message.set({ tone: 'error', text: this.state.errorText(err) });
+      if (stillHere()) this.message.set({ tone: 'error', text: this.state.errorText(err) });
     } finally {
-      this.loaded.set(true);
+      if (stillHere()) this.loaded.set(true);
     }
   }
 
   ask(item: TrashItem | null): void {
     this.word = '';
-    this.asking.set({ item });
+    this.asking.set({ item, space: this.space() ?? null });
   }
 
   restore(item: TrashItem): Promise<void> {
@@ -109,10 +117,12 @@ export class TrashComponent {
   }
 
   async confirm(): Promise<void> {
-    const item = this.asking()?.item;
+    const asked = this.asking();
     this.asking.set(null);
+    if (!asked) return;
+    const { item, space } = asked;
     await this.run(async () => {
-      const { deleted } = item ? await this.state.client.deleteForGood(item.id) : await this.state.client.emptyTrash(this.space() ?? null);
+      const { deleted } = item ? await this.state.client.deleteForGood(item.id) : await this.state.client.emptyTrash(space);
       await this.state.refreshAccount();
       return deleted === 1 ? '1 item deleted for good.' : `${deleted} items deleted for good.`;
     });

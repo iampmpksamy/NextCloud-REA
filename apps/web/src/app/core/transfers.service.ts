@@ -95,7 +95,7 @@ export class TransfersService {
         signal,
         onProgress: (sent) => this.set(id, { sent }),
         onConflict: async (existing) => {
-          const choice = await this.ask(existing);
+          const choice = await this.ask(existing, signal);
           if (choice === 'skip') return null;
           return choice === 'replace' ? { replaces: existing.versionId! } : { name: await this.freeName(file.name, place) };
         }
@@ -108,18 +108,19 @@ export class TransfersService {
   }
 
   /** One question at a time, also when several uploads meet a taken name. */
-  private ask(existing: FileItem): Promise<Choice> {
+  private ask(existing: FileItem, signal: AbortSignal): Promise<Choice> {
     const answer = this.questions.then(
       () =>
-        new Promise<Choice>((resolve) =>
+        new Promise<Choice>((resolve) => {
+          if (signal.aborted) return resolve('skip'); // Cancelled or signed out while waiting for its turn
           this.question.set({
             existing,
             answer: (choice) => {
               this.question.set(null);
               resolve(choice);
             }
-          })
-        )
+          });
+        })
     );
     this.questions = answer;
     return answer;

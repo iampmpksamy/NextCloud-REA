@@ -18,6 +18,7 @@ import { conflict, fail, notFound } from '../../common/errors';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database, type Queryable } from '../../database/database.service';
 import { type Access, rowsOf, SpacesService, USED_BY_SPACE, UUID } from '../spaces/spaces.service';
+import { AuditService } from '../system/audit.service';
 import { BlobStore } from './blob-store';
 import { mimeTypeOf } from './mime';
 
@@ -25,6 +26,9 @@ export const MAX_CHUNK_BYTES = 32 * 1024 * 1024;
 const UPLOAD_LIFETIME = "INTERVAL '7 days'";
 const TRASH_LIFETIME = "INTERVAL '30 days'";
 const MAX_OPEN_UPLOADS = 200;
+/** Space that open uploads take: all of it while they are active, otherwise what has arrived. */
+const ACTIVE = "touched_at > NOW() - INTERVAL '1 hour'";
+const TAKEN = `CASE WHEN ${ACTIVE} THEN size ELSE received END`;
 /** Arbitrary constant: uploads reserve their space one after the other. */
 const SPACE_LOCK = 620_114_003;
 
@@ -75,6 +79,7 @@ export class FilesService {
     @Inject(Database) private readonly db: Database,
     @Inject(BlobStore) private readonly blobs: BlobStore,
     @Inject(SpacesService) private readonly spaces: SpacesService,
+    @Inject(AuditService) private readonly audit: AuditService,
     @Inject(APP_CONFIG) private readonly config: AppConfig
   ) {}
 
@@ -266,6 +271,8 @@ export class FilesService {
         'UPDATE versions v SET node_id = m.new_id FROM unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) WHERE v.node_id = m.old_id',
         pairs
       );
+      const label = (space: Access) => (space.kind === 'personal' ? 'personal files' : space.name);
+      await this.audit.record(userId, 'files.moved', `${String(node['name'])}: from ${label(source)} to ${label(target)}`, tx);
       return this.load(tx, pairs[1]![pairs[0]!.indexOf(id)]!);
     });
   }
@@ -275,7 +282,7 @@ export class FilesService {
   /** Announced by uploads that are not finished. */
   private async openBytes(q: Queryable, spaceId: string): Promise<number> {
     const { rows } = await q.query(
-      'SELECT COALESCE(SUM(size), 0) AS bytes FROM uploads WHERE space_id = $1 AND result IS NULL AND expires_at > NOW()',
+      `SELECT COALESCE(SUM(${TAKEN}), 0) AS bytes FROM uploads WHERE space_id = $1 AND result IS NULL AND expires_at > NOW()`,
       [spaceId]
     );
     return Number(rows[0]!['bytes']);
@@ -301,27 +308,13 @@ export class FilesService {
     const spaceId = await this.spaceFor(userId, u.spaceId ?? null, u.parentId);
     await this.folderPath(this.db, spaceId, u.parentId);
     const id = await this.db.tx(async (tx) => {
-      await tx.query('SELECT pg_advisory_xact_lock($1)', [SPACE_LOCK]);
+      await this.reserve(tx, spaceId, u.size);
       const { rows } = await tx.query(
-        `SELECT COUNT(*) FILTER (WHERE user_id = $1) AS mine, COALESCE(SUM(size), 0) AS all_bytes, (SELECT COALESCE(SUM(size), 0) FROM blobs) AS stored
-         FROM uploads WHERE result IS NULL AND expires_at > NOW()`,
+        'SELECT COUNT(*) AS mine FROM uploads WHERE user_id = $1 AND result IS NULL AND expires_at > NOW()',
         [userId]
       );
-      const open = rows[0]!;
-      if (Number(open['mine']) >= MAX_OPEN_UPLOADS) {
+      if (Number(rows[0]!['mine']) >= MAX_OPEN_UPLOADS) {
         fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_UPLOADS', 'Finish or cancel some uploads first.');
-      }
-      await this.checkSpace(tx, spaceId, u.size + (await this.openBytes(tx, spaceId)));
-      if (Number(open['stored']) + Number(open['all_bytes']) + u.size > this.config.storageLimitBytes) {
-        fail(
-          HttpStatus.INSUFFICIENT_STORAGE,
-          'TEST_VERSION_FULL',
-          'This test version stores only a small amount in total, because it has no backup yet.'
-        );
-      }
-      const stillToCome = Number(open['all_bytes']) - (await this.blobs.partBytes());
-      if ((await this.blobs.freeBytes()) - Math.max(0, stillToCome) - u.size < this.config.reservedDiskBytes) {
-        fail(HttpStatus.INSUFFICIENT_STORAGE, 'DISK_FULL', 'The server has not enough free disk space.');
       }
       const created = await tx.query(
         `INSERT INTO uploads (user_id, space_id, parent_id, name, size, modified_at, replaces, expires_at)
@@ -333,6 +326,37 @@ export class FilesService {
       return newId;
     });
     return { id, received: 0, size: u.size, maxChunkBytes: MAX_CHUNK_BYTES };
+  }
+
+  /** Is there room for this many more bytes: in the space, in this version, and on the disk? */
+  private async reserve(tx: Queryable, spaceId: string, bytes: number): Promise<void> {
+    await tx.query('SELECT pg_advisory_xact_lock($1)', [SPACE_LOCK]);
+    await this.checkSpace(tx, spaceId, bytes + (await this.openBytes(tx, spaceId)));
+    const { rows } = await tx.query(
+      `SELECT COALESCE(SUM(${TAKEN}), 0) AS taken, (SELECT COALESCE(SUM(size), 0) FROM blobs) AS stored
+       FROM uploads WHERE result IS NULL AND expires_at > NOW()`
+    );
+    const taken = Number(rows[0]!['taken']);
+    if (Number(rows[0]!['stored']) + taken + bytes > this.config.storageLimitBytes) {
+      fail(
+        HttpStatus.INSUFFICIENT_STORAGE,
+        'TEST_VERSION_FULL',
+        'This test version stores only a small amount in total, because it has no backup yet.'
+      );
+    }
+    const stillToCome = Math.max(0, taken - (await this.blobs.partBytes()));
+    if ((await this.blobs.freeBytes()) - stillToCome - bytes < this.config.reservedDiskBytes) {
+      fail(HttpStatus.INSUFFICIENT_STORAGE, 'DISK_FULL', 'The server has not enough free disk space.');
+    }
+  }
+
+  /** After a long pause the space may have been given to others: ask for it again. */
+  private async wake(id: string, upload: Row): Promise<void> {
+    await this.db.tx(async (tx) => {
+      const { rowCount } = await tx.query(`SELECT 1 FROM uploads WHERE id = $1 AND NOT (${ACTIVE})`, [id]);
+      if (rowCount) await this.reserve(tx, String(upload['space_id']), Number(upload['size']) - Number(upload['received']));
+      await tx.query('UPDATE uploads SET touched_at = NOW() WHERE id = $1', [id]);
+    });
   }
 
   private async findUpload(userId: string, id: string): Promise<Row> {
@@ -356,8 +380,19 @@ export class FilesService {
 
   async appendToUpload(userId: string, id: string, offset: number, body: Readable): Promise<UploadState> {
     return this.blobs.exclusive(id, async () => {
-      const size = Number((await this.findUpload(userId, id))['size']);
-      const received = await this.blobs.append(id, offset, size, MAX_CHUNK_BYTES, body);
+      const upload = await this.findUpload(userId, id);
+      const size = Number(upload['size']);
+      await this.wake(id, upload);
+      let received: number;
+      try {
+        received = await this.blobs.append(id, offset, size, MAX_CHUNK_BYTES, body);
+      } finally {
+        // Also after an interruption, because the bytes that arrived stay
+        const kept = await this.blobs.receivedBytes(id).catch(() => null);
+        if (kept !== null) {
+          await this.db.query('UPDATE uploads SET received = $2, touched_at = NOW() WHERE id = $1', [id, kept]).catch(() => undefined);
+        }
+      }
       return { id, received, size, maxChunkBytes: MAX_CHUNK_BYTES };
     });
   }

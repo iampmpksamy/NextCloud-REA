@@ -96,8 +96,8 @@ export class UsersService {
       ]);
       if (!rowCount) wrong(); // Changed by somebody else a moment ago
       await this.sessions.endOthers(tx, userId, keepSession);
+      await this.audit.record(userId, 'account.password_changed', undefined, tx);
     });
-    await this.audit.record(userId, 'account.password_changed');
   }
 
   async preferences(userId: string): Promise<UserPreferences> {
@@ -132,8 +132,11 @@ export class UsersService {
   async create(adminId: string, body: unknown): Promise<UserSummary> {
     const { password, ...user } = CreateUserSchema.parse(body);
     const passwordHash = await hashPassword(password);
-    const id = await this.db.tx((tx) => this.insert(tx, { ...user, passwordHash }));
-    await this.audit.record(adminId, 'user.created', user.username);
+    const id = await this.db.tx(async (tx) => {
+      const created = await this.insert(tx, { ...user, passwordHash });
+      await this.audit.record(adminId, 'user.created', user.username, tx);
+      return created;
+    });
     return this.summary(id);
   }
 
@@ -141,7 +144,7 @@ export class UsersService {
     const change = UpdateUserSchema.parse(body);
     if (!UUID.test(id)) notFound('This person does not exist.');
     const passwordHash = change.password === undefined ? null : await hashPassword(change.password);
-    const username = await this.db.tx(async (tx) => {
+    await this.db.tx(async (tx) => {
       // All administrators are locked, so two of them cannot remove each other at the same moment.
       // NO KEY: whoever saves a file holds a space and refers to a person; a full lock could block both forever.
       const admins = await tx.query(`SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL ORDER BY id FOR NO KEY UPDATE`);
@@ -162,10 +165,9 @@ export class UsersService {
         await tx.query('UPDATE spaces SET quota_bytes = $2 WHERE person_id = $1', [id, change.quotaBytes]);
       }
       if (change.disabled || passwordHash) await this.sessions.endOthers(tx, id, null);
-      return String(user['username']);
+      // Names of the changed fields only, never a password.
+      await this.audit.record(adminId, 'user.changed', `${String(user['username'])}: ${Object.keys(change).join(', ')}`, tx);
     });
-    // Names of the changed fields only, never a password.
-    await this.audit.record(adminId, 'user.changed', `${username}: ${Object.keys(change).join(', ')}`);
     return this.summary(id);
   }
 }

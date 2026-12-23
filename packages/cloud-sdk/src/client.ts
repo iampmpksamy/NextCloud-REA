@@ -48,6 +48,8 @@ export class CloudApiError extends Error {
 const CHUNK_BYTES = 8 * 1024 * 1024;
 const RETRY_DELAYS_MS = [1000, 3000, 8000, 20_000];
 
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /** Worth another try with the same data. A full disk or a refusal is not. */
 function isTemporary(err: unknown): boolean {
   if (!(err instanceof CloudApiError)) return err instanceof TypeError; // No connection
@@ -259,7 +261,7 @@ export class DainasCloudClient {
     };
     const upload = await this.request<UploadState>('/uploads', 'POST', start, signal);
     const url = `/uploads/${upload.id}`;
-    const cancel = () => this.request(url, 'DELETE').catch(() => undefined);
+    const cancel = () => this.patiently(() => this.request(url, 'DELETE')).catch(() => undefined);
     const chunkSize = Math.min(CHUNK_BYTES, upload.maxChunkBytes);
 
     // Every byte is read once for the checksum, also bytes that the server already has.
@@ -275,14 +277,26 @@ export class DainasCloudClient {
 
     try {
       let received = 0;
+      let failures = 0; // In a row, without any progress
       while (received < file.size) {
         const end = Math.min(file.size, received + chunkSize);
         await hashUpTo(end);
-        received = await this.patiently(
-          async () => (await this.request<UploadState>(`${url}?offset=${received}`, 'PUT', file.slice(received, end), signal)).received,
-          signal,
-          async () => (await this.request<UploadState>(url, 'GET', undefined, signal)).received
-        );
+        let now = received;
+        try {
+          now = (await this.request<UploadState>(`${url}?offset=${received}`, 'PUT', file.slice(received, end), signal)).received;
+        } catch (err) {
+          const wrongPosition = err instanceof CloudApiError && err.code === 'WRONG_OFFSET';
+          if (signal?.aborted || failures >= RETRY_DELAYS_MS.length || !(wrongPosition || isTemporary(err))) throw err;
+          await pause(RETRY_DELAYS_MS[failures]!);
+          failures += 1;
+          // The bytes may have arrived although the answer did not
+          now = await this.request<UploadState>(url, 'GET', undefined, signal).then(
+            (s) => s.received,
+            () => received
+          );
+        }
+        if (now > received) failures = 0;
+        received = now;
         onProgress?.(received);
       }
       await hashUpTo(file.size);
@@ -310,20 +324,16 @@ export class DainasCloudClient {
     }
   }
 
-  /** Repeats after temporary failures. `instead` finds out how far the server got, and replaces the next try. */
-  private async patiently<T>(attempt: () => Promise<T>, signal?: AbortSignal, instead?: () => Promise<T>): Promise<T> {
-    let next = attempt;
-    for (const delay of [...RETRY_DELAYS_MS, null]) {
+  /** Repeats after temporary failures, for about half a minute. */
+  private async patiently<T>(attempt: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    for (let failures = 0; ; failures += 1) {
       try {
-        return await next();
+        return await attempt();
       } catch (err) {
-        const wrongPosition = err instanceof CloudApiError && err.code === 'WRONG_OFFSET' && instead;
-        if (signal?.aborted || delay === null || !(isTemporary(err) || wrongPosition)) throw err;
-        if (!wrongPosition) await new Promise((r) => setTimeout(r, delay));
-        next = instead ?? attempt;
+        if (signal?.aborted || failures >= RETRY_DELAYS_MS.length || !isTemporary(err)) throw err;
+        await pause(RETRY_DELAYS_MS[failures]!);
       }
     }
-    throw new Error('Not reached');
   }
 
   // ── Administration ──

@@ -322,6 +322,30 @@ describe('6DAiNAS Cloud in the browser', () => {
     await tom.getByRole('button', { name: 'Restore handover.txt' }).waitFor();
     expect(await tom.getByRole('button', { name: 'Empty trash' }).count()).toBe(0);
 
+    // The question about one trash never empties another
+    await page.goto(`${web.url}/settings/workspaces`);
+    await button('New workspace').click();
+    await page.getByLabel('Name', { exact: true }).fill('Second');
+    await button('Create workspace').click();
+    await page.getByRole('heading', { name: 'Second', level: 1 }).waitFor();
+    const spaces = await server.storage.pool.query(`SELECT name, id FROM spaces WHERE kind <> 'personal'`);
+    const trashOf = (name: string) => `/w/${spaces.rows.find((r) => r.name === name).id as string}/trash`;
+    await page.goto(web.url + trashOf('Second'));
+    await page.getByText('The trash is empty.').waitFor();
+    const go = (address: string) =>
+      page.evaluate((to) => {
+        history.pushState(null, '', to); // Like Back and Forward: the page stays, only the address changes
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, address);
+    await go(trashOf('Studio North'));
+    await button('Restore handover.txt').waitFor();
+    await button('Empty trash').click();
+    await page.getByLabel('Type DELETE to confirm').fill('DELETE');
+    await go(trashOf('Second'));
+    await page.getByText('The trash is empty.').waitFor();
+    expect(await page.getByRole('dialog').count()).toBe(0);
+    expect(await page.getByText('handover.txt').count()).toBe(0);
+
     // Removed while the page is open
     await page.goto(`${web.url}/settings/workspaces`);
     await link('Manage Studio North').click();

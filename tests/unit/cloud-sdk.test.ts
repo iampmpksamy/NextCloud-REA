@@ -88,6 +88,24 @@ describe('The client', () => {
     expect(full.calls.at(-1)).toBe('DELETE /uploads/u1');
   });
 
+  it('gives up when nothing moves any more, also if the server still answers questions', async () => {
+    vi.useFakeTimers();
+    const stuck = serve((method) => (method === 'PUT' ? error(500, 'INTERNAL_ERROR') : undefined));
+    await expect(run(new DainasCloudClient().upload(file(crypto.randomBytes(10)), { parentId: null }))).rejects.toMatchObject({ statusCode: 500 });
+    expect(stuck.calls.filter((c) => c.startsWith('PUT'))).toHaveLength(5);
+  });
+
+  it('cancels again when the server is still busy with the upload', async () => {
+    vi.useFakeTimers();
+    let cancels = 0;
+    const server = serve((method) => {
+      if (method === 'PUT') return error(507, 'DISK_FULL');
+      return method === 'DELETE' && (cancels += 1) < 3 ? error(409, 'UPLOAD_BUSY') : undefined;
+    });
+    await expect(run(new DainasCloudClient().upload(file(crypto.randomBytes(10)), { parentId: null }))).rejects.toMatchObject({ code: 'DISK_FULL' });
+    expect(server.calls.filter((c) => c.startsWith('DELETE'))).toHaveLength(3);
+  });
+
   it('never repeats a write for somebody who signed in in another tab', async () => {
     const client = new DainasCloudClient();
     let session = { authenticated: true, user: user('meera'), csrfToken: 'm1' };

@@ -31,6 +31,7 @@ CREATE TABLE spaces (
   name TEXT NOT NULL,
   -- Set for personal spaces only
   person_id UUID UNIQUE REFERENCES users,
+  created_by UUID REFERENCES users ON DELETE SET NULL,
   quota_bytes BIGINT CHECK (quota_bytes >= 0),
   -- Grows with every change to the files. Sync clients ask for everything after a number.
   revision BIGINT NOT NULL DEFAULT 0,
@@ -67,6 +68,8 @@ CREATE TABLE device_logins (
   kind TEXT NOT NULL CHECK (kind IN ('windows', 'linux', 'macos', 'android', 'ios')),
   name TEXT NOT NULL,
   approved_by UUID REFERENCES users ON DELETE CASCADE,
+  -- Ends together with the browser that approved it
+  approved_in UUID REFERENCES sessions ON DELETE CASCADE,
   expires_at TIMESTAMPTZ NOT NULL
 );
 
@@ -138,6 +141,9 @@ CREATE TABLE uploads (
   modified_at TIMESTAMPTZ,
   replaces UUID,
   expires_at TIMESTAMPTZ NOT NULL,
+  -- The whole size is reserved while bytes arrive, later only what is there
+  received BIGINT NOT NULL DEFAULT 0,
+  touched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   -- Where the bytes went, noted before they are moved. Needed after a crash in between.
   sealed_hash TEXT,
   -- The answer of a finished upload, for clients that did not receive it.

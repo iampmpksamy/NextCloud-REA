@@ -21,6 +21,7 @@ const TEXTS: Record<string, string> = {
   'workspace.member_removed': 'Removed a member',
   'workspace.left': 'Left a workspace',
   'workspace.owner_named': 'Named a workspace owner',
+  'files.moved': 'Moved files to another space',
   'files.deleted_for_good': 'Deleted files for good'
 };
 const PAGE = 100;

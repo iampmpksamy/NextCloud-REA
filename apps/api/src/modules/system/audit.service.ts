@@ -1,14 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { AuditEvent } from '@dainas/shared-types';
-import { Database } from '../../database/database.service';
+import { Database, type Queryable } from '../../database/database.service';
 
 /** Who did what. Never holds passwords, tokens or file content. */
 @Injectable()
 export class AuditService {
   constructor(@Inject(Database) private readonly db: Database) {}
 
-  async record(userId: string | null, action: string, target?: string): Promise<void> {
-    await this.db.query('INSERT INTO audit_events (user_id, action, target) VALUES ($1, $2, $3)', [
+  /** Pass the transaction of the action, so that neither exists without the other. */
+  async record(userId: string | null, action: string, target?: string, tx?: Queryable): Promise<void> {
+    await ((tx ?? this.db) as Queryable).query('INSERT INTO audit_events (user_id, action, target) VALUES ($1, $2, $3)', [
       userId,
       action,
       target ?? null

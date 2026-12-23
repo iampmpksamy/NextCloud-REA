@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import type { Pool, PoolClient } from 'pg';
 import { MIGRATIONS, type Migration } from './migrations';
-import { migrateUp } from './migrator';
+import { migrateUp, type UpgradeHooks } from './migrator';
 
 /**
  * A copy of all rows, taken before the schema changes. It is no backup: it has no files, and it lies
@@ -19,6 +19,8 @@ import { migrateUp } from './migrator';
  */
 const FOLDER = 'before-upgrades';
 const KEEP = 5;
+/** Marks the copy of an upgrade that has not succeeded yet. */
+const PENDING = '.pending';
 const BATCH = 2000;
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
@@ -82,6 +84,27 @@ export async function writeSnapshot(client: PoolClient, dataDir: string, version
   return file;
 }
 
+/**
+ * One copy per upgrade. If an upgrade fails half way and the server starts again and again, the
+ * copy from before the first attempt is the one that counts, so no other is made.
+ */
+export function copyBeforeUpgrade(dataDir: string, say: (text: string) => void): UpgradeHooks {
+  const dir = path.join(dataDir, FOLDER);
+  const pending = async () => (await fs.readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith(PENDING));
+  return {
+    before: async (client, version) => {
+      const [first] = await pending();
+      if (first) return say(`Trying the upgrade again. The copy from before it is ${path.join(dir, first)}`);
+      const file = await writeSnapshot(client, dataDir, version);
+      await fs.rename(file, `${file}${PENDING}`);
+      say(`Upgrading the database. A copy of it is in ${file}`);
+    },
+    done: async () => {
+      for (const name of await pending()) await fs.rename(path.join(dir, name), path.join(dir, name.slice(0, -PENDING.length)));
+    }
+  };
+}
+
 /** Puts a copy into an empty database, with the schema it had then. */
 export async function restoreSnapshot(pool: Pool, file: string, migrations: readonly Migration[] = MIGRATIONS): Promise<number> {
   const { rows: found } = await pool.query(`SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' LIMIT 1`);
@@ -141,6 +164,9 @@ export async function restoreSnapshot(pool: Pool, file: string, migrations: read
       }
     }
     if (!complete) throw new Error('This copy is not complete. Nothing was restored.');
+    // Somebody may have been signed out since: nobody stays signed in.
+    await client.query('DELETE FROM device_logins');
+    await client.query('DELETE FROM sessions');
     await client.query('COMMIT');
     return count;
   } catch (err) {

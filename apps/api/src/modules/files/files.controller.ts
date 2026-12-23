@@ -20,6 +20,7 @@ import type { Response } from 'express';
 import { pipeline } from 'node:stream/promises';
 import type { FileItem, FolderListing, SyncChanges, TrashItem, UploadState } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
+import { IdPipe } from '../../common/id.pipe';
 import { type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
 import { AuditService } from '../system/audit.service';
 import { FilesService } from './files.service';
@@ -31,7 +32,7 @@ function wholeNumber(value: unknown, name: string): number {
   return Number(value);
 }
 
-const optional = (value: unknown) => (value === undefined || value === '' ? null : String(value));
+const optional = (value: unknown) => (value === undefined || value === '' ? null : String(value).toLowerCase());
 
 /** First byte and last byte, both included. Null: send everything. */
 export function parseRange(header: string | undefined, size: number): { start: number; end: number } | null | 'invalid' {
@@ -63,12 +64,12 @@ export class FilesController {
   }
 
   @Get(':id')
-  get(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<FileItem> {
+  get(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<FileItem> {
     return this.files.get(req.auth!.userId, id);
   }
 
   @Get(':id/content')
-  async content(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Res() res: Response): Promise<void> {
+  async content(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Res() res: Response): Promise<void> {
     const { item, read } = await this.files.openContent(req.auth!.userId, id);
     const etag = `"${item.sha256!}"`;
     const ifRange = req.headers['if-range'];
@@ -108,13 +109,13 @@ export class FilesController {
   }
 
   @Patch(':id')
-  update(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: unknown): Promise<FileItem> {
+  update(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<FileItem> {
     return this.files.update(req.auth!.userId, id, body);
   }
 
   @Delete(':id')
   @HttpCode(204)
-  trash(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+  trash(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
     return this.files.trash(req.auth!.userId, id);
   }
 }
@@ -131,7 +132,7 @@ export class UploadsController {
   }
 
   @Get(':id')
-  state(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<UploadState> {
+  state(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<UploadState> {
     return this.files.uploadState(req.auth!.userId, id);
   }
 
@@ -139,7 +140,7 @@ export class UploadsController {
   @Put(':id')
   append(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
+    @Param('id', IdPipe) id: string,
     @Query('offset') offset: string
   ): Promise<UploadState> {
     if (!req.is('application/octet-stream')) {
@@ -150,13 +151,13 @@ export class UploadsController {
 
   @Post(':id/complete')
   @HttpCode(200)
-  complete(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: unknown): Promise<FileItem> {
+  complete(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<FileItem> {
     return this.files.completeUpload(req.auth!.userId, id, body);
   }
 
   @Delete(':id')
   @HttpCode(204)
-  cancel(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+  cancel(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
     return this.files.cancelUpload(req.auth!.userId, id);
   }
 }
@@ -177,12 +178,12 @@ export class TrashController {
 
   @Post(':id/restore')
   @HttpCode(200)
-  restore(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<FileItem> {
+  restore(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<FileItem> {
     return this.files.restore(req.auth!.userId, id);
   }
 
   @Delete(':id')
-  async purge(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<{ deleted: number }> {
+  async purge(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<{ deleted: number }> {
     return this.run(req, { id });
   }
 
