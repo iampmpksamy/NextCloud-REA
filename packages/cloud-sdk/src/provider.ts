@@ -75,7 +75,7 @@ export interface CloudStorageProvider {
   revokeSessionSecret(
     credentials: ProviderCredentials,
     policy: ProviderRequestPolicy
-  ): Promise<{ revokedUpstream: boolean; reason?: string }>;
+  ): Promise<{ revokedUpstream: boolean; retryable: boolean; reason?: string }>;
   listDirectory(
     credentials: ProviderCredentials,
     folderPath: string,

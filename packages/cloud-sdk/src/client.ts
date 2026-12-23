@@ -7,6 +7,7 @@ import {
   type LoginFlowPollResponse,
   type LoginFlowStartRequest,
   type LoginFlowStartResponse,
+  type PublicConfig,
   type RoadmapMilestoneItem,
   type ServerDiscoverRequest,
   type ServerDiscoverResponse,
@@ -31,8 +32,29 @@ export class CloudApiError extends Error {
 export class DainasCloudClient {
   constructor(private readonly baseUrl = '/api/v1') {}
 
+  private csrfToken: string | undefined;
+
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    try {
+      return await this.send<T>(path, init);
+    } catch (err) {
+      // Another tab signed in again, so the token changed. Fetch the new one and try once more.
+      if (!(err instanceof CloudApiError) || err.code !== 'CSRF_INVALID') throw err;
+      await this.getSession();
+      return this.send<T>(path, init);
+    }
+  }
+
+  private remember<T extends { csrfToken?: string }>(res: T): T {
+    this.csrfToken = res.csrfToken ?? this.csrfToken;
+    return res;
+  }
+
+  private async send<T>(path: string, init: RequestInit): Promise<T> {
     const headers = new Headers(init.headers);
+    if (this.csrfToken && init.method && init.method !== 'GET') {
+      headers.set('X-CSRF-Token', this.csrfToken);
+    }
     if (init.body && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
@@ -64,6 +86,10 @@ export class DainasCloudClient {
     return this.request('/health');
   }
 
+  getPublicConfig(): Promise<PublicConfig> {
+    return this.request('/config/public');
+  }
+
   getRoadmap(): Promise<{ items: RoadmapMilestoneItem[] }> {
     return this.request('/roadmap');
   }
@@ -86,22 +112,26 @@ export class DainasCloudClient {
     });
   }
 
-  pollLoginFlow(flowId: string): Promise<LoginFlowPollResponse> {
-    return this.request('/auth/login-flow/poll', {
-      method: 'POST',
-      body: JSON.stringify({ flowId })
-    });
+  async pollLoginFlow(flowId: string): Promise<LoginFlowPollResponse> {
+    return this.remember(
+      await this.request<LoginFlowPollResponse>('/auth/login-flow/poll', {
+        method: 'POST',
+        body: JSON.stringify({ flowId })
+      })
+    );
   }
 
-  signInWithCredentials(payload: CredentialsAuthRequest): Promise<SessionStatusResponse> {
-    return this.request('/auth/credentials', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
+  async signInWithCredentials(payload: CredentialsAuthRequest): Promise<SessionStatusResponse> {
+    return this.remember(
+      await this.request<SessionStatusResponse>('/auth/credentials', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      })
+    );
   }
 
-  getSession(): Promise<SessionStatusResponse> {
-    return this.request('/auth/session');
+  async getSession(): Promise<SessionStatusResponse> {
+    return this.remember(await this.send<SessionStatusResponse>('/auth/session', {}));
   }
 
   logout(): Promise<{ loggedOut: boolean; revokedUpstream: boolean; message: string }> {

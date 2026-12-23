@@ -28,7 +28,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
           <a routerLink="/connect" class="btn btn-primary">Connect Self-Hosted Server</a>
           @if (state.isAuthenticated()) {
             <a routerLink="/files" class="btn btn-secondary">Open Files Explorer</a>
-          } @else {
+          } @else if (state.suggestedReferenceServerUrl()) {
             <button
               type="button"
               class="btn btn-secondary"

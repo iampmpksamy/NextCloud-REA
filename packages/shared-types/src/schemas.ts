@@ -70,16 +70,14 @@ export const CredentialsAuthRequestSchema = z.object({
   serverUrl: z.string().trim().min(1).max(2048),
   username: z.string().trim().min(1).max(255),
   secret: z.string().min(1).max(1024),
-  allowPrivateLan: z.boolean().optional().default(false),
-  isAppPassword: z.boolean().optional().default(false)
+  allowPrivateLan: z.boolean().optional().default(false)
 });
 export type CredentialsAuthRequest = z.infer<typeof CredentialsAuthRequestSchema>;
 
-export const AuthMethodSchema = z.enum(['login_flow_v2', 'app_password', 'basic']);
+export const AuthMethodSchema = z.enum(['login_flow_v2', 'app_password']);
 export type AuthMethod = z.infer<typeof AuthMethodSchema>;
 
 export const SessionSummarySchema = z.object({
-  sessionId: z.string(),
   serverUrl: z.string().url(),
   serverProductName: z.string(),
   serverVersion: z.string(),
@@ -106,6 +104,8 @@ export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 export const SessionStatusResponseSchema = z.object({
   authenticated: z.boolean(),
   session: SessionSummarySchema.optional(),
+  /** Send back as X-CSRF-Token with every write. */
+  csrfToken: z.string().optional(),
   preferences: UserPreferencesSchema.optional()
 });
 export type SessionStatusResponse = z.infer<typeof SessionStatusResponseSchema>;
@@ -113,6 +113,7 @@ export type SessionStatusResponse = z.infer<typeof SessionStatusResponseSchema>;
 export const LoginFlowPollResponseSchema = z.object({
   status: z.enum(['pending', 'authenticated', 'expired']),
   session: SessionSummarySchema.optional(),
+  csrfToken: z.string().optional(),
   preferences: UserPreferencesSchema.optional()
 });
 export type LoginFlowPollResponse = z.infer<typeof LoginFlowPollResponseSchema>;
@@ -151,6 +152,12 @@ export const FileListingResponseSchema = z.object({
   source: z.literal('webdav')
 });
 export type FileListingResponse = z.infer<typeof FileListingResponseSchema>;
+
+export const PublicConfigSchema = z.object({
+  suggestedReferenceServerUrl: z.string(),
+  allowPrivateLanDefault: z.boolean()
+});
+export type PublicConfig = z.infer<typeof PublicConfigSchema>;
 
 export const DiagnosticEventSchema = z.object({
   id: z.string(),

@@ -34,10 +34,13 @@ import { CloudStateService } from '../../core/cloud-state.service';
             autocomplete="url"
           />
           <span class="field-hint">
-            Any compatible Nextcloud HTTPS URL is supported. You may optionally test with
-            <button type="button" class="link-chip" (click)="fillSuggestion()">
-              {{ state.suggestedReferenceServerUrl() }}
-            </button>
+            Any compatible Nextcloud HTTPS URL is supported.
+            @if (state.suggestedReferenceServerUrl()) {
+              Suggested:
+              <button type="button" class="link-chip" (click)="fillSuggestion()">
+                {{ state.suggestedReferenceServerUrl() }}
+              </button>
+            }
           </span>
         </div>
 

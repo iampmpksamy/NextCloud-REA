@@ -13,7 +13,8 @@ export class ProviderNetworkError extends Error {
       | 'RESPONSE_TOO_LARGE'
       | 'REDIRECT_BLOCKED'
       | 'UPSTREAM_ERROR'
-      | 'UNAUTHORIZED',
+      | 'UNAUTHORIZED'
+      | 'APP_PASSWORD_REQUIRED',
     message: string,
     public readonly statusCode = 400,
     public readonly upstreamStatus?: number

@@ -8,7 +8,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_dev_only}
     volumes:
       - dainas_pg_data:/var/lib/postgresql/data
-      - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     networks:
       - dainas_internal
     healthcheck:
@@ -59,10 +58,11 @@ services:
       WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:14200}
       DATABASE_URL: postgresql://dainas:${POSTGRES_PASSWORD:-change_me_dev_only}@postgres:5432/dainas_cloud
       SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:?Set SESSION_ENCRYPTION_KEY in .env before starting Docker Compose}
-      SESSION_COOKIE_SECURE: "false"
-      ALLOW_PRIVATE_LAN_SERVERS: ${ALLOW_PRIVATE_LAN_SERVERS:-true}
-      ALLOW_INSECURE_HTTP_LAN: ${ALLOW_INSECURE_HTTP_LAN:-true}
-      SUGGESTED_REFERENCE_SERVER_URL: ${SUGGESTED_REFERENCE_SERVER_URL:-https://globalconnect.6dainas.cloud/}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      TRUST_PROXY_HOPS: 1
+      ALLOW_PRIVATE_LAN_SERVERS: ${ALLOW_PRIVATE_LAN_SERVERS:-false}
+      ALLOW_INSECURE_HTTP_LAN: ${ALLOW_INSECURE_HTTP_LAN:-false}
+      SUGGESTED_REFERENCE_SERVER_URL: ${SUGGESTED_REFERENCE_SERVER_URL:-}
     ports:
       - "127.0.0.1:${STAGING_API_PORT:-13000}:3000"
     networks:

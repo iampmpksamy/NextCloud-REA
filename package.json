@@ -14,6 +14,7 @@
     "lint": "eslint \"apps/*/src/**/*.ts\" \"packages/*/src/**/*.ts\" \"tests/**/*.ts\"",
     "test:unit": "vitest run tests/unit",
     "test:security": "vitest run tests/security",
+    "test:database": "vitest run tests/database",
     "test:integration": "vitest run tests/integration",
     "test:rust": "cargo test --manifest-path crates/sync-contracts/Cargo.toml",
     "test:e2e": "vitest run tests/e2e",

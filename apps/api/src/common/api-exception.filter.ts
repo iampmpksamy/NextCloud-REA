@@ -4,7 +4,8 @@ import {
   Catch,
   type ExceptionFilter,
   HttpException,
-  HttpStatus
+  HttpStatus,
+  Logger
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ZodError } from 'zod';
@@ -13,6 +14,8 @@ import { redactSensitiveData, redactString, type StructuredErrorResponse } from 
 
 @Catch()
 export class StructuredExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(StructuredExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const res = ctx.getResponse<Response>();
@@ -55,8 +58,11 @@ export class StructuredExceptionFilter implements ExceptionFilter {
               ? redactString(obj['message'].join('; '))
               : exception.message;
       }
-    } else if (exception instanceof Error) {
-      message = redactString(exception.message);
+    } else {
+      // The client gets only the request ID; the cause goes to the log.
+      this.logger.error(
+        `${requestId}: ${redactString(exception instanceof Error ? exception.message : 'Unknown error')}`
+      );
     }
 
     const payload: StructuredErrorResponse = {

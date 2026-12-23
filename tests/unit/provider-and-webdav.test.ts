@@ -184,7 +184,7 @@ describe('Shared contracts, design tokens and redaction', () => {
       ).rejects.toMatchObject({ code: 'UPSTREAM_ERROR', statusCode: 502 });
 
       await expect(
-        provider.verifyCredentials(`http://127.0.0.1:${port}`, 'alice', 'secret', 'basic', policy)
+        provider.verifyCredentials(`http://127.0.0.1:${port}`, 'alice', 'secret', 'app_password', policy)
       ).rejects.toMatchObject({ code: 'UPSTREAM_ERROR', statusCode: 502 });
     } finally {
       await new Promise<void>((resolve) => htmlProxy.close(() => resolve()));

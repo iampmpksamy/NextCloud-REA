@@ -19,6 +19,9 @@ const MIME_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon'
 };
 
+const NGINX_CONF = fs.readFileSync(path.resolve(import.meta.dirname, '../../infrastructure/docker/nginx.conf'), 'utf8');
+const PAGE_HEADERS = [...NGINX_CONF.matchAll(/^ {2}add_header (\S+) "([^"]+)" always;$/gm)].map((m): [string, string] => [m[1]!, m[2]!]);
+
 function startStaticWebProxyServer(distDir: string, apiPort: number): Promise<{ url: string; close(): Promise<void> }> {
   const server = http.createServer((req, res) => {
     const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -43,6 +46,9 @@ function startStaticWebProxyServer(distDir: string, apiPort: number): Promise<{ 
       req.pipe(proxyReq);
       return;
     }
+
+    // Same headers as nginx, so the pages are tested under the real Content Security Policy
+    for (const [name, value] of PAGE_HEADERS) res.setHeader(name, value);
 
     const relPath = reqUrl.pathname === '/' ? '/index.html' : reqUrl.pathname;
     let filePath = path.join(distDir, relPath);
@@ -74,7 +80,7 @@ describe('6DAiNAS Cloud End-to-End Browser, Theme, Keyboard & Responsive Verific
   beforeAll(async () => {
     const distDir = path.resolve(import.meta.dirname, '../../dist');
     if (!fs.existsSync(path.join(distDir, 'index.html'))) {
-      throw new Error(`Built Angular dist not found at ${distDir}. Run pnpm build first.`);
+      throw new Error(`Built Angular dist not found at ${distDir}. Run npm run build first.`);
     }
 
     nc = await startNextcloudFixtureServer();
@@ -90,7 +96,7 @@ describe('6DAiNAS Cloud End-to-End Browser, Theme, Keyboard & Responsive Verific
     webServer = await startStaticWebProxyServer(distDir, apiPort);
 
     browser = await chromium.launch({
-      channel: 'msedge',
+      ...(process.platform === 'win32' ? { channel: 'msedge' } : {}),
       headless: true
     });
   });
@@ -105,6 +111,11 @@ describe('6DAiNAS Cloud End-to-End Browser, Theme, Keyboard & Responsive Verific
   it('completes full user workflow: Welcome -> Connect -> Status -> Sign In -> WebDAV folder nav -> Details -> Theme -> Logout', async () => {
     const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
     const page = await context.newPage();
+    const cspViolations: string[] = [];
+    page.on('console', (msg) => {
+      if (/Content Security Policy/i.test(msg.text())) cspViolations.push(msg.text());
+    });
+    expect(PAGE_HEADERS.map(([name]) => name)).toContain('Content-Security-Policy');
 
     try {
       await page.goto(webServer.url);
@@ -120,7 +131,7 @@ describe('6DAiNAS Cloud End-to-End Browser, Theme, Keyboard & Responsive Verific
 
       await page.getByRole('link', { name: 'Authenticate Account' }).click();
       await page.getByLabel('Username').fill('alice');
-      await page.getByLabel('App Password or Password').fill('alice-secret-token');
+      await page.getByLabel('App password').fill('alice-secret-token');
       await page.getByRole('button', { name: /Sign In & Verify WebDAV/i }).click();
 
       await page.getByRole('heading', { name: 'Files Explorer' }).waitFor();
@@ -166,6 +177,7 @@ describe('6DAiNAS Cloud End-to-End Browser, Theme, Keyboard & Responsive Verific
       await page.getByRole('link', { name: 'Account Settings' }).click();
       await page.getByRole('button', { name: /Sign Out & Revoke Session/i }).click();
       await page.getByRole('heading', { name: /Sign In to Nextcloud/i }).waitFor();
+      expect(cspViolations).toEqual([]);
     } finally {
       await context.close();
     }

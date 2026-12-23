@@ -280,14 +280,13 @@ describe('SSRF, DNS rebinding, TLS verification, redaction, and user isolation',
       const agentA = request.agent(server);
       const agentB = request.agent(server);
 
-      await agentA
+      const signInA = await agentA
         .post('/api/v1/auth/credentials')
         .send({
           serverUrl: nc.baseUrl,
           username: 'alice',
           secret: 'alice-secret-token',
-          allowPrivateLan: true,
-          isAppPassword: true
+          allowPrivateLan: true
         })
         .expect(201);
 
@@ -297,8 +296,7 @@ describe('SSRF, DNS rebinding, TLS verification, redaction, and user isolation',
           serverUrl: nc.baseUrl,
           username: 'bob',
           secret: 'bob-secret-token',
-          allowPrivateLan: true,
-          isAppPassword: true
+          allowPrivateLan: true
         })
         .expect(201);
 
@@ -311,7 +309,10 @@ describe('SSRF, DNS rebinding, TLS verification, redaction, and user isolation',
       expect(filesB.body.items.map((i: { name: string }) => i.name)).toContain('BobPrivate.pdf');
       expect(filesB.body.items.map((i: { name: string }) => i.name)).not.toContain('AliceNotes.md');
 
-      await agentA.put('/api/v1/preferences').send({ theme: 'dark', density: 'compact' }).expect(200);
+      await agentA
+        .put('/api/v1/preferences')
+        .set('X-CSRF-Token', signInA.body.csrfToken)
+        .send({ theme: 'dark', density: 'compact' }).expect(200);
       const prefsB = await agentB.get('/api/v1/preferences').expect(200);
       expect(prefsB.body.theme).toBe('system');
 

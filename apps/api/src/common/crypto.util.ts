@@ -25,3 +25,14 @@ export function decryptSecret(payload: string, key: Buffer): string {
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
 }
+
+/** Token a page must send with every write. Bound to one session, useless without its cookie. */
+export function csrfTokenFor(sessionToken: string, key: Buffer): string {
+  return crypto.createHmac('sha256', key).update(`csrf:${sessionToken}`, 'utf8').digest('hex');
+}
+
+export function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}

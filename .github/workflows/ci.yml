@@ -13,6 +13,14 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +54,11 @@ jobs:
 
       - name: Unit, security, integration & Rust tests
         run: npm test
+
+      - name: Database migrations on PostgreSQL 17
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/postgres
+        run: npm run test:database
 
       - name: Install Playwright Edge/Chromium and run E2E suite
         run: npx playwright install chromium && npm run test:e2e

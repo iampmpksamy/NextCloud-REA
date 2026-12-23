@@ -66,6 +66,12 @@ import { CloudStateService } from '../../core/cloud-state.service';
             </div>
           }
 
+          @if (!srv.tlsVerified) {
+            <div class="alert-banner" data-tone="warning" role="status">
+              <span>This connection is not encrypted. Anyone on this network could read your app password and files. Use HTTPS if you can.</span>
+            </div>
+          }
+
           <div class="status-actions">
             <a routerLink="/auth" class="btn btn-primary">Authenticate Account</a>
             <a routerLink="/diagnostics" class="btn btn-secondary">Open Diagnostics</a>

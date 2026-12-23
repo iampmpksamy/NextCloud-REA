@@ -4,6 +4,8 @@ import type { AddressInfo } from 'node:net';
 export interface NextcloudFixtureHandle {
   baseUrl: string;
   revokedTokens: string[];
+  /** Makes app password revocation answer with this status, or work again with null. */
+  setRevocationStatusOverride(status: number | null): void;
   approvePendingFlow(
     loginToken: string,
     loginName: string,
@@ -29,6 +31,11 @@ const USER_CREDENTIALS: Record<string, { secret: string; userId: string }> = {
   bob: { secret: 'bob-secret-token', userId: 'bob' },
   'eve@example.com': { secret: 'eve-secret-token', userId: 'eve-uid-42' }
 };
+
+/** Carol signs in with an ordinary account password; everybody else uses app passwords. */
+const ACCOUNT_PASSWORD = { username: 'carol', secret: 'carol-account-password' };
+export const ISSUED_APP_PASSWORD = 'issued-by-getapppassword';
+USER_CREDENTIALS[ACCOUNT_PASSWORD.username] = { secret: ACCOUNT_PASSWORD.secret, userId: 'carol' };
 
 const USER_FILES: Record<string, Record<string, FixtureNode[]>> = {
   'eve-uid-42': {
@@ -205,6 +212,7 @@ export async function startNextcloudFixtureServer(): Promise<NextcloudFixtureHan
   const revokedTokens: string[] = [];
   const dynamicAppPasswords = new Map<string, string>();
   let propfindStatusOverride: number | null = null;
+  let revocationStatusOverride: number | null = null;
   let baseUrl = '';
 
   const server = http.createServer((req, res) => {
@@ -322,7 +330,24 @@ export async function startNextcloudFixtureServer(): Promise<NextcloudFixtureHan
         return;
       }
 
+      if (req.method === 'GET' && url.pathname === '/ocs/v2.php/core/getapppassword') {
+        res.setHeader('Content-Type', 'application/json');
+        if (auth.password !== ACCOUNT_PASSWORD.secret) {
+          res.statusCode = 403;
+          res.end(JSON.stringify({ ocs: { meta: { status: 'failure', statuscode: 403 }, data: [] } }));
+          return;
+        }
+        dynamicAppPasswords.set(ISSUED_APP_PASSWORD, resolvedUserId);
+        res.end(JSON.stringify({ ocs: { meta: { status: 'ok', statuscode: 200 }, data: { apppassword: ISSUED_APP_PASSWORD } } }));
+        return;
+      }
+
       if (req.method === 'DELETE' && url.pathname === '/ocs/v2.php/core/apppassword') {
+        if (revocationStatusOverride !== null) {
+          res.statusCode = revocationStatusOverride;
+          res.end();
+          return;
+        }
         revokedTokens.push(auth.password);
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ ocs: { meta: { status: 'ok', statuscode: 200 }, data: [] } }));
@@ -407,6 +432,9 @@ export async function startNextcloudFixtureServer(): Promise<NextcloudFixtureHan
   return {
     baseUrl,
     revokedTokens,
+    setRevocationStatusOverride(status: number | null) {
+      revocationStatusOverride = status;
+    },
     approvePendingFlow(
       loginToken: string,
       loginName: string,

@@ -102,11 +102,11 @@ import { CloudStateService } from '../../core/cloud-state.service';
 
           <article class="method-box">
             <div class="method-header">
-              <h2>App Password / Credentials</h2>
+              <h2>App password</h2>
               <dainas-status-badge tone="neutral">Direct</dainas-status-badge>
             </div>
             <p class="page-subtitle">
-              Ideal for automated staging servers or generated Nextcloud App Passwords.
+              Create one on your server under Settings, Security. Your account password is not accepted here.
             </p>
 
             <form class="cred-form" (ngSubmit)="submitCredentials()">
@@ -124,27 +124,17 @@ import { CloudStateService } from '../../core/cloud-state.service';
               </div>
 
               <div class="form-field">
-                <label for="auth-secret">App Password or Password</label>
+                <label for="auth-secret">App password</label>
                 <input
                   id="auth-secret"
                   name="secret"
                   type="password"
                   class="form-input"
                   [(ngModel)]="secret"
-                  autocomplete="current-password"
+                  autocomplete="off"
                   required
                 />
               </div>
-
-              <label class="checkbox-row" for="is-app-password">
-                <input
-                  id="is-app-password"
-                  name="isAppPassword"
-                  type="checkbox"
-                  [(ngModel)]="isAppPassword"
-                />
-                <span>Secret is a revocable Nextcloud App Password</span>
-              </label>
 
               <button type="submit" class="btn btn-primary" [disabled]="busy()">
                 {{ busy() ? 'Signing in…' : 'Sign In & Verify WebDAV' }}
@@ -195,13 +185,6 @@ import { CloudStateService } from '../../core/cloud-state.service';
         flex-direction: column;
         gap: 0.75rem;
       }
-      .checkbox-row {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        font-size: 0.84rem;
-        color: var(--dainas-text-secondary);
-      }
       .flow-active,
       .flow-buttons {
         display: flex;
@@ -220,7 +203,6 @@ export class AuthComponent implements OnDestroy {
   allowPrivateLan = this.state.allowPrivateLan();
   username = '';
   secret = '';
-  isAppPassword = true;
 
   readonly busy = signal(false);
   readonly errorMessage = signal<string | null>(null);
@@ -278,8 +260,7 @@ export class AuthComponent implements OnDestroy {
         this.serverUrl,
         this.username,
         this.secret,
-        this.allowPrivateLan,
-        this.isAppPassword
+        this.allowPrivateLan
       );
       this.secret = '';
       await this.router.navigateByUrl('/files');

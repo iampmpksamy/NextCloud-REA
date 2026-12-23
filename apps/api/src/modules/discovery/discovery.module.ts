@@ -7,6 +7,8 @@ import {
   type DiagnosticsResponse,
   type ServerDiscoverResponse
 } from '@dainas/shared-types';
+import { BeforeSignIn } from '../../common/csrf.guard';
+import { RateLimit } from '../../common/rate-limit.guard';
 import { MetadataStoreService } from '../../database/metadata-store.service';
 import {
   API_RUNTIME_CONFIG,
@@ -114,6 +116,8 @@ export class DiscoveryController {
   constructor(@Inject(DiscoveryService) private readonly discoveryService: DiscoveryService) {}
 
   @Post('servers/discover')
+  @BeforeSignIn()
+  @RateLimit({ max: 20, windowSeconds: 60 })
   @ApiOperation({ summary: 'Validate Nextcloud server URL, TLS, status.php, and capabilities' })
   discover(@Body() body: unknown, @Req() req: Request): Promise<ServerDiscoverResponse> {
     return this.discoveryService.discover(body, req);

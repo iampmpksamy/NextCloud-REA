@@ -18,6 +18,22 @@ function requireEnv(name: string): string {
   return value;
 }
 
+/** Sign-in accepts app passwords only, so tests create one the way a person would. */
+async function createAppPassword(baseUrl: string, user: string, password: string): Promise<string> {
+  const res = await fetch(`${baseUrl}/ocs/v2.php/core/getapppassword?format=json`, {
+    headers: {
+      'OCS-APIRequest': 'true',
+      Accept: 'application/json',
+      Authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`
+    }
+  });
+  expect(res.ok).toBe(true);
+  const json = (await res.json()) as { ocs?: { data?: { apppassword?: string } } };
+  const token = json.ocs?.data?.apppassword ?? '';
+  expect(token.length).toBeGreaterThan(10);
+  return token;
+}
+
 function launchPlaywrightBrowser(): Promise<Browser> {
   if (process.platform === 'win32') {
     return chromium.launch({ channel: 'msedge', headless: true });
@@ -55,6 +71,7 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
         nodeEnv: 'staging',
         databaseUrl,
         sessionEncryptionKey: sessionSecret,
+        sessionCookieSecure: false, // supertest speaks plain HTTP
         allowPrivateLanServers: true,
         allowInsecureHttpLan: true
       }
@@ -118,6 +135,7 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
         nodeEnv: 'staging',
         databaseUrl: badDbUrl.toString(),
         sessionEncryptionKey: sessionSecret,
+        sessionCookieSecure: false, // supertest speaks plain HTTP
         allowPrivateLanServers: true,
         allowInsecureHttpLan: true
       }
@@ -204,15 +222,15 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
     expect(completed.body.session.loginName).toBe(userA);
     expect(completed.body.session.authMethod).toBe('login_flow_v2');
 
-    const sessionIdA = String(completed.body.session.sessionId);
     const dbSessionRes = await pgPool.query<{
+      session_hash: string;
       user_id: string;
       auth_method: string;
       encrypted_secret: string;
       revoked_at: Date | null;
-    }>(`SELECT user_id, auth_method, encrypted_secret, revoked_at FROM cloud_sessions WHERE session_id = $1`, [
-      sessionIdA
-    ]);
+    }>(`SELECT session_hash, user_id, auth_method, encrypted_secret, revoked_at FROM cloud_sessions WHERE revoked_at IS NULL`);
+    expect(completed.body.session.sessionId).toBeUndefined();
+    expect(dbSessionRes.rows[0]?.session_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(dbSessionRes.rows).toHaveLength(1);
     expect(dbSessionRes.rows[0]?.user_id).toBe(userA);
     expect(dbSessionRes.rows[0]?.auth_method).toBe('login_flow_v2');
@@ -239,20 +257,14 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
     expect(detailsA.body.item.name).toBe('spec-a.md');
     expect(detailsA.body.item.sizeBytes).toBeGreaterThan(0);
 
-    await agentA.put('/api/v1/preferences').send({ theme: 'dark', density: 'compact' }).expect(200);
+    await agentA
+      .put('/api/v1/preferences')
+      .set('X-CSRF-Token', completed.body.csrfToken)
+      .send({ theme: 'dark', density: 'compact' })
+      .expect(200);
 
     // 6. Second user authenticates independently with explicit App Password -> strict isolation
-    const appPwRes = await fetch(`${nextcloudUrl}/ocs/v2.php/core/getapppassword?format=json`, {
-      headers: {
-        'OCS-APIRequest': 'true',
-        Accept: 'application/json',
-        Authorization: `Basic ${Buffer.from(`${userB}:${passB}`).toString('base64')}`
-      }
-    });
-    expect(appPwRes.ok).toBe(true);
-    const appPwJson = (await appPwRes.json()) as { ocs?: { data?: { apppassword?: string } } };
-    const tokenB = appPwJson.ocs?.data?.apppassword ?? '';
-    expect(tokenB.length).toBeGreaterThan(10);
+    const tokenB = await createAppPassword(nextcloudUrl, userB, passB);
 
     const agentB = request.agent(httpServer);
     const loginB = await agentB
@@ -261,8 +273,7 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
         serverUrl: nextcloudUrl,
         username: userB,
         secret: tokenB,
-        allowPrivateLan: true,
-        isAppPassword: true
+        allowPrivateLan: true
       })
       .expect(201);
     expect(loginB.body.session.userId).toBe(userB);
@@ -296,12 +307,25 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
       })
       .expect(401);
 
+    // An ordinary account password is refused, and the real server ends up with no leftover app password
+    const refused = await request(httpServer)
+      .post('/api/v1/auth/credentials')
+      .send({ serverUrl: nextcloudUrl, username: userA, secret: passA, allowPrivateLan: true })
+      .expect(400);
+    expect(refused.body.code).toBe('APP_PASSWORD_REQUIRED');
+
     // 8. Logout terminates PostgreSQL session AND revokes real Nextcloud App Passwords upstream
-    const logoutA = await agentA.post('/api/v1/auth/logout').expect(201);
+    const logoutA = await agentA
+      .post('/api/v1/auth/logout')
+      .set('X-CSRF-Token', completed.body.csrfToken)
+      .expect(201);
     expect(logoutA.body.loggedOut).toBe(true);
     expect(logoutA.body.revokedUpstream).toBe(true);
 
-    const logoutB = await agentB.post('/api/v1/auth/logout').expect(201);
+    const logoutB = await agentB
+      .post('/api/v1/auth/logout')
+      .set('X-CSRF-Token', loginB.body.csrfToken)
+      .expect(201);
     expect(logoutB.body.loggedOut).toBe(true);
     expect(logoutB.body.revokedUpstream).toBe(true);
 
@@ -314,6 +338,9 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
       }
     });
     expect(postRevokeUpstream.status).toBe(401);
+
+    const leftover = await pgPool.query('SELECT 1 FROM cloud_sessions WHERE encrypted_secret IS NOT NULL');
+    expect(leftover.rowCount).toBe(0);
 
     // Revoked session must be rejected cleanly by API
     await agentA.get('/api/v1/files?path=/').expect(401);
@@ -339,18 +366,20 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
 
     const httpServer = apiApp.getHttpServer();
     const agent = request.agent(httpServer);
-    await agent
+    const signedIn = await agent
       .post('/api/v1/auth/credentials')
       .send({
         serverUrl: nextcloudUrl,
         username: userA,
-        secret: passA,
-        allowPrivateLan: true,
-        isAppPassword: false
+        secret: await createAppPassword(nextcloudUrl, userA, passA),
+        allowPrivateLan: true
       })
       .expect(201);
 
-    await agent.put('/api/v1/preferences').send({ theme: 'light', density: 'compact' }).expect(200);
+    await agent
+      .put('/api/v1/preferences')
+      .set('X-CSRF-Token', signedIn.body.csrfToken)
+      .send({ theme: 'light', density: 'compact' }).expect(200);
 
     // Stop Postgres container and confirm API fails closed (503 DATABASE_UNAVAILABLE)
     runDocker(['stop', pgContainer]);
@@ -381,7 +410,7 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
     expect(restoredPrefs.body.theme).toBe('light');
     expect(restoredPrefs.body.density).toBe('compact');
 
-    await agent.post('/api/v1/auth/logout').expect(201);
+    await agent.post('/api/v1/auth/logout').set('X-CSRF-Token', signedIn.body.csrfToken).expect(201);
   });
 
   it('completes live Docker Compose web UI walkthrough across Desktop, Laptop, Tablet, and Mobile viewports', async () => {
@@ -410,8 +439,9 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
 
       await page.getByRole('link', { name: 'Authenticate Account' }).click();
       await page.getByLabel('Username').fill(userA);
-      await page.getByLabel('App Password or Password').fill(passA);
-      await page.getByLabel('Secret is a revocable Nextcloud App Password').uncheck();
+      await page
+        .getByLabel('App password')
+        .fill(await createAppPassword(requireEnv('LIVE_DOCKER_NEXTCLOUD_PUBLIC_URL'), userA, passA));
       await page.getByRole('button', { name: /Sign In & Verify WebDAV/i }).click();
 
       await page.getByRole('heading', { name: 'Files Explorer' }).waitFor();

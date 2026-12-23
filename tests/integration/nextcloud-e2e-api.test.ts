@@ -123,7 +123,10 @@ describe('6DAiNAS Cloud API Integration against Nextcloud protocol fixture', () 
     });
 
     // Logout must terminate session AND revoke upstream App Password
-    const logout = await agent.post('/api/v1/auth/logout').expect(201);
+    const logout = await agent
+      .post('/api/v1/auth/logout')
+      .set('X-CSRF-Token', completed.body.csrfToken)
+      .expect(201);
     expect(logout.body.loggedOut).toBe(true);
     expect(logout.body.revokedUpstream).toBe(true);
     expect(nc.revokedTokens).toContain(mintedAppPassword);
@@ -155,8 +158,7 @@ describe('6DAiNAS Cloud API Integration against Nextcloud protocol fixture', () 
         serverUrl: nc.baseUrl,
         username: 'eve@example.com',
         secret: 'eve-secret-token',
-        allowPrivateLan: true,
-        isAppPassword: true
+        allowPrivateLan: true
       })
       .expect(201);
     expect(eveSession.body.session.loginName).toBe('eve@example.com');

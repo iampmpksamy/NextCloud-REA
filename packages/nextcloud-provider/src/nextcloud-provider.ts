@@ -322,6 +322,10 @@ export class NextcloudProvider implements CloudStorageProvider {
       );
     }
 
+    if (authMethod === 'app_password') {
+      await this.requireAppPassword(`${validated.normalizedOrigin}${validated.basePath}`, username, authHeaders, policy);
+    }
+
     const userJson = parseJsonSafe<{
       ocs?: {
         data?: {
@@ -401,17 +405,59 @@ export class NextcloudProvider implements CloudStorageProvider {
     };
   }
 
+  /**
+   * Nextcloud refuses to issue an app password to a request that already uses one. If it issues one,
+   * the person typed their account password: the new app password is deleted and sign-in is refused.
+   */
+  private async requireAppPassword(
+    baseUrl: string,
+    username: string,
+    authHeaders: Record<string, string>,
+    policy: ProviderRequestPolicy
+  ): Promise<void> {
+    const res = await safeHttpRequest({
+      method: 'GET',
+      url: `${baseUrl}/ocs/v2.php/core/getapppassword?format=json`,
+      headers: authHeaders,
+      policy,
+      lookupAll: this.lookupAll
+    });
+    if (res.status === 403) return;
+    if (res.status < 200 || res.status >= 300) {
+      throw new ProviderNetworkError(
+        'UPSTREAM_ERROR',
+        `The server did not confirm that this is an app password (HTTP ${res.status}). Use browser sign-in instead.`,
+        502,
+        res.status
+      );
+    }
+    const issued = parseJsonSafe<{ ocs?: { data?: { apppassword?: string } } }>(
+      res.body,
+      '/ocs/v2.php/core/getapppassword'
+    )?.ocs?.data?.apppassword;
+    if (issued) {
+      await safeHttpRequest({
+        method: 'DELETE',
+        url: `${baseUrl}/ocs/v2.php/core/apppassword`,
+        headers: {
+          ...authHeaders,
+          Authorization: `Basic ${Buffer.from(`${username}:${issued}`, 'utf8').toString('base64')}`
+        },
+        policy,
+        lookupAll: this.lookupAll
+      }).catch(() => undefined);
+    }
+    throw new ProviderNetworkError(
+      'APP_PASSWORD_REQUIRED',
+      'This is your account password. Use browser sign-in, or create an app password in your Nextcloud security settings.',
+      400
+    );
+  }
+
   async revokeSessionSecret(
     credentials: ProviderCredentials,
     policy: ProviderRequestPolicy
-  ): Promise<{ revokedUpstream: boolean; reason?: string }> {
-    if (credentials.authMethod === 'basic') {
-      return {
-        revokedUpstream: false,
-        reason: 'Local session terminated; primary password auth does not issue an app token to revoke.'
-      };
-    }
-
+  ): Promise<{ revokedUpstream: boolean; retryable: boolean; reason?: string }> {
     try {
       const validated = await validateAndResolveTarget(credentials.serverUrl, policy, this.lookupAll);
       const basicToken = Buffer.from(`${credentials.loginName}:${credentials.secret}`, 'utf8').toString('base64');
@@ -429,15 +475,24 @@ export class NextcloudProvider implements CloudStorageProvider {
       });
 
       if (res.status >= 200 && res.status < 300) {
-        return { revokedUpstream: true };
+        return { revokedUpstream: true, retryable: false };
+      }
+      if (res.status === 401 || res.status === 403) {
+        return {
+          revokedUpstream: false,
+          retryable: false,
+          reason: 'Session terminated. The app password was no longer valid on your server.'
+        };
       }
       return {
         revokedUpstream: false,
+        retryable: true,
         reason: `Upstream app password revocation returned HTTP ${res.status}; local session cleared.`
       };
     } catch (err) {
       return {
         revokedUpstream: false,
+        retryable: true,
         reason: err instanceof Error ? err.message : 'Upstream revocation failed; local session cleared.'
       };
     }

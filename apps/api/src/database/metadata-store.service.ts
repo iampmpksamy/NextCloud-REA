@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   Inject,
   Injectable,
@@ -15,9 +16,15 @@ import {
   type UserPreferences
 } from '@dainas/shared-types';
 import { API_RUNTIME_CONFIG, type ApiRuntimeConfig } from '../providers/runtime-config';
+import { migrateUp } from './migrator';
+
+/** The browser holds the token; the store only ever sees its hash. */
+export function hashSessionToken(token: string): string {
+  return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
+}
 
 export interface StoredSessionRecord {
-  sessionId: string;
+  sessionHash: string;
   serverUrl: string;
   serverProductName: string;
   serverVersion: string;
@@ -36,96 +43,32 @@ export interface StoredSessionRecord {
   revokedAt?: string;
 }
 
+/** An ended session whose upstream app password still has to be revoked. */
+export interface PendingRevocation {
+  session: StoredSessionRecord;
+  attempts: number;
+}
+
+interface MemorySession {
+  record: StoredSessionRecord;
+  secretErased: boolean;
+  attempts: number;
+  nextRevocationAt: number;
+}
+
+/** Ended sessions are kept this long without their secret, for diagnostics. */
+const ENDED_SESSION_RETENTION_DAYS = 30;
+
 export interface PendingLoginFlowRecord {
   flowId: string;
   serverUrl: string;
   loginUrl: string;
   pollEndpoint: string;
-  pollToken: string;
+  encryptedPollToken: string;
   allowPrivateLan: boolean;
   expiresAt: string;
 }
 
-const DDL_SQL = `
-CREATE TABLE IF NOT EXISTS server_connections (
-  normalized_origin TEXT PRIMARY KEY,
-  product_name TEXT NOT NULL,
-  server_version TEXT NOT NULL,
-  allow_private_lan BOOLEAN NOT NULL DEFAULT FALSE,
-  last_checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS pending_login_flows (
-  flow_id TEXT PRIMARY KEY,
-  server_url TEXT NOT NULL,
-  login_url TEXT NOT NULL,
-  poll_endpoint TEXT NOT NULL,
-  poll_token TEXT NOT NULL,
-  allow_private_lan BOOLEAN NOT NULL DEFAULT FALSE,
-  expires_at TIMESTAMPTZ NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS cloud_sessions (
-  session_id TEXT PRIMARY KEY,
-  server_url TEXT NOT NULL,
-  server_product_name TEXT NOT NULL,
-  server_version TEXT NOT NULL,
-  user_id TEXT NOT NULL,
-  login_name TEXT NOT NULL,
-  display_name TEXT NOT NULL,
-  email TEXT,
-  quota_used_bytes BIGINT,
-  quota_total_bytes BIGINT,
-  auth_method TEXT NOT NULL,
-  encrypted_secret TEXT NOT NULL,
-  capabilities_json JSONB,
-  allow_private_lan BOOLEAN NOT NULL DEFAULT FALSE,
-  created_at TIMESTAMPTZ NOT NULL,
-  expires_at TIMESTAMPTZ NOT NULL,
-  revoked_at TIMESTAMPTZ
-);
-
-CREATE TABLE IF NOT EXISTS user_preferences (
-  user_scope_key TEXT PRIMARY KEY,
-  theme TEXT NOT NULL DEFAULT 'system',
-  density TEXT NOT NULL DEFAULT 'comfortable',
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS diagnostic_events (
-  id TEXT PRIMARY KEY,
-  user_scope_key TEXT NOT NULL,
-  event_type TEXT NOT NULL,
-  target_origin TEXT NOT NULL,
-  status_code INTEGER,
-  latency_ms INTEGER NOT NULL,
-  ok BOOLEAN NOT NULL,
-  summary TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_cloud_sessions_auth_method') THEN
-    ALTER TABLE cloud_sessions ADD CONSTRAINT chk_cloud_sessions_auth_method CHECK (auth_method IN ('login_flow_v2', 'app_password', 'basic'));
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_cloud_sessions_expiry') THEN
-    ALTER TABLE cloud_sessions ADD CONSTRAINT chk_cloud_sessions_expiry CHECK (expires_at > created_at);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_user_preferences_theme') THEN
-    ALTER TABLE user_preferences ADD CONSTRAINT chk_user_preferences_theme CHECK (theme IN ('light', 'dark', 'system'));
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_user_preferences_density') THEN
-    ALTER TABLE user_preferences ADD CONSTRAINT chk_user_preferences_density CHECK (density IN ('comfortable', 'compact'));
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_diagnostic_events_latency') THEN
-    ALTER TABLE diagnostic_events ADD CONSTRAINT chk_diagnostic_events_latency CHECK (latency_ms >= 0);
-  END IF;
-END $$;
-
-CREATE INDEX IF NOT EXISTS idx_cloud_sessions_expires_at ON cloud_sessions (expires_at);
-CREATE INDEX IF NOT EXISTS idx_diagnostic_events_scope_created ON diagnostic_events (user_scope_key, created_at DESC);
-`;
 
 function isPgConnectivityError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
@@ -157,7 +100,7 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
   private dbConnected = false;
   private connectPromise: Promise<Pool | null> | null = null;
 
-  private readonly memSessions = new Map<string, StoredSessionRecord>();
+  private readonly memSessions = new Map<string, MemorySession>();
   private readonly memFlows = new Map<string, PendingLoginFlowRecord>();
   private readonly memPrefs = new Map<string, UserPreferences>();
   private readonly memDiagnostics: Array<DiagnosticEvent & { userScopeKey: string }> = [];
@@ -225,7 +168,7 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
     this.connectPromise = (async () => {
       if (this.pool) {
         try {
-          await this.pool.query(DDL_SQL);
+          await migrateUp(this.pool);
           this.dbConnected = true;
           return this.pool;
         } catch (err) {
@@ -249,7 +192,7 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
       });
 
       try {
-        await candidate.query(DDL_SQL);
+        await migrateUp(candidate);
         this.pool = candidate;
         this.dbConnected = true;
         return candidate;
@@ -334,14 +277,14 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
 
   async savePendingLoginFlow(flow: PendingLoginFlowRecord): Promise<void> {
     const res = await this.runPgQuery(
-      `INSERT INTO pending_login_flows (flow_id, server_url, login_url, poll_endpoint, poll_token, allow_private_lan, expires_at)
+      `INSERT INTO pending_login_flows (flow_id, server_url, login_url, poll_endpoint, encrypted_poll_token, allow_private_lan, expires_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [
         flow.flowId,
         flow.serverUrl,
         flow.loginUrl,
         flow.pollEndpoint,
-        flow.pollToken,
+        flow.encryptedPollToken,
         flow.allowPrivateLan,
         flow.expiresAt
       ]
@@ -354,7 +297,7 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
 
   async getPendingLoginFlow(flowId: string): Promise<PendingLoginFlowRecord | undefined> {
     const res = await this.runPgQuery(
-      `SELECT flow_id, server_url, login_url, poll_endpoint, poll_token, allow_private_lan, expires_at
+      `SELECT flow_id, server_url, login_url, poll_endpoint, encrypted_poll_token, allow_private_lan, expires_at
        FROM pending_login_flows WHERE flow_id = $1`,
       [flowId]
     );
@@ -366,7 +309,7 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
         serverUrl: String(row['server_url']),
         loginUrl: String(row['login_url']),
         pollEndpoint: String(row['poll_endpoint']),
-        pollToken: String(row['poll_token']),
+        encryptedPollToken: String(row['encrypted_poll_token']),
         allowPrivateLan: Boolean(row['allow_private_lan']),
         expiresAt: new Date(String(row['expires_at'])).toISOString()
       };
@@ -385,12 +328,12 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
   async saveSession(session: StoredSessionRecord): Promise<void> {
     const res = await this.runPgQuery(
       `INSERT INTO cloud_sessions (
-        session_id, server_url, server_product_name, server_version, user_id, login_name,
+        session_hash, server_url, server_product_name, server_version, user_id, login_name,
         display_name, email, quota_used_bytes, quota_total_bytes, auth_method, encrypted_secret,
         capabilities_json, allow_private_lan, created_at, expires_at
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
       [
-        session.sessionId,
+        session.sessionHash,
         session.serverUrl,
         session.serverProductName,
         session.serverVersion,
@@ -411,56 +354,142 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
     if (res !== null) {
       return;
     }
-    this.memSessions.set(session.sessionId, session);
+    this.memSessions.set(session.sessionHash, {
+      record: session,
+      secretErased: false,
+      attempts: 0,
+      nextRevocationAt: 0
+    });
   }
 
-  async getSession(sessionId: string): Promise<StoredSessionRecord | undefined> {
+  async getSession(token: string): Promise<StoredSessionRecord | undefined> {
+    const sessionHash = hashSessionToken(token);
     const res = await this.runPgQuery(
-      `SELECT * FROM cloud_sessions WHERE session_id = $1 AND revoked_at IS NULL AND expires_at > NOW()`,
-      [sessionId]
+      `SELECT * FROM cloud_sessions WHERE session_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()`,
+      [sessionHash]
     );
     if (res !== null) {
       const row = res.rows[0];
-      if (!row) return undefined;
-      return {
-        sessionId: String(row['session_id']),
-        serverUrl: String(row['server_url']),
-        serverProductName: String(row['server_product_name']),
-        serverVersion: String(row['server_version']),
-        userId: String(row['user_id']),
-        loginName: String(row['login_name']),
-        displayName: String(row['display_name']),
-        email: row['email'] ? String(row['email']) : null,
-        quotaUsedBytes: row['quota_used_bytes'] != null ? Number(row['quota_used_bytes']) : null,
-        quotaTotalBytes: row['quota_total_bytes'] != null ? Number(row['quota_total_bytes']) : null,
-        authMethod: row['auth_method'] as AuthMethod,
-        encryptedSecret: String(row['encrypted_secret']),
-        capabilities: (row['capabilities_json'] as ServerCapabilitiesSummary | null) ?? undefined,
-        allowPrivateLan: Boolean(row['allow_private_lan']),
-        createdAt: new Date(String(row['created_at'])).toISOString(),
-        expiresAt: new Date(String(row['expires_at'])).toISOString()
-      };
+      return row ? this.toSessionRecord(row) : undefined;
     }
-
-    const rec = this.memSessions.get(sessionId);
-    if (!rec || rec.revokedAt) return undefined;
-    if (new Date(rec.expiresAt).getTime() <= Date.now()) {
-      this.memSessions.delete(sessionId);
+    const mem = this.memSessions.get(sessionHash);
+    if (!mem || mem.record.revokedAt || new Date(mem.record.expiresAt).getTime() <= Date.now()) {
       return undefined;
     }
-    return rec;
+    return mem.record;
   }
 
-  async revokeSession(sessionId: string): Promise<void> {
-    const res = await this.runPgQuery(`UPDATE cloud_sessions SET revoked_at = NOW() WHERE session_id = $1`, [
-      sessionId
-    ]);
+  private toSessionRecord(row: Record<string, unknown>): StoredSessionRecord {
+    return {
+      sessionHash: String(row['session_hash']),
+      serverUrl: String(row['server_url']),
+      serverProductName: String(row['server_product_name']),
+      serverVersion: String(row['server_version']),
+      userId: String(row['user_id']),
+      loginName: String(row['login_name']),
+      displayName: String(row['display_name']),
+      email: row['email'] ? String(row['email']) : null,
+      quotaUsedBytes: row['quota_used_bytes'] != null ? Number(row['quota_used_bytes']) : null,
+      quotaTotalBytes: row['quota_total_bytes'] != null ? Number(row['quota_total_bytes']) : null,
+      authMethod: row['auth_method'] as AuthMethod,
+      encryptedSecret: String(row['encrypted_secret']),
+      capabilities: (row['capabilities_json'] as ServerCapabilitiesSummary | null) ?? undefined,
+      allowPrivateLan: Boolean(row['allow_private_lan']),
+      createdAt: new Date(String(row['created_at'])).toISOString(),
+      expiresAt: new Date(String(row['expires_at'])).toISOString()
+    };
+  }
+
+  /** Ends the session at once. The secret stays only until the upstream app password is revoked. */
+  async endSession(sessionHash: string): Promise<void> {
+    const res = await this.runPgQuery(
+      `UPDATE cloud_sessions
+       SET revoked_at = COALESCE(revoked_at, NOW()), next_revocation_at = NOW() + INTERVAL '1 minute'
+       WHERE session_hash = $1`,
+      [sessionHash]
+    );
+    if (res !== null) return;
+    const mem = this.memSessions.get(sessionHash);
+    if (mem) {
+      mem.record.revokedAt ??= new Date().toISOString();
+      mem.nextRevocationAt = Date.now() + 60_000;
+    }
+  }
+
+  async eraseSessionSecret(sessionHash: string): Promise<void> {
+    const res = await this.runPgQuery(
+      `UPDATE cloud_sessions
+       SET revoked_at = COALESCE(revoked_at, NOW()), encrypted_secret = NULL, next_revocation_at = NULL
+       WHERE session_hash = $1`,
+      [sessionHash]
+    );
+    if (res !== null) return;
+    const mem = this.memSessions.get(sessionHash);
+    if (mem) {
+      mem.record.revokedAt ??= new Date().toISOString();
+      mem.record.encryptedSecret = '';
+      mem.secretErased = true;
+    }
+  }
+
+  /**
+   * Takes ended or expired sessions whose secret is still stored. Each one is pushed back
+   * (2, 4, 8 … minutes) as it is taken, so parallel processes and crashes cannot repeat it at once.
+   */
+  async claimPendingRevocations(limit = 20): Promise<PendingRevocation[]> {
+    const res = await this.runPgQuery(
+      `UPDATE cloud_sessions
+       SET revocation_attempts = revocation_attempts + 1,
+           next_revocation_at = NOW() + INTERVAL '1 minute' * POWER(2, LEAST(revocation_attempts + 1, 10))
+       WHERE session_hash IN (
+         SELECT session_hash FROM cloud_sessions
+         WHERE encrypted_secret IS NOT NULL
+           AND (revoked_at IS NOT NULL OR expires_at <= NOW())
+           AND (next_revocation_at IS NULL OR next_revocation_at <= NOW())
+         ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED
+       )
+       RETURNING *`,
+      [limit]
+    );
     if (res !== null) {
+      return res.rows.map((row) => ({
+        session: this.toSessionRecord(row),
+        attempts: Number(row['revocation_attempts'])
+      }));
+    }
+    const now = Date.now();
+    return [...this.memSessions.values()]
+      .filter(
+        (m) =>
+          !m.secretErased &&
+          (m.record.revokedAt || new Date(m.record.expiresAt).getTime() <= now) &&
+          m.nextRevocationAt <= now
+      )
+      .slice(0, limit)
+      .map((m) => {
+        m.attempts += 1;
+        m.nextRevocationAt = now + 60_000 * 2 ** Math.min(m.attempts, 10);
+        return { session: m.record, attempts: m.attempts };
+      });
+  }
+
+  /** Removes unfinished sign-ins that ran out, and ended sessions past their retention. */
+  async purgeExpired(): Promise<void> {
+    const res = await this.runPgQuery(`DELETE FROM pending_login_flows WHERE expires_at <= NOW()`);
+    if (res !== null) {
+      await this.runPgQuery(
+        `DELETE FROM cloud_sessions
+         WHERE encrypted_secret IS NULL AND revoked_at < NOW() - INTERVAL '1 day' * $1`,
+        [ENDED_SESSION_RETENTION_DAYS]
+      );
       return;
     }
-    const existing = this.memSessions.get(sessionId);
-    if (existing) {
-      existing.revokedAt = new Date().toISOString();
+    const now = Date.now();
+    for (const [id, flow] of this.memFlows) {
+      if (new Date(flow.expiresAt).getTime() <= now) this.memFlows.delete(id);
+    }
+    for (const [hash, mem] of this.memSessions) {
+      if (mem.secretErased) this.memSessions.delete(hash);
     }
   }
 

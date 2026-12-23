@@ -314,6 +314,12 @@ import { CloudStateService } from './core/cloud-state.service';
       .drawer-backdrop {
         display: none;
       }
+      @media (max-width: 480px) {
+        /* Also in Settings, Appearance; the product name needs the room here. */
+        .topbar-right .btn {
+          display: none;
+        }
+      }
       @media (min-width: 1024px) {
         .menu-toggle {
           display: none;

@@ -23,7 +23,7 @@ export class CloudStateService {
 
   readonly isOffline = signal(typeof navigator !== 'undefined' ? !navigator.onLine : false);
   readonly apiReachable = signal<boolean | null>(null);
-  readonly suggestedReferenceServerUrl = signal('https://globalconnect.6dainas.cloud/');
+  readonly suggestedReferenceServerUrl = signal('');
 
   readonly configuredServerUrl = signal<string>(
     typeof localStorage !== 'undefined' ? (localStorage.getItem(LAST_SERVER_KEY) ?? '') : ''
@@ -88,6 +88,13 @@ export class CloudStateService {
     }
 
     try {
+      const cfg = await this.client.getPublicConfig();
+      this.suggestedReferenceServerUrl.set(cfg.suggestedReferenceServerUrl);
+    } catch {
+      // Optional when API offline
+    }
+
+    try {
       const rm = await this.client.getRoadmap();
       this.roadmap.set(rm.items);
     } catch {
@@ -136,15 +143,13 @@ export class CloudStateService {
     serverUrl: string,
     username: string,
     secret: string,
-    allowPrivateLan: boolean,
-    isAppPassword: boolean
+    allowPrivateLan: boolean
   ): Promise<SessionSummary> {
     const res = await this.client.signInWithCredentials({
       serverUrl,
       username,
       secret,
-      allowPrivateLan,
-      isAppPassword
+      allowPrivateLan
     });
     if (!res.authenticated || !res.session) {
       throw new Error('Authentication did not return an active session.');

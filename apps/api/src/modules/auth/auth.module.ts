@@ -1,5 +1,17 @@
 import crypto from 'node:crypto';
-import { Body, Controller, Get, Inject, Injectable, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  Post,
+  Req,
+  Res
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { ProviderNetworkError } from '@dainas/nextcloud-provider';
@@ -12,9 +24,13 @@ import {
   type SessionStatusResponse,
   type SessionSummary
 } from '@dainas/shared-types';
-import { decryptSecret, deriveKey, encryptSecret } from '../../common/crypto.util';
+import { csrfTokenFor, decryptSecret, deriveKey, encryptSecret } from '../../common/crypto.util';
+import { BeforeSignIn } from '../../common/csrf.guard';
+import { RateLimit } from '../../common/rate-limit.guard';
 import {
+  hashSessionToken,
   MetadataStoreService,
+  type PendingRevocation,
   type StoredSessionRecord
 } from '../../database/metadata-store.service';
 import {
@@ -27,7 +43,6 @@ import {
 
 function toSessionSummary(rec: StoredSessionRecord): SessionSummary {
   return {
-    sessionId: rec.sessionId,
     serverUrl: rec.serverUrl,
     serverProductName: rec.serverProductName,
     serverVersion: rec.serverVersion,
@@ -47,6 +62,10 @@ function toSessionSummary(rec: StoredSessionRecord): SessionSummary {
 export function buildUserScopeKey(session: Pick<StoredSessionRecord, 'serverUrl' | 'userId'>): string {
   return `${session.serverUrl}::${session.userId}`;
 }
+
+/** About 34 hours with the store's doubling delay. */
+const MAX_REVOCATION_ATTEMPTS = 11;
+const CLEANUP_INTERVAL_MS = 60_000;
 
 @Injectable()
 export class AuthService {
@@ -78,7 +97,7 @@ export class AuthService {
       serverUrl: discovery.normalizedUrl,
       loginUrl: started.loginUrl,
       pollEndpoint: started.pollEndpoint,
-      pollToken: started.pollToken,
+      encryptedPollToken: encryptSecret(started.pollToken, this.encryptionKey),
       allowPrivateLan: policy.allowPrivateLan,
       expiresAt
     });
@@ -100,7 +119,11 @@ export class AuthService {
     }
 
     const policy = toProviderPolicy(this.config, flow.allowPrivateLan);
-    const poll = await this.provider.pollLoginFlow(flow.pollEndpoint, flow.pollToken, policy);
+    const poll = await this.provider.pollLoginFlow(
+      flow.pollEndpoint,
+      decryptSecret(flow.encryptedPollToken, this.encryptionKey),
+      policy
+    );
     if (!poll.completed || !poll.loginName || !poll.appPassword) {
       return { status: 'pending' };
     }
@@ -134,7 +157,7 @@ export class AuthService {
       policy
     );
 
-    const sessionRecord = this.buildSessionRecord(
+    const { token, sessionRecord } = this.buildSession(
       discovery.normalizedUrl,
       discovery.status.productName,
       discovery.status.versionString,
@@ -143,7 +166,7 @@ export class AuthService {
       policy.allowPrivateLan
     );
     await this.store.saveSession(sessionRecord);
-    this.setSessionCookie(res, sessionRecord.sessionId);
+    this.setSessionCookie(res, token);
 
     await this.store.recordDiagnostic(buildUserScopeKey(sessionRecord), {
       id: `diag_${crypto.randomUUID().slice(0, 12)}`,
@@ -160,6 +183,7 @@ export class AuthService {
     return {
       status: 'authenticated',
       session: toSessionSummary(sessionRecord),
+      csrfToken: csrfTokenFor(token, this.encryptionKey),
       preferences
     };
   }
@@ -168,16 +192,15 @@ export class AuthService {
     const parsed = CredentialsAuthRequestSchema.parse(rawBody);
     const policy = toProviderPolicy(this.config, parsed.allowPrivateLan);
     const discovery = await this.provider.discoverServer(parsed.serverUrl, policy);
-    const authMethod = parsed.isAppPassword ? 'app_password' : 'basic';
     const verified = await this.provider.verifyCredentials(
       discovery.normalizedUrl,
       parsed.username,
       parsed.secret,
-      authMethod,
+      'app_password',
       policy
     );
 
-    const sessionRecord = this.buildSessionRecord(
+    const { token, sessionRecord } = this.buildSession(
       discovery.normalizedUrl,
       discovery.status.productName,
       discovery.status.versionString,
@@ -186,7 +209,7 @@ export class AuthService {
       policy.allowPrivateLan
     );
     await this.store.saveSession(sessionRecord);
-    this.setSessionCookie(res, sessionRecord.sessionId);
+    this.setSessionCookie(res, token);
 
     await this.store.recordDiagnostic(buildUserScopeKey(sessionRecord), {
       id: `diag_${crypto.randomUUID().slice(0, 12)}`,
@@ -195,7 +218,7 @@ export class AuthService {
       statusCode: 200,
       latencyMs: discovery.latencyMs,
       ok: true,
-      summary: `Authenticated session established via ${authMethod}`,
+      summary: 'Authenticated session established via app password',
       createdAt: new Date().toISOString()
     });
 
@@ -203,6 +226,7 @@ export class AuthService {
     return {
       authenticated: true,
       session: toSessionSummary(sessionRecord),
+      csrfToken: csrfTokenFor(token, this.encryptionKey),
       preferences
     };
   }
@@ -221,6 +245,7 @@ export class AuthService {
     return {
       authenticated: true,
       session: toSessionSummary(session),
+      csrfToken: csrfTokenFor(sid, this.encryptionKey),
       preferences
     };
   }
@@ -231,28 +256,20 @@ export class AuthService {
     let revokedUpstream = false;
     let message = 'Session terminated.';
 
-    if (sid) {
-      const session = await this.store.getSession(sid);
-      if (session) {
-        const policy = toProviderPolicy(this.config, session.allowPrivateLan);
-        const secret = this.decryptSessionSecret(session);
-        const result = await this.provider.revokeSessionSecret(
-          {
-            serverUrl: session.serverUrl,
-            userId: session.userId,
-            loginName: session.loginName,
-            secret,
-            authMethod: session.authMethod
-          },
-          policy
-        );
-        revokedUpstream = result.revokedUpstream;
-        if (result.reason) {
-          message = result.reason;
-        } else if (revokedUpstream) {
-          message = 'Session terminated and upstream Nextcloud App Password revoked.';
-        }
-        await this.store.revokeSession(sid);
+    const session = sid ? await this.store.getSession(sid) : undefined;
+    if (session) {
+      // Local access ends first, so a slow or unreachable server cannot keep the session alive.
+      await this.store.endSession(session.sessionHash);
+      const result = await this.revokeUpstream(session);
+      revokedUpstream = result.revokedUpstream;
+      if (result.retryable) {
+        message =
+          'Signed out here. Your server could not be reached to revoke the app password; this will be retried automatically.';
+      } else {
+        await this.store.eraseSessionSecret(session.sessionHash);
+        message = revokedUpstream
+          ? 'Session terminated and upstream Nextcloud App Password revoked.'
+          : (result.reason ?? message);
       }
     }
 
@@ -266,17 +283,67 @@ export class AuthService {
     return { loggedOut: true, revokedUpstream, message };
   }
 
-  private buildSessionRecord(
+  private async revokeUpstream(
+    session: StoredSessionRecord
+  ): Promise<{ revokedUpstream: boolean; retryable: boolean; reason?: string }> {
+    let secret: string;
+    try {
+      secret = this.decryptSessionSecret(session);
+    } catch {
+      return {
+        revokedUpstream: false,
+        retryable: false,
+        reason: 'The stored app password could not be read. Remove it in your Nextcloud security settings.'
+      };
+    }
+    try {
+      return await this.provider.revokeSessionSecret(
+        {
+          serverUrl: session.serverUrl,
+          userId: session.userId,
+          loginName: session.loginName,
+          secret,
+          authMethod: session.authMethod
+        },
+        toProviderPolicy(this.config, session.allowPrivateLan)
+      );
+    } catch {
+      return { revokedUpstream: false, retryable: true };
+    }
+  }
+
+  /** Second and later attempts for sessions that ended or ran out while the server was unreachable. */
+  async finishRevocation({ session, attempts }: PendingRevocation): Promise<void> {
+    const result = await this.revokeUpstream(session);
+    const givingUp = result.retryable && attempts >= MAX_REVOCATION_ATTEMPTS;
+    if (result.retryable && !givingUp) return;
+    await this.store.eraseSessionSecret(session.sessionHash);
+    await this.store.recordDiagnostic(buildUserScopeKey(session), {
+      id: `diag_${crypto.randomUUID().slice(0, 12)}`,
+      eventType: 'session_revocation',
+      targetOrigin: session.serverUrl,
+      statusCode: null,
+      latencyMs: 0,
+      ok: result.revokedUpstream,
+      summary: result.revokedUpstream
+        ? 'App password of an ended session revoked upstream'
+        : 'App password of an ended session was not revoked upstream; remove it in the Nextcloud security settings',
+      createdAt: new Date().toISOString()
+    });
+  }
+
+  private buildSession(
     serverUrl: string,
     serverProductName: string,
     serverVersion: string,
     verified: Awaited<ReturnType<CloudProviderInstance['verifyCredentials']>>,
     rawSecret: string,
     allowPrivateLan: boolean
-  ): StoredSessionRecord {
+  ): { token: string; sessionRecord: StoredSessionRecord } {
     const now = Date.now();
-    return {
-      sessionId: `sid_${crypto.randomBytes(24).toString('hex')}`,
+    const token = `sid_${crypto.randomBytes(32).toString('hex')}`;
+    const sessionRecord: StoredSessionRecord = {
+      sessionHash: hashSessionToken(token),
       serverUrl,
       serverProductName,
       serverVersion,
@@ -293,10 +360,11 @@ export class AuthService {
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(now + 12 * 60 * 60_000).toISOString()
     };
+    return { token, sessionRecord };
   }
 
-  private setSessionCookie(res: Response, sessionId: string): void {
-    res.cookie(this.config.sessionCookieName, sessionId, {
+  private setSessionCookie(res: Response, token: string): void {
+    res.cookie(this.config.sessionCookieName, token, {
       httpOnly: true,
       sameSite: 'lax',
       secure: this.config.sessionCookieSecure,
@@ -306,18 +374,59 @@ export class AuthService {
   }
 }
 
+/** Revokes app passwords of ended sessions, erases their secrets and removes expired rows. */
+@Injectable()
+export class SessionCleanupService implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly logger = new Logger(SessionCleanupService.name);
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private running = false;
+
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(MetadataStoreService) private readonly store: MetadataStoreService
+  ) {}
+
+  onApplicationBootstrap(): void {
+    this.timer = setInterval(() => void this.run(), CLEANUP_INTERVAL_MS);
+    this.timer.unref();
+  }
+
+  onApplicationShutdown(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  async run(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      for (const pending of await this.store.claimPendingRevocations()) {
+        await this.auth.finishRevocation(pending);
+      }
+      await this.store.purgeExpired();
+    } catch {
+      this.logger.warn('Session cleanup skipped: the metadata store is unavailable.');
+    } finally {
+      this.running = false;
+    }
+  }
+}
+
 @ApiTags('Authentication')
 @Controller('api/v1/auth')
 export class AuthController {
   constructor(@Inject(AuthService) private readonly authService: AuthService) {}
 
   @Post('login-flow/start')
+  @BeforeSignIn()
+  @RateLimit({ max: 10, windowSeconds: 60 })
   @ApiOperation({ summary: 'Initialize Nextcloud Login Flow v2' })
   startLoginFlow(@Body() body: unknown): Promise<LoginFlowStartResponse> {
     return this.authService.startLoginFlow(body);
   }
 
   @Post('login-flow/poll')
+  @BeforeSignIn()
+  @RateLimit({ max: 60, windowSeconds: 60 })
   @ApiOperation({ summary: 'Poll Login Flow v2 completion and issue HTTP-only session cookie' })
   pollLoginFlow(
     @Body() body: unknown,
@@ -327,7 +436,13 @@ export class AuthController {
   }
 
   @Post('credentials')
-  @ApiOperation({ summary: 'Authenticate via Nextcloud App Password or Basic credential' })
+  @BeforeSignIn()
+  @RateLimit({
+    max: 10,
+    windowSeconds: 300,
+    sharedBy: { fields: ['serverUrl', 'username'], max: 20 }
+  })
+  @ApiOperation({ summary: 'Authenticate with a Nextcloud app password' })
   signInWithCredentials(
     @Body() body: unknown,
     @Res({ passthrough: true }) res: Response
