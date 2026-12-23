@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { hashPassword, readableCode } from '../common/crypto.util';
+import { CLOSED_SETTING } from '../modules/auth/sessions.service';
 import { DamagedKeyError, readServerKey, SERVER_KEY_FILE, SERVER_KEY_SETTING, serverKeyId } from '../common/server-key';
 
 async function inTransaction<T>(pool: Pool, work: (tx: PoolClient) => Promise<T>): Promise<T> {
@@ -68,4 +69,52 @@ export async function forgetServerKey(pool: Pool, dataDir: string): Promise<{ se
     });
     return { secondFactors: rowCount ?? 0 };
   });
+}
+
+export interface PersonWithAccess {
+  username: string;
+  displayName: string;
+  role: string;
+  disabled: boolean;
+  workspaces: string[];
+}
+
+/** Since when the server is closed after a restore, and who could come in. Null: it is open. */
+export async function closedServer(pool: Pool): Promise<{ backupFrom: string; people: PersonWithAccess[] } | null> {
+  const closed = await pool.query<{ value: string }>('SELECT value FROM settings WHERE key = $1', [CLOSED_SETTING]);
+  if (!closed.rows[0]) return null;
+  const { rows } = await pool.query(
+    `SELECT username, display_name, role, disabled_at IS NOT NULL AS disabled,
+       ARRAY(SELECT s.name || ' (' || m.role || ')' FROM memberships m JOIN spaces s ON s.id = m.space_id
+             WHERE m.user_id = u.id AND s.kind <> 'personal' ORDER BY s.name) AS workspaces
+     FROM users u ORDER BY role, LOWER(username)`
+  );
+  return {
+    backupFrom: closed.rows[0].value,
+    people: rows.map((r) => ({ username: r.username, displayName: r.display_name, role: r.role, disabled: r.disabled, workspaces: r.workspaces }))
+  };
+}
+
+/**
+ * Lets people in again after a restore. One administrator gets a new password; everybody else has to
+ * choose a new one with the old password, because it may have become known since.
+ */
+export async function openServer(pool: Pool, administrator: string, disable: string[]): Promise<{ password: string }> {
+  if (disable.some((d) => d.toLowerCase() === administrator.toLowerCase())) throw new Error('The administrator who opens the server cannot be disabled.');
+  const closed = await closedServer(pool);
+  if (!closed) throw new Error('This server is open already.');
+  const known = new Map(closed.people.map((p) => [p.username.toLowerCase(), p]));
+  for (const name of [administrator, ...disable]) if (!known.has(name.toLowerCase())) throw new Error(`There is no account "${name}".`);
+  if (known.get(administrator.toLowerCase())!.role !== 'admin') throw new Error(`"${administrator}" is no administrator.`);
+  const { password } = await resetAccount(pool, administrator);
+  await inTransaction(pool, async (tx) => {
+    await tx.query('UPDATE users SET password_given = TRUE');
+    await tx.query('UPDATE users SET disabled_at = COALESCE(disabled_at, NOW()) WHERE LOWER(username) = ANY($1::text[])', [disable.map((d) => d.toLowerCase())]);
+    // Last, so that nobody comes in before
+    await tx.query('DELETE FROM settings WHERE key = $1', [CLOSED_SETTING]);
+    await tx.query(`INSERT INTO audit_events (user_id, action, target) VALUES (NULL, 'server.opened_after_restore', $1)`, [
+      `backup of ${closed.backupFrom}${disable.length ? `, disabled: ${disable.join(', ')}` : ''}`
+    ]);
+  });
+  return { password };
 }

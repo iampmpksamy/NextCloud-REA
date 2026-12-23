@@ -1,16 +1,18 @@
 import { Pool } from 'pg';
-import { administrators, forgetServerKey, resetAccount } from './maintenance/rescue';
+import { administrators, closedServer, forgetServerKey, openServer, resetAccount } from './maintenance/rescue';
 
 const USAGE = `Usage, on the server machine:
   docker compose exec api node apps/api/dist/maintenance.js reset-account <username>
       New password; second factor, passkeys and mail address removed; signed out everywhere.
+  docker compose exec api node apps/api/dist/maintenance.js open-server [<administrator>] [--disable name,name]
+      After a restore: shows who has access, then lets people in.
   docker compose stop api
   docker compose run --rm api node apps/api/dist/maintenance.js new-server-key
   docker compose up -d
       Only if the file "server-key" is lost for good. Turns off every second factor and the mail server.`;
 
 async function main(): Promise<void> {
-  const [command, name] = process.argv.slice(2);
+  const [command, name, ...more] = process.argv.slice(2);
   const connectionString = process.env['DATABASE_URL']?.trim();
   if (!connectionString && !process.env['PGHOST']) throw new Error('Set DATABASE_URL, or PGHOST and its companions.');
   const pool = new Pool({ ...(connectionString ? { connectionString } : {}), connectionTimeoutMillis: 4000 });
@@ -21,6 +23,19 @@ async function main(): Promise<void> {
       if (wasDisabled) console.log('The account was disabled. It is enabled again.');
       if (removedEmail) console.log(`The mail address ${removedEmail} was removed. Add it again only if it is yours.`);
       console.log('Sign in with it; you choose your own at once. Then turn the second factor on again.');
+    } else if (command === 'open-server' && name) {
+      const at = more.indexOf('--disable');
+      const { password } = await openServer(pool, name, at < 0 ? [] : (more[at + 1] ?? '').split(',').filter(Boolean));
+      console.log(`The server is open. New password for ${name}: ${password}`);
+      console.log('Everybody else signs in with the old password once and chooses a new one.');
+    } else if (command === 'open-server') {
+      const closed = await closedServer(pool);
+      if (!closed) return console.log('This server is open.');
+      console.log(`Restored from the backup of ${closed.backupFrom}. Rights that were withdrawn later are back:\n`);
+      for (const p of closed.people) {
+        console.log(`  ${p.role === 'admin' ? 'ADMINISTRATOR ' : 'member        '} ${p.username} (${p.displayName})${p.disabled ? ', disabled' : ''}${p.workspaces.length ? `: ${p.workspaces.join(', ')}` : ''}`);
+      }
+      console.log('\nThen: open-server <your administrator> [--disable name,name]');
     } else if (command === 'new-server-key') {
       const dataDir = process.env['DATA_DIR']?.trim();
       if (!dataDir) throw new Error('Set DATA_DIR.');

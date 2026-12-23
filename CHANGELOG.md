@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased] - Milestone 03
+### Added
+- Encrypted backup while the server runs, a check of every file, and a restore onto an empty machine. On the command line for now; the schedule and the pages follow.
+- After a restore nobody can sign in until an administrator has looked at who has access and opened the server.
+### Changed
+- Content is not deleted for good while a backup copies it.
+
 ## [0.2.0] - Milestone 02, test version, 23 December 2026
 6DAiNAS Cloud is now a server of its own. **It does not connect to Nextcloud any more, and does not read a database of version 0.1.** Start with empty volumes. For test files only.
 

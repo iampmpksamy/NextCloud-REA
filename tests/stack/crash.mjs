@@ -1,8 +1,10 @@
 /**
  * Runs the real Docker Compose project, kills it at bad moments and checks that nothing is lost.
- *   node tests/stack/crash.mjs crash|rescue [--no-build]
+ *   node tests/stack/crash.mjs crash|rescue|backup [--no-build]
  * crash:  killed while files arrive and while they are saved, database gone, everything started again.
- * rescue: every instruction of docs/INSTALL.md for bad days. Both parts can run at the same time.
+ * rescue: every instruction of docs/INSTALL.md for bad days.
+ * backup: backup while files are saved, machine lost, everything back onto an empty one.
+ * The parts can run at the same time.
  * Uses its own project name, volumes and port, and removes all of them at the end.
  * STACK_SUBNET: a free subnet, needed only where Docker has no address pool left, e.g. 10.213.78.0/28
  */
@@ -17,9 +19,10 @@ import { promisify } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const part = process.argv[2];
-if (part !== 'crash' && part !== 'rescue') throw new Error('Usage: node tests/stack/crash.mjs crash|rescue [--no-build]');
+const PORTS = { crash: '14210', rescue: '14211', backup: '14212' };
+if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup [--no-build]');
 const project = `dainas-stack-test-${part}`;
-const port = process.env.STACK_PORT ?? (part === 'crash' ? '14210' : '14211');
+const port = process.env.STACK_PORT ?? PORTS[part];
 const base = `http://localhost:${port}/api/v1`;
 const CHUNK = 32 * 1024 * 1024;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dainas-stack-'));
@@ -27,20 +30,21 @@ const run = promisify(execFile);
 
 fs.writeFileSync(
   path.join(tmp, 'env'),
-  `POSTGRES_PASSWORD='${`${crypto.randomBytes(24).toString('base64')}/#%41`}'\nWEB_ORIGIN=http://localhost:${port}\nWEB_PORT=${port}\n`,
+  `POSTGRES_PASSWORD='${`${crypto.randomBytes(24).toString('base64')}/#%41`}'\nWEB_ORIGIN=http://localhost:${port}\nWEB_PORT=${port}\nBACKUP_DISK=${tmp}/disk\n`,
   { mode: 0o600 }
 );
+fs.mkdirSync(path.join(tmp, 'disk'));
 const subnet = process.env.STACK_SUBNET;
 fs.writeFileSync(
   path.join(tmp, 'net.yml'),
   subnet ? `networks:\n  dainas:\n    ipam:\n      config:\n        - subnet: ${subnet}\n` : 'services: {}\n'
 );
+const composeArgs = (...args) => [
+  'compose', '-p', project, '--env-file', `${tmp}/env`, '-f', 'docker-compose.yml', '-f', `${tmp}/net.yml`,
+  ...(part === 'backup' ? ['-f', 'infrastructure/docker/backup.yml'] : []), ...args
+];
 const compose = (...args) =>
-  execFileSync(
-    'docker',
-    ['compose', '-p', project, '--env-file', `${tmp}/env`, '-f', 'docker-compose.yml', '-f', `${tmp}/net.yml`, ...args],
-    { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }
-  );
+  execFileSync('docker', composeArgs(...args), { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 const kill = (service) => run('docker', ['kill', '-s', 'KILL', `${project}-${service}-1`]);
 // The logger colours its lines.
 const apiLog = () => compose('logs', '--no-color', 'api').replace(/\u001b\[[0-9;]*m/g, '');
@@ -135,7 +139,7 @@ async function main() {
   const owner = { Cookie: /dainas_sid=[^;]+/.exec(cookie)?.[0] ?? '', 'X-CSRF-Token': setup.json.csrfToken };
   const [pc, laptop] = [await connect(owner, 'windows', 'OFFICE-PC'), await connect(owner, 'linux', 'laptop')];
 
-  await (part === 'crash' ? crashes(pc, laptop) : rescues(owner, pc));
+  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(pc) }[part]();
 
   const page = await fetch(`http://localhost:${port}/`);
   check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
@@ -254,6 +258,75 @@ async function crashes(pc, laptop) {
   }
   check(seen.get(current.id)?.sha256 === sha256(content) && seen.size === items.length, 'a second device learns the same state');
 
+}
+
+/** The restore drill of the plan: only the backup disk and the recovery key survive. */
+async function backups(pc) {
+  const tool = (how, ...args) => compose(...(how === 'exec' ? ['exec', '-T'] : ['run', '--rm', '-T']), 'api', 'node', 'apps/api/dist/backup.js', ...args);
+  const refused = (work) => { try { work(); return ''; } catch (err) { return String(err.stderr); } };
+  // Inside the data volume, because where the temporary folder lies differs from machine to machine
+  check(/same disk/.test(refused(() => compose('exec', '-T', '-e', 'BACKUP_FOLDER=/data/uploads', 'api', 'node', 'apps/api/dist/backup.js', 'use-disk'))), 'a folder on the disk of the server is refused as backup disk');
+  tool('exec', 'use-disk', '--same-disk');
+  const recovery = /^ {2}(([A-Z0-9]{4}-){5}[A-Z0-9]{4})$/m.exec(tool('exec', 'new-key'))[1];
+  check(/confirm that you have saved/.test(refused(() => tool('exec', 'create'))), 'no backup before the key is confirmed');
+  tool('exec', 'confirm-key', recovery.slice(-4));
+
+  // Something to copy, then people go on working during the backup
+  for (let i = 0; i < 6; i += 1) {
+    const data = crypto.randomBytes(40_000_000);
+    const u = await begin(pc, `film-${i}.bin`, data);
+    await send(pc, u.id, data);
+    await complete(pc, u.id, data);
+  }
+  let working = true;
+  let saved = 0;
+  const work = Promise.all(Array.from({ length: 4 }, async (_, w) => {
+    for (let i = 0; working; i += 1) {
+      const data = crypto.randomBytes(20_000 + i);
+      const u = await begin(pc, `note-${w}-${i}.txt`, data);
+      await send(pc, u.id, data);
+      const file = (await complete(pc, u.id, data)).json;
+      saved += 1;
+      if (i % 3 === 0) { // Deleted for good in the middle of it
+        await call('DELETE', `/files/${file.id}`, { as: pc });
+        await call('DELETE', `/trash/${file.id}`, { as: pc });
+      }
+    }
+  }));
+  await sleep(500);
+  const atStart = saved;
+  const { stdout } = await run('docker', composeArgs('exec', '-T', 'api', 'node', 'apps/api/dist/backup.js', 'create'), { cwd: root });
+  const during = saved - atStart;
+  working = false;
+  await work;
+  check(/^Backup /m.test(stdout) && !/NOT COMPLETE/.test(stdout) && during > 20, `a complete backup while ${during} more files were saved: ${stdout.trim().split('\n').at(-1)}`);
+  check(/, [0-4]?\d?\d new/.test(tool('exec', 'create')), 'the second backup copies only what is new');
+  check(/is complete/.test(tool('exec', 'check')), 'every file of the backup was read again and compared');
+  const want = new Map((await call('GET', '/files', { as: pc })).json.items.map((i) => [i.id, i.sha256]));
+
+  // The machine is lost
+  compose('down', '-v');
+  const from = Date.now();
+  compose('up', '-d', '--wait', 'postgres');
+  check(/not recovery key|not a recovery key/.test(refused(() => execFileSync('docker', composeArgs('run', '--rm', '-T', '-e', 'RECOVERY_KEY=AAAA-BBBB-CCCC-DDDD-EEEE-FFFF', 'api', 'node', 'apps/api/dist/backup.js', 'restore'), { cwd: root, stdio: 'pipe', encoding: 'utf8' }))), 'a wrong key restores nothing');
+  const said = execFileSync('docker', composeArgs('run', '--rm', '-T', 'api', 'node', 'apps/api/dist/backup.js', 'restore'), { cwd: root, input: `${recovery}\n`, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+  compose('up', '-d', '--no-build');
+  await until('start of the restored server', healthy, 90);
+  const seconds = Math.round((Date.now() - from) / 1000);
+  check(/Restored \d+ files/.test(said), `${/Restored [^,]+/.exec(said)?.[0]}, running again after ${seconds} s`);
+  check((await call('GET', '/files', { as: pc })).status === 401, 'an old device stays out');
+  check((await call('POST', '/auth/login', { body: { username: 'meera', password: 'correct horse battery' } })).status === 503, 'nobody signs in before the server is opened');
+  check(!/Setup code/.test(apiLog()), 'and nobody can set it up as a new one');
+  const maintain = (...args) => compose('exec', '-T', 'api', 'node', 'apps/api/dist/maintenance.js', ...args);
+  check(/ADMINISTRATOR +meera/.test(maintain('open-server')), 'the owner sees who has access');
+  const fresh = /New password for meera: (\S+)/.exec(maintain('open-server', 'meera'))[1];
+  const step = (await call('POST', '/auth/login', { body: { username: 'meera', password: fresh } })).json.firstPassword;
+  const own = await call('POST', '/auth/first-password', { body: { token: step.ticket, password: 'after the restore' } });
+  const again = { Cookie: /dainas_sid=[^;]+/.exec(own.headers.get('set-cookie') ?? '')?.[0] ?? '' };
+  const have = (await call('GET', '/files', { as: again })).json.items;
+  let wrong = 0;
+  for (const i of have) if (want.get(i.id) !== i.sha256 || (await download(again, i.id)) !== i.sha256) wrong += 1;
+  check(have.length === want.size && have.length > 20 && !wrong, `all ${have.length} files are back, each compared with its checksum`);
 }
 
 async function rescues(owner, pc) {

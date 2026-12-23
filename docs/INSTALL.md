@@ -82,9 +82,42 @@ docker compose exec api cat /data/server-key
 
 Set `POSTGRES_PASSWORD` only before the first start. The database keeps the first one.
 
+## Backup
+
+New in 0.3, on the command line for now. The backup is encrypted, runs while people work, and copies only what is new. **It runs only when you start it**; the daily schedule follows.
+
+1. Connect another disk, make a folder on it, and give it to the server: `sudo mkdir /media/backup-disk/6dainas && sudo chown 1000 /media/backup-disk/6dainas`
+2. In `.env`, set `COMPOSE_FILE` and `BACKUP_DISK` as described there. Then `docker compose up -d`.
+3. Prepare it once:
+
+```bash
+docker compose exec api node apps/api/dist/backup.js use-disk
+docker compose exec api node apps/api/dist/backup.js new-key          # shows the recovery key, once
+docker compose exec api node apps/api/dist/backup.js confirm-key XXXX # its last group
+```
+
+**Write the recovery key down and keep it away from the server.** Without it nobody can read the backups, and nobody can help you.
+
+```bash
+docker compose exec api node apps/api/dist/backup.js create
+docker compose exec api node apps/api/dist/backup.js check            # reads and compares every file again
+```
+
+**Restore onto an empty machine.** Install as above, with the backup disk in `.env`, but do not start the server yet:
+
+```bash
+docker compose up -d --wait postgres
+docker compose run --rm api node apps/api/dist/backup.js restore      # asks for the recovery key
+docker compose up -d
+docker compose exec api node apps/api/dist/maintenance.js open-server # shows who has access
+docker compose exec api node apps/api/dist/maintenance.js open-server <administrator> --disable name,name
+```
+
+Until the last command, nobody can sign in: somebody whose rights were taken away after the backup would otherwise be back. Everybody chooses a new password, and all devices have to be connected again.
+
 ## Copy everything
 
-There is no backup function yet. With the server stopped, you can copy both volumes by hand into the current folder:
+Before an update, or without a backup disk: with the server stopped, you can copy both volumes by hand into the current folder:
 
 ```bash
 docker compose down

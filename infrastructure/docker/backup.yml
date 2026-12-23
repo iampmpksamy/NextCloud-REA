@@ -1,0 +1,10 @@
+# The backup disk. Turned on in .env, see docs/INSTALL.md.
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ${BACKUP_DISK:?Set BACKUP_DISK in .env}
+        target: /backup
+        bind:
+          # A disk that is not connected must be an error, not a new empty folder
+          create_host_path: false

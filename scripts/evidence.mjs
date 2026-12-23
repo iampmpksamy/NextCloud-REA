@@ -28,7 +28,8 @@ const GROUPS = [
   [['Protections switched off one by one', 'npm run test:protections']],
   [
     ['Real containers: empty machine, crashes, restart', 'STACK_SUBNET=10.213.78.0/28 node tests/stack/crash.mjs crash'],
-    ['Real containers: instructions for bad days', 'STACK_SUBNET=10.213.80.0/28 node tests/stack/crash.mjs rescue']
+    ['Real containers: instructions for bad days', 'STACK_SUBNET=10.213.80.0/28 node tests/stack/crash.mjs rescue'],
+    ['Real containers: machine lost, restored from the backup', 'STACK_SUBNET=10.213.81.0/28 node tests/stack/crash.mjs backup']
   ]
 ];
 const LAST = /Tests\s+.*(passed|failed)|test result: ok\. [1-9]\d* passed|\d+ of \d+ noticed|found \d+ vulnerabilities|All passed|\d+ failed|added \d+ packages/;

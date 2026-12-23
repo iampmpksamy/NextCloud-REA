@@ -5,6 +5,8 @@ import { fail } from '../../common/errors';
 import type { CredentialSource } from '../../common/session-credential';
 import { Database, type Queryable } from '../../database/database.service';
 
+/** Set by a restore. Until it is gone, nobody gets a session: rights may have been withdrawn since the backup. */
+export const CLOSED_SETTING = 'closed_after_restore';
 /** How long a session lasts without being used. */
 const LIFETIME = { web: "INTERVAL '7 days'", device: "INTERVAL '90 days'" };
 /** How long a sign-in counts as proof for risky actions. */
@@ -38,6 +40,10 @@ export class SessionsService {
   constructor(@Inject(Database) private readonly db: Database) {}
 
   async create(tx: Queryable, userId: string, kind: DeviceKind, name: string, browserId: string | null = null): Promise<string> {
+    const { rowCount } = await tx.query('SELECT 1 FROM settings WHERE key = $1', [CLOSED_SETTING]);
+    if (rowCount) {
+      fail(HttpStatus.SERVICE_UNAVAILABLE, 'NOT_OPENED', 'This server was restored from a backup. An administrator has to open it on the server machine first.');
+    }
     const token = newToken(kind === 'web' ? 'sid' : 'dev');
     await tx.query(
       `INSERT INTO sessions (token_hash, user_id, kind, name, browser_id, expires_at)

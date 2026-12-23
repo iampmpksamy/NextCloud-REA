@@ -16,6 +16,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
-    testTimeout: 30000
+    testTimeout: 30000,
+    // Setting up a server with several people takes a while on a busy machine. Stopping has its own strict test.
+    hookTimeout: 30000
   }
 });

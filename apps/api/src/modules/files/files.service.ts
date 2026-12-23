@@ -19,6 +19,7 @@ import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database, type Queryable } from '../../database/database.service';
 import { type Access, rowsOf, SpacesService, USED_BY_SPACE, UUID } from '../spaces/spaces.service';
 import { AuditService } from '../system/audit.service';
+import { BACKUP_LOCK } from '../backup/lock';
 import { BlobStore } from './blob-store';
 import { mimeTypeOf } from './mime';
 
@@ -609,18 +610,24 @@ export class FilesService {
   }
 
   /** Frees content that no version refers to any more. Safe to repeat. */
-  private async removeUnused(hashes: string[]): Promise<void> {
+  private async removeUnused(hashes: string[]): Promise<boolean> {
     for (const hash of hashes) {
-      if (this.stopping) return; // Found again by the next clean-up
-      await this.db.tx(async (tx) => {
+      if (this.stopping) return false; // Found again by the next clean-up
+      const allowed = await this.db.tx(async (tx) => {
+        // A backup is copying: it needs everything that was there when it began.
+        const { rows } = await tx.query('SELECT pg_try_advisory_xact_lock_shared($1) AS free', [BACKUP_LOCK]);
+        if (!rows[0]!['free']) return false;
         await this.lockHash(tx, hash);
         const { rowCount } = await tx.query(
           'DELETE FROM blobs WHERE hash = $1 AND NOT EXISTS (SELECT 1 FROM versions WHERE blob_hash = $1)',
           [hash]
         );
         if (rowCount) await this.blobs.remove(hash);
+        return true;
       });
+      if (!allowed) return false;
     }
+    return true;
   }
 
   // ── Sync ──
@@ -690,8 +697,7 @@ export class FilesService {
       const unused = await this.db.query(
         'SELECT hash FROM blobs b WHERE NOT EXISTS (SELECT 1 FROM versions v WHERE v.blob_hash = b.hash) LIMIT 500'
       );
-      await this.removeUnused(unused.map((r) => String(r['hash'])));
-      if (unused.length < 500) break;
+      if (!(await this.removeUnused(unused.map((r) => String(r['hash'])))) || unused.length < 500) break;
     }
   }
 

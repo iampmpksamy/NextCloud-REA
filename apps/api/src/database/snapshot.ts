@@ -47,7 +47,8 @@ async function tablesInOrder(client: PoolClient): Promise<string[]> {
   return ordered;
 }
 
-async function* lines(client: PoolClient, version: number): AsyncGenerator<string> {
+/** All rows as text. Needs a transaction that sees one moment in time. */
+export async function* snapshotLines(client: PoolClient, version: number): AsyncGenerator<string> {
   yield `${JSON.stringify({ dainas: 1, version })}\n`;
   let count = 0;
   for (const table of await tablesInOrder(client)) {
@@ -72,7 +73,7 @@ export async function writeSnapshot(client: PoolClient, dataDir: string, version
   // One moment in time, even while another process still writes.
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
-    await pipeline(Readable.from(lines(client, version)), createGzip(), createWriteStream(`${file}.part`, { mode: 0o600, flush: true }));
+    await pipeline(Readable.from(snapshotLines(client, version)), createGzip(), createWriteStream(`${file}.part`, { mode: 0o600, flush: true }));
   } catch (err) {
     await fs.rm(`${file}.part`, { force: true });
     throw err;
@@ -111,15 +112,32 @@ export function copyBeforeUpgrade(dataDir: string, say: (text: string) => void):
   };
 }
 
+/** For the state that a restored server starts in. Runs in the transaction that brings the rows. */
+export type AfterRestore = (client: PoolClient) => Promise<void>;
+
 /** Puts a copy into an empty database, with the schema it had then. */
 export async function restoreSnapshot(pool: Pool, file: string, migrations: readonly Migration[] = MIGRATIONS): Promise<number> {
   const { rows: found } = await pool.query(`SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' LIMIT 1`);
   if (found.length) throw new Error('This database is not empty. Restore into a new, empty one.');
 
   const reader = readline.createInterface({ input: createReadStream(file).pipe(createGunzip()), crlfDelay: Infinity });
-  const input = reader[Symbol.asyncIterator]();
+  try {
+    return await restoreRows(pool, reader[Symbol.asyncIterator](), migrations);
+  } finally {
+    reader.close();
+  }
+}
+
+/** The lines of `snapshotLines` into an empty database. All rows or none. */
+export async function restoreRows(
+  pool: Pool,
+  input: AsyncIterator<string>,
+  migrations: readonly Migration[] = MIGRATIONS,
+  after?: AfterRestore
+): Promise<number> {
   const head = JSON.parse((await input.next()).value ?? 'null') as { dainas?: number; version?: number } | null;
   if (head?.dainas !== 1 || !head.version) throw new Error('This file is no copy of a 6DAiNAS database.');
+  if (head.version > migrations.length) throw new Error('This copy was made by a newer version. Install that version first.');
   await migrateUp(pool, migrations.filter((m) => m.id <= head.version!));
 
   const client = await pool.connect();
@@ -174,6 +192,7 @@ export async function restoreSnapshot(pool: Pool, file: string, migrations: read
     await client.query('DELETE FROM device_logins');
     await client.query('DELETE FROM tickets');
     await client.query('DELETE FROM sessions');
+    await after?.(client);
     await client.query('COMMIT');
     return count;
   } catch (err) {
@@ -181,6 +200,5 @@ export async function restoreSnapshot(pool: Pool, file: string, migrations: read
     throw err;
   } finally {
     client.release();
-    reader.close();
   }
 }

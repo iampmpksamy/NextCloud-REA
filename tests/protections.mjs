@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 
 const root = path.resolve(import.meta.dirname, '..');
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes] = ['security', 'people', 'spaces', 'uploads', 'routes'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 const CASES = [
@@ -31,7 +31,14 @@ const CASES = [
   ['change after leaving a workspace', 'apps/api/src/modules/spaces/spaces.service.ts', 'return { ...(await this.enter(tx, userId, spaceId)), revision', "return { ...(await this.enter(this.db, userId, spaceId).catch(() => ({ spaceId, kind: 'business' as const, name: '', role: 'owner' as const }))), revision", spaces],
   ['forgotten uploads block the space', 'apps/api/src/modules/files/files.service.ts', "INTERVAL '1 hour'", "INTERVAL '9 days'", uploads],
   ['a route forgets the administrator check', 'apps/api/src/modules/mail/mail.controller.ts', '@UseGuards(SessionGuard, AdminGuard)', '@UseGuards(SessionGuard)', routes],
-  ['a file is found without membership', 'apps/api/src/modules/spaces/spaces.service.ts', 'JOIN memberships m ON m.space_id = n.space_id AND m.user_id = $2 WHERE n.id = $1`', 'WHERE n.id = $1 AND $2::uuid IS NOT NULL`', routes]
+  ['a file is found without membership', 'apps/api/src/modules/spaces/spaces.service.ts', 'JOIN memberships m ON m.space_id = n.space_id AND m.user_id = $2 WHERE n.id = $1`', 'WHERE n.id = $1 AND $2::uuid IS NOT NULL`', routes],
+  ['a backup file that was cut off', 'apps/api/src/modules/backup/format.ts', 'n[0] = last ? 1 : 0;', '', backup],
+  ['damaged content goes into the backup', 'apps/api/src/modules/backup/repository.ts', "if (digest.digest('hex') !== hash) throw new DamagedBackupError('The file on the server is damaged.');", '', backup],
+  ['backup without its disk', 'apps/api/src/modules/backup/backup.ts', 'if ((await readMarker(this.folder).catch(() => null)) !== wanted)', 'if (false)', backup],
+  ['deleting during a backup', 'apps/api/src/modules/files/files.service.ts', "if (!rows[0]!['free']) return false;", '', backup],
+  ['damaged files restored without a word', 'apps/api/src/modules/backup/backup.ts', 'if (damaged.length && !withoutDamaged)', 'if (false)', backup],
+  ['checksums readable on the backup disk', 'apps/api/src/modules/backup/repository.ts', "const name = crypto.createHmac('sha256', this.nameKey).update(hash).digest('hex');", 'const name = hash;', backup],
+  ['sign-in before a restored server is opened', 'apps/api/src/modules/auth/sessions.service.ts', "const { rowCount } = await tx.query('SELECT 1 FROM settings WHERE key = $1', [CLOSED_SETTING]);", 'const rowCount = 0;', backup]
 ];
 
 const wanted = process.argv.slice(2);
