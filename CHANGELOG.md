@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased] - Milestone 02, part 1
+### Security
+- The session token is no longer returned to scripts and is stored only as a hash.
+- Stored app passwords are erased at sign-out. If the server is unreachable, revocation is retried; expired sessions are revoked too.
+- Ordinary account passwords are refused; use browser sign-in or an app password.
+- CSRF protection, security headers, Content Security Policy, rate limits, encrypted Login Flow poll tokens.
+- Unexpected errors no longer show internal text to the client.
+### Changed
+- Numbered database migrations replace `init.sql`. A v0.1.0 database is upgraded at start, and people stay signed in, except sessions opened with an account password.
+- Docker Compose no longer allows private addresses or plain HTTP by default, and marks the session cookie Secure. **The bundled staging Nextcloud now needs `ALLOW_PRIVATE_LAN_SERVERS=true` and `ALLOW_INSECURE_HTTP_LAN=true` in `.env`.**
+- No server address is suggested unless `SUGGESTED_REFERENCE_SERVER_URL` is set.
+- Light theme colours and control borders meet WCAG AA. A warning appears on unencrypted connections.
+### Fixed
+- The product name was clipped at 390 px after sign-in.
+- The end-to-end tests run on Linux.
+
 ## [0.1.0] - Milestone 01 (Unpublished Development Candidate)
 ### Added
 - Reference engineering inventory, evidence matrix, environment audit, and license audit (`docs/`).

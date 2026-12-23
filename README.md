@@ -58,6 +58,8 @@ npm run test:e2e
 npm run test:rust
 
 # 5. Docker Compose isolated staging stack
+# .env needs SESSION_ENCRYPTION_KEY, and for the bundled staging Nextcloud also
+# ALLOW_PRIVATE_LAN_SERVERS=true and ALLOW_INSECURE_HTTP_LAN=true
 docker compose up -d --build
 docker compose down -v   # cleanup
 ```
