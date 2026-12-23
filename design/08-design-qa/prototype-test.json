@@ -1,0 +1,103 @@
+{
+ "result": "PASS",
+ "files": {
+  "windows.html": {
+   "screens": 17,
+   "links": 63,
+   "brokenTargets": 0,
+   "clicked": 57,
+   "wrong": 0,
+   "examples": [],
+   "keyboardOpens": true,
+   "targetMinimum": 24,
+   "smallestTarget": 24,
+   "belowMinimum": {},
+   "scriptErrors": [],
+   "networkRequests": 0
+  },
+  "linux.html": {
+   "screens": 17,
+   "links": 70,
+   "brokenTargets": 0,
+   "clicked": 64,
+   "wrong": 0,
+   "examples": [],
+   "keyboardOpens": true,
+   "targetMinimum": 24,
+   "smallestTarget": 24,
+   "belowMinimum": {},
+   "scriptErrors": [],
+   "networkRequests": 0
+  },
+  "ipad.html": {
+   "screens": 12,
+   "links": 77,
+   "brokenTargets": 0,
+   "clicked": 72,
+   "wrong": 0,
+   "examples": [],
+   "keyboardOpens": true,
+   "targetMinimum": 44,
+   "smallestTarget": 44,
+   "belowMinimum": {},
+   "scriptErrors": [],
+   "networkRequests": 0
+  },
+  "android-tablet.html": {
+   "screens": 13,
+   "links": 102,
+   "brokenTargets": 0,
+   "clicked": 95,
+   "wrong": 0,
+   "examples": [],
+   "keyboardOpens": true,
+   "targetMinimum": 48,
+   "smallestTarget": 48,
+   "belowMinimum": {},
+   "scriptErrors": [],
+   "networkRequests": 0
+  },
+  "ios.html": {
+   "screens": 32,
+   "links": 124,
+   "brokenTargets": 0,
+   "clicked": 113,
+   "wrong": 0,
+   "examples": [],
+   "keyboardOpens": true,
+   "targetMinimum": 44,
+   "smallestTarget": 44,
+   "belowMinimum": {},
+   "scriptErrors": [],
+   "networkRequests": 0
+  },
+  "android.html": {
+   "screens": 32,
+   "links": 123,
+   "brokenTargets": 0,
+   "clicked": 112,
+   "wrong": 0,
+   "examples": [],
+   "keyboardOpens": true,
+   "targetMinimum": 48,
+   "smallestTarget": 48,
+   "belowMinimum": {},
+   "scriptErrors": [],
+   "networkRequests": 0
+  },
+  "web.html": {
+   "screens": 69,
+   "links": 1004,
+   "brokenTargets": 0,
+   "clicked": 270,
+   "wrong": 0,
+   "examples": [],
+   "keyboardOpens": true,
+   "targetMinimum": 24,
+   "smallestTarget": 24,
+   "belowMinimum": {},
+   "scriptErrors": [],
+   "networkRequests": 0
+  }
+ }
+}
