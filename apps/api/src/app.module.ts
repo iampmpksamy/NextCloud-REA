@@ -42,6 +42,7 @@ const HOUSEKEEPING_MS = 10 * 60_000;
 @Injectable()
 export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown {
   private readonly logger = new Logger(Lifecycle.name);
+  finishWithinMs = 15_000;
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<void> | null = null;
 
@@ -80,8 +81,12 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
   beforeApplicationShutdown(): void {
     const server = this.adapter.httpAdapter.getHttpServer() as Server;
     const timer = setInterval(() => server.closeIdleConnections(), 100);
-    server.once('close', () => clearInterval(timer));
-    timer.unref();
+    // Somebody who stopped sending in the middle must not hold up the stop. Docker would end everything after 30 seconds.
+    const enough = setTimeout(() => server.closeAllConnections(), this.finishWithinMs);
+    server.once('close', () => {
+      clearInterval(timer);
+      clearTimeout(enough);
+    });
   }
 
   async onApplicationShutdown(): Promise<void> {

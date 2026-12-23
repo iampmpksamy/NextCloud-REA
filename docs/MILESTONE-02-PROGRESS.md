@@ -161,6 +161,8 @@ A further independent reviewer compared the whole release with the approved plan
 
 These fixes were checked by tests and by us, not by the reviewer again.
 
+The first complete run afterwards (commit `7bb4b99`) failed in three places. Found and fixed: copies put back a second time would have mixed with older files, so the guide now creates new volumes first; a stop could wait for a client that had stopped sending, now 15 seconds at most; two tests depended on the speed of the machine.
+
 ## Evidence
 
 [evidence/0.2.0.md](evidence/0.2.0.md) holds commit, date, commands and results of one complete run. Anybody can repeat it: `node scripts/evidence.mjs <file>` in a fresh clone.

@@ -31,7 +31,7 @@ const GROUPS = [
     ['Real containers: instructions for bad days', 'STACK_SUBNET=10.213.80.0/28 node tests/stack/crash.mjs rescue']
   ]
 ];
-const LAST = /Tests\s+.*(passed|failed)|test result: ok\. [1-9]|\d+ of \d+ noticed|found \d+ vulnerabilities|All passed|\d+ failed|added \d+ packages/;
+const LAST = /Tests\s+.*(passed|failed)|test result: ok\. [1-9]\d* passed|\d+ of \d+ noticed|found \d+ vulnerabilities|All passed|\d+ failed|added \d+ packages/;
 
 const rows = [];
 let bad = 0;
@@ -44,8 +44,12 @@ for (const group of GROUPS) {
           exec(command, { maxBuffer: 256e6 }, (err, stdout, stderr) => {
             const lines = `${stdout}\n${stderr}`.replace(/\u001b\[[0-9;]*m/g, '').split('\n').map((l) => l.trim());
             const checks = lines.filter((l) => l.startsWith('PASS ')).length;
-            const line = (lines.filter((l) => LAST.test(l)).at(-1) ?? 'no output').replace(/\s+/g, ' ');
-            if (err) console.error(lines.slice(-40).join('\n'));
+            const line = (lines.filter((l) => LAST.test(l)).at(-1) ?? 'finished without errors').replace(/\s+/g, ' ');
+            if (err) {
+              const log = `${os.tmpdir()}/evidence-${rows.length}-${Date.now()}.log`;
+              fs.writeFileSync(log, lines.join('\n'));
+              console.error(`Everything it said: ${log}`);
+            }
             resolve({ what, command, code: err?.code ?? 0, line: checks ? `${line}, ${checks} checks` : line, seconds: Math.round((Date.now() - from) / 1000) });
           });
         })
@@ -73,4 +77,5 @@ Written by \`scripts/evidence.mjs\`, not by hand.
 ${rows.join('\n')}
 `
 );
+console.log(bad ? `${bad} FAILED: this is no evidence for a release` : 'All checks passed');
 process.exit(bad ? 1 : 0);

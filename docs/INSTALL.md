@@ -93,14 +93,18 @@ docker run --rm -v dainas-cloud_dainas_files:/v:ro -v "$PWD":/copy postgres:17-a
 docker compose up -d
 ```
 
-To put them back, remove both volumes and unpack the copies into new ones of the same name:
+To put them back, replace both volumes. **What is in them now is gone after the second line.**
 
 ```bash
-docker compose down -v
+docker compose down
+docker volume rm dainas-cloud_dainas_database dainas-cloud_dainas_files
+docker compose create        # new, empty volumes
 docker run --rm -v dainas-cloud_dainas_database:/v -v "$PWD":/copy postgres:17-alpine tar xzf /copy/database.tar.gz -C /v
 docker run --rm -v dainas-cloud_dainas_files:/v -v "$PWD":/copy postgres:17-alpine tar xzf /copy/files.tar.gz -C /v
 docker compose up -d
 ```
+
+Never unpack a copy into a volume that still holds something: old and new files would mix.
 
 ## Update
 

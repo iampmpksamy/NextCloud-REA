@@ -246,7 +246,7 @@ describe('People and first steps in the browser', () => {
     await field('Action').selectOption({ label: 'Removed a person' });
     await button('Filter').click();
     await page.getByRole('listitem').getByText('lena: files given to meera').waitFor();
-    expect(await page.getByRole('main').getByRole('listitem').count()).toBe(1);
+    await expect.poll(() => page.getByRole('main').getByRole('listitem').count()).toBe(1);
     await shot('audit-log');
     const [file] = await Promise.all([page.waitForEvent('download'), link('Export').click()]);
     expect(fs.readFileSync(await file.path(), 'utf8').trim().split('\r\n')).toHaveLength(2);

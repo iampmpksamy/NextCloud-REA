@@ -16,16 +16,27 @@ const TYPES: Record<string, string> = {
   '.webmanifest': 'application/manifest+json'
 };
 
+export interface TestWeb {
+  url: string;
+  /** Holds matching requests until the returned function is called. The service worker cannot get around this, unlike page.route. */
+  hold(address: RegExp): () => void;
+  close(): Promise<void>;
+}
+
 /** Serves the built pages with the headers of nginx, and passes /api on. */
-export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise<{ url: string; close(): Promise<void> }> {
-  const web = http.createServer((req, res) => {
+export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise<TestWeb> {
+  const holds: Array<{ url: RegExp; gate: Promise<void> }> = [];
+  const web = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://web');
     if (url.pathname.startsWith('/api/')) {
+      for (const h of holds) if (h.url.test(req.url ?? '')) await h.gate;
       const api = http.request({ port: apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
         res.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(res);
       });
       api.on('error', () => res.destroy());
+      // Like nginx: when the browser goes away, the request to the API ends too
+      res.on('close', () => api.destroy());
       req.pipe(api);
       return;
     }
@@ -39,6 +50,11 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise
     web.listen(port, '127.0.0.1', () =>
       resolve({
         url: `http://${host}:${(web.address() as AddressInfo).port}`,
+        hold(address) {
+          let open: () => void = () => undefined;
+          holds.push({ url: address, gate: new Promise((done) => (open = done)) });
+          return open;
+        },
         close: () => new Promise((done) => {
           web.closeAllConnections();
           web.close(() => done());

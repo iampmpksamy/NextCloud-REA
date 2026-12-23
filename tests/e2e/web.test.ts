@@ -6,11 +6,11 @@ import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PASSWORD, startServer, type TestServer } from '../helpers/test-server';
-import { dist, PAGE_HEADERS, startWeb } from '../helpers/web';
+import { dist, PAGE_HEADERS, startWeb, type TestWeb } from '../helpers/web';
 
 describe('6DAiNAS Cloud in the browser', () => {
   let server: TestServer;
-  let web: { url: string; close(): Promise<void> };
+  let web: TestWeb;
   let browser: Browser;
   let context: BrowserContext;
   let page: Page;
@@ -329,12 +329,7 @@ describe('6DAiNAS Cloud in the browser', () => {
     await page.goto(`${web.url}/files`);
     await link('Projects').waitFor();
     // Nothing arrives before the page has been left
-    let open: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => (open = resolve));
-    await page.route('**/api/v1/uploads/*?offset=*', async (route) => {
-      await gate;
-      await route.continue();
-    });
+    const open = web.hold(/\/uploads\/[^/]+\?offset=/);
     const big = crypto.randomBytes(12_000_000);
     await page.getByLabel('Choose files to upload').setInputFiles([localFile('moving.bin', big), localFile('Projects', 'a file named like the folder')]);
     await link('Trash').click();
@@ -346,7 +341,6 @@ describe('6DAiNAS Cloud in the browser', () => {
     await shot('question-elsewhere');
     await question.getByRole('button', { name: 'Keep both' }).click();
     await page.getByRole('region', { name: 'Uploads' }).getByText('Uploaded').nth(1).waitFor();
-    await page.unroute('**/api/v1/uploads/*?offset=*');
     await link('Files').click();
     await link('moving.bin').waitFor();
     await link('Projects (2)').waitFor();

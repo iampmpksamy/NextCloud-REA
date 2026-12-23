@@ -9,6 +9,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -120,6 +121,7 @@ function audit() {
 }
 
 async function main() {
+  compose('down', '-v'); // What an interrupted run may have left
   compose('up', '-d', ...(process.argv.includes('--no-build') ? [] : ['--build']));
   if (!(await until('first start', healthy, 120))) return;
 
@@ -145,8 +147,18 @@ async function crashes(pc, laptop) {
   const big = crypto.randomBytes(100_000_000);
   const upload = await begin(pc, 'big.bin', big);
   await call('PUT', `/uploads/${upload.id}?offset=0`, { as: pc, body: big.subarray(0, CHUNK) });
-  const cut = call('PUT', `/uploads/${upload.id}?offset=${CHUNK}`, { as: pc, body: big.subarray(CHUNK, 2 * CHUNK) }).catch(() => ({ status: 0 }));
-  await sleep(40);
+  // Half of the chunk is sent, the rest never: so the server is killed while it is receiving, however fast the machine is
+  const cut = new Promise((resolve) => {
+    const req = http.request(
+      `${base}/uploads/${upload.id}?offset=${CHUNK}`,
+      { method: 'PUT', headers: { ...pc, 'Content-Type': 'application/octet-stream', 'Content-Length': CHUNK } },
+      (res) => resolve({ status: res.statusCode })
+    );
+    req.on('error', () => resolve({ status: 0 }));
+    req.write(big.subarray(CHUNK, CHUNK + CHUNK / 2));
+  });
+  const arrived = () => Number(compose('exec', '-T', 'api', 'stat', '-c', '%s', `/data/uploads/${upload.id}`));
+  await until('half of the chunk arrives', async () => arrived() > CHUNK + CHUNK / 4);
   await kill('api');
   check((await cut).status !== 200, 'the chunk was interrupted by the crash');
   compose('up', '-d', '--no-build');
@@ -289,7 +301,8 @@ async function rescues(owner, pc) {
   compose('down');
   const volume = (name, ...args) => execFileSync('docker', ['run', '--rm', '-v', `${project}_${name}:/v`, '-v', `${tmp}:/copy`, 'postgres:17-alpine', ...args], { encoding: 'utf8' });
   for (const name of ['dainas_database', 'dainas_files']) volume(name, 'tar', 'czf', `/copy/${name}.tar.gz`, '-C', '/v', '.');
-  compose('down', '-v');
+  execFileSync('docker', ['volume', 'rm', `${project}_dainas_database`, `${project}_dainas_files`], { stdio: 'ignore' });
+  compose('create', '--no-build');
   for (const name of ['dainas_database', 'dainas_files']) volume(name, 'tar', 'xzf', `/copy/${name}.tar.gz`, '-C', '/v');
   compose('up', '-d', '--no-build');
   await until('start on the copied volumes', healthy, 90);
@@ -321,6 +334,8 @@ try {
 } finally {
   try {
     compose('down', '-v', '--rmi', 'local');
+    const left = execFileSync('docker', ['volume', 'ls', '-q'], { encoding: 'utf8' }).split('\n').filter((v) => v.startsWith(`${project}_`));
+    check(!left.length, `nothing is left behind ${left.join(' ')}`);
   } catch (err) {
     check(false, `clean-up: ${err.stderr || err}`);
   }
