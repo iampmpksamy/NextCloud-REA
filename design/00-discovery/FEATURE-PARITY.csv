@@ -1,0 +1,82 @@
+feature_id,feature,module,reference_mechanism,evidence_class,our_status,milestone
+F-CONN-01,Server address entry and normalisation,Connection,"Login Flow v2, devices (new table)",OBSERVED,IMPLEMENTED,M01
+F-CONN-02,"SSRF, DNS, redirect and TLS guard",Connection,No equivalent client-side control observed,INFERRED,IMPLEMENTED,M01
+F-CONN-03,Server status and capability discovery,Connection,"Login Flow v2, devices (new table)",OBSERVED,IMPLEMENTED,M01
+F-CONN-04,Several servers and accounts,Connection,"devices (new table); DELETE core/apppassword, signed in with that device's password",OBSERVED,PLANNED,M02
+F-CONN-05,Connection diagnostics,Connection,"status.php, OCS, WebDAV",OBSERVED,IMPLEMENTED,M01
+F-AUTH-01,Browser sign-in (Login Flow v2),Identity,"Login Flow v2, devices (new table)",OBSERVED,IMPLEMENTED,M01
+F-AUTH-02,App password sign-in,Identity,"Login Flow v2, devices (new table)",OBSERVED,IMPLEMENTED,M01
+F-AUTH-03,"Session list, expiry and sign-out",Identity,"devices (new table); DELETE core/apppassword, signed in with that device's password",OBSERVED,PARTIAL,M02
+F-AUTH-04,Device registration and revocation,Identity,"devices (new table); DELETE core/apppassword, signed in with that device's password",OBSERVED,PLANNED,M02
+F-AUTH-05,Second-factor compatible sign-in,Identity,"Login Flow v2, devices (new table)",OBSERVED,PARTIAL,M02
+F-AUTH-06,Password recovery hand-off,Identity,"Client behaviour, not executed here",INFERRED,PLANNED,M02
+F-AUTH-07,Personal and business workspaces,Identity,"devices (new table); DELETE core/apppassword, signed in with that device's password",OBSERVED,PLANNED,M02
+F-AUTH-08,Role-based access,Identity,provisioning_api,OBSERVED,PLANNED,M02
+F-AUTH-09,Biometric app lock,Identity,"Client behaviour, not executed here",INFERRED,PLANNED,M05
+F-DRV-01,Browse folders,Drive,"status.php, OCS, WebDAV",OBSERVED,IMPLEMENTED,M01
+F-DRV-02,List and grid views,Drive,core/preview,OBSERVED,PLANNED,M03
+F-DRV-03,Upload with resume,Drive,uploads DAV,OBSERVED,PLANNED,M03
+F-DRV-04,Download and bulk actions,Drive,"WebDAV MOVE, COPY, DELETE, MKCOL",OBSERVED,PLANNED,M03
+F-DRV-05,"Rename, move, copy, create",Drive,"WebDAV MOVE, COPY, DELETE, MKCOL",OBSERVED,PLANNED,M03
+F-DRV-06,Favourites and tags,Drive,"WebDAV MOVE, COPY, DELETE, MKCOL",OBSERVED,PLANNED,M03
+F-DRV-07,Search and filters,Drive,unified search,DOCUMENTED,PLANNED,M03
+F-DRV-08,Trash and recovery,Drive,trashbin DAV,OBSERVED,PLANNED,M03
+F-DRV-09,Version history,Drive,versions DAV,OBSERVED,PLANNED,M03
+F-DRV-10,Preview and details,Drive,WebDAV GET,OBSERVED,PARTIAL,M03
+F-DRV-11,Storage quota,Drive,activity API v2,OBSERVED,PARTIAL,M03
+F-SHR-01,Share with people and groups,Sharing,files_sharing OCS,DOCUMENTED,PLANNED,M03
+F-SHR-02,Public links,Sharing,files_sharing OCS,DOCUMENTED,PLANNED,M03
+F-SHR-03,Public link page,Sharing,public share,DOCUMENTED,PLANNED,M03
+F-SYN-01,Two-way folder sync,Sync,"Client behaviour, not executed here",INFERRED,CONTRACT,M04
+F-SYN-02,Choose what to sync,Sync,"Client behaviour, not executed here",INFERRED,PLANNED,M04
+F-SYN-03,Conflict detection and recovery,Sync,"Client behaviour, not executed here",INFERRED,CONTRACT,M04
+F-SYN-04,Offline queue and retry,Sync,"Client behaviour, not executed here",INFERRED,PLANNED,M04
+F-SYN-05,"Tray, notifications and autostart",Sync,"Client behaviour, not executed here",INFERRED,PLANNED,M04
+F-SYN-06,File manager integration,Sync,files_sharing OCS,DOCUMENTED,PLANNED,M04
+F-SYN-07,Online-only files,Sync,"Client behaviour, not executed here",INFERRED,PLANNED,M04
+F-SYN-08,"Install, update and uninstall",Sync,"Client behaviour, not executed here",INFERRED,PLANNED,M04
+F-MOB-01,Offline files,Mobile,"WebDAV MOVE, COPY, DELETE, MKCOL",OBSERVED,PLANNED,M05
+F-MOB-02,Camera backup,Mobile,uploads DAV,OBSERVED,PLANNED,M05
+F-MOB-03,System share sheet,Mobile,uploads DAV,OBSERVED,PLANNED,M05
+F-MOB-04,System files provider,Mobile,uploads DAV,OBSERVED,PLANNED,M05
+F-MOB-05,Background transfer status,Mobile,uploads DAV,OBSERVED,PLANNED,M05
+F-MOB-06,Push notifications,Mobile,notifications OCS,OBSERVED,PLANNED,M05
+F-MOB-07,Adaptive tablet layouts,Mobile,files_sharing OCS,DOCUMENTED,PLANNED,M05
+F-NTF-01,Notification centre,Core,notifications OCS,OBSERVED,PLANNED,M03
+F-ACT-01,Activity history,Core,activity API v2,OBSERVED,PLANNED,M06
+F-HOME-01,Home,Core,activity API v2,OBSERVED,IMPLEMENTED,M01
+F-SET-01,"Appearance, language and density",Core,"status.php, OCS, WebDAV",INFERRED,IMPLEMENTED,M01
+F-SET-02,Account and profile,Core,"Client behaviour, not executed here",INFERRED,PARTIAL,M01
+F-RDM-01,Release status page,Core,"None, own page",INFERRED,IMPLEMENTED,M01
+F-OFC-01,Edit documents together,Office,WOPI or ONLYOFFICE,DOCUMENTED,PLANNED,M06
+F-CAL-01,Calendar and events,Calendar,CalDAV,DOCUMENTED,PLANNED,M06
+F-CON-01,Contacts,Contacts,CardDAV,DOCUMENTED,PLANNED,M06
+F-MAIL-01,Mail,Mail,Mail app or IMAP and SMTP,UNVERIFIED,PLANNED,M06
+F-NOTE-01,Notes,Notes,Notes app API,UNVERIFIED,PLANNED,M06
+F-TASK-01,Tasks,Tasks,CalDAV VTODO,DOCUMENTED,PLANNED,M06
+F-BRD-01,Boards,Boards,Deck app API,UNVERIFIED,PLANNED,M06
+F-PHO-01,Photo timeline,Photos,core/preview,OBSERVED,PLANNED,M06
+F-MED-01,Music and video player,Photos,WebDAV GET,OBSERVED,PLANNED,M06
+F-TLK-01,Messages and groups,Talk,Talk app API and signaling,UNVERIFIED,PLANNED,M07
+F-TLK-02,Voice and video calls,Talk,Talk app API and signaling,UNVERIFIED,PLANNED,M07
+F-TLK-03,Screen sharing,Talk,Talk app API and signaling,UNVERIFIED,PLANNED,M07
+F-TLK-04,Schedule meetings,Talk,Talk app API and signaling,UNVERIFIED,PLANNED,M07
+F-AI-01,"Ask about my files, with sources",Assistant,"Client behaviour, not executed here",INFERRED,CONTRACT,M08
+F-AI-02,Approve actions before they run,Assistant,"taskprocessing, no approval step observed",INFERRED,CONTRACT,M08
+F-AI-03,Choose sources and consent,Assistant,"Client behaviour, not executed here",INFERRED,PLANNED,M08
+F-AI-04,"Model providers, usage and cost",Assistant,"Client behaviour, not executed here",INFERRED,CONTRACT,M08
+F-AI-05,Memory the person controls,Assistant,"Client behaviour, not executed here",INFERRED,PLANNED,M08
+F-AI-06,Extract fields from documents,Assistant,"Client behaviour, not executed here",INFERRED,PLANNED,M08
+F-AI-07,Meeting transcripts and summaries,Assistant,Talk app API and signaling,UNVERIFIED,PLANNED,M08
+F-AI-08,Restricted tool connections (MCP),Assistant,"Client behaviour, not executed here",INFERRED,PLANNED,M09
+F-APP-01,App catalogue,Apps,"Client behaviour, not executed here",INFERRED,PLANNED,M09
+F-APP-02,Permission review,Apps,"Client behaviour, not executed here",INFERRED,PLANNED,M09
+F-FLW-01,Automations,Automation,"Client behaviour, not executed here",INFERRED,PLANNED,M09
+F-FLW-02,Automation editor,Automation,"Client behaviour, not executed here",INFERRED,PLANNED,M09
+F-ADM-01,Server overview and health,Administration,serverinfo,OBSERVED,PLANNED,M10
+F-ADM-02,"People, groups and quotas",Administration,provisioning_api,OBSERVED,PLANNED,M10
+F-ADM-03,Storage and NAS mounts,Administration,"Client behaviour, not executed here",INFERRED,PLANNED,M10
+F-ADM-04,Backup and restore,Administration,"Client behaviour, not executed here",INFERRED,PLANNED,M10
+F-ADM-05,Updates and rollback,Administration,"Client behaviour, not executed here",INFERRED,PLANNED,M10
+F-ADM-06,Audit log,Administration,"Client behaviour, not executed here",INFERRED,PLANNED,M02
+F-ADM-07,Guided server setup,Administration,setup-nextcloud.php web installer,INFERRED,PLANNED,M10
