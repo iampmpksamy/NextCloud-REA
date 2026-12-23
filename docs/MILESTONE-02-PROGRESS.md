@@ -165,7 +165,7 @@ The first complete run afterwards (commit `7bb4b99`) failed in three places. Fou
 
 ## Evidence
 
-[evidence/0.2.0.md](evidence/0.2.0.md) holds commit, date, commands and results of one complete run. Anybody can repeat it: `node scripts/evidence.mjs <file>` in a fresh clone.
+[evidence/0.2.0.md](evidence/0.2.0.md) holds commit, date, commands and results of one complete run. Its line for Rust shows the empty last section of that tool; the 4 tests passed before it. Anybody can repeat it: `node scripts/evidence.mjs <file>` in a fresh clone.
 
 Checked by hand once, on 23 December 2026: an installation from nothing after [INSTALL.md](INSTALL.md) in a real browser, with HTTPS through Caddy (setup steps, passkey, Secure cookie, 30 MB file identical after `down` and `up`, limits not avoided by an invented sender address), and without HTTPS on a network address. During development about 80 protections and fixes were switched off one by one; the 20 most important ones are in `tests/protections.mjs`.
 

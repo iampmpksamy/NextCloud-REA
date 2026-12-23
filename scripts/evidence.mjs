@@ -44,7 +44,7 @@ for (const group of GROUPS) {
           exec(command, { maxBuffer: 256e6 }, (err, stdout, stderr) => {
             const lines = `${stdout}\n${stderr}`.replace(/\u001b\[[0-9;]*m/g, '').split('\n').map((l) => l.trim());
             const checks = lines.filter((l) => l.startsWith('PASS ')).length;
-            const line = (lines.filter((l) => LAST.test(l)).at(-1) ?? 'finished without errors').replace(/\s+/g, ' ');
+            const line = (lines.filter((l) => LAST.test(l) && !/ 0 passed; 0 failed/.test(l)).at(-1) ?? 'finished without errors').replace(/\s+/g, ' ');
             if (err) {
               const log = `${os.tmpdir()}/evidence-${rows.length}-${Date.now()}.log`;
               fs.writeFileSync(log, lines.join('\n'));
