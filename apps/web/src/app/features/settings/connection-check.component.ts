@@ -13,6 +13,8 @@ interface Result {
   at: string;
 }
 const TIMEOUT_MS = 10_000;
+const UPLOAD_TIMEOUT_MS = 30_000;
+const SMALL_BYTES = 500_000;
 const UPLOAD_BYTES = 4_000_000;
 const KEEP = 20;
 
@@ -31,7 +33,7 @@ const KEEP = 20;
       </div>
       <div class="card-grid" aria-live="polite">
         <section class="surface-card"><h2>Server</h2><p class="big">{{ server() }}</p><p class="page-subtitle">{{ version() ? 'Version ' + version() : 'Not checked yet' }}</p></section>
-        <section class="surface-card"><h2>Upload</h2><p class="big">{{ speed() }}</p><p class="page-subtitle">Measured with 4 MB that are thrown away</p></section>
+        <section class="surface-card"><h2>Upload</h2><p class="big">{{ speed() }}</p><p class="page-subtitle">Measured with up to 4 MB that are thrown away</p></section>
         <section class="surface-card"><h2>Storage</h2><p class="big">{{ storage() }}</p><p class="page-subtitle">The data folder of the server</p></section>
         <section class="surface-card"><h2>Encryption</h2><p class="big">{{ encrypted ? 'On' : 'Off' }}</p><p class="page-subtitle">{{ encrypted ? 'Your browser accepted the certificate' : 'Others in the network could read along' }}</p></section>
       </div>
@@ -92,14 +94,17 @@ export class ConnectionCheckComponent {
     await this.check('Sign-in', (signal) => client.checkSession(signal));
     await this.check('List files', (signal) => client.checkFiles(signal));
     await this.check('Upload', async (signal) => {
-      const seconds = await client.checkUpload(UPLOAD_BYTES, signal);
-      this.speed.set(`${((UPLOAD_BYTES * 8) / seconds / 1e6).toFixed(0)} Mbit/s`);
-    });
+      // A small piece first, so that slow lines get a result too
+      const measure = async (bytes: number) => (bytes * 8) / (await client.checkUpload(bytes, signal)) / 1e6;
+      let speed = await measure(SMALL_BYTES);
+      if (speed > 8) speed = await measure(UPLOAD_BYTES);
+      this.speed.set(`${speed.toFixed(speed < 10 ? 1 : 0)} Mbit/s`);
+    }, UPLOAD_TIMEOUT_MS);
     this.busy.set(false);
   }
 
-  private async check(name: string, action: (signal: AbortSignal) => Promise<unknown>): Promise<void> {
-    const signal = AbortSignal.timeout(TIMEOUT_MS);
+  private async check(name: string, action: (signal: AbortSignal) => Promise<unknown>, timeout = TIMEOUT_MS): Promise<void> {
+    const signal = AbortSignal.timeout(timeout);
     const from = performance.now();
     let result: Result['result'] = 'Passed';
     let code = 'OK';

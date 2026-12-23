@@ -166,7 +166,10 @@ export class DainasCloudClient {
   }
 
   private async remember(answer: Promise<SessionStatus>): Promise<SessionStatus> {
+    const adding = this.addingAccount; // As it was when the request began
     const status = await answer;
+    // The page still shows the other person. It must not act for the new one before it is loaded again.
+    if (adding) return status;
     this.csrfToken = status.csrfToken ?? this.csrfToken;
     if (status.user) this.accountId = status.user.id;
     return status;
@@ -458,10 +461,10 @@ export class DainasCloudClient {
   }
   /** `from` is the address in the browser. */
   getSetupProgress(from: string): Promise<SetupProgress> {
-    return this.request(`/setup/checks?from=${encodeURIComponent(from)}`);
+    return this.request(`/setup/checks?from=${encodeURIComponent(from)}&clock=${Date.now()}`);
   }
   saveSetupStep(step: SetupStep, from: string, reach?: Reach): Promise<SetupProgress> {
-    return this.request(`/setup/steps/${step}`, 'PUT', { from, ...(reach ? { reach } : {}) });
+    return this.request(`/setup/steps/${step}`, 'PUT', { from, clock: Date.now(), ...(reach ? { reach } : {}) });
   }
 
   // ── Connection check. Each one throws when it fails. ──

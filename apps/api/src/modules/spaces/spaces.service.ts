@@ -332,13 +332,14 @@ export class SpacesService {
   }
 
   /** The personal space becomes a workspace of somebody else. Files, versions and trash stay as they are. */
-  async givePersonal(tx: Queryable, userId: string, displayName: string, to: string): Promise<void> {
+  async givePersonal(tx: Queryable, userId: string, displayName: string, to: string, quotaBytes?: number | null): Promise<void> {
     const receiver = await this.findPerson(tx, to);
     if (receiver === userId) conflict('SAME_PERSON', 'Choose somebody else.');
     const { rows } = await tx.query(
       `UPDATE spaces SET kind = 'business', person_id = NULL, name = $2 WHERE person_id = $1 RETURNING id`,
       [userId, `Files of ${displayName}`.slice(0, 100)]
     );
+    if (quotaBytes !== undefined) await tx.query('UPDATE spaces SET quota_bytes = $2 WHERE id = $1', [rows[0]!['id'], quotaBytes]);
     await tx.query('DELETE FROM uploads WHERE space_id = $1', [rows[0]!['id']]);
     await tx.query('DELETE FROM memberships WHERE space_id = $1', [rows[0]!['id']]);
     await tx.query(`INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, 'owner')`, [rows[0]!['id'], receiver]);

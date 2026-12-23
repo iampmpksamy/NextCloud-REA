@@ -66,6 +66,19 @@ export class BlobStore {
     await saveDatabaseId(id);
   }
 
+  /** Really writes: a disk can be there and still refuse. */
+  async canWrite(): Promise<boolean> {
+    const file = path.join(this.uploads, `probe-${crypto.randomUUID()}`);
+    try {
+      await fs.writeFile(file, 'probe', { mode: 0o600, flush: true });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      await fs.rm(file, { force: true }).catch(() => undefined);
+    }
+  }
+
   async freeBytes(): Promise<number> {
     const s = await fs.statfs(this.config.dataDir);
     return s.bavail * s.bsize;

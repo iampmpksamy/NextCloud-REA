@@ -1,5 +1,7 @@
 import 'reflect-metadata';
+import type { Server } from 'node:http';
 import {
+  type BeforeApplicationShutdown,
   type DynamicModule,
   Inject,
   Injectable,
@@ -8,7 +10,7 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown
 } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, HttpAdapterHost } from '@nestjs/core';
 import { CsrfGuard } from './common/csrf.guard';
 import { RateLimitGuard } from './common/rate-limit.guard';
 import { SERVER_KEY_SETTING, ServerKey } from './common/server-key';
@@ -38,12 +40,13 @@ const HOUSEKEEPING_MS = 10 * 60_000;
 
 /** Brings database and storage up in the right order, then tidies up regularly. */
 @Injectable()
-export class Lifecycle implements OnApplicationBootstrap, OnApplicationShutdown {
+export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown {
   private readonly logger = new Logger(Lifecycle.name);
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<void> | null = null;
 
   constructor(
+    @Inject(HttpAdapterHost) private readonly adapter: HttpAdapterHost,
     @Inject(Database) private readonly db: Database,
     @Inject(BlobStore) private readonly blobs: BlobStore,
     @Inject(AuthService) private readonly auth: AuthService,
@@ -70,8 +73,20 @@ export class Lifecycle implements OnApplicationBootstrap, OnApplicationShutdown 
     this.timer.unref();
   }
 
+  /**
+   * Running requests may finish. But a connection stays open for some seconds after its last answer,
+   * in case more follows, and a stop would wait for that. So connections without work are closed.
+   */
+  beforeApplicationShutdown(): void {
+    const server = this.adapter.httpAdapter.getHttpServer() as Server;
+    const timer = setInterval(() => server.closeIdleConnections(), 100);
+    server.once('close', () => clearInterval(timer));
+    timer.unref();
+  }
+
   async onApplicationShutdown(): Promise<void> {
-    if (this.timer) clearInterval(this.timer);
+    clearInterval(this.timer ?? undefined);
+    this.files.stopping = true;
     await this.running;
     await this.mail.settled();
   }

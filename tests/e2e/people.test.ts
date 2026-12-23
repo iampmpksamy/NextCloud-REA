@@ -126,13 +126,31 @@ describe('People and first steps in the browser', () => {
     expect(await page.getByText('lena.txt').count()).toBe(0);
   });
 
-  it('asks to sign in again when the other account has ended', async () => {
-    await server.storage.pool.query(`DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = 'lena')`);
-    await open('/home');
-    await button(/Account menu/).click();
-    await menu().getByText('Sign in again to use it').click();
-    expect(await field('Username').inputValue()).toBe('lena');
+  it('never lets a page act for the other account, however late the answer comes', async () => {
+    let release = () => undefined as void;
+    const held = new Promise<void>((resolve) => (release = () => resolve()));
+    await page.route('**/api/v1/auth/login', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await open('/add-account');
+    await field('Username').fill('lena');
+    await field('Password').fill(PASSWORD);
+    await button('Sign in').click();
     await link('Cancel').click();
+    await heading('Hello, Meera Nair').waitFor();
+    const answered = page.waitForResponse('**/api/v1/auth/login');
+    release();
+    await answered;
+    await page.unroute('**/api/v1/auth/login');
+    // The browser is Lena now, the page still shows Meera
+    await link('Files').click();
+    await heading('Another account is open').waitFor();
+    const { rows } = await server.storage.pool.query(`SELECT COUNT(*) AS n FROM nodes WHERE name <> 'lena.txt'`);
+    expect(Number(rows[0].n)).toBe(0);
+    await button('Reload').click();
+    await button(/Account menu, Lena Sato/).click();
+    await menu().getByRole('button', { name: /Meera Nair/ }).click();
     await heading('Hello, Meera Nair').waitFor();
   });
 

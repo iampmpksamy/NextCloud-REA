@@ -70,12 +70,12 @@ New libraries: `@simplewebauthn/server` and `browser` (MIT), `nodemailer` (MIT-0
 | Removing somebody | Asks about the personal files. Given away, the personal space becomes the workspace "Files of ..." of the receiver, with versions and trash; nothing is copied. Deleted, the content goes with the next housekeeping, unless others have it too. Workspace files stay |
 | Last owner | A person who is the only owner of a workspace cannot be removed before another one is named |
 | Audit log | Keeps the username of removed people |
-| Several accounts in one browser | At most 5, in a cookie that no script can read. Switching gives a new token and loads the page again. Signing out ends all of them; so does a normal sign-in |
+| Several accounts in one browser | At most 5. The server knows which belong together; the browser holds one token only, for the account in front. The others wait and cannot be opened with any cookie. Switching gives a new token and loads the page again. Signing out ends all of them; so does a normal sign-in |
 | Setup steps | Machine, address, storage, finish. They can be stopped and continued; the home page reminds. A wrong address stops the step and says which setting to change |
 | Connection check | Status, sign-in, file list and upload speed, with an export without names, files or secrets |
 | Region | Dates and times like the browser, India, United Kingdom or United States |
 
-Different from the design: the backup step only says that it comes later (M03). The certificate date is not shown, because a browser does not tell it to pages. No QR code on the page "Connect a device", because there is no phone app yet (M05). No profile picture, no switch for less motion (the setting of the device counts). The text of the pages is not translated.
+Different from the design: the backup step only says that it comes later (M03). An account whose session ended disappears from the menu instead of asking to sign in again. The certificate date is not shown, because a browser does not tell it to pages. No QR code on the page "Connect a device", because there is no phone app yet (M05). No profile picture, no switch for less motion (the setting of the device counts). The text of the pages is not translated.
 
 ## Found by the review and fixed
 
@@ -130,14 +130,30 @@ Another independent reviewer read packages 7 and 8. No P0. 1 P1, 6 P2, 9 P3, all
 
 The gaps in the tests that the reviewer named are closed. These fixes were checked by tests and by us, not by the reviewer again. Without a test of their own: a late answer in the confirm dialog, and the pages after a lost answer.
 
+## Fourth review: people, first steps, several accounts
+
+Another independent reviewer read packages 9 and 10, and the fixes after the third review. No P0. 1 P1, 3 P2, 11 P3, all changed. The earlier fixes were found right, except that one limit could be avoided by switching accounts:
+
+| Class | Finding | Fix |
+|---|---|---|
+| P1 | "Add account" with a slow answer: the page still showed one person, but new files went to the other | The old page never acts for the new account; adding waits for running uploads |
+| P2 | Removing a person with very many files could block the server for a long time | Missing index added, which had cost 14 seconds for 20,000 files; a test now demands an index for every reference |
+| P2 | Signing out during a switch could leave an account signed in | The server ends all accounts of the browser together |
+| P2 | When the account in front ended, the token of the others stayed usable in the browser | Waiting accounts have no usable token |
+| P3 | New tries by switching accounts; ended accounts took up places; error 500 when an upload met a removal; unclear state after a lost answer; limit of a given space; slow freeing of space; missing notice; gaps in the audit log; a write check that did not write; slow lines in the connection check; unclear sign-out button | Fixed |
+
+Found by our own tests meanwhile: a stop waited about 6 seconds for connections without work. They are closed now; running requests still finish.
+
+These fixes were checked by tests and by us, not by the reviewer again. Without a test of their own: a lost answer when removing somebody, and the connection check on a slow line.
+
 ## Evidence, 23 December 2026, Linux, Node 22, PostgreSQL 17
 
 | Check | Result |
 |---|---|
 | Build, type check, lint | PASS |
-| Unit, security, server, browser, Rust | PASS: 15, 8, 118, 26, 4 tests |
+| Unit, security, server, browser, Rust | PASS: 15, 8, 123, 26, 4 tests |
 | Real containers: 9 kills of the server, 1 of the database in the middle of 80 saves, removal and new start | PASS, 20 checks, among them the reset command. Every stored file compared with its checksum |
-| Protections and fixes switched off one by one | A test failed in 63 of 64 cases. The other one is covered twice: uploads of a removed member are deleted, and refused as well |
+| Protections and fixes switched off one by one | A test failed in 69 of 70 cases. The other one is covered twice: uploads of a removed member are deleted, and refused as well |
 
 Open from the review: folder, trash and people lists are not split into pages, and one very large change is one page of the change feed (P3, planned for M03).
 

@@ -22,17 +22,27 @@ export interface ActiveSession {
   recent: boolean;
 }
 
+export interface BrowserSession {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  alive: boolean;
+  /** The one whose token was given. */
+  front: boolean;
+}
+
 /** Signed-in browsers and devices. Ending one deletes its row, and with it the only trace of its token. */
 @Injectable()
 export class SessionsService {
   constructor(@Inject(Database) private readonly db: Database) {}
 
-  async create(tx: Queryable, userId: string, kind: DeviceKind, name: string): Promise<string> {
+  async create(tx: Queryable, userId: string, kind: DeviceKind, name: string, browserId: string | null = null): Promise<string> {
     const token = newToken(kind === 'web' ? 'sid' : 'dev');
     await tx.query(
-      `INSERT INTO sessions (token_hash, user_id, kind, name, expires_at)
-       VALUES ($1, $2, $3, $4, NOW() + ${kind === 'web' ? LIFETIME.web : LIFETIME.device})`,
-      [hashToken(token), userId, kind, name]
+      `INSERT INTO sessions (token_hash, user_id, kind, name, browser_id, expires_at)
+       VALUES ($1, $2, $3, $4, $5, NOW() + ${kind === 'web' ? LIFETIME.web : LIFETIME.device})`,
+      [hashToken(token), userId, kind, name, browserId]
     );
     return token;
   }
@@ -42,7 +52,7 @@ export class SessionsService {
       `SELECT s.id, s.kind, s.last_seen_at < NOW() - ${TOUCH_AFTER} AS stale,
          s.confirmed_at > NOW() - ${RECENT} AS recent, u.id AS user_id, u.username, u.role
        FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.disabled_at IS NULL`,
+       WHERE s.token_hash = $1 AND NOT s.parked AND s.expires_at > NOW() AND u.disabled_at IS NULL`,
       [hashToken(token)]
     );
     // A device token is no cookie and a cookie is no device token.
@@ -78,6 +88,37 @@ export class SessionsService {
       createdAt: (r['created_at'] as Date).toISOString(),
       lastSeenAt: (r['last_seen_at'] as Date).toISOString()
     }));
+  }
+
+  /**
+   * All sessions of the browser that holds this token, locked. Also found with the token of a parked
+   * session: signing out must work while a switch to another account is on its way.
+   */
+  async holdBrowser(tx: Queryable, token: string): Promise<{ browserId: string; sessions: BrowserSession[] } | null> {
+    const { rows } = await tx.query(`SELECT browser_id FROM sessions WHERE token_hash = $1 AND kind = 'web'`, [hashToken(token)]);
+    const browserId = rows[0]?.['browser_id'] as string | undefined;
+    if (!browserId) return null;
+    const all = await tx.query(
+      `SELECT s.id, s.user_id, s.parked, s.token_hash = $2 AS mine, u.username, u.display_name,
+         s.expires_at > NOW() AND u.disabled_at IS NULL AS alive
+       FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.browser_id = $1 ORDER BY s.id FOR UPDATE OF s`,
+      [browserId, hashToken(token)]
+    );
+    return {
+      browserId,
+      sessions: all.rows.map((r) => ({
+        id: String(r['id']),
+        userId: String(r['user_id']),
+        username: String(r['username']),
+        displayName: String(r['display_name']),
+        alive: Boolean(r['alive']),
+        front: Boolean(r['mine']) && !r['parked']
+      }))
+    };
+  }
+
+  async drop(tx: Queryable, ids: string[]): Promise<void> {
+    await tx.query('DELETE FROM sessions WHERE id = ANY($1::uuid[])', [ids]);
   }
 
   /** Ends one session of this person. Returns its name, or undefined if there is no such session. */
@@ -134,6 +175,10 @@ export class SessionsService {
 
   async cleanUp(): Promise<void> {
     await this.db.query('DELETE FROM sessions WHERE expires_at <= NOW()');
+    // The account in front has ended, so nobody can switch back to these.
+    await this.db.query(
+      `DELETE FROM sessions s WHERE parked AND NOT EXISTS (SELECT 1 FROM sessions f WHERE f.browser_id = s.browser_id AND NOT f.parked)`
+    );
     await this.db.query('DELETE FROM device_logins WHERE expires_at <= NOW()');
   }
 }

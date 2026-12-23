@@ -666,6 +666,10 @@ describe('Sessions that should not be enough', () => {
         statuses.push((await call(p, 'post', '/auth/confirm', { password: 'a guess' }).set('X-Forwarded-For', `203.0.113.${i}`)).status);
       }
       expect(statuses).toEqual([...Array(10).fill(403), 429]);
+      // Switching to another account and back gives a new token, but no new tries
+      const added = (await p.agent.post('/api/v1/auth/login').set('X-Add-Account', '1').send({ username: 'lena', password: PASSWORD }).expect(200)).body;
+      const back = (await p.agent.post(`/api/v1/accounts/${p.id}/activate`).set('X-CSRF-Token', added.csrfToken).expect(200)).body;
+      await call({ ...p, csrf: back.csrfToken }, 'post', '/auth/confirm', { password: 'a guess' }).set('X-Forwarded-For', '203.0.113.99').expect(429);
       const many = async (url: string, n: number) => {
         const answers: number[] = [];
         for (let i = 0; i <= n; i += 1) answers.push((await strict.http().post(`/api/v1${url}`).send({ account: 'tom', ticket: 'x', code: '1' })).status);

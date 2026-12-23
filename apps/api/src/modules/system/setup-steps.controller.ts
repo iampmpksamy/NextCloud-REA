@@ -40,16 +40,16 @@ export class SetupStepsController {
 
   /** `from` is the address in the browser of the administrator. */
   @Get('checks')
-  async checks(@Query('from') from?: string): Promise<SetupProgress> {
+  async checks(@Query('from') from?: string, @Query('clock') clock?: string): Promise<SetupProgress> {
     const [row] = await this.db.query('SELECT value FROM settings WHERE key = $1', [SETTING]);
-    return this.progress(row ? (JSON.parse(String(row['value'])) as Saved) : { done: [], reach: null }, String(from ?? ''));
+    return this.progress(row ? (JSON.parse(String(row['value'])) as Saved) : { done: [], reach: null }, String(from ?? ''), clock ? Number(clock) : undefined);
   }
 
   @Put('steps/:step')
   async save(@Req() req: AuthenticatedRequest, @Param('step') name: string, @Body() body: unknown): Promise<SetupProgress> {
     const step = SetupStepSchema.parse(name);
-    const { from, reach } = SaveStepSchema.parse(body);
-    const problem = (await this.look(from)).find((c) => c.step === step && c.result === 'bad');
+    const { from, reach, clock } = SaveStepSchema.parse(body);
+    const problem = (await this.look(from, clock)).find((c) => c.step === step && c.result === 'bad');
     if (problem) conflict('STEP_NOT_READY', problem.detail);
     const saved = await this.db.tx(async (tx) => {
       await this.sessions.holdAdmin(tx, req.auth!);
@@ -63,38 +63,44 @@ export class SetupStepsController {
       if (step === 'finish' && !now.done.includes('finish')) await this.audit.record(req.auth!.userId, 'server.setup_finished', undefined, tx);
       return next;
     });
-    return this.progress(saved, from);
+    return this.progress(saved, from, clock);
   }
 
-  private async progress(saved: Saved, from: string): Promise<SetupProgress> {
+  private async progress(saved: Saved, from: string, clock?: number): Promise<SetupProgress> {
     return {
       ...saved,
       finished: saved.done.includes('finish'),
       address: this.config.webOrigin,
-      checks: await this.look(from)
+      checks: await this.look(from, clock)
     };
   }
 
-  private async look(from: string): Promise<SetupCheck[]> {
+  private async look(from: string, clock?: number): Promise<SetupCheck[]> {
     const free = await this.blobs.freeBytes();
     const gb = (bytes: number) => `${(bytes / GB).toFixed(1)} GB`;
     const own = this.config.webOrigin;
     const local = ['localhost', '127.0.0.1'].includes(new URL(own).hostname);
-    const [db] = await this.db.query('SELECT EXTRACT(EPOCH FROM NOW()) AS now');
-    const drift = Math.abs(Number(db!['now']) - Date.now() / 1000);
+    // Compared with the browser: server and database usually share one clock.
+    const drift = clock && Number.isFinite(clock) ? Math.abs(clock - Date.now()) / 1000 : 0;
+    const writable = await this.blobs.canWrite();
     const room = free - this.config.reservedDiskBytes;
 
     return [
       { step: 'machine', result: 'good', title: 'Database', detail: 'It answers.' },
-      { step: 'machine', result: 'good', title: 'Data folder', detail: 'It belongs to this server and can be written.' },
+      {
+        step: 'machine',
+        result: writable ? 'good' : 'bad',
+        title: 'Data folder',
+        detail: writable ? 'It belongs to this server and can be written.' : 'The server cannot write into it. Check the disk and its rights.'
+      },
       {
         step: 'machine',
         result: drift < 60 ? 'good' : 'warning',
         title: 'Clock',
         detail:
           drift < 60
-            ? 'Server and database agree. Codes from authenticator apps need the right time.'
-            : 'The clocks of server and database differ. Codes from authenticator apps may not work.'
+            ? 'Server and browser agree. Codes from authenticator apps need the right time.'
+            : 'The clocks of the server and this browser differ by more than a minute. Codes from authenticator apps may not work.'
       },
       from === own
         ? { step: 'address', result: 'good', title: 'Address', detail: `You opened this page at ${own}. Links and passkeys use the same address.` }

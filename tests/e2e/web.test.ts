@@ -360,7 +360,7 @@ describe('6DAiNAS Cloud in the browser', () => {
     second.setDefaultTimeout(8000);
     await second.goto(`${web.url}/home`);
     await second.getByRole('button', { name: /Account menu/ }).click();
-    await second.locator('#account-menu').getByText('Sign out', { exact: true }).click();
+    await second.locator('#account-menu').getByText('Sign out of this browser', { exact: true }).click();
     await second.getByLabel('Username').fill('tom');
     await second.getByLabel('Password').fill(PASSWORD);
     await second.getByRole('button', { name: 'Sign in' }).click();
@@ -376,7 +376,7 @@ describe('6DAiNAS Cloud in the browser', () => {
     expect(rows).toHaveLength(0);
 
     await second.getByRole('button', { name: /Account menu/ }).click();
-    await second.locator('#account-menu').getByText('Sign out', { exact: true }).click();
+    await second.locator('#account-menu').getByText('Sign out of this browser', { exact: true }).click();
     await second.getByLabel('Username').fill('meera');
     await second.getByLabel('Password').fill(PASSWORD);
     await second.getByRole('button', { name: 'Sign in' }).click();
@@ -407,7 +407,7 @@ describe('6DAiNAS Cloud in the browser', () => {
     await page.goto(`${web.url}/files`);
     await link('Projects').waitFor();
     await shot('phone-files');
-    await openMenu('Sign out');
+    await openMenu('Sign out of this browser');
     await page.getByRole('heading', { name: 'Sign in' }).waitFor();
     await page.goto(`${web.url}/files`);
     await page.getByRole('heading', { name: 'Sign in' }).waitFor();

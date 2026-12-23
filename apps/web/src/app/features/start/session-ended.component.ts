@@ -1,4 +1,4 @@
-import { Component, ElementRef, effect, inject, viewChild } from '@angular/core';
+import { Component, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import type { SessionStatus } from '@dainas/shared-types';
 import { CloudStateService } from '../../core/cloud-state.service';
@@ -15,6 +15,9 @@ import { CredentialsComponent } from './credentials.component';
         <h2 id="session-ended-title">Your session ended</h2>
         <p>Sign in as <strong>{{ state.user()?.username }}</strong> to continue on this page.</p>
         <app-credentials [person]="state.user()?.username ?? ''" (signedIn)="enter($event)" />
+        @if (error()) {
+          <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div>
+        }
         <div class="dialog-actions">
           <button type="button" class="btn btn-secondary" (click)="leave()">Sign out</button>
         </div>
@@ -25,6 +28,7 @@ import { CredentialsComponent } from './credentials.component';
 export class SessionEndedComponent {
   readonly state = inject(CloudStateService);
   private readonly router = inject(Router);
+  readonly error = signal<string | null>(null);
   private readonly box = viewChild.required<ElementRef<HTMLDialogElement>>('box');
 
   constructor() {
@@ -44,9 +48,12 @@ export class SessionEndedComponent {
   }
 
   async leave(): Promise<void> {
-    await this.state.logout().catch(() => undefined);
-    this.state.user.set(null);
-    this.state.sessionEnded.set(false);
+    this.error.set(null);
+    try {
+      await this.state.logout();
+    } catch (err) {
+      return this.error.set(this.state.errorText(err)); // Still signed in, as far as we know
+    }
     await this.router.navigateByUrl('/sign-in');
   }
 }

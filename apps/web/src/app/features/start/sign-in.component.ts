@@ -2,6 +2,7 @@ import { Component, type OnDestroy, computed, inject, signal } from '@angular/co
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { SessionStatus } from '@dainas/shared-types';
 import { CloudStateService } from '../../core/cloud-state.service';
+import { TransfersService } from '../../core/transfers.service';
 import { CredentialsComponent } from './credentials.component';
 
 /** Signs in, or adds another account to those that are signed in here. */
@@ -15,7 +16,11 @@ import { CredentialsComponent } from './credentials.component';
       @if (adding && step() === 'password') {
         <p class="page-subtitle">{{ state.user()?.displayName }} stays signed in. You switch in the account menu.</p>
       }
-      <app-credentials class="surface-card" [suggested]="suggested" (step)="step.set($event)" (signedIn)="enter($event)" />
+      @if (adding && transfers.busy()) {
+        <div class="alert-banner" data-tone="warning" role="status"><span>Wait until your uploads are finished, or cancel them.</span></div>
+      } @else {
+      <app-credentials class="surface-card" (step)="step.set($event)" (signedIn)="enter($event)" />
+      }
       @if (step() === 'password') {
         @if (adding) {
           <a routerLink="/home">Cancel</a>
@@ -31,7 +36,7 @@ export class SignInComponent implements OnDestroy {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   readonly adding = this.route.snapshot.data['adding'] === true;
-  readonly suggested = this.route.snapshot.queryParamMap.get('name') ?? '';
+  readonly transfers = inject(TransfersService);
   readonly step = signal<'password' | 'code' | 'own-password'>('password');
   readonly heading = computed(
     () => ({ password: this.adding ? 'Add account' : 'Sign in', code: 'Second factor', 'own-password': 'Choose your password' })[this.step()]

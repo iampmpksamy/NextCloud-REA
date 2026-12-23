@@ -194,7 +194,7 @@ export const RecoverUserSchema = z.union([z.strictObject({ password: PasswordSch
 export type RecoverUser = z.infer<typeof RecoverUserSchema>;
 /** What happens to the personal files. Workspace files stay where they are. */
 export const RemoveUserSchema = z.union([
-  z.strictObject({ files: z.literal('give'), to: z.string().trim().min(1).max(64) }),
+  z.strictObject({ files: z.literal('give'), to: z.string().trim().min(1).max(64), quotaBytes: QuotaSchema.optional() }),
   z.strictObject({ files: z.literal('delete'), confirm: z.string().trim().max(64) })
 ]);
 export type RemoveUser = z.infer<typeof RemoveUserSchema>;
@@ -202,10 +202,9 @@ export const UpdateAccountSchema = z.strictObject({ displayName: DisplayNameSche
 
 /** Accounts that are signed in in this browser, besides the one in use. */
 export interface OtherAccount {
+  id: string;
   username: string;
-  /** Null: the session ended, sign in again. */
-  id: string | null;
-  displayName: string | null;
+  displayName: string;
 }
 
 // ── First steps of the administrator ──
@@ -213,7 +212,7 @@ export const SetupStepSchema = z.enum(['machine', 'address', 'storage', 'finish'
 export type SetupStep = z.infer<typeof SetupStepSchema>;
 export const ReachSchema = z.enum(['ports', 'tunnel', 'private']);
 export type Reach = z.infer<typeof ReachSchema>;
-export const SaveStepSchema = z.object({ from: z.string().max(300), reach: ReachSchema.optional() });
+export const SaveStepSchema = z.object({ from: z.string().max(300), clock: z.number().optional(), reach: ReachSchema.optional() });
 export interface SetupCheck {
   step: SetupStep;
   result: 'good' | 'warning' | 'bad';

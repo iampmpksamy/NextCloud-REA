@@ -223,7 +223,7 @@ export class UsersService {
       this.mail.tellAddress(
         email,
         'New password',
-        'An administrator set a new password for your account. You replace it when you sign in. Passkeys and this mail address were removed from the account. You can add them again in Settings.'
+        'An administrator set a new password for your account. You replace it when you sign in. Passkeys and this mail address were removed from the account. You can add them again in Settings. This is the last message to this address until then, also if an administrator turns off your second factor.'
       );
     } else {
       this.mail.tellAddress(
@@ -245,7 +245,7 @@ export class UsersService {
       }
       await this.sessions.endOthers(tx, id, null);
       await this.spaces.releasePerson(tx, id);
-      if (input.files === 'give') await this.spaces.givePersonal(tx, id, String(user['display_name']), input.to);
+      if (input.files === 'give') await this.spaces.givePersonal(tx, id, String(user['display_name']), input.to, input.quotaBytes);
       else await this.spaces.deletePersonal(tx, id);
       await tx.query('DELETE FROM users WHERE id = $1', [id]);
       await this.audit.record(admin.userId, 'user.removed', `${username}: files ${input.files === 'give' ? `given to ${input.to}` : 'deleted'}`, tx);
@@ -277,7 +277,12 @@ export class UsersService {
 
   async rename(userId: string, body: unknown): Promise<UserSummary> {
     const { displayName } = UpdateAccountSchema.parse(body);
-    await this.db.query('UPDATE users SET display_name = $2 WHERE id = $1', [userId, displayName]);
+    await this.db.tx(async (tx) => {
+      const { rows } = await tx.query('SELECT display_name FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+      if (!rows[0] || rows[0]['display_name'] === displayName) return;
+      await tx.query('UPDATE users SET display_name = $2 WHERE id = $1', [userId, displayName]);
+      await this.audit.record(userId, 'account.name_changed', `${String(rows[0]['display_name'])} to ${displayName}`, tx);
+    });
     return this.summary(userId);
   }
 }

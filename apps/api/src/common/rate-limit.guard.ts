@@ -10,7 +10,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { APP_CONFIG, type AppConfig } from '../config';
-import { hashToken } from './crypto.util';
+import { SessionsService } from '../modules/auth/sessions.service';
 import { readSessionCredential } from './session-credential';
 
 export interface RateLimitRule {
@@ -48,10 +48,11 @@ export class RateLimitGuard implements CanActivate {
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    @Inject(Reflector) private readonly reflector: Reflector
+    @Inject(Reflector) private readonly reflector: Reflector,
+    @Inject(SessionsService) private readonly sessions: SessionsService
   ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     if (!this.config.rateLimitEnabled) return true;
     const http = context.switchToHttp();
     const req = http.getRequest<Request>();
@@ -62,7 +63,9 @@ export class RateLimitGuard implements CanActivate {
     const route = own ? `${context.getClass().name}.${context.getHandler().name}` : 'write';
     let wait = this.hit(`${route}|ip`, clientKey(req.ip), rule.max, rule.windowSeconds);
     const credential = rule.perSession && wait === 0 ? readSessionCredential(req, this.config) : undefined;
-    if (credential) wait = this.hit(`${route}|session`, hashToken(credential.token), rule.max, rule.windowSeconds);
+    // By its ID: the token changes when the person switches between accounts.
+    const session = credential && (await this.sessions.find(credential.token, credential.source));
+    if (session) wait = this.hit(`${route}|session`, session.sessionId, rule.max, rule.windowSeconds);
     // Refused requests do not count against the target: one address could lock somebody out with them.
     if (rule.sharedBy && wait === 0) {
       const body = (req.body ?? {}) as Record<string, unknown>;

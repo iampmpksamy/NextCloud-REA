@@ -117,15 +117,9 @@ const ADMIN_NAV: NavItem[] = [
                   }
                   <hr />
                   @for (a of others(); track a.username) {
-                    @if (a.id) {
                       <button type="button" (click)="switchTo(a.id)">
                         <dainas-icon name="user" /> <span class="space-name">{{ a.displayName }}<small class="other">{{ a.username }}</small></span>
                       </button>
-                    } @else {
-                      <a routerLink="/add-account" [queryParams]="{ name: a.username }" (click)="accountMenuOpen.set(false)">
-                        <dainas-icon name="user" /> <span class="space-name">{{ a.username }}<small class="other">Sign in again to use it</small></span>
-                      </a>
-                    }
                   }
                   <a routerLink="/add-account" (click)="accountMenuOpen.set(false)"><dainas-icon name="plus" /> Add account</a>
                   <hr />
@@ -137,7 +131,7 @@ const ADMIN_NAV: NavItem[] = [
                       <dainas-icon name="server" /> Administration
                     </a>
                   }
-                  <button type="button" (click)="signOut()"><dainas-icon name="logout" /> {{ others().length ? 'Sign out of all accounts' : 'Sign out' }}</button>
+                  <button type="button" (click)="signOut()"><dainas-icon name="logout" /> Sign out of this browser</button>
                 </div>
               }
             </div>

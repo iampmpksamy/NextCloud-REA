@@ -60,6 +60,10 @@ CREATE TABLE sessions (
   user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK (kind IN ('web', 'windows', 'linux', 'macos', 'android', 'ios')),
   name TEXT NOT NULL,
+  -- The same for all accounts of one browser
+  browser_id UUID,
+  -- Another account of this browser is in front. Its token opens nothing until the person switches back.
+  parked BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   -- When the person last proved who they are. Risky actions need this to be recent.
@@ -67,6 +71,7 @@ CREATE TABLE sessions (
   expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX sessions_user ON sessions (user_id);
+CREATE INDEX sessions_browser ON sessions (browser_id);
 CREATE INDEX sessions_expiry ON sessions (expires_at);
 
 -- One row while the second factor is on. The secret is encrypted with the server key.
@@ -123,6 +128,9 @@ CREATE TABLE device_logins (
   expires_at TIMESTAMPTZ NOT NULL
 );
 
+CREATE INDEX device_logins_person ON device_logins (approved_by);
+CREATE INDEX device_logins_session ON device_logins (approved_in);
+
 CREATE TABLE preferences (
   user_id UUID PRIMARY KEY REFERENCES users ON DELETE CASCADE,
   theme TEXT NOT NULL CHECK (theme IN ('light', 'dark', 'system')),
@@ -168,6 +176,8 @@ CREATE TABLE nodes (
 );
 CREATE UNIQUE INDEX nodes_name ON nodes (space_id, COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'), name_key)
   WHERE trashed_at IS NULL AND purged_at IS NULL;
+-- Without this, deleting many versions reads the whole table once for each
+CREATE INDEX nodes_version_id ON nodes (version_id);
 CREATE INDEX nodes_parent ON nodes (parent_id);
 CREATE INDEX nodes_revision ON nodes (space_id, revision);
 
@@ -181,6 +191,7 @@ CREATE TABLE versions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX versions_node ON versions (node_id);
+CREATE INDEX versions_author ON versions (created_by);
 CREATE INDEX versions_blob ON versions (blob_hash);
 ALTER TABLE nodes ADD CONSTRAINT nodes_version FOREIGN KEY (version_id) REFERENCES versions DEFERRABLE INITIALLY DEFERRED;
 
@@ -203,6 +214,9 @@ CREATE TABLE uploads (
   result JSONB
 );
 CREATE INDEX uploads_user ON uploads (user_id);
+CREATE INDEX uploads_space ON uploads (space_id);
+CREATE INDEX audit_events_user ON audit_events (user_id);
+CREATE INDEX spaces_creator ON spaces (created_by);
 `,
     down: `
 ALTER TABLE nodes DROP CONSTRAINT nodes_version;

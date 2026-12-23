@@ -9,6 +9,8 @@ const TEXTS: Record<string, string> = {
   'sign_in.failed': 'Failed sign-in',
   sign_out: 'Signed out',
   'account.password_changed': 'Changed the password',
+  'account.name_changed': 'Changed the own name',
+  'account.switched': 'Switched to this account',
   'account.email_changed': 'Changed the mail address',
   'account.email_removed': 'Removed the mail address',
   'account.password_reset': 'Set a new password by mail',

@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Lifecycle } from '../../apps/api/src/app.module';
 import { PASSWORD, type Person, startServer, type TestServer } from '../helpers/test-server';
 
@@ -155,6 +157,43 @@ describe('Removing a person', () => {
     await call(admin, 'delete', `/admin/users/${paulo.id}`, { files: 'delete', confirm: 'paulo' }).expect(204);
   });
 
+  it('ends the apps of the person, sets the limit that was chosen, and lets no two administrators remove each other', async () => {
+    const make = async (username: string, role = 'member') => {
+      await call(admin, 'post', '/admin/users', { username, displayName: username, password: 'given by admin', role }).expect(201);
+      return server.signIn(username, 'given by admin', PASSWORD);
+    };
+    const uma = await make('uma');
+    const device = (await server.http().post('/api/v1/devices/login').send({ kind: 'linux', name: 'laptop' }).expect(201)).body;
+    await call(uma, 'post', `/devices/login/${device.userCode}/approve`).expect(204);
+    const { deviceToken } = (await server.http().post('/api/v1/devices/login/poll').send({ pollToken: device.pollToken }).expect(200)).body;
+    const app = () => server.http().get('/api/v1/sync/scopes').set('Authorization', `Bearer ${deviceToken}`);
+    await app().expect(200);
+    await call(admin, 'delete', `/admin/users/${uma.id}`, { files: 'give', to: 'tom', quotaBytes: 5000 }).expect(204);
+    await app().expect(401);
+    const given = ((await call(tom, 'get', '/spaces')).body.items as Array<{ name: string; quotaBytes: number }>).find((x) => x.name === 'Files of uma')!;
+    expect(given.quotaBytes).toBe(5000);
+
+    const [a, b] = [await make('boss-a', 'admin'), await make('boss-b', 'admin')];
+    const both = await Promise.all([
+      call(a, 'delete', `/admin/users/${b.id}`, { files: 'delete', confirm: 'boss-b' }),
+      call(b, 'delete', `/admin/users/${a.id}`, { files: 'delete', confirm: 'boss-a' })
+    ]);
+    expect(both.filter((x) => x.status === 204)).toHaveLength(1);
+  });
+
+  it('never has to read a whole table to delete one row', async () => {
+    // Without an index on the referring column, PostgreSQL searches the table once per deleted row.
+    // 20,000 files took 14 seconds, and blocked others meanwhile.
+    const { rows } = await server.storage.pool.query(
+      `SELECT k.conrelid::regclass || '.' || a.attname AS missing FROM pg_constraint k
+       JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+       WHERE k.contype = 'f' AND k.connamespace = 'public'::regnamespace
+         AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = k.conrelid AND i.indkey[0] = k.conkey[1] AND i.indpred IS NULL)
+       ORDER BY 1`
+    );
+    expect(rows.map((r) => String(r.missing))).toEqual([]);
+  });
+
   it('is not possible for the own account', async () => {
     expect((await call(admin, 'delete', `/admin/users/${admin.id}`, { files: 'delete', confirm: 'admin' }).expect(409)).body.code).toBe('OWN_ACCOUNT');
   });
@@ -193,6 +232,7 @@ describe('Removing a person', () => {
     stop = true;
     await Promise.all(load);
     expect(statuses.has(201)).toBe(true);
+    expect([...statuses].filter((x) => ![201, 401, 404, 409, 429, 503].includes(x))).toEqual([]); // Never an unexplained error
     expect((await server.storage.pool.query('SELECT 1 FROM uploads WHERE user_id = $1', [anna.id])).rowCount).toBe(0);
   });
 });
@@ -208,7 +248,11 @@ describe('Several accounts in one browser', () => {
     const res = await p.agent.post('/api/v1/auth/login').set('X-Add-Account', '1').send({ username, password: PASSWORD }).expect(200);
     return { agent: p.agent, csrf: res.body.csrfToken, id: res.body.user.id };
   };
-  const others = async (p: Person) => (await call(p, 'get', '/accounts').expect(200)).body.items as Array<{ id: string | null; username: string }>;
+  const others = async (p: Person) => (await call(p, 'get', '/accounts').expect(200)).body.items as Array<{ id: string; username: string }>;
+  const sessions = async (p: Person) => (await server.storage.pool.query('SELECT id FROM sessions WHERE user_id = $1', [p.id])).rowCount;
+  const tokenOf = (res: { headers: Record<string, unknown> }) => /dainas_sid=(sid_[0-9a-f]+)/.exec(String(res.headers['set-cookie']))![1]!;
+  const withToken = (token: string, url = '/account') => server.http().get(`/api/v1${url}`).set('Cookie', `dainas_sid=${token}`);
+  beforeEach(() => server.storage.pool.query('DELETE FROM sessions'));
 
   it('switches with a new token, and never mixes them', async () => {
     const tom = await server.signIn('tom');
@@ -221,11 +265,7 @@ describe('Several accounts in one browser', () => {
     await call(lena, 'post', `/accounts/${admin.id}/activate`).expect(409);
     await call(admin, 'post', `/accounts/${tom.id}/activate`).expect(409);
 
-    const before = await server.storage.pool.query('SELECT token_hash FROM sessions WHERE user_id = $1', [tom.id]);
     const back = (await call(lena, 'post', `/accounts/${tom.id}/activate`).expect(200)).body;
-    const after = await server.storage.pool.query('SELECT token_hash FROM sessions WHERE user_id = $1', [tom.id]);
-    expect(after.rows).toHaveLength(1);
-    expect(after.rows).not.toEqual(before.rows);
     const again: Person = { agent: tom.agent, csrf: back.csrfToken, id: tom.id };
     expect(await names(again)).toEqual([]);
     // A page that still shows Lena changes nothing at Tom
@@ -233,44 +273,77 @@ describe('Several accounts in one browser', () => {
     expect((await others(again)).map((o) => o.username)).toEqual(['lena']);
   });
 
-  it('signs out of all of them, so nobody inherits one', async () => {
-    const tom = await server.signIn('tom');
-    const lena = await add(tom, 'lena');
-    const cookies = (lena.agent as unknown as { jar: { getCookies(a: object): Array<{ toValueString(): string }> } }).jar
-      .getCookies({ domain: '127.0.0.1', path: '/', secure: false, script: false }).map((c) => c.toValueString()).join('; ');
-    expect(cookies).toContain('dainas_accounts=');
-    await call(lena, 'post', '/auth/logout').expect(204);
-    // Even with a copy of the cookies
-    const copy = () => request(server.app.getHttpServer());
-    await copy().get('/api/v1/account').set('Cookie', cookies).expect(401);
-    const kept = /dainas_accounts=(sid_[0-9a-f]+)/.exec(decodeURIComponent(cookies))![1]!;
-    await copy().get('/api/v1/account').set('Cookie', `dainas_sid=${kept}`).expect(401);
+  it('opens nothing with the token of an account that waits, except signing out', async () => {
+    const first = await login(server, 'tom', PASSWORD).expect(200);
+    const token = tokenOf(first);
+    const agent = request.agent(server.app.getHttpServer());
+    await agent.post('/api/v1/auth/login').set('Cookie', `dainas_sid=${token}`).set('X-Add-Account', '1').send({ username: 'lena', password: PASSWORD }).expect(200);
+    await withToken(token).expect(401);
+    const { rows } = await server.storage.pool.query('SELECT parked FROM sessions ORDER BY parked');
+    expect(rows).toEqual([{ parked: false }, { parked: true }]);
+    const csrf = first.body.csrfToken as string;
+    await server.http().post('/api/v1/auth/logout').set('Cookie', `dainas_sid=${token}`).set('X-CSRF-Token', csrf).expect(204);
+    expect((await server.storage.pool.query('SELECT 1 FROM sessions')).rowCount).toBe(0);
+  });
+
+  it('adds nothing to a browser with the token of an account that waits', async () => {
+    const token = tokenOf(await login(server, 'tom', PASSWORD).expect(200));
+    const adding = (username: string) =>
+      server.http().post('/api/v1/auth/login').set('Cookie', `dainas_sid=${token}`).set('X-Add-Account', '1').send({ username, password: PASSWORD }).expect(200);
+    await adding('lena');
+    const third = await adding('admin'); // Tom's token again, although Lena is in front now
+    expect((await withToken(tokenOf(third), '/accounts').expect(200)).body.items).toEqual([]);
+    expect((await server.storage.pool.query('SELECT 1 FROM sessions')).rowCount).toBe(1);
+  });
+
+  it('leaves nobody signed in when signing out meets a switch, whoever is first', async () => {
+    for (let round = 0; round < 12; round += 1) {
+      const tom = await login(server, 'tom', PASSWORD).expect(200);
+      const lena = await server.http().post('/api/v1/auth/login').set('Cookie', `dainas_sid=${tokenOf(tom)}`).set('X-Add-Account', '1').send({ username: 'lena', password: PASSWORD }).expect(200);
+      const send = (url: string) =>
+        server.http().post(`/api/v1${url}`).set('Cookie', `dainas_sid=${tokenOf(lena)}`).set('X-CSRF-Token', lena.body.csrfToken).then((x) => x);
+      const requests = [() => send(`/accounts/${tom.body.user.id}/activate`), () => send('/auth/logout')];
+      const [a, b] = round % 2 ? requests : [requests[1]!, requests[0]!];
+      const answers = await Promise.all([a!(), b!()]);
+      const switched = answers.find((x) => x.status === 200);
+      if (switched) await withToken(tokenOf(switched)).expect(401);
+      expect((await server.storage.pool.query('SELECT 1 FROM sessions')).rowCount, `round ${round}`).toBe(0);
+    }
   });
 
   it('ends the others when somebody signs in normally, or after the first session ended', async () => {
     const tom = await server.signIn('tom');
     const lena = await add(tom, 'lena');
     await server.storage.pool.query('DELETE FROM sessions WHERE user_id = $1', [lena.id]);
-    // Whoever sits at this computer now asks to add an account, but nobody is signed in to add to
+    // Whoever sits at this computer now has no way to Tom, also not by "adding" an account
+    await call(lena, 'post', `/accounts/${tom.id}/activate`).expect(401);
     const admin = await add(lena, 'admin');
     expect(await others(admin)).toEqual([]);
-    const { rows } = await server.storage.pool.query(`SELECT s.id FROM sessions s WHERE s.user_id = $1`, [tom.id]);
-    expect(rows.length).toBeLessThanOrEqual(1); // The one from the first test, not the one of this browser
+    await server.app.get(Lifecycle).tidy();
+    expect(await sessions(tom)).toBe(0);
     await add(admin, 'tom');
     const res = await admin.agent.post('/api/v1/auth/login').send({ username: 'lena', password: PASSWORD }).expect(200);
     expect(await others({ agent: admin.agent, csrf: res.body.csrfToken, id: lena.id })).toEqual([]);
+    expect([await sessions(admin), await sessions(tom)]).toEqual([0, 0]);
   });
 
-  it('shows an ended one by name only, and keeps one session per person', async () => {
-    const tom = await server.signIn('tom');
-    let lena = await add(tom, 'lena');
-    lena = await add(lena, 'lena');
-    expect((await others(lena)).map((o) => o.username)).toEqual(['tom']);
-    await server.storage.pool.query('DELETE FROM sessions WHERE user_id = $1', [tom.id]);
-    expect(await others(lena)).toEqual([{ id: null, username: 'tom', displayName: null }]);
-    await call(lena, 'post', `/accounts/${tom.id}/activate`).expect(409);
-    const back = await add(lena, 'tom');
-    expect((await others(back)).map((o) => o.username)).toEqual(['lena']);
+  it('keeps one session per person and five at most, not counting ended ones', async () => {
+    const boss = await server.signIn('admin');
+    for (const username of ['p1', 'p2', 'p3', 'p4']) {
+      await call(boss, 'post', '/admin/users', { username, displayName: username, password: 'given by admin' }).expect(201);
+      await server.signIn(username, 'given by admin', PASSWORD);
+    }
+    let p = await server.signIn('tom');
+    const tom = p;
+    for (const username of ['p1', 'p1', 'p2', 'p3', 'p4']) p = await add(p, username);
+    expect((await others(p)).map((o) => o.username).sort()).toEqual(['p1', 'p2', 'p3', 'tom']);
+    const full = await p.agent.post('/api/v1/auth/login').set('X-Add-Account', '1').send({ username: 'lena', password: PASSWORD }).expect(409);
+    expect(full.body.code).toBe('TOO_MANY_ACCOUNTS');
+    await call(p, 'get', '/account').expect(200); // Nothing changed
+    await server.storage.pool.query('UPDATE users SET disabled_at = NOW() WHERE id = $1', [tom.id]);
+    p = await add(p, 'lena');
+    expect((await others(p)).map((o) => o.username).sort()).toEqual(['p1', 'p2', 'p3', 'p4']);
+    await server.storage.pool.query('UPDATE users SET disabled_at = NULL');
   });
 });
 
@@ -290,6 +363,15 @@ describe('Setup steps', () => {
       expect((await step('address', 'http://192.168.1.5:8080').expect(409)).body.code).toBe('STEP_NOT_READY');
       expect((await step('finish').expect(409)).body.code).toBe('STEPS_MISSING');
       await step('nonsense').expect(400);
+      const late = (await call(admin, 'get', `/setup/checks?from=x&clock=${Date.now() - 120_000}`).expect(200)).body.checks as Array<{ title: string; result: string }>;
+      expect(late.find((c) => c.title === 'Clock')!.result).toBe('warning');
+      const uploads = path.join(server.storage.dataDir, 'uploads');
+      await fs.chmod(uploads, 0o500);
+      try {
+        expect((await step('machine').expect(409)).body.message).toContain('cannot write');
+      } finally {
+        await fs.chmod(uploads, 0o700);
+      }
       await Promise.all([step('machine').expect(200), step('address', origin, { reach: 'tunnel' }).expect(200)]);
       await step('storage').expect(200);
       expect((await step('finish').expect(200)).body).toMatchObject({ finished: true, reach: 'tunnel' });
@@ -306,6 +388,8 @@ describe('Own account', () => {
       const admin = await server.signIn('admin');
       expect((await call(admin, 'patch', '/account', { displayName: 'Meera Nair' }).expect(200)).body.displayName).toBe('Meera Nair');
       await call(admin, 'patch', '/account', { displayName: 'x', role: 'admin' }).expect(400);
+      const [entry] = (await call(admin, 'get', '/admin/audit')).body.items;
+      expect(entry).toMatchObject({ action: 'account.name_changed', target: 'admin to Meera Nair' });
       await call(admin, 'put', '/account/preferences', { theme: 'dark', density: 'compact', region: 'en-IN' }).expect(200);
       expect((await call(admin, 'get', '/auth/session')).body.preferences).toEqual({ theme: 'dark', density: 'compact', region: 'en-IN' });
       await call(admin, 'put', '/account/preferences', { theme: 'dark', density: 'compact', region: 'xx' }).expect(400);

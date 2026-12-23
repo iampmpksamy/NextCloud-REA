@@ -1,4 +1,4 @@
-import { Component, type OnInit, inject, input, output, signal } from '@angular/core';
+import { Component, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { SessionStatus } from '@dainas/shared-types';
 import { CloudApiError } from '@dainas/cloud-sdk';
@@ -65,15 +65,13 @@ import { answerWithPasskey } from '../../core/passkeys';
   `,
   styles: [':host, form { display: flex; flex-direction: column; gap: 0.9rem; } p { margin: 0; }']
 })
-export class CredentialsComponent implements OnInit {
+export class CredentialsComponent {
   private readonly state = inject(CloudStateService);
   /** Set when this person has to sign in again. */
   readonly person = input<string | null>(null);
   readonly signedIn = output<SessionStatus>();
   readonly step = output<'password' | 'code' | 'own-password'>();
   readonly firstPassword = signal<string | null>(null);
-  /** Typed already, for example when an account of this browser has to sign in again. */
-  readonly suggested = input('');
   readonly ticket = signal<string | null>(null);
   readonly recovery = signal(false);
   readonly passkeys = signal(false);
@@ -116,10 +114,6 @@ export class CredentialsComponent implements OnInit {
 
   usePasskey(): Promise<void> {
     return this.run(async () => this.signedIn.emit(await this.state.client.signInWithPasskey(await answerWithPasskey(this.state.client))));
-  }
-
-  ngOnInit(): void {
-    this.username = this.suggested();
   }
 
   back(): void {

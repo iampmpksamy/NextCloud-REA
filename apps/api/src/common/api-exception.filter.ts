@@ -51,6 +51,14 @@ export class StructuredExceptionFilter implements ExceptionFilter {
               : exception.message;
         details = obj['details'] as Record<string, unknown> | undefined;
       }
+    } else if ((exception as { code?: unknown } | null)?.code === '40P01') {
+      statusCode = HttpStatus.SERVICE_UNAVAILABLE;
+      code = 'BUSY';
+      message = 'Two changes got in the way of each other. Try again.';
+    } else if ((exception as { code?: unknown } | null)?.code === '23503') {
+      statusCode = HttpStatus.CONFLICT;
+      code = 'CHANGED_MEANWHILE';
+      message = 'Something that this needs was removed a moment ago. Reload the page.';
     } else {
       // The client gets only the request ID; the cause goes to the log.
       this.logger.error(

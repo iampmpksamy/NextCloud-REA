@@ -308,6 +308,7 @@ export class FilesService {
     const spaceId = await this.spaceFor(userId, u.spaceId ?? null, u.parentId);
     await this.folderPath(this.db, spaceId, u.parentId);
     const id = await this.db.tx(async (tx) => {
+      await this.spaces.enter(tx, userId, spaceId); // Again: the person may have been removed a moment ago
       await this.reserve(tx, spaceId, u.size);
       const { rows } = await tx.query(
         'SELECT COUNT(*) AS mine FROM uploads WHERE user_id = $1 AND result IS NULL AND expires_at > NOW()',
@@ -610,6 +611,7 @@ export class FilesService {
   /** Frees content that no version refers to any more. Safe to repeat. */
   private async removeUnused(hashes: string[]): Promise<void> {
     for (const hash of hashes) {
+      if (this.stopping) return; // Found again by the next clean-up
       await this.db.tx(async (tx) => {
         await this.lockHash(tx, hash);
         const { rowCount } = await tx.query(
@@ -654,6 +656,9 @@ export class FilesService {
 
   // ── Housekeeping ──
 
+  /** Lets the server stop without waiting for a long clean-up. */
+  stopping = false;
+
   async cleanUp(): Promise<void> {
     await this.db.query('DELETE FROM uploads WHERE expires_at <= NOW()');
     const known = new Set((await this.db.query('SELECT id FROM uploads WHERE result IS NULL')).map((r) => String(r['id'])));
@@ -679,10 +684,14 @@ export class FilesService {
         this.logger.warn(`Trash item skipped: ${err instanceof Error ? err.message : 'unknown error'}`);
       }
     }
-    const unused = await this.db.query(
-      'SELECT hash FROM blobs b WHERE NOT EXISTS (SELECT 1 FROM versions v WHERE v.blob_hash = b.hash) LIMIT 1000'
-    );
-    await this.removeUnused(unused.map((r) => String(r['hash'])));
+    // Until nothing is left, because it counts against the space. The next run goes on after five minutes.
+    for (const end = Date.now() + 5 * 60_000; !this.stopping && Date.now() < end; ) {
+      const unused = await this.db.query(
+        'SELECT hash FROM blobs b WHERE NOT EXISTS (SELECT 1 FROM versions v WHERE v.blob_hash = b.hash) LIMIT 500'
+      );
+      await this.removeUnused(unused.map((r) => String(r['hash'])));
+      if (unused.length < 500) break;
+    }
   }
 
   private readonly suspects = new Map<string, number>();

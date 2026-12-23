@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { CloudApiError } from '@dainas/cloud-sdk';
 import type { AdminUser, UpdateUser, UserRole } from '@dainas/shared-types';
 import { StatusBadgeComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
@@ -114,6 +115,11 @@ type Dialog = 'password' | 'factor' | 'disable' | 'remove';
                   </select>
                   <span class="field-hint" id="receiver-hint">They become the workspace "Files of {{ p.displayName }}", with older versions and trash. That person can read all of it.</span>
                 </div>
+                <div class="form-field">
+                  <label for="given-quota">Storage limit of this workspace in GB</label>
+                  <input id="given-quota" name="given-quota" type="number" min="0" step="any" class="form-input" [(ngModel)]="givenQuota" aria-describedby="given-quota-hint" />
+                  <span class="field-hint" id="given-quota-hint">Empty means no limit.</span>
+                </div>
               }
               <label class="check"><input type="radio" name="files" value="delete" [(ngModel)]="files" /> Delete them for good</label>
               @if (files === 'delete') {
@@ -128,7 +134,7 @@ type Dialog = 'password' | 'factor' | 'disable' | 'remove';
             <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div>
           }
           <div class="dialog-actions">
-            <button type="button" class="btn btn-secondary" (click)="dialog.set(null)">Cancel</button>
+            <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="dialog.set(null)">Cancel</button>
             <button type="submit" class="btn" [class.btn-primary]="d === 'password'" [class.btn-danger]="d !== 'password'" [disabled]="busy() || (d === 'remove' && files === 'give' && !receiver)">{{ actions[d] }}</button>
           </div>
         </form>
@@ -164,6 +170,8 @@ export class PersonComponent {
   password = '';
   files: 'give' | 'delete' = 'give';
   receiver = '';
+  givenQuota: number | null = null;
+  private answerLost = false;
   typed = '';
 
   constructor() {
@@ -186,6 +194,8 @@ export class PersonComponent {
   ask(dialog: Dialog): void {
     this.password = this.receiver = this.typed = '';
     this.files = 'give';
+    this.givenQuota = this.quota;
+    this.answerLost = false;
     this.error.set(null);
     this.dialog.set(dialog);
   }
@@ -229,7 +239,15 @@ export class PersonComponent {
         });
       case 'remove':
         return this.run(async () => {
-          await client.removeUser(this.id, this.files === 'give' ? { files: 'give', to: this.receiver } : { files: 'delete', confirm: this.typed });
+          const quotaBytes = this.givenQuota === null ? null : Math.round(this.givenQuota * GB);
+          await client
+            .removeUser(this.id, this.files === 'give' ? { files: 'give', to: this.receiver, quotaBytes } : { files: 'delete', confirm: this.typed })
+            .catch((err: unknown) => {
+              // The first try worked, only its answer did not arrive
+              if (this.answerLost && err instanceof CloudApiError && err.statusCode === 404) return;
+              this.answerLost ||= !(err instanceof CloudApiError) || err.statusCode >= 500;
+              throw err;
+            });
           await this.state.refreshSpaces().catch(() => undefined);
           await this.router.navigateByUrl('/admin/people', { state: { removed: `${name} is removed.` } });
           return null;
