@@ -7,22 +7,23 @@
   --dainas-bg-hover: #e5eef9;
   --dainas-border-subtle: #d6e0ec;
   --dainas-border-strong: #b4c4d8;
+  --dainas-border-control: #74859b;
 
   --dainas-text-primary: #0f172a;
   --dainas-text-secondary: #475569;
-  --dainas-text-muted: #64748b;
+  --dainas-text-muted: #5a6a80;
   --dainas-text-on-accent: #ffffff;
 
   /* 6DAiNAS Neon-Blue accessible palette */
-  --dainas-accent: #0077cc;
+  --dainas-accent: #006ebb;
   --dainas-accent-hover: #0061a8;
   --dainas-accent-neon: #00a8ff;
   --dainas-accent-tint: rgba(0, 168, 255, 0.12);
   --dainas-accent-ring: rgba(0, 168, 255, 0.35);
 
-  --dainas-success: #0d8a52;
+  --dainas-success: #0b7a48;
   --dainas-success-tint: rgba(13, 138, 82, 0.12);
-  --dainas-warning: #b45309;
+  --dainas-warning: #a14a08;
   --dainas-warning-tint: rgba(180, 83, 9, 0.12);
   --dainas-danger: #c81e1e;
   --dainas-danger-tint: rgba(200, 30, 30, 0.1);
@@ -46,6 +47,7 @@
   --dainas-bg-hover: #1f2c43;
   --dainas-border-subtle: #24324a;
   --dainas-border-strong: #374b6d;
+  --dainas-border-control: #6b7f9e;
 
   --dainas-text-primary: #f1f5f9;
   --dainas-text-secondary: #cbd5e1;

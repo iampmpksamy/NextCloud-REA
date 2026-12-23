@@ -4,13 +4,13 @@ export const DAINAS_TOKENS = {
   brand: {
     name: '6DAiNAS Cloud',
     tagline: 'Your Data. Your AI. Your Cloud.',
-    accentLight: '#0077CC',
+    accentLight: '#006EBB',
     accentDark: '#26B4FF',
     neonGlow: '#00A8FF'
   },
   typography: {
-    fontSans: '"Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-    fontMono: '"JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, monospace'
+    fontSans: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    fontMono: 'ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace'
   },
   breakpoints: {
     mobileMax: 639,

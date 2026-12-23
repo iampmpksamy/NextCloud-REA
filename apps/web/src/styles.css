@@ -112,7 +112,7 @@
   width: 100%;
   padding: 0.625rem 0.75rem;
   border-radius: var(--dainas-radius-sm);
-  border: 1px solid var(--dainas-border-strong);
+  border: 1px solid var(--dainas-border-control);
   background: var(--dainas-bg-canvas);
   color: var(--dainas-text-primary);
   font-size: 0.925rem;
