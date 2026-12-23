@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import type { Pool, PoolClient } from 'pg';
+import { readServerKey, SERVER_KEY_FILE, serverKeyId } from '../common/server-key';
 import { MIGRATIONS, type Migration } from './migrations';
 import { migrateUp, type UpgradeHooks } from './migrator';
 
@@ -96,6 +97,11 @@ export function copyBeforeUpgrade(dataDir: string, say: (text: string) => void):
       const [first] = await pending();
       if (first) return say(`Trying the upgrade again. The copy from before it is ${path.join(dir, first)}`);
       const file = await writeSnapshot(client, dataDir, version);
+      // Without its key, the secrets in the copy could not be read.
+      const key = await readServerKey(dataDir);
+      if (key) {
+        await fs.copyFile(path.join(dataDir, SERVER_KEY_FILE), path.join(dir, `${SERVER_KEY_FILE}-${serverKeyId(key)}`));
+      }
       await fs.rename(file, `${file}${PENDING}`);
       say(`Upgrading the database. A copy of it is in ${file}`);
     },
@@ -166,6 +172,7 @@ export async function restoreSnapshot(pool: Pool, file: string, migrations: read
     if (!complete) throw new Error('This copy is not complete. Nothing was restored.');
     // Somebody may have been signed out since: nobody stays signed in.
     await client.query('DELETE FROM device_logins');
+    await client.query('DELETE FROM tickets');
     await client.query('DELETE FROM sessions');
     await client.query('COMMIT');
     return count;

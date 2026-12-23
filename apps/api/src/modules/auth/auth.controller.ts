@@ -2,15 +2,19 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Inject, Injectable
 import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import {
+  ConfirmSchema,
   DeviceLoginPollSchema,
   DeviceLoginStartSchema,
   LoginRequestSchema,
+  SecondFactorSchema,
   SetupRequestSchema,
   type DeviceKind,
   type DeviceLoginPolled,
   type DeviceLoginStarted,
   type DeviceSummary,
-  type SessionStatus
+  type PasskeyRequest,
+  type SessionStatus,
+  type SignInOptions
 } from '@dainas/shared-types';
 import { csrfTokenFor, hashPassword, hashToken, newToken, readableCode, safeEqual } from '../../common/crypto.util';
 import { BeforeSignIn } from '../../common/csrf.guard';
@@ -20,11 +24,15 @@ import { IdPipe } from '../../common/id.pipe';
 import { RateLimit } from '../../common/rate-limit.guard';
 import { readCookie, readSessionCredential } from '../../common/session-credential';
 import { APP_CONFIG, type AppConfig } from '../../config';
-import { Database } from '../../database/database.service';
+import { Database, type Queryable } from '../../database/database.service';
+import { MailService } from '../mail/mail.service';
 import { AuditService } from '../system/audit.service';
 import { UsersService } from '../users/users.service';
+import { AccountService } from './account.service';
 import { type AuthenticatedRequest, SessionGuard } from './session.guard';
+import { type CodeCheck, refuseCode, SecurityService } from './security.service';
 import { type ActiveSession, SessionsService } from './sessions.service';
+import { TicketsService } from './tickets.service';
 
 const DEVICE_LOGIN_LIFETIME = "INTERVAL '10 minutes'";
 /** The server decides when a session ends; the cookie only has to outlive it. */
@@ -42,6 +50,8 @@ export class AuthService {
     @Inject(Database) private readonly db: Database,
     @Inject(UsersService) private readonly users: UsersService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(TicketsService) private readonly tickets: TicketsService,
+    @Inject(SecurityService) private readonly security: SecurityService,
     @Inject(AuditService) private readonly audit: AuditService
   ) {}
 
@@ -71,7 +81,7 @@ export class AuthService {
     });
     this.setupCode = null;
     await this.audit.record(userId, 'server.set_up');
-    return this.openBrowserSession(userId, req, res);
+    return this.openBrowserSession(userId, req, res, async () => null);
   }
 
   async login(body: unknown, req: Request, res: Response): Promise<SessionStatus> {
@@ -82,25 +92,99 @@ export class AuthService {
       await this.audit.record(null, 'sign_in.failed');
       fail(HttpStatus.UNAUTHORIZED, 'WRONG_CREDENTIALS', 'Username or password is not right.');
     }
-    const status = await this.openBrowserSession(person.id, req, res, person.passwordHash);
-    await this.audit.record(person.id, 'sign_in', describeBrowser(req.headers['user-agent']));
+    return this.openBrowserSession(person.id, req, res, async (tx) => {
+      if (!(await this.sessions.isEnabled(tx, person.id, person.passwordHash))) this.wrongCredentials();
+      if (!(await this.security.hasSecondFactor(tx, person.id))) return null;
+      // Bound to this password: after a change, the first step has to be done again.
+      return { authenticated: false, secondFactor: { ticket: await this.tickets.issue(tx, 'second_factor', person.id, person.passwordHash) } };
+    });
+  }
+
+  private wrongCredentials(): never {
+    fail(HttpStatus.UNAUTHORIZED, 'WRONG_CREDENTIALS', 'Username or password is not right.');
+  }
+
+  /** The second step after a right password: a code from the app, or a recovery code. */
+  async secondFactor(body: unknown, req: Request, res: Response): Promise<SessionStatus> {
+    const { ticket, code } = SecondFactorSchema.parse(body);
+    const again = () => fail(HttpStatus.UNAUTHORIZED, 'SIGN_IN_AGAIN', 'This took too long. Enter your password again.');
+    const first = await this.db.tx((tx) => this.tickets.peek(tx, 'second_factor', ticket));
+    if (!first?.userId) return again();
+    const userId = first.userId;
+    let check: CodeCheck = 'ok';
+    const status = await this.openBrowserSession(userId, req, res, async (tx) => {
+      if (!(await this.sessions.isEnabled(tx, userId, first.data))) return again();
+      check = await this.security.useCode(tx, userId, code);
+      // Not an exception: that would undo the counting of the failure.
+      if (check !== 'ok') return { authenticated: false };
+      if (!(await this.tickets.take(tx, 'second_factor', ticket))) return again();
+      return null;
+    });
+    if (!status.authenticated) refuseCode(check as Exclude<CodeCheck, 'ok'>);
     return status;
+  }
+
+  async passkeySignIn(body: unknown, req: Request, res: Response): Promise<SessionStatus> {
+    const passkey = await this.security.checkPasskey(body);
+    return this.openBrowserSession(passkey.userId, req, res, async (tx) => {
+      const ok = (await this.sessions.isEnabled(tx, passkey.userId)) && (await this.security.usePasskey(tx, passkey));
+      if (!ok) fail(HttpStatus.FORBIDDEN, 'PASSKEY_REFUSED', 'This passkey does not open an account here.');
+      return null;
+    });
+  }
+
+  /** "Confirm it is you" before a risky action. Counts for ten minutes. */
+  async confirm(session: ActiveSession, body: unknown): Promise<void> {
+    const input = ConfirmSchema.parse(body);
+    let check: CodeCheck = 'ok';
+    let allowed: (tx: Queryable) => Promise<boolean>;
+    if ('password' in input) {
+      const person = await this.users.checkPassword(session.username, input.password);
+      const wrong = () => fail(HttpStatus.FORBIDDEN, 'WRONG_PASSWORD', 'The password is not right.');
+      if (!person || person.id !== session.userId) {
+        await this.audit.record(session.userId, 'sign_in.failed');
+        return wrong();
+      }
+      allowed = async (tx) => {
+        if (!(await this.sessions.isEnabled(tx, session.userId, person.passwordHash))) return wrong();
+        if (!(await this.security.hasSecondFactor(tx, session.userId))) return true;
+        if (!input.code) fail(HttpStatus.FORBIDDEN, 'CODE_NEEDED', 'Enter the code from your authenticator app too.');
+        check = await this.security.useCode(tx, session.userId, input.code);
+        return check === 'ok';
+      };
+    } else {
+      const passkey = await this.security.checkPasskey(input);
+      allowed = async (tx) => {
+        const ok =
+          passkey.userId === session.userId &&
+          (await this.sessions.isEnabled(tx, session.userId)) &&
+          (await this.security.usePasskey(tx, passkey));
+        return ok || fail(HttpStatus.FORBIDDEN, 'PASSKEY_REFUSED', 'This passkey does not belong to your account.');
+      };
+    }
+    await this.db.tx(async (tx) => {
+      if (await allowed(tx)) await tx.query('UPDATE sessions SET confirmed_at = NOW() WHERE id = $1', [session.sessionId]);
+    });
+    if (check !== 'ok') refuseCode(check);
   }
 
   private async openBrowserSession(
     userId: string,
     req: Request,
     res: Response,
-    passwordHash?: string
+    /** Runs in the same transaction. Returns what is answered instead of a session, or null to open one. */
+    check: (tx: Queryable) => Promise<SessionStatus | null>
   ): Promise<SessionStatus> {
     const previous = readCookie(req, this.config.sessionCookieName);
+    const browser = describeBrowser(req.headers['user-agent']);
     const token = await this.db.tx(async (tx) => {
-      if (!(await this.sessions.isEnabled(tx, userId, passwordHash))) {
-        fail(HttpStatus.UNAUTHORIZED, 'WRONG_CREDENTIALS', 'Username or password is not right.');
-      }
+      const instead = await check(tx);
+      if (instead) return instead;
       if (previous) await tx.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(previous)]);
-      return this.sessions.create(tx, userId, 'web', describeBrowser(req.headers['user-agent']));
+      await this.audit.record(userId, 'sign_in', browser, tx);
+      return this.sessions.create(tx, userId, 'web', browser);
     });
+    if (typeof token !== 'string') return token;
     res.cookie(this.config.sessionCookieName, token, { ...this.cookieOptions, maxAge: COOKIE_LIFETIME_MS });
     return this.describe(userId, token);
   }
@@ -211,7 +295,12 @@ export class AuthService {
 @ApiTags('Sign-in')
 @Controller('api/v1')
 export class AuthController {
-  constructor(@Inject(AuthService) private readonly auth: AuthService) {}
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(SecurityService) private readonly security: SecurityService,
+    @Inject(AccountService) private readonly account: AccountService,
+    @Inject(MailService) private readonly mail: MailService
+  ) {}
 
   @Get('setup')
   setupState(): { needed: boolean } {
@@ -231,6 +320,61 @@ export class AuthController {
   @RateLimit({ max: 10, windowSeconds: 300, sharedBy: { fields: ['username'], max: 20 } })
   login(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<SessionStatus> {
     return this.auth.login(body, req, res);
+  }
+
+  @Post('auth/second-factor')
+  @HttpCode(200)
+  @BeforeSignIn()
+  @RateLimit({ max: 20, windowSeconds: 300 })
+  secondFactor(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<SessionStatus> {
+    return this.auth.secondFactor(body, req, res);
+  }
+
+  @Get('auth/options')
+  async options(): Promise<SignInOptions> {
+    return { passkeys: this.security.passkeysAvailable, passwordMail: await this.mail.isReady() };
+  }
+
+  /** For signing in and for confirming. */
+  @Post('auth/passkey/start')
+  @HttpCode(200)
+  @BeforeSignIn()
+  @RateLimit({ max: 30, windowSeconds: 300 })
+  startPasskey(): Promise<PasskeyRequest> {
+    return this.security.askForPasskey();
+  }
+
+  @Post('auth/passkey/finish')
+  @HttpCode(200)
+  @BeforeSignIn()
+  @RateLimit({ max: 30, windowSeconds: 300 })
+  finishPasskey(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<SessionStatus> {
+    return this.auth.passkeySignIn(body, req, res);
+  }
+
+  @Post('auth/confirm')
+  @HttpCode(204)
+  @UseGuards(SessionGuard)
+  @RateLimit({ max: 10, windowSeconds: 300 })
+  async confirm(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<void> {
+    if (req.auth!.kind !== 'web') fail(HttpStatus.FORBIDDEN, 'BROWSER_ONLY', 'Do this in the browser.');
+    await this.auth.confirm(req.auth!, body);
+  }
+
+  @Post('auth/password-reset')
+  @HttpCode(202)
+  @BeforeSignIn()
+  @RateLimit({ max: 10, windowSeconds: 3600, sharedBy: { fields: ['account'], max: 3 } })
+  async forgotten(@Body() body: unknown): Promise<void> {
+    await this.account.requestReset(body);
+  }
+
+  @Post('auth/password-reset/complete')
+  @HttpCode(204)
+  @BeforeSignIn()
+  @RateLimit({ max: 10, windowSeconds: 300 })
+  async newPassword(@Body() body: unknown): Promise<void> {
+    await this.account.completeReset(body);
   }
 
   @Get('auth/session')

@@ -75,15 +75,20 @@ describe('Upgrades', () => {
       for (let start = 0; start < 7; start += 1) {
         await expect(migrateUp(pool, [...MIGRATIONS, next, broken], hooks)).rejects.toThrow(/nowhere/);
       }
-      const [copy, ...others] = await fs.readdir(dir);
+      const copies = async () => (await fs.readdir(dir)).filter((f) => !f.startsWith('server-key-'));
+      // Its key lies beside it: without it, the secrets in the copy could not be read
+      const keys = (await fs.readdir(dir)).filter((f) => f.startsWith('server-key-'));
+      expect(keys).toHaveLength(1);
+      expect(await fs.readFile(path.join(dir, keys[0]!), 'utf8')).toBe(await fs.readFile(path.join(dataDir, 'server-key'), 'utf8'));
+      const [copy, ...others] = await copies();
       expect(others).toEqual([]);
       expect(copy).toMatch(new RegExp(`version-${MIGRATIONS.length}-.*\\.pending$`));
 
       await migrateUp(pool, [...MIGRATIONS, next, { ...broken, up: 'SELECT 1' }], hooks);
-      expect(await fs.readdir(dir)).toEqual([copy!.replace('.pending', '')]);
+      expect(await copies()).toEqual([copy!.replace('.pending', '')]);
       // The next upgrade makes its own copy
       await migrateUp(pool, [...MIGRATIONS, next, { ...broken, up: 'SELECT 1' }, { ...broken, id: broken.id + 1, up: 'SELECT 2' }], hooks);
-      expect(await fs.readdir(dir)).toHaveLength(2);
+      expect(await copies()).toHaveLength(2);
     } finally {
       await server.close();
     }

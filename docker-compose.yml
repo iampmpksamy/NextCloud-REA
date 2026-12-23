@@ -42,6 +42,8 @@ services:
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       # Uploads stop when less than this would stay free on the disk
       RESERVED_DISK_BYTES: ${RESERVED_DISK_BYTES:-1073741824}
+      # Hosts in your own network that the server may call, for example a mail server: mail.home.lan,192.168.1.20
+      ALLOWED_PRIVATE_HOSTS: ${ALLOWED_PRIVATE_HOSTS:-}
     volumes:
       - dainas_files:/data
     networks: [dainas]

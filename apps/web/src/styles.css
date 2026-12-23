@@ -320,3 +320,16 @@ a {
   gap: 0.5rem;
   min-height: 32px;
 }
+
+.start {
+  max-width: 440px;
+  margin: 2rem auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.start h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}

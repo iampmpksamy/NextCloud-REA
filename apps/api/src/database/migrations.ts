@@ -19,10 +19,13 @@ CREATE TABLE users (
   display_name TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
   password_hash TEXT NOT NULL,
+  -- Only after it was confirmed with a code
+  email TEXT,
   disabled_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX users_username ON users (LOWER(username));
+CREATE UNIQUE INDEX users_email ON users (LOWER(email));
 
 -- Every file belongs to a space: the personal one of somebody, or a workspace.
 CREATE TABLE spaces (
@@ -57,10 +60,52 @@ CREATE TABLE sessions (
   name TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  -- When the person last proved who they are. Risky actions need this to be recent.
+  confirmed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX sessions_user ON sessions (user_id);
 CREATE INDEX sessions_expiry ON sessions (expires_at);
+
+-- One row while the second factor is on. The secret is encrypted with the server key.
+CREATE TABLE second_factors (
+  user_id UUID PRIMARY KEY REFERENCES users ON DELETE CASCADE,
+  secret TEXT NOT NULL,
+  -- Time step of the last accepted code. No code works twice.
+  last_step BIGINT NOT NULL,
+  failures INTEGER NOT NULL DEFAULT 0,
+  failing_since TIMESTAMPTZ
+);
+CREATE TABLE recovery_codes (
+  user_id UUID NOT NULL REFERENCES second_factors ON DELETE CASCADE,
+  code_mac TEXT NOT NULL,
+  PRIMARY KEY (user_id, code_mac)
+);
+
+CREATE TABLE passkeys (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  credential_id TEXT NOT NULL UNIQUE,
+  public_key TEXT NOT NULL,
+  counter BIGINT NOT NULL,
+  transports TEXT NOT NULL,
+  name TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_used_at TIMESTAMPTZ
+);
+CREATE INDEX passkeys_user ON passkeys (user_id);
+
+-- Something begun that is finished once, within minutes: second step of a sign-in, passkey, mailed link or code.
+CREATE TABLE tickets (
+  token_hash TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN
+    ('second_factor', 'second_factor_setup', 'passkey', 'passkey_setup', 'password_reset', 'email', 'mail_test')),
+  user_id UUID REFERENCES users ON DELETE CASCADE,
+  data TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX tickets_user ON tickets (user_id);
+CREATE INDEX tickets_expiry ON tickets (expires_at);
 
 CREATE TABLE device_logins (
   poll_hash TEXT PRIMARY KEY,
@@ -153,7 +198,8 @@ CREATE INDEX uploads_user ON uploads (user_id);
 `,
     down: `
 ALTER TABLE nodes DROP CONSTRAINT nodes_version;
-DROP TABLE uploads, versions, nodes, blobs, memberships, spaces, audit_events, preferences, device_logins, sessions, users, settings;
+DROP TABLE uploads, versions, nodes, blobs, memberships, spaces, audit_events, preferences, device_logins, tickets,
+  passkeys, recovery_codes, second_factors, sessions, users, settings;
 `
   }
 ];

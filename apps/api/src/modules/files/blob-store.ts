@@ -6,6 +6,7 @@ import { type Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { fail, notFound } from '../../common/errors';
+import { syncDirectory } from '../../common/sync-directory';
 import { APP_CONFIG, type AppConfig } from '../../config';
 
 const HASH = /^[0-9a-f]{64}$/;
@@ -18,15 +19,6 @@ const exists = (file: string) =>
       throw err;
     }
   );
-
-async function syncDirectory(dir: string): Promise<void> {
-  const handle = await fs.open(dir, 'r');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
 
 /**
  * Content on disk. Finished files are named by their SHA-256 and never changed:

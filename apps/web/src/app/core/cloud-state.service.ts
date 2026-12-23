@@ -13,6 +13,8 @@ export class CloudStateService {
   readonly sessionEnded = signal(false);
   /** Somebody else signed in in another tab. Nothing on this page may be used any more. */
   readonly accountChanged = signal(false);
+  /** A risky action waits until the person has confirmed who they are. */
+  readonly confirming = signal<{ secondFactor: boolean; passkey: boolean; done: (ok: boolean) => void } | null>(null);
   readonly user = signal<UserSummary | null>(null);
   /** The personal space and all workspaces of this person. */
   readonly spaces = signal<Space[]>([]);
@@ -35,6 +37,16 @@ export class CloudStateService {
       if (this.user()) this.sessionEnded.set(true);
     };
     this.client.onAccountChanged = () => this.accountChanged.set(true);
+    this.client.onConfirmNeeded = (ways) =>
+      new Promise((resolve) =>
+        this.confirming.set({
+          ...ways,
+          done: (ok) => {
+            this.confirming.set(null);
+            resolve(ok);
+          }
+        })
+      );
     window.addEventListener('online', () => this.isOffline.set(false));
     window.addEventListener('offline', () => this.isOffline.set(true));
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyTheme());
@@ -89,6 +101,7 @@ export class CloudStateService {
 
   async logout(): Promise<void> {
     await this.client.logout();
+    this.confirming()?.done(false);
     this.user.set(null);
     this.spaces.set([]);
     this.workspaceId.set(null);
@@ -113,6 +126,8 @@ export class CloudStateService {
 
   errorText(err: unknown): string {
     if (err instanceof CloudApiError) return err.message;
+    if (err instanceof Error && ['NotAllowedError', 'AbortError'].includes(err.name)) return 'No passkey was used. Try again, or choose another way.';
+    if (err instanceof Error && err.name === 'InvalidStateError') return 'This device already has a passkey for your account.';
     if (err instanceof TypeError) return 'The server cannot be reached. Check your connection and try again.';
     return 'Something went wrong. Try again.';
   }

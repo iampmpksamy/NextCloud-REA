@@ -3,7 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import type { AdminWorkspace, Space, SyncScope, Workspace } from '@dainas/shared-types';
 import { RateLimit } from '../../common/rate-limit.guard';
 import { IdPipe } from '../../common/id.pipe';
-import { AdminGuard, type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
+import { AdminGuard, type AuthenticatedRequest, RecentSignInGuard, SessionGuard } from '../auth/session.guard';
 import { SpacesService } from './spaces.service';
 
 @ApiTags('Workspaces')
@@ -80,8 +80,10 @@ export class AdminSpacesController {
     return { items: await this.spaces.listAll() };
   }
 
+  /** Naming an owner opens the files to that person. */
   @Patch(':id')
   @HttpCode(204)
+  @UseGuards(RecentSignInGuard)
   update(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<void> {
     return this.spaces.adminUpdate(req.auth!.userId, id, body);
   }

@@ -1,11 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { CloudStateService } from '../../core/cloud-state.service';
 
 @Component({
   selector: 'app-account-settings',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   template: `
     <div class="page-stack narrow">
       <h1>Account</h1>
@@ -13,6 +14,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
         <dl class="kv-list surface-card">
           <div class="kv-item"><dt>Name</dt><dd>{{ u.displayName }}</dd></div>
           <div class="kv-item"><dt>Username</dt><dd>{{ u.username }}</dd></div>
+          <div class="kv-item"><dt>Mail address</dt><dd>{{ email() }} <a routerLink="/settings/account/mail">Change</a></dd></div>
           <div class="kv-item"><dt>Role</dt><dd>{{ u.role === 'admin' ? 'Administrator' : 'Member' }}</dd></div>
         </dl>
       }
@@ -28,6 +30,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
             <input id="new-password" name="new-password" type="password" class="form-input" autocomplete="new-password" [(ngModel)]="next" required aria-describedby="new-password-hint" minlength="10" />
             <span class="field-hint" id="new-password-hint">At least 10 characters.</span>
           </div>
+          <label class="check"><input type="checkbox" name="remove-passkeys" [(ngModel)]="removePasskeys" /> Also remove my passkeys, in case a stranger added one</label>
         @if (error()) {
           <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div>
         }
@@ -43,16 +46,22 @@ export class AccountSettingsComponent {
   readonly state = inject(CloudStateService);
   current = '';
   next = '';
+  removePasskeys = false;
+  readonly email = signal('');
   readonly busy = signal(false);
   readonly done = signal(false);
   readonly error = signal<string | null>(null);
+
+  constructor() {
+    void this.state.client.getSecurity().then((s) => this.email.set(s.email ?? 'None'), () => undefined);
+  }
 
   async change(): Promise<void> {
     this.busy.set(true);
     this.error.set(null);
     this.done.set(false);
     try {
-      await this.state.client.changePassword({ current: this.current, next: this.next });
+      await this.state.client.changePassword({ current: this.current, next: this.next, removePasskeys: this.removePasskeys });
       this.done.set(true);
       this.next = '';
     } catch (err) {

@@ -1,11 +1,14 @@
 import type {
+  AccountSecurity,
   AddMember,
+  AddPasskey,
   AdminUpdateWorkspace,
   AdminUser,
   AdminWorkspace,
   AuditEvent,
   ChangePassword,
   CompleteUpload,
+  Confirm,
   CreateFolder,
   CreateUser,
   CreateWorkspace,
@@ -14,10 +17,19 @@ import type {
   FileItem,
   FolderListing,
   LoginRequest,
+  MailSettings,
+  MailSettingsInput,
+  NewPassword,
+  Passkey,
+  PasskeyRequest,
+  PasskeySignIn,
   RoadmapItem,
+  SecondFactor,
+  SecondFactorSetup,
   ServerStatus,
   SessionStatus,
   SetupRequest,
+  SignInOptions,
   Space,
   SpaceRole,
   StartUpload,
@@ -82,6 +94,10 @@ export class DainasCloudClient {
   /** Called when somebody else has signed in in another tab. What this page shows is no longer theirs. */
   onAccountChanged: (() => void) | undefined;
 
+  /** Called before a risky action. Resolves to true after the person has confirmed, then the action is repeated. */
+  onConfirmNeeded: ((ways: { secondFactor: boolean; passkey: boolean }) => Promise<boolean>) | undefined;
+  private confirming: Promise<boolean> | null = null;
+
   private async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
     try {
       return await this.send<T>(path, method, body, signal);
@@ -89,6 +105,12 @@ export class DainasCloudClient {
       if (!(err instanceof CloudApiError)) throw err;
       if (err.code === 'SESSION_REQUIRED') this.onSessionEnded?.();
       if (err.code === 'ACCOUNT_CHANGED') this.onAccountChanged?.();
+      if (err.code === 'CONFIRM_SIGN_IN' && this.onConfirmNeeded) {
+        const ways = { secondFactor: err.details?.['secondFactor'] === true, passkey: err.details?.['passkey'] === true };
+        // Several requests at once ask only one question
+        this.confirming ??= this.onConfirmNeeded(ways).finally(() => (this.confirming = null));
+        if (await this.confirming) return this.send<T>(path, method, body, signal);
+      }
       if (err.code !== 'CSRF_INVALID') throw err;
       // Another tab signed in again, so the token changed. The same person may simply go on.
       const now = await this.send<SessionStatus>('/auth/session', 'GET');
@@ -150,6 +172,27 @@ export class DainasCloudClient {
   login(input: LoginRequest): Promise<SessionStatus> {
     return this.remember(this.send('/auth/login', 'POST', input));
   }
+  sendSecondFactor(input: SecondFactor): Promise<SessionStatus> {
+    return this.remember(this.send('/auth/second-factor', 'POST', input));
+  }
+  getSignInOptions(): Promise<SignInOptions> {
+    return this.request('/auth/options');
+  }
+  askForPasskey(): Promise<PasskeyRequest> {
+    return this.request('/auth/passkey/start', 'POST');
+  }
+  signInWithPasskey(input: PasskeySignIn): Promise<SessionStatus> {
+    return this.remember(this.send('/auth/passkey/finish', 'POST', input));
+  }
+  confirm(input: Confirm): Promise<void> {
+    return this.request('/auth/confirm', 'POST', input);
+  }
+  requestPasswordReset(account: string): Promise<void> {
+    return this.request('/auth/password-reset', 'POST', { account });
+  }
+  completePasswordReset(input: NewPassword): Promise<void> {
+    return this.request('/auth/password-reset/complete', 'POST', input);
+  }
   getSession(): Promise<SessionStatus> {
     return this.remember(this.send('/auth/session', 'GET'));
   }
@@ -164,6 +207,40 @@ export class DainasCloudClient {
   }
   changePassword(input: ChangePassword): Promise<void> {
     return this.request('/account/password', 'POST', input);
+  }
+  getSecurity(): Promise<AccountSecurity> {
+    return this.request('/account/security');
+  }
+  startSecondFactor(): Promise<SecondFactorSetup> {
+    return this.request('/account/second-factor', 'POST');
+  }
+  finishSecondFactor(input: SecondFactor): Promise<void> {
+    return this.request('/account/second-factor/finish', 'POST', input);
+  }
+  stopSecondFactor(): Promise<void> {
+    return this.request('/account/second-factor', 'DELETE');
+  }
+  async newRecoveryCodes(): Promise<string[]> {
+    return (await this.request<{ recoveryCodes: string[] }>('/account/recovery-codes', 'POST')).recoveryCodes;
+  }
+  async listPasskeys(): Promise<Passkey[]> {
+    return (await this.request<{ items: Passkey[] }>('/account/passkeys')).items;
+  }
+  startPasskey(): Promise<PasskeyRequest> {
+    return this.request('/account/passkeys/start', 'POST');
+  }
+  addPasskey(input: AddPasskey): Promise<void> {
+    return this.request('/account/passkeys', 'POST', input);
+  }
+  removePasskey(id: string): Promise<void> {
+    return this.request(`/account/passkeys/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  /** Sends a code to the new address. Null removes the address at once. */
+  changeEmail(email: string | null): Promise<void> {
+    return this.request('/account/email', 'POST', { email });
+  }
+  confirmEmail(code: string): Promise<void> {
+    return this.request('/account/email/confirm', 'POST', { code });
   }
   savePreferences(input: UserPreferences): Promise<UserPreferences> {
     return this.request('/account/preferences', 'PUT', input);
@@ -351,6 +428,18 @@ export class DainasCloudClient {
   }
   updateWorkspace(id: string, change: AdminUpdateWorkspace): Promise<void> {
     return this.request(`/admin/workspaces/${encodeURIComponent(id)}`, 'PATCH', change);
+  }
+  async getMailSettings(): Promise<MailSettings | null> {
+    return (await this.request<{ settings: MailSettings | null }>('/admin/mail')).settings;
+  }
+  async saveMailSettings(input: MailSettingsInput): Promise<MailSettings | null> {
+    return (await this.request<{ settings: MailSettings | null }>('/admin/mail', 'PUT', input)).settings;
+  }
+  sendTestMail(to: string): Promise<void> {
+    return this.request('/admin/mail/test', 'POST', { to });
+  }
+  async confirmTestMail(code: string): Promise<MailSettings | null> {
+    return (await this.request<{ settings: MailSettings | null }>('/admin/mail/confirm', 'POST', { code })).settings;
   }
   async listAudit(before?: number): Promise<AuditEvent[]> {
     return (await this.request<{ items: AuditEvent[] }>(`/admin/audit${before ? `?before=${before}` : ''}`)).items;

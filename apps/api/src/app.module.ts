@@ -11,14 +11,21 @@ import {
 import { APP_GUARD } from '@nestjs/core';
 import { CsrfGuard } from './common/csrf.guard';
 import { RateLimitGuard } from './common/rate-limit.guard';
+import { SERVER_KEY_SETTING, ServerKey } from './common/server-key';
 import { APP_CONFIG, type AppConfig } from './config';
 import { Database } from './database/database.service';
 import { AuthController, AuthService, DevicesController } from './modules/auth/auth.controller';
-import { AdminGuard, SessionGuard } from './modules/auth/session.guard';
+import { AccountService } from './modules/auth/account.service';
+import { SecurityController } from './modules/auth/security.controller';
+import { SecurityService } from './modules/auth/security.service';
+import { AdminGuard, RecentSignInGuard, SessionGuard } from './modules/auth/session.guard';
 import { SessionsService } from './modules/auth/sessions.service';
+import { TicketsService } from './modules/auth/tickets.service';
 import { BlobStore } from './modules/files/blob-store';
 import { FilesController, SyncController, TrashController, UploadsController } from './modules/files/files.controller';
 import { FilesService } from './modules/files/files.service';
+import { MailController } from './modules/mail/mail.controller';
+import { MailService } from './modules/mail/mail.service';
 import { AdminSpacesController, SpacesController } from './modules/spaces/spaces.controller';
 import { SpacesService } from './modules/spaces/spaces.service';
 import { AuditService } from './modules/system/audit.service';
@@ -41,7 +48,10 @@ export class Lifecycle implements OnApplicationBootstrap, OnApplicationShutdown 
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(FilesService) private readonly files: FilesService,
-    @Inject(AuditService) private readonly audit: AuditService
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(ServerKey) private readonly key: ServerKey,
+    @Inject(TicketsService) private readonly tickets: TicketsService,
+    @Inject(MailService) private readonly mail: MailService
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -49,6 +59,10 @@ export class Lifecycle implements OnApplicationBootstrap, OnApplicationShutdown 
     const [row] = await this.db.query(`SELECT value FROM settings WHERE key = 'instance_id'`);
     await this.blobs.start((row?.['value'] as string | undefined) ?? null, async (id) => {
       await this.db.query(`INSERT INTO settings (key, value) VALUES ('instance_id', $1)`, [id]);
+    });
+    const [known] = await this.db.query('SELECT value FROM settings WHERE key = $1', [SERVER_KEY_SETTING]);
+    await this.key.start((known?.['value'] as string | undefined) ?? null, async (id) => {
+      await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2)', [SERVER_KEY_SETTING, id]);
     });
     await this.auth.start();
     this.timer = setInterval(() => void this.tidy(), HOUSEKEEPING_MS);
@@ -58,12 +72,14 @@ export class Lifecycle implements OnApplicationBootstrap, OnApplicationShutdown 
   async onApplicationShutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     await this.running;
+    await this.mail.settled();
   }
 
   tidy(): Promise<void> {
     this.running ??= (async () => {
       try {
         await this.sessions.cleanUp();
+        await this.tickets.cleanUp();
         await this.audit.cleanUp();
         await this.files.cleanUp();
       } catch (err) {
@@ -86,6 +102,8 @@ export class AppModule {
         AuthController,
         DevicesController,
         AccountController,
+        SecurityController,
+        MailController,
         AdminController,
         FilesController,
         UploadsController,
@@ -101,6 +119,11 @@ export class AppModule {
         Database,
         BlobStore,
         AuditService,
+        ServerKey,
+        TicketsService,
+        MailService,
+        SecurityService,
+        AccountService,
         SessionsService,
         SpacesService,
         UsersService,
@@ -108,6 +131,7 @@ export class AppModule {
         FilesService,
         SessionGuard,
         AdminGuard,
+        RecentSignInGuard,
         Lifecycle
       ]
     };

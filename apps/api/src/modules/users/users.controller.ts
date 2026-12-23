@@ -1,7 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
-  ChangePasswordSchema,
   UserPreferencesSchema,
   type AdminUser,
   type AuditEvent,
@@ -14,7 +13,7 @@ import { RateLimit } from '../../common/rate-limit.guard';
 import { APP_CONFIG, APP_VERSION, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
 import { IdPipe } from '../../common/id.pipe';
-import { AdminGuard, type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
+import { AdminGuard, type AuthenticatedRequest, RecentSignInGuard, SessionGuard } from '../auth/session.guard';
 import { BlobStore } from '../files/blob-store';
 import { AuditService } from '../system/audit.service';
 import { UsersService } from './users.service';
@@ -35,8 +34,7 @@ export class AccountController {
   @HttpCode(204)
   @RateLimit({ max: 10, windowSeconds: 300 })
   async password(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<void> {
-    const { current, next } = ChangePasswordSchema.parse(body);
-    await this.users.changePassword(req.auth!.userId, current, next, req.auth!.sessionId);
+    await this.users.changePassword(req.auth!, body);
   }
 
   @Put('preferences')
@@ -63,11 +61,13 @@ export class AdminController {
   }
 
   @Post('users')
+  @UseGuards(RecentSignInGuard)
   create(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<UserSummary> {
     return this.users.create(req.auth!.userId, body);
   }
 
   @Patch('users/:id')
+  @UseGuards(RecentSignInGuard)
   update(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<UserSummary> {
     return this.users.update(req.auth!.userId, id, body);
   }

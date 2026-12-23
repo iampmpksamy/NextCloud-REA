@@ -6,12 +6,12 @@ Own server, after the approved design M01-R2. Branch `milestone/02-own-server`, 
 |---:|---|---|
 | 1 | Full Docker and crash test | Done, `npm run test:stack` |
 | 2 | Independent review of the prototype | Done: 3 P1, 7 P2, 9 P3. See below |
-| 3 | Address guard in a neutral package | Done, `packages/safe-http`. Nothing uses it yet |
-| 4 | Storage protection | Done, except the copy of the server key, which comes with package 7 |
+| 3 | Address guard in a neutral package | Done, `packages/safe-http`. Outgoing mail uses it |
+| 4 | Storage protection | Done, with a copy of the server key beside each database copy |
 | 5 | Files belong to spaces | Done |
 | 6 | Workspaces | Done: members, roles, limits, moving between spaces. Guests and rules come later, see below |
-| 7 | Server key, second factor, passkeys | Open |
-| 8 | Outgoing mail, forgotten password, reset command | Open |
+| 7 | Server key, second factor, passkeys | Done |
+| 8 | Outgoing mail, forgotten password, reset command | Done |
 | 9 | People: recover with notice, remove | Open |
 | 10 | Setup steps, account switching, connection check | Open; refusing a device is done |
 | 11 | Remove the Nextcloud parts | Code done; old documents and scripts open |
@@ -34,6 +34,33 @@ Decided while building, not in the design: deleting for good and taking files ou
 Not built, because the function it would control does not exist yet: rules for public links and guests with a single folder (M03), rules for external AI models (M08). The page shows no switches for them.
 
 API: `GET /spaces`; `POST /workspaces`; `GET`, `PATCH`, `DELETE /workspaces/{id}`; `POST /workspaces/{id}/members`; `PUT`, `DELETE /workspaces/{id}/members/{userId}`; `GET /admin/workspaces`, `PATCH /admin/workspaces/{id}`. File, upload and trash routes take an optional `space`. There is no `POST /workspaces/{id}/activate`: the address of the page says which space is open.
+
+## Protecting accounts
+
+| Topic | Behaviour |
+|---|---|
+| Server key | File `server-key` in the data folder, made at the first start, readable by the server only. Encrypts authenticator secrets and the mail password. Missing, damaged or wrong: the server does not start and makes no new one |
+| Second factor | Six digits from an authenticator app, or one of ten recovery codes. Each code works once. Ten wrong codes in an hour lock codes for that hour; passkeys still work. A new app replaces the old one only at the end |
+| Passkeys | Always with fingerprint, face or PIN, so they stand for both factors. They need HTTPS and a server name; a bare IP address is not enough |
+| Risky actions | Need a sign-in or confirmation of the last 10 minutes, in a browser: second factor, passkeys, mail address, mail server, people, limits and owners of workspaces |
+| Outgoing mail | Only encrypted, only to a checked address. Counts as ready after somebody entered the code from a test message. The stored password goes to no other server. Hosts in the own network must be named in `ALLOWED_PRIVATE_HOSTS` |
+| Forgotten password | Same answer for every name. The link works once, for 30 minutes. It ends every session and removes passkeys; the second factor stays |
+| Mail address | Counts after a code was entered; the old address gets a notice |
+| Notices | Password, second factor turned on or off, new passkey, mail address |
+
+The only administrator is locked out. On the server machine:
+
+```
+docker compose exec api node apps/api/dist/maintenance.js reset-account <username>
+```
+
+It prints a new password, turns second factor and passkeys off, enables the account, signs it out everywhere and writes to the audit log. If the file `server-key` is lost for good, `new-server-key` in the same command removes what cannot be read any more.
+
+Different from the design: a mail address and the test message are confirmed with a code to type, not with a link, because mail programs open links by themselves. The password form stays on the account page. The sender has a fixed name.
+
+Not there yet: an administrator cannot turn off the second factor of somebody else in the browser. This comes with package 9; until then the reset command does it.
+
+New libraries: `@simplewebauthn/server` and `browser` (MIT), `nodemailer` (MIT-0), `qrcode-generator` (MIT).
 
 ## Found by the review and fixed
 
@@ -76,9 +103,9 @@ These last fixes were checked by tests and by us, not by the reviewer again. Two
 | Check | Result |
 |---|---|
 | Build, type check, lint | PASS |
-| Unit, security, server, browser, Rust | PASS: 12, 8, 69, 10, 4 tests |
-| Real containers: 9 kills of the server, 1 of the database in the middle of 80 saves, removal and new start | PASS, 17 checks. Every stored file compared with its checksum |
-| Protections and fixes switched off one by one | A test failed in 37 of 38 cases. The other one is covered twice: uploads of a removed member are deleted, and refused as well |
+| Unit, security, server, browser, Rust | PASS: 15, 8, 94, 18, 4 tests |
+| Real containers: 9 kills of the server, 1 of the database in the middle of 80 saves, removal and new start | PASS, 20 checks, among them the reset command. Every stored file compared with its checksum |
+| Protections and fixes switched off one by one | A test failed in 45 of 46 cases. The other one is covered twice: uploads of a removed member are deleted, and refused as well |
 
 Open from the review: folder, trash and people lists are not split into pages, and one very large change is one page of the change feed (P3, planned for M03).
 
@@ -87,4 +114,4 @@ Open from the review: folder, trash and people lists are not split into pages, a
 - Rate limits and the lock per upload are in the memory of one API process. Run only one.
 - Content whose upload was given up after a crash at the last moment stays on disk. The regular check of M03 removes it.
 - Finishing reads the whole file again. The web server waits five minutes for it; the client then asks again.
-- The address guard, spaces, workspaces and account recovery are not used or not built yet; see the table.
+- Setting a new password for somebody else still goes through the general edit form; package 9 gives it an own route.

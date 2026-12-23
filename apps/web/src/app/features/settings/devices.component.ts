@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { DeviceSummary } from '@dainas/shared-types';
+import type { AccountSecurity, DeviceSummary } from '@dainas/shared-types';
 import { DainasIconComponent, StatusBadgeComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatWhen } from '../../core/format';
@@ -74,6 +74,24 @@ const UNUSED_AFTER_DAYS = 21;
         }
 
         <section class="surface-card rows">
+          @if (security(); as s) {
+            <div class="row">
+              <div>
+                <h2>Second factor</h2>
+                <p class="page-subtitle">
+                  {{ s.secondFactor ? 'On. ' + s.recoveryCodesLeft + ' recovery codes left.' : 'Off. A stolen password alone opens your account.' }}
+                </p>
+              </div>
+              <a routerLink="/settings/security/second-factor" class="btn btn-secondary btn-sm" aria-label="Manage second factor">{{ s.secondFactor ? 'Manage' : 'Turn on' }}</a>
+            </div>
+            <div class="row">
+              <div>
+                <h2>Passkeys</h2>
+                <p class="page-subtitle">{{ s.passkeys ? s.passkeys + ' in use.' : 'Sign in with your fingerprint, face or PIN.' }}</p>
+              </div>
+              <a routerLink="/settings/security/passkeys" class="btn btn-secondary btn-sm" aria-label="Manage passkeys">Manage</a>
+            </div>
+          }
           <div class="row">
             <div>
               <h2>Sign out everywhere else</h2>
@@ -160,6 +178,7 @@ export class DevicesComponent {
   readonly state = inject(CloudStateService);
 
   readonly devices = signal<DeviceSummary[]>([]);
+  readonly security = signal<AccountSecurity | null>(null);
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly confirming = signal<string | null>(null);
@@ -171,6 +190,7 @@ export class DevicesComponent {
 
   constructor() {
     void this.load();
+    void this.state.client.getSecurity().then((s) => this.security.set(s), () => undefined);
   }
 
   async load(): Promise<void> {

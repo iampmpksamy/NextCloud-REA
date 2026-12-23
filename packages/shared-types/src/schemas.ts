@@ -62,8 +62,97 @@ export const LoginRequestSchema = z.object({
 });
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 
-export const ChangePasswordSchema = z.object({ current: z.string().min(1).max(200), next: PasswordSchema });
-export type ChangePassword = z.infer<typeof ChangePasswordSchema>;
+export const ChangePasswordSchema = z.object({
+  current: z.string().min(1).max(200),
+  next: PasswordSchema,
+  /** For somebody who suspects that a stranger was in the account. */
+  removePasskeys: z.boolean().default(false)
+});
+export type ChangePassword = z.input<typeof ChangePasswordSchema>;
+
+// ── Proving who you are ──
+const TicketSchema = z.string().min(1).max(100);
+const CodeSchema = z.string().trim().min(1).max(40);
+/** What the browser answers for a passkey. Its content is checked by the passkey library. */
+const PasskeyAnswerSchema = z.looseObject({ id: z.string().min(1).max(2000) });
+/** Six digits from the authenticator app, or a recovery code. */
+export const SecondFactorSchema = z.object({ ticket: TicketSchema, code: CodeSchema });
+export type SecondFactor = z.infer<typeof SecondFactorSchema>;
+export const PasskeySignInSchema = z.object({ ticket: TicketSchema, answer: PasskeyAnswerSchema });
+export interface PasskeySignIn {
+  ticket: string;
+  answer: unknown;
+}
+export const ConfirmSchema = z.union([
+  PasskeySignInSchema,
+  z.object({ password: z.string().min(1).max(200), code: CodeSchema.optional() })
+]);
+export type Confirm = PasskeySignIn | { password: string; code?: string };
+export const AddPasskeySchema = z.object({ ticket: TicketSchema, name: line(80), answer: PasskeyAnswerSchema });
+export interface AddPasskey extends PasskeySignIn {
+  name: string;
+}
+export interface PasskeyRequest {
+  ticket: string;
+  /** For the passkey functions of the browser. */
+  options: unknown;
+}
+export interface Passkey {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+export interface SignInOptions {
+  passkeys: boolean;
+  /** A forgotten password can be replaced with a link by mail. */
+  passwordMail: boolean;
+}
+export interface AccountSecurity {
+  email: string | null;
+  secondFactor: boolean;
+  recoveryCodesLeft: number;
+  passkeys: number;
+  /** False where the browser does not allow them: without HTTPS, or with a bare IP address. */
+  passkeysAvailable: boolean;
+  mailReady: boolean;
+}
+/** Shown once. Active only after `finish` with a code from the app. */
+export interface SecondFactorSetup {
+  ticket: string;
+  secret: string;
+  uri: string;
+  recoveryCodes: string[];
+}
+
+const EmailSchema = z.email('Enter a mail address like name@example.com.').max(254);
+export const ChangeEmailSchema = z.object({ email: EmailSchema.nullable() });
+export const CodeOnlySchema = z.object({ code: CodeSchema });
+export const PasswordResetSchema = z.object({ account: z.string().trim().min(1).max(254) });
+export const NewPasswordSchema = z.object({ token: TicketSchema, password: PasswordSchema });
+export type NewPassword = z.infer<typeof NewPasswordSchema>;
+
+export const MailSettingsSchema = z.object({
+  host: z.string().trim().regex(/^[a-zA-Z0-9.:-]{1,253}$/, 'Enter a host name like smtp.example.com.'),
+  port: z.number().int().min(1).max(65_535),
+  encryption: z.enum(['tls', 'starttls']),
+  username: line(254).nullable(),
+  /** Left out: the stored one stays, as long as it goes to the same server. */
+  password: z.string().min(1).max(500).optional(),
+  sender: EmailSchema
+});
+export type MailSettingsInput = z.infer<typeof MailSettingsSchema>;
+export interface MailSettings {
+  host: string;
+  port: number;
+  encryption: 'tls' | 'starttls';
+  username: string | null;
+  sender: string;
+  hasPassword: boolean;
+  /** A test message arrived with these settings. */
+  verified: boolean;
+}
+export const MailTestSchema = z.object({ to: EmailSchema });
 
 export const CreateUserSchema = z.object({
   username: UsernameSchema,
@@ -87,6 +176,8 @@ export type UpdateUser = z.infer<typeof UpdateUserSchema>;
 
 export interface SessionStatus {
   authenticated: boolean;
+  /** The password was right, but a code is needed too. Send this with the code. */
+  secondFactor?: { ticket: string };
   user?: UserSummary;
   /** Send back as X-CSRF-Token with every write. */
   csrfToken?: string;

@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
+  ChangePasswordSchema,
   CreateUserSchema,
   UpdateUserSchema,
   UsernameSchema,
@@ -10,7 +11,8 @@ import {
 import { hashPassword, verifyPassword } from '../../common/crypto.util';
 import { conflict, fail, notFound } from '../../common/errors';
 import { Database, type Queryable } from '../../database/database.service';
-import { SessionsService } from '../auth/sessions.service';
+import { type ActiveSession, SessionsService } from '../auth/sessions.service';
+import { MailService } from '../mail/mail.service';
 import { SpacesService, USED_BY_SPACE } from '../spaces/spaces.service';
 import { AuditService } from '../system/audit.service';
 
@@ -40,6 +42,7 @@ export class UsersService {
     @Inject(Database) private readonly db: Database,
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(SpacesService) private readonly spaces: SpacesService,
+    @Inject(MailService) private readonly mail: MailService,
     @Inject(AuditService) private readonly audit: AuditService
   ) {}
 
@@ -83,8 +86,9 @@ export class UsersService {
     }
   }
 
-  async changePassword(userId: string, current: string, next: string, keepSession: string): Promise<void> {
-    const { username } = await this.summary(userId);
+  async changePassword(session: ActiveSession, body: unknown): Promise<void> {
+    const { current, next, removePasskeys } = ChangePasswordSchema.parse(body);
+    const { userId, username } = session;
     const wrong = () => fail(HttpStatus.FORBIDDEN, 'WRONG_PASSWORD', 'The current password is not right.');
     const person = (await this.checkPassword(username, current)) ?? wrong();
     const hash = await hashPassword(next);
@@ -95,9 +99,11 @@ export class UsersService {
         person.passwordHash
       ]);
       if (!rowCount) wrong(); // Changed by somebody else a moment ago
-      await this.sessions.endOthers(tx, userId, keepSession);
+      if (removePasskeys) await tx.query('DELETE FROM passkeys WHERE user_id = $1', [userId]);
+      await this.sessions.endOthers(tx, userId, session.sessionId);
       await this.audit.record(userId, 'account.password_changed', undefined, tx);
     });
+    this.mail.tell(userId, 'Password changed', 'Your password was changed in Settings.');
   }
 
   async preferences(userId: string): Promise<UserPreferences> {
@@ -164,10 +170,13 @@ export class UsersService {
       if (change.quotaBytes !== undefined) {
         await tx.query('UPDATE spaces SET quota_bytes = $2 WHERE person_id = $1', [id, change.quotaBytes]);
       }
+      // A stranger who had the account may have added one.
+      if (passwordHash) await tx.query('DELETE FROM passkeys WHERE user_id = $1', [id]);
       if (change.disabled || passwordHash) await this.sessions.endOthers(tx, id, null);
       // Names of the changed fields only, never a password.
       await this.audit.record(adminId, 'user.changed', `${String(user['username'])}: ${Object.keys(change).join(', ')}`, tx);
     });
+    if (passwordHash) this.mail.tell(id, 'New password', 'An administrator set a new password for your account.');
     return this.summary(id);
   }
 }

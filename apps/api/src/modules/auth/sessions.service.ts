@@ -1,11 +1,14 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DeviceKind, DeviceSummary, UserRole } from '@dainas/shared-types';
 import { hashToken, newToken } from '../../common/crypto.util';
+import { fail } from '../../common/errors';
 import type { CredentialSource } from '../../common/session-credential';
 import { Database, type Queryable } from '../../database/database.service';
 
 /** How long a session lasts without being used. */
 const LIFETIME = { web: "INTERVAL '7 days'", device: "INTERVAL '90 days'" };
+/** How long a sign-in counts as proof for risky actions. */
+const RECENT = "INTERVAL '10 minutes'";
 const TOUCH_AFTER = "INTERVAL '5 minutes'";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -15,6 +18,8 @@ export interface ActiveSession {
   username: string;
   role: UserRole;
   kind: DeviceKind;
+  /** The person proved who they are within the last minutes. */
+  recent: boolean;
 }
 
 /** Signed-in browsers and devices. Ending one deletes its row, and with it the only trace of its token. */
@@ -34,7 +39,8 @@ export class SessionsService {
 
   async find(token: string, source: CredentialSource): Promise<ActiveSession | undefined> {
     const [r] = await this.db.query(
-      `SELECT s.id, s.kind, s.last_seen_at < NOW() - ${TOUCH_AFTER} AS stale, u.id AS user_id, u.username, u.role
+      `SELECT s.id, s.kind, s.last_seen_at < NOW() - ${TOUCH_AFTER} AS stale,
+         s.confirmed_at > NOW() - ${RECENT} AS recent, u.id AS user_id, u.username, u.role
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.disabled_at IS NULL`,
       [hashToken(token)]
@@ -54,7 +60,8 @@ export class SessionsService {
       userId: String(r['user_id']),
       username: String(r['username']),
       role: r['role'] as UserRole,
-      kind: r['kind'] as DeviceKind
+      kind: r['kind'] as DeviceKind,
+      recent: Boolean(r['recent'])
     };
   }
 
@@ -91,6 +98,17 @@ export class SessionsService {
     await tx.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
     await tx.query('DELETE FROM sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2', [userId, keep]);
     await tx.query('DELETE FROM device_logins WHERE approved_by = $1', [userId]);
+    await tx.query('DELETE FROM tickets WHERE user_id = $1', [userId]);
+  }
+
+  /**
+   * For changes to the account: holds the person, then makes sure that the session was not ended while
+   * the request was running. Otherwise a stranger could still finish a change after being thrown out.
+   */
+  async hold(tx: Queryable, session: ActiveSession): Promise<void> {
+    await tx.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [session.userId]);
+    const { rowCount } = await tx.query('SELECT 1 FROM sessions WHERE id = $1', [session.sessionId]);
+    if (!rowCount) fail(HttpStatus.UNAUTHORIZED, 'SESSION_REQUIRED', 'Sign in to continue.');
   }
 
   /** Holds off password changes and disabling until the transaction ends. */

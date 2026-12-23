@@ -230,6 +230,22 @@ async function main() {
   }
   check(seen.get(current.id)?.sha256 === sha256(content) && seen.size === items.length, 'a second device learns the same state');
 
+  // The only administrator turned on a second factor and lost everything
+  const setupFactor = (await call('POST', '/account/second-factor', { as: owner })).json;
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const bits = [...setupFactor.secret].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const mac = crypto.createHmac('sha1', Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))).update(counter).digest();
+  const digits = String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0');
+  const on = await call('POST', '/account/second-factor/finish', { as: owner, body: { ticket: setupFactor.ticket, code: digits } });
+  const login = (password) => call('POST', '/auth/login', { body: { username: 'meera', password } });
+  check(on.status === 204 && (await login('correct horse battery')).json.authenticated === false, 'the password alone no longer opens the account');
+  const said = compose('exec', '-T', 'api', 'node', 'apps/api/dist/maintenance.js', 'reset-account', 'meera');
+  const fresh = /New password for meera: (\S+)/.exec(said)?.[1];
+  check(Boolean(fresh) && (await login('correct horse battery')).status === 401 && (await login(fresh)).json.authenticated === true, 'the reset command lets the only administrator back in');
+  const rights = compose('exec', '-T', 'api', 'stat', '-c', '%a', '/data/server-key').trim();
+  check(rights === '600', `only the server can read its key (${rights})`);
+
   const page = await fetch(`http://localhost:${port}/`);
   check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
   check((await call('GET', '/docs')).status === 404, 'the API documentation is off');

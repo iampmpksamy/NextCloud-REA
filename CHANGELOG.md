@@ -7,6 +7,9 @@
 - Setup with a code from the server log; own accounts, administrators and members, storage limits, audit log.
 - Files: folders, uploads that continue after a broken connection, rename, move, trash. Changes for sync clients.
 - Workspaces with owners, managers and members, each with its own files, limit and trash. Files can move between spaces.
+- Second factor with recovery codes, passkeys, and a confirmation before risky actions.
+- Outgoing mail, forgotten passwords by mail, confirmed mail addresses, notices about account changes.
+- `maintenance.js reset-account` lets a locked-out administrator back in.
 - Apps connect with a code that is approved in the browser, and can be refused there.
 - A copy of the database before every upgrade, and a command to restore it.
 - A test that kills the running containers and compares every stored file.

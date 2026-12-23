@@ -37,6 +37,17 @@ export const routes: Routes = [
     loadComponent: () => import('./features/start/sign-in.component').then((m) => m.SignInComponent)
   },
   {
+    path: 'sign-in/forgotten',
+    title: title('Forgotten password'),
+    loadComponent: () => import('./features/start/forgotten.component').then((m) => m.ForgottenComponent)
+  },
+  {
+    // Also while somebody is signed in: the link may be for another account
+    path: 'sign-in/new-password',
+    title: title('New password'),
+    loadComponent: () => import('./features/start/new-password.component').then((m) => m.NewPasswordComponent)
+  },
+  {
     path: '',
     canActivate: [signedIn],
     children: [
@@ -51,6 +62,9 @@ export const routes: Routes = [
       { path: 'link', title: title('Connect a device'), loadComponent: () => import('./features/start/link-device.component').then((m) => m.LinkDeviceComponent) },
       { path: 'settings', pathMatch: 'full', redirectTo: 'settings/account' },
       { path: 'settings/account', title: title('Account'), loadComponent: () => import('./features/settings/account-settings.component').then((m) => m.AccountSettingsComponent) },
+      { path: 'settings/account/mail', title: title('Mail address'), loadComponent: () => import('./features/settings/email.component').then((m) => m.EmailComponent) },
+      { path: 'settings/security/second-factor', title: title('Second factor'), loadComponent: () => import('./features/settings/second-factor.component').then((m) => m.SecondFactorComponent) },
+      { path: 'settings/security/passkeys', title: title('Passkeys'), loadComponent: () => import('./features/settings/passkeys.component').then((m) => m.PasskeysComponent) },
       { path: 'settings/appearance', title: title('Appearance'), loadComponent: () => import('./features/settings/appearance-settings.component').then((m) => m.AppearanceSettingsComponent) },
       { path: 'settings/devices', title: title('Security and devices'), loadComponent: () => import('./features/settings/devices.component').then((m) => m.DevicesComponent) },
       { path: 'settings/workspaces', title: title('Workspaces'), loadComponent: () => import('./features/workspaces/workspaces.component').then((m) => m.WorkspacesComponent) },
@@ -59,6 +73,7 @@ export const routes: Routes = [
       { path: 'admin', pathMatch: 'full', redirectTo: 'admin/people' },
       { path: 'admin/people', title: title('People'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/people.component').then((m) => m.PeopleComponent) },
       { path: 'admin/workspaces', title: title('Workspaces'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/workspaces.component').then((m) => m.AdminWorkspacesComponent) },
+      { path: 'admin/mail', title: title('Outgoing mail'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/mail.component').then((m) => m.MailComponent) },
       { path: 'admin/server', title: title('Server'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/server.component').then((m) => m.ServerComponent) },
       { path: 'admin/audit', title: title('Audit log'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/audit.component').then((m) => m.AuditComponent) }
     ]

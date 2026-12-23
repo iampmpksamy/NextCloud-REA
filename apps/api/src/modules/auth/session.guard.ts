@@ -9,6 +9,7 @@ import type { Request } from 'express';
 import { fail } from '../../common/errors';
 import { readSessionCredential } from '../../common/session-credential';
 import { APP_CONFIG, type AppConfig } from '../../config';
+import { SecurityService } from './security.service';
 import { type ActiveSession, SessionsService } from './sessions.service';
 
 export interface AuthenticatedRequest extends Request {
@@ -34,6 +35,20 @@ export class SessionGuard implements CanActivate {
     }
     req.auth = session;
     return true;
+  }
+}
+
+/** Use after SessionGuard, for actions that could give somebody else lasting access. */
+@Injectable()
+export class RecentSignInGuard implements CanActivate {
+  constructor(@Inject(SecurityService) private readonly security: SecurityService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const { auth } = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    if (auth?.kind !== 'web') fail(HttpStatus.FORBIDDEN, 'BROWSER_ONLY', 'Do this in the browser.');
+    if (auth.recent) return true;
+    const { secondFactor, passkeys } = await this.security.overview(auth.userId);
+    fail(HttpStatus.FORBIDDEN, 'CONFIRM_SIGN_IN', 'Confirm that it is you.', { secondFactor, passkey: passkeys > 0 });
   }
 }
 

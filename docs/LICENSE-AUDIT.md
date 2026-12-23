@@ -25,6 +25,7 @@ All core runtime dependencies chosen for Milestone 01 use permissive licenses co
 - **PostgreSQL (`pg` `8.23.1`)**: MIT (driver) / PostgreSQL License (server)
 - **Icons in `packages/ui/src/icon.component.ts`**: Lucide, ISC, © Lucide Contributors and, for parts from Feather, MIT © Cole Bemis. Full text in `design/10-generation-scripts/LUCIDE-LICENSE.txt`
 - **Express / `cookie-parser` / `swagger-ui-express`**: MIT / Apache-2.0
+- **Account protection and mail:** `@simplewebauthn/server` `14.2.1`, `@simplewebauthn/browser` `14.2.0`, `qrcode-generator` `2.0.4`: MIT; `nodemailer` `11.1.0`: MIT-0
 - **Dev & QA Tooling (`vitest`, `eslint`, `playwright`, `supertest`)**: MIT / Apache-2.0 (dev-only)
 
 ## 3. Clean-Room & Brand Isolation Rules

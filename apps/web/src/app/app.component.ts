@@ -7,6 +7,7 @@ import { CloudStateService } from './core/cloud-state.service';
 import { formatBytes } from './core/format';
 import { DialogComponent } from './features/files/dialog.component';
 import { TransfersComponent } from './features/files/transfers.component';
+import { ConfirmComponent } from './features/start/confirm.component';
 import { SessionEndedComponent } from './features/start/session-ended.component';
 
 interface NavItem {
@@ -25,6 +26,7 @@ const SETTINGS_NAV: NavItem[] = [
 const ADMIN_NAV: NavItem[] = [
   { icon: 'users', label: 'People', link: '/admin/people' },
   { icon: 'folder', label: 'Workspaces', link: '/admin/workspaces' },
+  { icon: 'mail', label: 'Outgoing mail', link: '/admin/mail' },
   { icon: 'server', label: 'Server', link: '/admin/server' },
   { icon: 'log', label: 'Audit log', link: '/admin/audit' }
 ];
@@ -39,6 +41,7 @@ const ADMIN_NAV: NavItem[] = [
     DainasBrandMarkComponent,
     DainasIconComponent,
     DialogComponent,
+    ConfirmComponent,
     SessionEndedComponent,
     StatusBadgeComponent,
     TransfersComponent
@@ -187,7 +190,10 @@ const ADMIN_NAV: NavItem[] = [
         <span>Your Data. Your AI. Your Cloud.</span>
       </footer>
       <app-transfers />
-      <app-session-ended />
+      @if (state.confirming()) {
+      <app-confirm />
+    }
+    <app-session-ended />
       @if (state.accountChanged()) {
         <app-dialog heading="Another account is open" (closed)="reload()">
           <p>Somebody else has signed in in this browser. Reload to see their files; nothing more was changed here.</p>

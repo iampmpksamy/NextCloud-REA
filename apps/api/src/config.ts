@@ -17,6 +17,8 @@ export interface AppConfig {
   trustProxyHops: number;
   rateLimitEnabled: boolean;
   apiDocsEnabled: boolean;
+  /** Hosts in the own network that this server may call, for example a mail server. Exact names only. */
+  allowedPrivateHosts: string[];
   /** Uploads are refused when less than this would stay free on the disk. */
   reservedDiskBytes: number;
   /**
@@ -62,6 +64,8 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     trustProxyHops: overrides.trustProxyHops ?? whole('TRUST_PROXY_HOPS', 0, 10),
     rateLimitEnabled: overrides.rateLimitEnabled ?? flag('RATE_LIMIT_ENABLED', true),
     apiDocsEnabled: overrides.apiDocsEnabled ?? flag('API_DOCS_ENABLED', !production),
+    allowedPrivateHosts:
+      overrides.allowedPrivateHosts ?? (env['ALLOWED_PRIVATE_HOSTS'] ?? '').split(',').map((h) => h.trim()).filter(Boolean),
     reservedDiskBytes: overrides.reservedDiskBytes ?? whole('RESERVED_DISK_BYTES', 1024 ** 3),
     storageLimitBytes: overrides.storageLimitBytes ?? 5 * 1024 ** 3
   };
