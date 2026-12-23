@@ -1,6 +1,6 @@
 # API contracts
 
-Prefix `/api/v1`. Contracts are Zod schemas in `packages/shared-types`; new ones are added there first. "Prototype" exists on `milestone/03-own-server` and waits for approval. "Design" does not exist.
+Prefix `/api/v1`. Contracts are Zod schemas in `packages/shared-types`; new ones are added there first. "Prototype" exists on `milestone/03-own-server` and must be reviewed before it is adopted. "Design" does not exist.
 
 ## Conventions
 

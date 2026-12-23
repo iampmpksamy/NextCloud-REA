@@ -59,7 +59,7 @@ Backup, sharing, versions in the interface, search, desktop and phone apps, work
 
 | Condition | State |
 |---|---|
-| R2 approved | Waiting for the owner |
+| R2 approved | Yes, 2026-12-23 |
 | M02 asked for by the owner | No |
 | Prototype to start from | Exists, paused, not approved |
 | Test environment | Docker and Node 22 on this machine; tests run in a copy, because `node_modules` in the folder holds Windows files |

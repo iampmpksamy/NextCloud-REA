@@ -207,7 +207,7 @@ Local backlog, equal in content to what GitHub issues would hold. Task IDs and n
 
 | Task | Type | Work | Features | Accept when | Code status |
 |---|---|---|---|---|---|
-| M11.01 | engineering | Independent storage architecture evaluation. Decided by ADR-017, now in M01 | none | Evidence recorded for the task. | decided, waits for approval |
+| M11.01 | engineering | Independent storage architecture evaluation. Decided by ADR-017, now in M01 | none | Evidence recorded for the task. | decided with M01-R2 |
 | M11.02 | engineering | PostgreSQL metadata engine. Moved forward, now in M02 | none | Evidence recorded for the task. | PLANNED |
 | M11.03 | feature | Local filesystem and S3-compatible storage. Split: local storage in M03, S3 as main storage in M11, now in M03 | F-DRV-03 | An interrupted 2 GB upload resumes without resending finished chunks. | PROTOTYPE |
 | M11.04 | feature | File locking and transaction design. Moved forward: needed by WebDAV and Office, now in M04 | F-DRV-12 | While one person holds a lock, nobody else can change the file through the web, an app, WebDAV or Office; the lock ends by itself. | PLANNED |

@@ -1,7 +1,7 @@
 {
  "manifestVersion": "1.0.0",
  "revision": "M01-R2",
- "status": "PENDING_USER_APPROVAL",
+ "status": "APPROVED",
  "generator": "figcraft-cli 0.21.0",
  "validationMeaning": "PASS: automated checks in 08-design-qa passed. NOT TESTED: written text, reviewed by reading only.",
  "artifacts": [
@@ -34,10 +34,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "50785227eff0eb5f3983301c2d5bb76034b378e95d9a04220a5dd3287677531b",
-   "bytes": 3520,
+   "sha256": "4a353dad7668cd11b45c1f81b5c7355f9b5e1fd50da8a18da9fb79b2e42da439",
+   "bytes": 3788,
    "dependsOn": [],
-   "modified": "2026-12-23T11:21:06Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-26AAAA46",
@@ -50,10 +50,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "081e03f3108af632a006d0bb485b74db2a8b782dd3fe0047c477a873766e7525",
-   "bytes": 2411,
+   "sha256": "cf6f18856e9ab7e99c6d50c1e5286df36f585b19c59a5c8cc15fa1a555d26898",
+   "bytes": 2446,
    "dependsOn": [],
-   "modified": "2026-12-23T11:13:34Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-8EC9A00B",
@@ -66,10 +66,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "56973477a35e10fd1aa4b7c4a39c992ec5bd33d5367ad165eaf17f128141fab8",
-   "bytes": 2300,
+   "sha256": "5a34e29b1fb9658bd77e7e249bb75e0da02f74fb0218505111aab6d0f6fe4928",
+   "bytes": 2306,
    "dependsOn": [],
-   "modified": "2026-12-23T11:17:11Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-96A28A9D",
@@ -101,7 +101,7 @@
    "sha256": "ec3f774b2d5c464bd9a27f7d3df2812949b5fed7e8d5c97adc3399555b21fb73",
    "bytes": 11075,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-8EE10F36",
@@ -146,10 +146,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "f575aa799b3c676f549abf54ac8ad5d0c0c1edba25e0dc3b27019211d23c5d1e",
-   "bytes": 3019,
+   "sha256": "9f5be46fd19d3146a822813f521a0ed828b1219249458f5fd2822f5eb2c2f415",
+   "bytes": 3011,
    "dependsOn": [],
-   "modified": "2026-12-23T11:05:19Z"
+   "modified": "2026-12-23T11:31:13Z"
   },
   {
    "artifactId": "ART-26DCCFAD",
@@ -162,10 +162,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "30cf986642f03efc7239fbe5b5366f2bec163a218342456cb32ffa8fb051d849",
-   "bytes": 22919,
+   "sha256": "45923ec7497fef53d7c395c89844275b01dc7898d58d2b59b4ae5c6379cb8972",
+   "bytes": 22938,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-B9CA670A",
@@ -322,10 +322,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "831ac7c10ba4b8207a21057abf7f2eb0a980b48fbb7da67c37b604028aabcd18",
-   "bytes": 1167,
+   "sha256": "68c37610539f2591c73007e29eb0f2f32025a19d40ae0d79fa5ef08b7b7573a5",
+   "bytes": 1170,
    "dependsOn": [],
-   "modified": "2026-12-23T10:38:55Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-24E61D4E",
@@ -338,10 +338,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "4ef8f9cf77312c210a98585aec561068635a93c05d00e24f987052021eb95570",
-   "bytes": 2721,
+   "sha256": "83fdcd481ddcd7534ba79b8fa2f8a6c4db8fd2ea1a91367ac5f2bb02c2e809ec",
+   "bytes": 2729,
    "dependsOn": [],
-   "modified": "2026-12-23T11:05:19Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-8F11ED4C",
@@ -354,10 +354,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "21240ccc5a46cb6a52eca9e5f857af54142c9db68a02e01bfb52bab7196f3312",
-   "bytes": 1247,
+   "sha256": "ecde242c2c99d3e529701715adfd6cdc117578be81fb19c7424816ee0b9408a8",
+   "bytes": 1255,
    "dependsOn": [],
-   "modified": "2026-12-23T11:13:34Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-7EFC5518",
@@ -370,10 +370,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "0277a007e5475cddd7f8a8c3f17c4aba9d68e53fe7fdab12137ac3df8ec1fea1",
-   "bytes": 1210,
+   "sha256": "dff34ad9f0fd90ec4c85c7bcc74a66388685a714d7c59bc4029a87598e7a4b49",
+   "bytes": 1218,
    "dependsOn": [],
-   "modified": "2026-12-23T11:05:19Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-BD0E4DF1",
@@ -386,10 +386,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "e1e0fb71ba13b11059081e0d7679b0c92ff524fe236a8d4d1dce8f18aad731f1",
-   "bytes": 1411,
+   "sha256": "888532c3158e617c0038d1762b0a3785c58d2c3bb6e98588d0cc05007b84c85f",
+   "bytes": 1419,
    "dependsOn": [],
-   "modified": "2026-12-23T11:09:49Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-C17BCFA2",
@@ -402,10 +402,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "d8756710a5ea5943af673e03cacafac35675cf3c66e9749d2e1dd4fe15271c1f",
-   "bytes": 1334,
+   "sha256": "6f35fa0deb80060fbfc55b5cb01b30059e4f2d1df4f9fbed4bf6f7f54fbef8c0",
+   "bytes": 1342,
    "dependsOn": [],
-   "modified": "2026-12-23T11:09:49Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-D83E1B78",
@@ -418,10 +418,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "b816952657900c89bb12e246f36a1d9fb3a5b82aa70a3e55e0fdad1e3d9688d4",
-   "bytes": 1130,
+   "sha256": "1e6ec7daaaf78f9484f93eff71629ee0332758de95e77721ade8fc781eeeb91c",
+   "bytes": 1199,
    "dependsOn": [],
-   "modified": "2026-12-23T11:05:19Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-6B0EDD30",
@@ -434,10 +434,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "233cbc275cc43a21ab9c90b722b476957cef55f7fb531b517639328d73bdf809",
-   "bytes": 1465,
+   "sha256": "c230781131289bef077ed596914d13f483f927ed59d031e59b7e55ef7e8b7b0a",
+   "bytes": 1437,
    "dependsOn": [],
-   "modified": "2026-12-23T11:09:49Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-3B2BB4C5",
@@ -2060,7 +2060,7 @@
    "sha256": "e16061f847c44f5fbdb9a37d38df28b39eb885fec1a8e5013b7ca99e53007ad9",
    "bytes": 3797,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-B97CB743",
@@ -2094,7 +2094,7 @@
    "sha256": "758977ba795f2655f8c143ebc0b5aff1543e3dc3b7b2dd6f80a6f3baa9e5c431",
    "bytes": 8784,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-047BABC2",
@@ -5361,10 +5361,10 @@
    "platforms": [],
    "generator": "script",
    "validation": "PASS",
-   "sha256": "20c4a2e62267551d490f1162ea56f657b5e18c4401f730589014880e3e777c81",
-   "bytes": 99382,
+   "sha256": "dadc96ba738161bf64d87b2268f2eea62dc99115b3c389f8b329dde59d13b2cb",
+   "bytes": 99403,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-0B7173D9",
@@ -5396,7 +5396,7 @@
    "sha256": "9c060a6d8229bf25f206d7bbe50348e7952889718406513aa47bf7cffea7dfe3",
    "bytes": 18262,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-FFBC0824",
@@ -5409,10 +5409,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "1cfbdd855951fcd22bafae9e87eeead69076e5e3378c962b6414f5a9512cbf5f",
-   "bytes": 4214,
+   "sha256": "52288702191252da648f81774911ebb5e3e3ee7af15d1c86cc71282bb62df466",
+   "bytes": 4208,
    "dependsOn": [],
-   "modified": "2026-12-23T11:08:46Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-F138EEF7",
@@ -5428,7 +5428,7 @@
    "sha256": "0b954d95a99da73b78f66def28b0c6b0709755bc25aceee16545df985c9b028e",
    "bytes": 16638,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-16502C06",
@@ -5444,7 +5444,7 @@
    "sha256": "14cbe4606d79cd8404daf6a85d5596cb8f36e02b69596d75268aabac316b1089",
    "bytes": 15011,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-FAE4232C",
@@ -5460,7 +5460,7 @@
    "sha256": "9197245426a7616df2fd956a0e8314f8ce2a84acdaf23802b2de7f8fad88ca50",
    "bytes": 108517,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-31E40BFA",
@@ -5476,7 +5476,7 @@
    "sha256": "f40024bb3ac229a9f6659bd1978356845a2e21ac9b227a8ca2c47c7f1e710433",
    "bytes": 147923,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-9835A025",
@@ -5492,7 +5492,7 @@
    "sha256": "9130a4c35215cbac023d193ff3f28fc6e70f5fa735c9eb6b76abac5d2de9b1f3",
    "bytes": 134012,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-C6CAD06B",
@@ -5505,10 +5505,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "8191c8e773872cf6ab61bed78686b3a9c40d38ac9abbb9ec4ea61751563b8775",
-   "bytes": 28415,
+   "sha256": "610c65f1881e6eebca1f6d14c7197c2a9e920054a698db114ba174d2c98ba22b",
+   "bytes": 28407,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-D1D46560",
@@ -5524,7 +5524,7 @@
    "sha256": "32ae6a1f0e0d5e9effce12af804c8126c8601a9574aa3f93ae339ce4e7800d7f",
    "bytes": 1972,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-3AF1DDBD",
@@ -5556,7 +5556,7 @@
    "sha256": "3e9053af5d0aa0a4aee51b1465758c018fa3301475c7767428873cc01df846d5",
    "bytes": 44154,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:31Z"
+   "modified": "2026-12-23T11:31:20Z"
   },
   {
    "artifactId": "ART-96AAA998",
@@ -5601,10 +5601,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "9fa26650b5cd50ad561f64eb088d46ebfddeccfeec6ca8a0d800e6c859f2d582",
-   "bytes": 2727,
+   "sha256": "d8a0b243598f08adb054501460390643b31deb7847770de8b3ca857d56f74923",
+   "bytes": 2713,
    "dependsOn": [],
-   "modified": "2026-12-23T11:13:34Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-F5852E2E",
@@ -5665,10 +5665,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "NOT TESTED",
-   "sha256": "fc5fd3f1cf79d4d65889f07a48494fb5f918ad690846e2bf970dcba7fb00427a",
-   "bytes": 2099,
+   "sha256": "44f2b2dc0625afcf8bf3b094d7d2069f3bbc4b563d241bb9b337e265eef30f80",
+   "bytes": 2115,
    "dependsOn": [],
-   "modified": "2026-12-23T11:21:06Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-A191117D",
@@ -5716,7 +5716,7 @@
    "sha256": "2910f5803f53017108a515d71c7ed36fddc7bbefe9fe92ce1d7e414fe67e6e5e",
    "bytes": 34275,
    "dependsOn": [],
-   "modified": "2026-12-23T11:20:49Z"
+   "modified": "2026-12-23T11:31:39Z"
   },
   {
    "artifactId": "ART-2BA36F42",
@@ -22571,10 +22571,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "PASS",
-   "sha256": "5ff78aaea9a697799b8ce260c046aab78b613d4fc7447801ecb8ed655319cd03",
-   "bytes": 19042,
+   "sha256": "69bbca84e66e7695fbb220e60047e01c3d778c22ae5e8c52f9204884c9ad0b27",
+   "bytes": 19055,
    "dependsOn": [],
-   "modified": "2026-12-23T11:13:34Z"
+   "modified": "2026-12-23T11:31:13Z"
   },
   {
    "artifactId": "ART-628FF2C3",
@@ -22907,10 +22907,10 @@
    "platforms": [],
    "generator": "written",
    "validation": "PASS",
-   "sha256": "b605f886d14dfba87e42eafc636e80a96f7d1c2d8d3385438206de238c9344ec",
-   "bytes": 2252,
+   "sha256": "0118b4bb9d6fbd209d3d82eae5959d081e8081f6c7e3eebd095301f4233f96b0",
+   "bytes": 2298,
    "dependsOn": [],
-   "modified": "2026-12-23T11:18:06Z"
+   "modified": "2026-12-23T11:30:40Z"
   },
   {
    "artifactId": "ART-2A532F20",

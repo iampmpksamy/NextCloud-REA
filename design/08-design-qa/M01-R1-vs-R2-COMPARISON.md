@@ -16,7 +16,7 @@ R1 is the approved commit `da8097b` on `milestone/01-design-foundation`. It is u
 | Backup | M10, of the other server's data | M03, before real files; restore onto an empty machine |
 | Own server | A decision gate in M11 | From M02 |
 | M11 | Nextcloud migration and storage engine | Neutral import, S3 as main storage |
-| Decisions | ADR-011 to 016 | ADR-017 to 023 proposed; 003, 004, 005, 010, 014 would be replaced |
+| Decisions | ADR-011 to 016 | ADR-017 to 023; they replace 003, 004, 005, 010, 014 |
 
 ## Numbers
 

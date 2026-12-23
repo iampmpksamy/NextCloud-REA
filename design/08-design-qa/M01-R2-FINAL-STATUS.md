@@ -1,8 +1,8 @@
 # Final status, M01-R2
 
-**READY_FOR_OWNER_REVIEW**
+**APPROVED** by the owner on 2026-12-23. Before that: READY_FOR_OWNER_REVIEW.
 
-Milestone M01-DESIGN, classification EXISTING + REA. Approval: PENDING_USER_APPROVAL. M02 is not authorised.
+Milestone M01-DESIGN, classification EXISTING + REA. M02 is not authorised.
 
 | | |
 |---|---:|
@@ -39,7 +39,7 @@ The commit after the design commit only writes its number into this page, the ap
 | Topic | Document |
 |---|---|
 | Main design file | `6DAiNAS-CLOUD-MASTER-DESIGN.figcraft` |
-| Decisions to take | [DESIGN-APPROVAL.md](../DESIGN-APPROVAL.md) |
+| Decisions taken | [DESIGN-APPROVAL.md](../DESIGN-APPROVAL.md) |
 | R1 and R2 compared | [M01-R1-vs-R2-COMPARISON.md](M01-R1-vs-R2-COMPARISON.md) |
 | Review | [M01-R2-INDEPENDENT-REVIEW.md](M01-R2-INDEPENDENT-REVIEW.md) |
 | Architecture and storage | [M01-R2-ARCHITECTURE-AUDIT.md](M01-R2-ARCHITECTURE-AUDIT.md) |

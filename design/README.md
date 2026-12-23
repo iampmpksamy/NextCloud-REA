@@ -1,6 +1,6 @@
 # 6DAiNAS Cloud: design package, M01-DESIGN
 
-Revision **M01-R2**. Status: **waiting for the owner's approval**. Nothing here changes the application.
+Revision **M01-R2**. Status: **approved by the owner on 2026-12-23**. Nothing here changes the application.
 
 6DAiNAS Cloud is designed as its own server, without any connection to Nextcloud. The approved revision M01-R1 is in Git at `da8097b`.
 
@@ -8,7 +8,7 @@ Revision **M01-R2**. Status: **waiting for the owner's approval**. Nothing here 
 
 1. Open `06-prototypes/html/web.html` in a browser and click through it. It works offline.
 2. Read [the final status](08-design-qa/M01-R2-FINAL-STATUS.md).
-3. Read the open decisions in [DESIGN-APPROVAL.md](DESIGN-APPROVAL.md).
+3. See the accepted decisions in [DESIGN-APPROVAL.md](DESIGN-APPROVAL.md).
 
 ## Contents
 

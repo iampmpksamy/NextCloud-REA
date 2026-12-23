@@ -2,14 +2,14 @@
  "revision": "M01-R2",
  "statusMeaning": {
   "IMPLEMENTED": "In the approved code on milestone/02-identity-security and kept",
-  "PROTOTYPE": "Built and tested on milestone/03-own-server, waiting for approval",
+  "PROTOTYPE": "Built and tested on milestone/03-own-server, to be reviewed before it is adopted",
   "PARTIAL": "Part of it is in one of these branches",
   "CONTRACT": "Only types or contracts exist",
   "PLANNED": "Not started"
  },
  "originMeaning": {
   "APPROVED": "In the approved brief",
-  "PROPOSED": "Added by this design, needs approval"
+  "PROPOSED": "Added by this design, approved with M01-R2"
  },
  "features": [
   {

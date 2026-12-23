@@ -1,18 +1,20 @@
 # Design approval
 
-Status: PENDING_USER_APPROVAL
+Status: APPROVED
 
 | Field | Value |
 |---|---|
 | Design revision | M01-R2 |
 | Design commit | `958575583e12` on `milestone/01-design-r2` |
 | Manifest | `DESIGN-MANIFEST.json`, version 1.0.0, revision M01-R2 |
-| Approved by | Nobody yet |
-| Date | |
+| Approved by | Repository owner, in the working session: "Yes" to the question whether M01-R2, design commit `958575583e12`, is approved including the ten recommendations below |
+| Date | 2026-12-23 |
 
 Only the owner may change the status.
 
 ## Decisions for M01-R2
+
+Approved without exceptions, so all ten recommendations are accepted. This is not permission to push, and it does not start M02.
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -37,7 +39,7 @@ Still open from before, not needed for this approval:
 
 ## What happens next
 
-After approval, work stops until the owner asks for a milestone by name. The recommended one is M02.
+Work stops here until the owner asks for a milestone by name. The recommended one is M02.
 
 ## History
 

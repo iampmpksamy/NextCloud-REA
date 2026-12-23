@@ -2,10 +2,10 @@
 
 ## M01-R2, 23 December 2026
 
-Waiting for approval. The owner asked for an individual server without any Nextcloud connection, and for the gaps found in an audit of R1 to be closed.
+Approved by the owner on 2026-12-23, without exceptions. The owner asked for an individual server without any Nextcloud connection, and for the gaps found in an audit of R1 to be closed.
 
 **Changed**
-- Architecture, data, security, API and all diagrams describe our own server. Seven new decisions, ADR-017 to 023, are proposed.
+- Architecture, data, security, API and all diagrams describe our own server. Seven new decisions, ADR-017 to 023, are accepted.
 - Web sign-in uses our own username and password. Apps are approved with a code.
 - Roadmap: accounts and setup in M02, storage and backup in M03. M11 is import and growth.
 - Each feature says whether it is in approved code, a prototype, or planned.

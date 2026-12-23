@@ -10,7 +10,7 @@ m = json.load(open(f"{OUT}/DESIGN-MANIFEST.json")); listed = {a["path"]: a for a
 real = {os.path.relpath(os.path.join(d, f), OUT) for d, _, fs in os.walk(OUT) for f in fs if "__pycache__" not in d} - {"DESIGN-MANIFEST.json"}
 rec("Manifest lists every file and no other", real == set(listed), f"{len(real)} files {sorted(real ^ set(listed))[:5] or ''}")
 wrong = [p for p, a in listed.items() if p in real and hashlib.sha256(open(os.path.join(OUT, p), "rb").read()).hexdigest() != a["sha256"]]; rec("Manifest hashes match", not wrong, str(wrong[:5] or ""))
-rec("Manifest names this revision and waits for approval", m["revision"] == BD.REV and m["status"] == "PENDING_USER_APPROVAL", f"{m['revision']} {m['status']}")
+rec("Manifest names this revision and the state of the approval page", m["revision"] == BD.REV and f"\nStatus: {m['status']}\n" in open(f"{OUT}/DESIGN-APPROVAL.md").read(), f"{m['revision']} {m['status']}")
 rec("Every screen has its picture in the manifest", all(f"09-exports/png/{t}/{s}.png" in listed for s in R.SC for t in ("light", "dark")), str(len(R.SC)))
 st = [l for l in git("status", "--porcelain", "--untracked-files=all").splitlines() if "design/" not in l]; df = [l for l in git("diff", "--name-only", "milestone/02-identity-security", "HEAD").splitlines() if not l.startswith("design/")]
 rec("Only design/ differs from the approved code branch", not st and not df, str((st + df)[:5] or ""))

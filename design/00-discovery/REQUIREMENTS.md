@@ -12,7 +12,7 @@ Every feature with its role, permissions, inputs, outputs, rules, errors and acc
 
 The 155 tasks in the approved brief (M01.01 to M12.14). Those that assumed another server are changed one by one in [TASK-CHANGES.csv](../07-implementation-plan/TASK-CHANGES.csv). Tasks and features are linked in [TRACEABILITY-MATRIX.csv](../07-implementation-plan/TRACEABILITY-MATRIX.csv).
 
-## Proposed by this design, not yet approved
+## Added by this design, approved with M01-R2
 
 | ID | Proposal | Why |
 |---|---|---|
@@ -45,6 +45,6 @@ Features without a task of their own in the brief: F-CONN-02, F-CONN-05, F-AUTH-
 4. One developer works with AI assistance; the brief's week ranges are estimates and were made for a product without own storage.
 5. Local AI hardware varies, so model size is an administrator's choice.
 
-## Decisions waiting for the owner
+## Decisions of the owner
 
 Listed once, in [DESIGN-APPROVAL.md](../DESIGN-APPROVAL.md).
