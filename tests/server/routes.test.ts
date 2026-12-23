@@ -32,9 +32,9 @@ describe('Every route of the server', () => {
   });
   afterAll(() => server.close());
 
-  const call = (p: Person | null, route: string, id: string, body: object = {}) => {
+  const call = (p: Person | null, route: string, id: string, body: object = {}, member = id) => {
     const [method, path] = route.split(' ') as [string, string];
-    const url = path.replace(/:\w+/g, id);
+    const url = path.replace(':userId', member).replace(/:\w+/g, id);
     const m = method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
     if (!p) return m === 'get' ? server.http().get(url) : server.http()[m](url).send(body);
     const r = p.agent[m](url).set('X-CSRF-Token', p.csrf);
@@ -79,9 +79,10 @@ describe('Every route of the server', () => {
     const state = async () =>
       JSON.stringify(
         await Promise.all(
-          ['nodes', 'uploads', 'spaces', 'memberships', 'passkeys', 'users'].map(
-            async (t) => (await server.storage.pool.query(`SELECT t::text AS row FROM ${t} t ORDER BY 1`)).rows
-          )
+          [
+            ...['nodes', 'versions', 'uploads', 'spaces', 'memberships', 'passkeys', 'second_factors', 'users'].map((t) => `SELECT t::text AS row FROM ${t} t`),
+            'SELECT id::text AS row FROM sessions'
+          ].map(async (sql) => (await server.storage.pool.query(`${sql} ORDER BY 1`)).rows)
         )
       );
     const before = await state();
@@ -91,9 +92,12 @@ describe('Every route of the server', () => {
     const body = { name: 'taken', parentId: null, username: 'tom', role: 'owner', sha256: '0'.repeat(64) };
     for (const route of targeted) {
       for (const id of ids) {
-        const res = await call(tom, route, id, body);
-        expect([400, 404, 409], `${route} with ${id}: ${res.status}`).toContain(res.status);
-        expect(JSON.stringify(res.body)).not.toMatch(/private|thrown away|begun|Only Lena|hers/);
+        // For members of a workspace: also with Tom's own ID, and with Lena's
+        for (const member of route.includes(':userId') ? [tom.id, lena.id] : [id]) {
+          const res = await call(tom, route, id, body, member);
+          expect([400, 404, 409], `${route} with ${id}, ${member}: ${res.status}`).toContain(res.status);
+          expect(JSON.stringify(res.body)).not.toMatch(/private|thrown away|begun|Only Lena|hers/);
+        }
       }
     }
     // The same through the address or the body

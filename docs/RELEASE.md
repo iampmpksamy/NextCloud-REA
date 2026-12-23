@@ -25,7 +25,7 @@ Installation: [INSTALL.md](INSTALL.md). All changes: [CHANGELOG.md](../CHANGELOG
 
 ## Tested, and not
 
-On Linux with Node 22, PostgreSQL 17 and Chromium: 180 automated tests, among them every route of the server with the IDs of somebody else; containers killed while saving; an installation from nothing with and without HTTPS. Four independent reviews of the parts. Details: [evidence](MILESTONE-02-PROGRESS.md).
+On Linux with Node 22, PostgreSQL 17 and Chromium: automated tests of server, database and pages, every route with the IDs of somebody else, containers killed while saving, every instruction for bad days, 20 protections switched off one by one, and an installation from nothing with and without HTTPS. Five independent reviews. Details: [evidence](evidence/0.2.0.md), [progress](MILESTONE-02-PROGRESS.md).
 
 **Not tested:** a real phone as authenticator or passkey, a real mail provider, Firefox and Safari, screen readers with people who use them, ARM processors, more than a few people at the same time.
 

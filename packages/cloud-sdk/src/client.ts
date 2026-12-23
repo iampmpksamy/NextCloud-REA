@@ -77,6 +77,19 @@ function isTemporary(err: unknown): boolean {
 
 const inSpace = (spaceId: string | null) => (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '');
 
+export interface AuditQuery {
+  before?: number;
+  action?: string;
+  failed?: boolean;
+  search?: string;
+}
+const auditQuery = (filter: AuditQuery) =>
+  new URLSearchParams(
+    Object.entries(filter)
+      .filter(([, value]) => value !== undefined && value !== '' && value !== false)
+      .map(([name, value]): [string, string] => [name, String(value)])
+  ).toString();
+
 export interface UploadOptions {
   /** Needed for the top folder of a workspace. */
   spaceId?: string | null;
@@ -96,8 +109,11 @@ export class DainasCloudClient {
   private csrfToken: string | undefined;
   /** The person this page shows. Sent along, so that nothing lands in the account of somebody else. */
   private accountId: string | undefined;
-  /** Called when the server no longer accepts the session that this page was using. */
-  onSessionEnded: (() => void) | undefined;
+  /**
+   * Called when the server no longer accepts the session that this page was using. Resolves to true once
+   * the same person has signed in again; then the request is repeated, and the page keeps what was typed.
+   */
+  onSessionEnded: (() => Promise<boolean>) | undefined;
   /** Called when somebody else has signed in in another tab. What this page shows is no longer theirs. */
   onAccountChanged: (() => void) | undefined;
 
@@ -112,7 +128,9 @@ export class DainasCloudClient {
       return await this.send<T>(path, method, body, signal);
     } catch (err) {
       if (!(err instanceof CloudApiError)) throw err;
-      if (err.code === 'SESSION_REQUIRED') this.onSessionEnded?.();
+      if (err.code === 'SESSION_REQUIRED' && this.onSessionEnded && (await this.onSessionEnded())) {
+        return this.send<T>(path, method, body, signal);
+      }
       if (err.code === 'ACCOUNT_CHANGED') this.onAccountChanged?.();
       if (err.code === 'CONFIRM_SIGN_IN' && this.onConfirmNeeded) {
         const ways = { secondFactor: err.details?.['secondFactor'] === true, passkey: err.details?.['passkey'] === true };
@@ -506,8 +524,11 @@ export class DainasCloudClient {
   async confirmTestMail(code: string): Promise<MailSettings | null> {
     return (await this.request<{ settings: MailSettings | null }>('/admin/mail/confirm', 'POST', { code })).settings;
   }
-  async listAudit(before?: number): Promise<AuditEvent[]> {
-    return (await this.request<{ items: AuditEvent[] }>(`/admin/audit${before ? `?before=${before}` : ''}`)).items;
+  async listAudit(filter: AuditQuery = {}): Promise<AuditEvent[]> {
+    return (await this.request<{ items: AuditEvent[] }>(`/admin/audit?${auditQuery(filter)}`)).items;
+  }
+  auditExportUrl(filter: AuditQuery): string {
+    return `${this.baseUrl}/admin/audit/export?${auditQuery(filter)}`;
   }
   getServerStatus(): Promise<ServerStatus> {
     return this.request('/admin/status');

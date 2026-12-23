@@ -12,6 +12,7 @@ export class MailController {
   constructor(@Inject(MailService) private readonly mail: MailService) {}
 
   @Get()
+  @UseGuards(RecentSignInGuard)
   async settings(): Promise<{ settings: MailSettings | null }> {
     return { settings: await this.mail.settings() };
   }

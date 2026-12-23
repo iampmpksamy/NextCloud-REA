@@ -45,7 +45,7 @@ type Dialog = 'password' | 'factor' | 'disable' | 'remove';
               <option value="member">Member</option>
               <option value="admin">Administrator</option>
             </select>
-            <span class="field-hint" id="person-role-hint">Administrators manage people and the server. They do not see the files of others.</span>
+            <span class="field-hint" id="person-role-hint">Administrators manage people and the server. They see no files of others, but they can make somebody an owner of a workspace. That is logged, and its owners are told.</span>
           </div>
           <div class="form-field">
             <label for="person-quota">Storage limit in GB</label>

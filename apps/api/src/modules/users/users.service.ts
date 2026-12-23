@@ -65,6 +65,13 @@ export class UsersService {
     return r && ok && !r['disabled_at'] ? { id: String(r['id']), passwordHash: stored } : undefined;
   }
 
+  /** The name as it is written in the account, if there is one. */
+  async knownName(typed: string): Promise<string | undefined> {
+    if (!UsernameSchema.safeParse(typed).success) return undefined;
+    const [r] = await this.db.query('SELECT username FROM users WHERE LOWER(username) = LOWER($1)', [typed]);
+    return r && String(r['username']);
+  }
+
   async exists(q: Queryable | Database = this.db): Promise<boolean> {
     const res: unknown = await (q as Queryable).query('SELECT 1 FROM users LIMIT 1');
     return (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows).length > 0;

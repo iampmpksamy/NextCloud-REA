@@ -98,6 +98,8 @@ export class SessionsService {
     const { rows } = await tx.query(`SELECT browser_id FROM sessions WHERE token_hash = $1 AND kind = 'web'`, [hashToken(token)]);
     const browserId = rows[0]?.['browser_id'] as string | undefined;
     if (!browserId) return null;
+    // An account that is being added at this moment has no row yet that could be locked. So one at a time per browser.
+    await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 7))', [browserId]);
     const all = await tx.query(
       `SELECT s.id, s.user_id, s.parked, s.token_hash = $2 AS mine, u.username, u.display_name,
          s.expires_at > NOW() AND u.disabled_at IS NULL AS alive

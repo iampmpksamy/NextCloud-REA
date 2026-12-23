@@ -55,7 +55,7 @@ The only administrator is locked out. On the server machine:
 docker compose exec api node apps/api/dist/maintenance.js reset-account <username>
 ```
 
-It prints a new password, turns second factor and passkeys off, removes the mail address and shows it, enables the account, signs it out everywhere and writes to the audit log. If the file `server-key` is lost for good, `new-server-key` in the same command removes what cannot be read any more. Stop the API first.
+It prints a new password, turns second factor and passkeys off, removes the mail address and shows it, enables the account, signs it out everywhere and writes to the audit log. For a `server-key` that is lost for good there is a second command, see [INSTALL.md](INSTALL.md#when-something-is-wrong).
 
 Different from the design: a mail address and the test message are confirmed with a code to type, not with a link, because mail programs open links by themselves. The password form stays on the account page. The sender has a fixed name. Changing the password, connecting a device and adding members need a recent sign-in as well; the review showed why.
 
@@ -69,13 +69,13 @@ New libraries: `@simplewebauthn/server` and `browser` (MIT), `nodemailer` (MIT-0
 | Helping somebody | Only through `POST /admin/users/{id}/recover`: a new password, or the second factor off. Both end every session and remove passkeys, are logged, and told by mail if there is an address. Not for the own account. The general edit route refuses a password |
 | Removing somebody | Asks about the personal files. Given away, the personal space becomes the workspace "Files of ..." of the receiver, with versions and trash; nothing is copied. Deleted, the content goes with the next housekeeping, unless others have it too. Workspace files stay |
 | Last owner | A person who is the only owner of a workspace cannot be removed before another one is named |
-| Audit log | Keeps the username of removed people |
+| Audit log | Person, action, target, address and result, with filters and an export. Kept for one year. Keeps the username of removed people. A failed sign-in names the account only if it exists |
 | Several accounts in one browser | At most 5. The server knows which belong together; the browser holds one token only, for the account in front. The others wait and cannot be opened with any cookie. Switching gives a new token and loads the page again. Signing out ends all of them; so does a normal sign-in |
 | Setup steps | Machine, address, storage, finish. They can be stopped and continued; the home page reminds. A wrong address stops the step and says which setting to change |
 | Connection check | Status, sign-in, file list and upload speed, with an export without names, files or secrets |
 | Region | Dates and times like the browser, India, United Kingdom or United States |
 
-Different from the design: the backup step only says that it comes later (M03). An account whose session ended disappears from the menu instead of asking to sign in again. The certificate date is not shown, because a browser does not tell it to pages. No QR code on the page "Connect a device", because there is no phone app yet (M05). No profile picture, no switch for less motion (the setting of the device counts). The text of the pages is not translated.
+Different from the design: the backup step only says that it comes later (M03). An account whose session ended disappears from the menu instead of asking to sign in again. The certificate date is not shown, because a browser does not tell it to pages. No QR code on the page "Connect a device", because there is no phone app yet (M05). The dialog after an ended session offers signing out instead of switching to another account, because waiting accounts cannot be opened without the one in front. No profile picture, no switch for less motion (the setting of the device counts). The text of the pages is not translated.
 
 ## Found by the review and fixed
 
@@ -146,20 +146,28 @@ Found by our own tests meanwhile: a stop waited about 6 seconds for connections 
 
 These fixes were checked by tests and by us, not by the reviewer again. Without a test of their own: a lost answer when removing somebody, and the connection check on a slow line.
 
-## Evidence, 23 December 2026, Linux, Node 22, PostgreSQL 17
+## Acceptance review of 0.2.0
 
-| Check | Result |
-|---|---|
-| Build, type check, lint | PASS |
-| Unit, security, server, browser, Rust | PASS: 15, 8, 127, 26, 4 tests |
-| Real containers: 9 kills of the server, 1 of the database in the middle of 80 saves, removal and new start | PASS, 20 checks, among them the reset command. Every stored file compared with its checksum |
-| Protections and fixes switched off one by one | A test failed in 69 of 70 cases. The other one is covered twice: uploads of a removed member are deleted, and refused as well |
+A further independent reviewer compared the whole release with the approved plan. No P0, no P1; 6 P2 and 9 P3. Packages 10 and 12 were not accepted at first. All 15 are changed:
 
-Open from the review: folder, trash and people lists are not split into pages, and one very large change is one page of the change feed (P3, planned for M03).
-| All suites after a fresh `npm ci` in an empty folder | PASS. `npm audit` for delivered packages: 0 findings |
-| Every route without sign-in, as a member, and with the IDs of somebody else | PASS. 16 routes are open on purpose, listed in `tests/server/routes.test.ts` |
-| Installation from nothing after [INSTALL.md](INSTALL.md), with HTTPS through Caddy, in a real browser | PASS: setup steps, passkey, Secure cookie, 30 MB file identical after `down` and `up`, limits not avoided by an invented sender address |
-| The same without HTTPS on a network address | PASS: warning, upload, second factor, connection check; passkeys explain why they are missing |
+| Class | Finding | Fix |
+|---|---|---|
+| P2 | The instructions for going back after an update, and for a lost `server-key`, did not work | Rewritten; the container test follows them step by step |
+| P2 | Signing in again after an ended session lost what was typed | What was asked for goes on by itself; the page stays as it is |
+| P2 | Audit log without address, result, filters and export | Built |
+| P2 | No word about disk encryption in the guide and the setup | Added |
+| P2 | Evidence without commit and commands | Written by a script, see below |
+| P3 | Sign-out during "Add account"; incomplete advice for HTTPS and home network; gaps in the guide; owners not told about a new owner; a refused app was told "expired"; a weak spot in the route test; slow stop during clean-up; mail settings without a recent sign-in; a health check that did not write | Fixed |
+
+These fixes were checked by tests and by us, not by the reviewer again.
+
+## Evidence
+
+[evidence/0.2.0.md](evidence/0.2.0.md) holds commit, date, commands and results of one complete run. Anybody can repeat it: `node scripts/evidence.mjs <file>` in a fresh clone.
+
+Checked by hand once, on 23 December 2026: an installation from nothing after [INSTALL.md](INSTALL.md) in a real browser, with HTTPS through Caddy (setup steps, passkey, Secure cookie, 30 MB file identical after `down` and `up`, limits not avoided by an invented sender address), and without HTTPS on a network address. During development about 80 protections and fixes were switched off one by one; the 20 most important ones are in `tests/protections.mjs`.
+
+Open from the reviews: folder, trash and people lists are not split into pages, and one very large change is one page of the change feed (P3, planned for M03).
 
 ## Known limits
 

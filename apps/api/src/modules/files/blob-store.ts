@@ -66,6 +66,15 @@ export class BlobStore {
     await saveDatabaseId(id);
   }
 
+  private lastWrite: { at: number; ok: boolean } | null = null;
+  /** For the health check, which asks every few seconds: writes at most once in five minutes, so disks may sleep. */
+  async isHealthy(): Promise<boolean> {
+    if (!this.lastWrite || !this.lastWrite.ok || Date.now() - this.lastWrite.at > 5 * 60_000) {
+      this.lastWrite = { at: Date.now(), ok: await this.canWrite() };
+    }
+    return this.lastWrite.ok && (await this.freeBytes().then(() => true, () => false));
+  }
+
   /** Really writes: a disk can be there and still refuse. */
   async canWrite(): Promise<boolean> {
     const file = path.join(this.uploads, `probe-${crypto.randomUUID()}`);

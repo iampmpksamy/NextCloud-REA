@@ -92,8 +92,8 @@ export class AuthService {
     const { username, password } = LoginRequestSchema.parse(body);
     const person = await this.users.checkPassword(username, password);
     if (!person) {
-      // The typed name is not recorded: people sometimes type their password there.
-      await this.audit.record(null, 'sign_in.failed');
+      // Only the name of an existing account: people sometimes type their password there.
+      await this.audit.record(null, 'sign_in.failed', await this.users.knownName(username));
       fail(HttpStatus.UNAUTHORIZED, 'WRONG_CREDENTIALS', 'Username or password is not right.');
     }
     return this.openBrowserSession(person.id, req, res, async (tx) => {
@@ -327,8 +327,12 @@ export class AuthService {
     const hash = hashToken(DeviceLoginPollSchema.parse(body).pollToken);
     const result = await this.db.tx(async (tx) => {
       // A code disappears with the browser that approved it, so revoking an intruder's session also stops its codes.
-      const found = await tx.query('SELECT approved_by FROM device_logins WHERE poll_hash = $1 AND expires_at > NOW()', [hash]);
+      const found = await tx.query('SELECT approved_by, refused FROM device_logins WHERE poll_hash = $1 AND expires_at > NOW()', [hash]);
       if (!found.rows[0]) return 'expired' as const;
+      if (found.rows[0]['refused']) {
+        await tx.query('DELETE FROM device_logins WHERE poll_hash = $1', [hash]);
+        return 'refused' as const;
+      }
       if (!found.rows[0]['approved_by']) return 'pending' as const;
       const userId = String(found.rows[0]['approved_by']);
       const enabled = await this.sessions.isEnabled(tx, userId);
@@ -345,7 +349,7 @@ export class AuthService {
 
   async describeDeviceLogin(code: string): Promise<{ kind: DeviceKind; name: string }> {
     const [r] = await this.db.query(
-      'SELECT kind, name FROM device_logins WHERE user_code = $1 AND approved_by IS NULL AND expires_at > NOW()',
+      'SELECT kind, name FROM device_logins WHERE user_code = $1 AND approved_by IS NULL AND NOT refused AND expires_at > NOW()',
       [cleanCode(code)]
     );
     return (r as { kind: DeviceKind; name: string } | undefined) ?? notFound('This code is not valid or has expired.');
@@ -357,16 +361,16 @@ export class AuthService {
       const alive = await tx.query('SELECT 1 FROM sessions WHERE id = $1 FOR KEY SHARE', [session.sessionId]);
       if (!alive.rowCount) fail(HttpStatus.UNAUTHORIZED, 'SESSION_REQUIRED', 'Sign in to continue.');
       const { rowCount } = await tx.query(
-        'UPDATE device_logins SET approved_by = $2, approved_in = $3 WHERE user_code = $1 AND approved_by IS NULL AND expires_at > NOW()',
+        'UPDATE device_logins SET approved_by = $2, approved_in = $3 WHERE user_code = $1 AND approved_by IS NULL AND NOT refused AND expires_at > NOW()',
         [cleanCode(code), session.userId, session.sessionId]
       );
       if (!rowCount) notFound('This code is not valid or has expired.');
     });
   }
 
-  /** "This was not me": the code stops working, and the app is told that it expired. */
+  /** "This was not me": the code stops working, and the app is told so. */
   async refuseDeviceLogin(userId: string, code: string): Promise<void> {
-    const rows = await this.db.query('DELETE FROM device_logins WHERE user_code = $1 AND approved_by IS NULL RETURNING name', [
+    const rows = await this.db.query('UPDATE device_logins SET refused = TRUE WHERE user_code = $1 AND approved_by IS NULL AND NOT refused RETURNING name', [
       cleanCode(code)
     ]);
     if (!rows.length) notFound('This code is not valid or has expired.');

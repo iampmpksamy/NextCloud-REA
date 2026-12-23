@@ -153,7 +153,7 @@ describe('6DAiNAS Cloud in the browser', () => {
     await page.getByText('Tom Okafor can sign in now.').waitFor();
     await shot('people');
     await link('Audit log').click();
-    await page.getByText('Added a person').waitFor();
+    await page.getByRole('listitem').getByText('Added a person').waitFor();
     await link('Server').click();
     await page.getByText('Free on the disk').waitFor();
 
@@ -392,7 +392,7 @@ describe('6DAiNAS Cloud in the browser', () => {
     await button('This was not me').click();
     await page.getByText('Nothing was connected.').waitFor();
     const poll = await server.http().post('/api/v1/devices/login/poll').send({ pollToken: start.body.pollToken }).expect(200);
-    expect(poll.body.status).toBe('expired');
+    expect(poll.body.status).toBe('refused');
   });
 
   it('fits a phone, keeps the closed menu out of reach, and signs out', async () => {

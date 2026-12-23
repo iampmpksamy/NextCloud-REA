@@ -123,6 +123,8 @@ CREATE TABLE device_logins (
   kind TEXT NOT NULL CHECK (kind IN ('windows', 'linux', 'macos', 'android', 'ios')),
   name TEXT NOT NULL,
   approved_by UUID REFERENCES users ON DELETE CASCADE,
+  -- Told to the app once, then the row goes
+  refused BOOLEAN NOT NULL DEFAULT FALSE,
   -- Ends together with the browser that approved it
   approved_in UUID REFERENCES sessions ON DELETE CASCADE,
   expires_at TIMESTAMPTZ NOT NULL
@@ -145,7 +147,9 @@ CREATE TABLE audit_events (
   -- Stays when the person is removed
   username TEXT,
   action TEXT NOT NULL,
-  target TEXT
+  target TEXT,
+  -- Where the request came from
+  address TEXT
 );
 
 -- One row per distinct content. The file lies in the data folder under its SHA-256.

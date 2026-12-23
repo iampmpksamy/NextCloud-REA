@@ -17,7 +17,8 @@
     "test:server": "vitest run tests/server",
     "test:rust": "cargo test --manifest-path crates/sync-contracts/Cargo.toml",
     "test:e2e": "vitest run tests/e2e",
-    "test:stack": "node tests/stack/crash.mjs",
+    "test:protections": "node tests/protections.mjs",
+    "test:stack": "node tests/stack/crash.mjs crash && node tests/stack/crash.mjs rescue",
     "test": "npm run test:unit && npm run test:security && npm run test:server && npm run test:rust"
   },
   "dependencies": {

@@ -269,7 +269,8 @@ export interface DeviceLoginStarted {
 }
 export const DeviceLoginPollSchema = z.object({ pollToken: z.string().min(1).max(100) });
 export interface DeviceLoginPolled {
-  status: 'pending' | 'approved' | 'expired';
+  /** Refused: somebody pressed "This was not me". */
+  status: 'pending' | 'approved' | 'expired' | 'refused';
   /** Returned once. Send as "Authorization: Bearer"; keep it in the system keystore. */
   deviceToken?: string;
   user?: UserSummary;
@@ -440,7 +441,17 @@ export interface AuditEvent {
   user: string | null;
   action: string;
   target: string | null;
+  address: string | null;
+  failed: boolean;
 }
+export const AuditFilterSchema = z.object({
+  before: z.coerce.number().int().positive().max(1e15).optional(),
+  action: z.string().max(100).optional(),
+  failed: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  /** In the names, targets and addresses. */
+  search: z.string().trim().max(200).optional()
+});
+export type AuditFilter = z.infer<typeof AuditFilterSchema>;
 export interface ServerStatus {
   version: string;
   users: number;

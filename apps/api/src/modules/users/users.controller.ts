@@ -1,6 +1,8 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Inject, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import {
+  AuditFilterSchema,
   UserPreferencesSchema,
   type AdminUser,
   type AuditEvent,
@@ -8,7 +10,6 @@ import {
   type UserPreferences,
   type UserSummary
 } from '@dainas/shared-types';
-import { fail } from '../../common/errors';
 import { RateLimit } from '../../common/rate-limit.guard';
 import { APP_CONFIG, APP_VERSION, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
@@ -93,11 +94,17 @@ export class AdminController {
   }
 
   @Get('audit')
-  async events(@Query('before') before?: string): Promise<{ items: AuditEvent[] }> {
-    if (before !== undefined && !/^\d{1,15}$/.test(String(before))) {
-      fail(HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR', 'before must be a whole number.');
-    }
-    return { items: await this.audit.list(before === undefined ? null : Number(before)) };
+  async events(@Query() query: unknown): Promise<{ items: AuditEvent[] }> {
+    return { items: await this.audit.list(AuditFilterSchema.parse(query)) };
+  }
+
+  @Get('audit/export')
+  async exportEvents(@Req() req: AuthenticatedRequest, @Query() query: unknown, @Res() res: Response): Promise<void> {
+    const text = await this.audit.export(AuditFilterSchema.parse(query));
+    await this.audit.record(req.auth!.userId, 'audit.exported');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="audit-log.csv"');
+    res.send(text);
   }
 
   @Get('status')

@@ -19,7 +19,7 @@ export class SystemController {
   async health(@Res({ passthrough: true }) res: Response) {
     const works = (check: Promise<unknown>) => check.then(() => true, () => false);
     const database = await works(this.db.query('SELECT 1'));
-    const storage = await works(this.blobs.freeBytes());
+    const storage = await this.blobs.isHealthy();
     if (!database || !storage) res.status(HttpStatus.SERVICE_UNAVAILABLE);
     return { status: database && storage ? 'ok' : 'degraded', version: APP_VERSION, database, storage };
   }

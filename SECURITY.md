@@ -27,4 +27,5 @@
 - There is no backup yet. The version therefore stores at most 5 GB.
 - Files and the database are not encrypted on the disk. Encrypt the disk if somebody could take it.
 - Whoever controls the server machine controls the server.
+- The audit log holds network addresses for one year.
 - Rate limits count in memory: they start again after a restart, and only one API process may run.

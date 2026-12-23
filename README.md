@@ -45,11 +45,12 @@ npm run test:unit && npm run test:security && npm run test:rust
 TEST_DATABASE_URL=postgresql://… npm run test:server    # a PostgreSQL 17 that may be filled and emptied
 TEST_DATABASE_URL=postgresql://… npm run test:e2e       # browser tests, after npm run build
 npm run test:stack                                      # real containers, killed at bad moments
+TEST_DATABASE_URL=postgresql://… npm run test:protections   # switches protections off, tests have to notice
 
 DATABASE_URL=… DATA_DIR=./data npm run dev:api
 npm run dev:web
 ```
 
-Before an upgrade changes the database, the server writes a copy to `before-upgrades` in the data folder. To go back, start the older version with an empty database and run `node apps/api/dist/database/migrate.js restore <file>`.
+Before an upgrade changes the database, the server writes a copy to `before-upgrades` in the data folder. How to go back: [docs/INSTALL.md](docs/INSTALL.md#go-back-after-an-update).
 
 Rules for contributions: [CONTRIBUTING.md](CONTRIBUTING.md). Licence notes: [ADR-009](docs/adr/ADR-009-license-strategy.md).

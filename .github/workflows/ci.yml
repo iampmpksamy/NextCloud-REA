@@ -12,7 +12,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       TEST_DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/postgres
     services:
@@ -62,6 +62,9 @@ jobs:
 
       - name: Browser tests
         run: npx playwright install --with-deps chromium && npm run test:e2e
+
+      - name: Protections switched off one by one
+        run: npm run test:protections
 
       - name: Real containers, killed at bad moments
         run: npm run test:stack

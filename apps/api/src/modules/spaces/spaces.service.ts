@@ -17,6 +17,7 @@ import {
 import { conflict, fail, notFound } from '../../common/errors';
 import { Database, type Queryable } from '../../database/database.service';
 import { type ActiveSession, SessionsService } from '../auth/sessions.service';
+import { MailService } from '../mail/mail.service';
 import { AuditService } from '../system/audit.service';
 
 type Row = Record<string, unknown>;
@@ -50,6 +51,7 @@ export class SpacesService {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(MailService) private readonly mail: MailService,
     @Inject(AuditService) private readonly audit: AuditService
   ) {}
 
@@ -378,7 +380,8 @@ export class SpacesService {
   async adminUpdate(admin: ActiveSession, id: string, body: unknown): Promise<void> {
     const adminId = admin.userId;
     const change = AdminUpdateWorkspaceSchema.parse(body);
-    await this.db.tx(async (tx) => {
+    const told = await this.db.tx(async (tx) => {
+      let owners: string[] = [];
       await this.sessions.holdAdmin(tx, admin);
       const { rows } = UUID.test(id)
         ? await tx.query(`SELECT name FROM spaces WHERE id = $1 AND kind <> 'personal' FOR UPDATE`, [id])
@@ -386,6 +389,8 @@ export class SpacesService {
       if (!rows[0]) notFound('This workspace does not exist.');
       if (change.quotaBytes !== undefined) await tx.query('UPDATE spaces SET quota_bytes = $2 WHERE id = $1', [id, change.quotaBytes]);
       if (change.owner !== undefined) {
+        const before = await tx.query(`SELECT user_id FROM memberships WHERE space_id = $1 AND role = 'owner'`, [id]);
+        owners = before.rows.map((r) => String(r['user_id']));
         await tx.query(
           `INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, 'owner')
            ON CONFLICT (space_id, user_id) DO UPDATE SET role = 'owner'`,
@@ -395,6 +400,10 @@ export class SpacesService {
       const name = String(rows[0]['name']);
       if (change.quotaBytes !== undefined) await this.audit.record(adminId, 'workspace.changed', `${name}: storage limit`, tx);
       if (change.owner !== undefined) await this.audit.record(adminId, 'workspace.owner_named', `${name}: ${change.owner}`, tx);
+      return { name, owners };
     });
+    for (const owner of told.owners) {
+      this.mail.tell(owner, 'New owner of a workspace', `An administrator made "${change.owner}" an owner of "${told.name}". Owners see all its files.`);
+    }
   }
 }

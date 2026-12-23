@@ -28,6 +28,9 @@ export class CloudStateService {
   readonly isAuthenticated = computed(() => this.user() !== null);
   readonly isAdmin = computed(() => this.user()?.role === 'admin');
 
+  private waiting: Promise<boolean> | null = null;
+  private resume: ((signedIn: boolean) => void) | null = null;
+
   readonly theme = signal<ThemeMode>(this.readStoredTheme());
   readonly region = signal<Region>('system');
   readonly density = signal<DensityMode>('comfortable');
@@ -36,7 +39,10 @@ export class CloudStateService {
 
   constructor() {
     this.client.onSessionEnded = () => {
-      if (this.user()) this.sessionEnded.set(true);
+      if (!this.user()) return Promise.resolve(false);
+      this.sessionEnded.set(true);
+      this.waiting ??= new Promise((resolve) => (this.resume = resolve));
+      return this.waiting;
     };
     this.client.onAccountChanged = () => this.accountChanged.set(true);
     this.client.onConfirmNeeded = (ways) =>
@@ -76,18 +82,26 @@ export class CloudStateService {
     if (!status.authenticated || !status.user) return;
     const before = this.user();
     if (before && before.id !== status.user.id) {
+      this.endWaiting(false);
       this.accountChanged.set(true);
       return;
     }
     this.user.set(status.user);
     void this.refreshSpaces().catch(() => undefined);
-    this.sessionEnded.set(false);
+    this.endWaiting(true);
     if (status.preferences) {
       this.density.set(status.preferences.density);
       this.region.set(status.preferences.region);
       setRegion(status.preferences.region);
       this.showTheme(status.preferences.theme);
     }
+  }
+
+  /** Requests that wait for a new sign-in go on, or give up. */
+  endWaiting(signedIn: boolean): void {
+    this.sessionEnded.set(false);
+    this.resume?.(signedIn);
+    this.waiting = this.resume = null;
   }
 
   /** After anything that changes how much is stored. */
@@ -111,7 +125,7 @@ export class CloudStateService {
     this.user.set(null);
     this.spaces.set([]);
     this.workspaceId.set(null);
-    this.sessionEnded.set(false);
+    this.endWaiting(false);
   }
 
   setTheme(theme: ThemeMode): void {

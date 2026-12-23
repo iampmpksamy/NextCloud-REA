@@ -1,20 +1,19 @@
 import { Component, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
-import type { SessionStatus } from '@dainas/shared-types';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { CredentialsComponent } from './credentials.component';
 
-/** Lies over the page that was open, so signing in again continues in the same place. */
+/** Lies over the page that was open. What was asked for goes on by itself, and nothing typed is lost. */
 @Component({
   selector: 'app-session-ended',
   standalone: true,
   imports: [CredentialsComponent],
   template: `
-    <dialog #box class="dialog" aria-labelledby="session-ended-title" (close)="state.sessionEnded.set(false)">
+    <dialog #box class="dialog" aria-labelledby="session-ended-title" (close)="closed()">
       @if (state.sessionEnded()) {
         <h2 id="session-ended-title">Your session ended</h2>
         <p>Sign in as <strong>{{ state.user()?.username }}</strong> to continue on this page.</p>
-        <app-credentials [person]="state.user()?.username ?? ''" (signedIn)="enter($event)" />
+        <app-credentials [person]="state.user()?.username ?? ''" (signedIn)="state.apply($event)" />
         @if (error()) {
           <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div>
         }
@@ -39,12 +38,8 @@ export class SessionEndedComponent {
     });
   }
 
-  async enter(status: SessionStatus): Promise<void> {
-    this.state.apply(status);
-    // Leave and return, so that the page asks for its data again
-    const here = this.router.url;
-    await this.router.navigateByUrl('/settings/release', { skipLocationChange: true });
-    await this.router.navigateByUrl(here);
+  closed(): void {
+    if (this.state.sessionEnded()) this.state.endWaiting(false); // With Escape: the page stays as it is
   }
 
   async leave(): Promise<void> {

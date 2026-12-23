@@ -3,8 +3,10 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { StructuredExceptionFilter } from './common/api-exception.filter';
+import { clientAddress } from './common/client-address';
 import { RedactingLogger } from './common/redacting-logger';
 import { securityHeaders } from './common/security-headers';
 import { APP_VERSION, type AppConfig, loadConfig } from './config';
@@ -20,6 +22,7 @@ export async function createConfiguredApp(overrides: Partial<AppConfig> = {}): P
   app.set('trust proxy', cfg.trustProxyHops);
   app.use(securityHeaders({ hsts: cfg.webOrigin.startsWith('https://') }));
   app.use(cookieParser());
+  app.use((req: Request, _res: Response, next: NextFunction) => clientAddress.run(req.ip, next));
   app.useGlobalFilters(new StructuredExceptionFilter());
 
   if (cfg.apiDocsEnabled) {

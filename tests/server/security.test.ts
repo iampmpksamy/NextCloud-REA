@@ -190,6 +190,7 @@ describe('Second factor', () => {
       ['post', `/admin/users/${tom.id}/recover`],
       ['delete', `/admin/users/${tom.id}`],
       ['patch', `/admin/workspaces/${crypto.randomUUID()}`],
+      ['get', '/admin/mail'],
       ['put', '/admin/mail'],
       ['post', '/admin/mail/test'],
       ['post', '/admin/mail/confirm']
@@ -535,6 +536,15 @@ describe('Mail and forgotten passwords', () => {
     await setEmail(await server.signIn('eve', 'set by the admin', 'her own once more'), 'intruder@example.com');
     expect(await resetAccount(server.storage.pool, 'eve')).toMatchObject({ removedEmail: 'intruder@example.com' });
     expect(await backAgain()).toBe(0);
+  });
+
+  it('tells the owners when an administrator names another one', async () => {
+    const lena = await server.signIn('lena');
+    await setEmail(lena, 'lena@example.com');
+    const space = (await call(lena, 'post', '/workspaces', { name: 'Family', kind: 'family' }).expect(201)).body;
+    await call(admin, 'patch', `/admin/workspaces/${space.id}`, { owner: 'admin' }).expect(204);
+    await settled();
+    expect(lastTo('lena@example.com')).toContain('made "admin" an owner of "Family"');
   });
 
   it('gives up on a mail server that answers a byte now and then', async () => {

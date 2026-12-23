@@ -311,6 +311,31 @@ describe('Several accounts in one browser', () => {
     }
   });
 
+  it('leaves nobody signed in when signing out meets an account that is being added', async () => {
+    const tom = await login(server, 'tom', PASSWORD).expect(200);
+    const cookie = `dainas_sid=${tokenOf(tom)}`;
+    // Holds Lena, so that her sign-in is under way, and has the browser, when the sign-out arrives
+    const hold = await server.storage.pool.connect();
+    try {
+      await hold.query('BEGIN');
+      await hold.query('LOCK TABLE audit_events IN EXCLUSIVE MODE');
+      const adding = server.http().post('/api/v1/auth/login').set('Cookie', cookie).set('X-Add-Account', '1').send({ username: 'lena', password: PASSWORD }).then((x) => x);
+      const waiting = (n: number) =>
+        expect
+          .poll(async () => Number((await server.storage.pool.query(`SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rows[0].n))
+          .toBe(n);
+      await waiting(1);
+      const leaving = server.http().post('/api/v1/auth/logout').set('Cookie', cookie).set('X-CSRF-Token', tom.body.csrfToken).then((x) => x);
+      await waiting(2);
+      await hold.query('COMMIT');
+      expect((await leaving).status).toBe(204);
+      await withToken(tokenOf(await adding)).expect(401);
+    } finally {
+      hold.release();
+    }
+    expect((await server.storage.pool.query('SELECT 1 FROM sessions')).rowCount).toBe(0);
+  });
+
   it('ends the others when somebody signs in normally, or after the first session ended', async () => {
     const tom = await server.signIn('tom');
     const lena = await add(tom, 'lena');
@@ -344,6 +369,36 @@ describe('Several accounts in one browser', () => {
     p = await add(p, 'lena');
     expect((await others(p)).map((o) => o.username).sort()).toEqual(['p1', 'p2', 'p3', 'p4']);
     await server.storage.pool.query('UPDATE users SET disabled_at = NULL');
+  });
+});
+
+describe('Audit log', () => {
+  it('shows from where, finds, filters, and exports without running anything', async () => {
+    const server = await startServer({ people: ['admin', 'tom'], config: { trustProxyHops: 1 } });
+    try {
+      const from = (ip: string, username: string) => login(server, username, 'wrong password').set('X-Forwarded-For', ip);
+      await from('203.0.113.7', 'TOM').expect(401);
+      await from('203.0.113.8', 'maybe-a-password').expect(401);
+      const [admin, tom] = [await server.signIn('admin'), await server.signIn('tom')];
+      await call(tom, 'patch', '/account', { displayName: '=HYPERLINK("x")' }).expect(200);
+      const find = async (query: string) => (await call(admin, 'get', `/admin/audit?${query}`).expect(200)).body.items as Array<Record<string, unknown>>;
+      const failed = await find('failed=true');
+      expect(failed.map((e) => [e['address'], e['target'], e['failed']])).toEqual([['203.0.113.8', null, true], ['203.0.113.7', 'tom', true]]);
+      expect(await find('search=113.7')).toHaveLength(1);
+      expect(await find('search=%25')).toHaveLength(0); // No pattern characters
+      expect((await find('action=sign_in&search=TOM')).every((e) => e['user'] === 'tom')).toBe(true);
+      await call(admin, 'get', '/admin/audit?before=x').expect(400);
+      await call(tom, 'get', '/admin/audit/export').expect(403);
+      const csv = await call(admin, 'get', '/admin/audit/export?search=tom').expect(200);
+      expect(csv.headers['content-disposition']).toContain('attachment');
+      expect(csv.text).toContain('"tom to =HYPERLINK(""x"")"'); // Harmless: does not begin the cell
+      expect(csv.text).not.toContain('maybe');
+      await server.storage.pool.query(`INSERT INTO audit_events (action, target) VALUES ('test', '=1+1')`);
+      expect((await call(admin, 'get', '/admin/audit/export?action=test').expect(200)).text).toContain(`"'=1+1"`);
+      expect((await find('action=audit.exported')).length).toBe(2);
+    } finally {
+      await server.close();
+    }
   });
 });
 

@@ -23,11 +23,17 @@ docker compose logs api | grep "Setup code"
 
 Open http://localhost:8080, enter the code and create the first administrator. The setup steps then check machine, address and storage. The code works only until an administrator exists.
 
+The server has no screen? `http://localhost:8080` opens only on the server itself. From your own computer, run `ssh -L 8080:127.0.0.1:8080 you@server` and open the address there, or continue with the next section first.
+
+Several codes in the log after a restart: the last one counts.
+
+**Files lie on the disk as they are, not encrypted.** If somebody could take the disk, turn on the disk encryption of your NAS or system.
+
 ## Reach it from other devices
 
-Set `WEB_ORIGIN` in `.env` to exactly the address that people type, then run `docker compose up -d`. Links in mails and passkeys use this address.
+Change all four lines in `.env` together, then run `docker compose up -d`. `WEB_ORIGIN` is exactly the address that people type; links in mails and passkeys use it. If its name changes later, passkeys have to be added again.
 
-**With a name and HTTPS (recommended).** Put a web server with a certificate in front. With Caddy, this is all it needs:
+**With a name and HTTPS (recommended).** Put a web server with a certificate in front. With Caddy on the same computer, this is all it needs:
 
 ```
 cloud.example.com {
@@ -36,19 +42,24 @@ cloud.example.com {
 ```
 
 ```
+WEB_BIND=127.0.0.1
 WEB_ORIGIN=https://cloud.example.com
+SESSION_COOKIE_SECURE=true
 TRUST_PROXY_HOPS=2
 ```
 
-A tunnel works the same way: it ends at `http://127.0.0.1:8080`, and brings name and certificate.
+A tunnel works the same way: it ends at `http://127.0.0.1:8080`, and brings name and certificate. Keep `WEB_BIND=127.0.0.1`: whoever could go around the web server in front could also avoid the limits for wrong passwords.
 
-**In the home network without HTTPS.** Passwords and files then travel unencrypted, and passkeys do not work:
+**Only in the home network, without HTTPS.** Passwords and files then travel unencrypted, and passkeys do not work:
 
 ```
 WEB_BIND=0.0.0.0
 WEB_ORIGIN=http://192.168.1.20:8080
 SESSION_COOKIE_SECURE=false
+TRUST_PROXY_HOPS=1
 ```
+
+Never do this on a rented server or with an open port in the router. Docker opens published ports past most firewalls of the computer.
 
 ## Mail
 
@@ -63,15 +74,57 @@ Administration, Outgoing mail. It is used only after you entered the code from a
 
 Docker shows them as `dainas-cloud_dainas_files` and `dainas-cloud_dainas_database`. Both belong together. With a mixed pair, or without `server-key`, the server refuses to start instead of guessing. `docker compose down` keeps both volumes. **`docker compose down -v` deletes everything.**
 
-## Update
+Keep a copy of the key somewhere else, for example in your password manager:
 
 ```bash
-docker compose up -d --build
+docker compose exec api cat /data/server-key
 ```
 
-Before the database changes, the server writes a copy to `before-upgrades` in `dainas_files`. It holds no files and is no backup. A database of version 0.1 cannot be used; start with empty volumes.
+Set `POSTGRES_PASSWORD` only before the first start. The database keeps the first one.
 
-To go back, start the older version with an empty database volume and the same `dainas_files`, then restore the copy as described in the [README](../README.md).
+## Copy everything
+
+There is no backup function yet. With the server stopped, you can copy both volumes by hand into the current folder:
+
+```bash
+docker compose down
+docker run --rm -v dainas-cloud_dainas_database:/v:ro -v "$PWD":/copy postgres:17-alpine tar czf /copy/database.tar.gz -C /v .
+docker run --rm -v dainas-cloud_dainas_files:/v:ro -v "$PWD":/copy postgres:17-alpine tar czf /copy/files.tar.gz -C /v .
+docker compose up -d
+```
+
+To put them back, remove both volumes and unpack the copies into new ones of the same name:
+
+```bash
+docker compose down -v
+docker run --rm -v dainas-cloud_dainas_database:/v -v "$PWD":/copy postgres:17-alpine tar xzf /copy/database.tar.gz -C /v
+docker run --rm -v dainas-cloud_dainas_files:/v -v "$PWD":/copy postgres:17-alpine tar xzf /copy/files.tar.gz -C /v
+docker compose up -d
+```
+
+## Update
+
+1. Copy everything, as above.
+2. Get the new version of this folder and keep your `.env`.
+3. Run `docker compose build --pull`, then `docker compose up -d`.
+
+A database of version 0.1 cannot be used; start with empty volumes.
+
+## Go back after an update
+
+Before the database changes, the server writes a copy of it to `before-upgrades` in the volume `dainas_files`; `docker compose logs api` names the file. **Going back loses everything that was changed since the update.** It works only if no file was deleted for good since. If you copied both volumes, putting those copies back is simpler and complete.
+
+```bash
+docker compose down
+# now put the older version of this folder in place, with your .env
+docker compose build
+docker volume rm dainas-cloud_dainas_database      # the database after the update is gone now
+docker compose up -d --wait postgres
+docker compose run --rm api node apps/api/dist/database/migrate.js restore /data/before-upgrades/<file>
+docker compose up -d
+```
+
+Keep this order: a server that starts with an empty database first makes the restore impossible. Everybody has to sign in again.
 
 ## When something is wrong
 
@@ -83,4 +136,12 @@ To go back, start the older version with an empty database volume and the same `
 | Signed out again at once | Without HTTPS, set `SESSION_COOKIE_SECURE=false` |
 | Slow or broken for one person | Settings, Connection check, Export |
 | The only administrator is locked out | `docker compose exec api node apps/api/dist/maintenance.js reset-account <username>` prints a new password |
-| `server-key` is lost for good | `docker compose exec api node apps/api/dist/maintenance.js` explains `new-server-key` |
+| `server-key` is lost for good | See below |
+
+**`server-key` is lost for good.** First look for your copy and put it back. Without it, every second factor and the settings of the mail server are lost; files and passwords stay:
+
+```bash
+docker compose stop api
+docker compose run --rm api node apps/api/dist/maintenance.js new-server-key
+docker compose up -d
+```

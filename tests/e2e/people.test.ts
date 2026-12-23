@@ -214,10 +214,51 @@ describe('People and first steps in the browser', () => {
     await button('Account menu, Meera N.').waitFor();
   });
 
+  it('keeps what was typed when the session ends, and goes on by itself', async () => {
+    const { rows } = await server.storage.pool.query(`SELECT id FROM users WHERE username = 'tom'`);
+    await open(`/admin/people/${rows[0].id}`);
+    await field('Name').fill('Tom O. from the workshop');
+    await field('Storage limit in GB').fill('7');
+    await server.storage.pool.query('DELETE FROM sessions');
+    await button('Save').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Password').fill(PASSWORD);
+    await dialog.getByRole('button', { name: 'Sign in again' }).click();
+    await page.getByText('Saved.').waitFor(); // Without pressing Save again
+    await heading('Tom O. from the workshop').waitFor();
+
+    // Closed with Escape: nothing is lost either
+    await field('Name').fill('Half finished');
+    await server.storage.pool.query('DELETE FROM sessions');
+    await button('Save').click();
+    await dialog.waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' }).catch(() => undefined);
+    expect(await field('Name').inputValue()).toBe('Half finished');
+    await button('Save').click();
+    await dialog.getByLabel('Password').fill(PASSWORD);
+    await dialog.getByRole('button', { name: 'Sign in again' }).click();
+    await heading('Half finished').waitFor();
+  });
+
+  it('finds entries in the audit log and exports them', async () => {
+    await open('/admin/audit');
+    await field('Action').selectOption({ label: 'Removed a person' });
+    await button('Filter').click();
+    await page.getByRole('listitem').getByText('lena: files given to meera').waitFor();
+    expect(await page.getByRole('main').getByRole('listitem').count()).toBe(1);
+    await shot('audit-log');
+    const [file] = await Promise.all([page.waitForEvent('download'), link('Export').click()]);
+    expect(fs.readFileSync(await file.path(), 'utf8').trim().split('\r\n')).toHaveLength(2);
+    await field('Person, target or address').fill('nobody at all');
+    await button('Filter').click();
+    await page.getByText('Nothing matches.').waitFor();
+  });
+
   it('fits on a phone', async () => {
     await page.setViewportSize({ width: 360, height: 740 });
     const { rows } = await server.storage.pool.query(`SELECT id FROM users WHERE username = 'tom'`);
-    for (const address of ['/admin/setup', '/admin/people', `/admin/people/${rows[0].id}`, '/diagnostics', '/add-account', '/settings/appearance', '/settings/account']) {
+    for (const address of ['/admin/setup', '/admin/people', '/admin/audit', `/admin/people/${rows[0].id}`, '/diagnostics', '/add-account', '/settings/appearance', '/settings/account']) {
       await open(address);
       await page.locator('h1').waitFor();
       expect(await page.evaluate(() => document.documentElement.scrollWidth), address).toBeLessThanOrEqual(360);

@@ -1,6 +1,8 @@
 /**
  * Runs the real Docker Compose project, kills it at bad moments and checks that nothing is lost.
- *   node tests/stack/crash.mjs [--no-build]
+ *   node tests/stack/crash.mjs crash|rescue [--no-build]
+ * crash:  killed while files arrive and while they are saved, database gone, everything started again.
+ * rescue: every instruction of docs/INSTALL.md for bad days. Both parts can run at the same time.
  * Uses its own project name, volumes and port, and removes all of them at the end.
  * STACK_SUBNET: a free subnet, needed only where Docker has no address pool left, e.g. 10.213.78.0/28
  */
@@ -13,8 +15,10 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const project = 'dainas-stack-test';
-const port = process.env.STACK_PORT ?? '14210';
+const part = process.argv[2];
+if (part !== 'crash' && part !== 'rescue') throw new Error('Usage: node tests/stack/crash.mjs crash|rescue [--no-build]');
+const project = `dainas-stack-test-${part}`;
+const port = process.env.STACK_PORT ?? (part === 'crash' ? '14210' : '14211');
 const base = `http://localhost:${port}/api/v1`;
 const CHUNK = 32 * 1024 * 1024;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dainas-stack-'));
@@ -129,6 +133,14 @@ async function main() {
   const owner = { Cookie: /dainas_sid=[^;]+/.exec(cookie)?.[0] ?? '', 'X-CSRF-Token': setup.json.csrfToken };
   const [pc, laptop] = [await connect(owner, 'windows', 'OFFICE-PC'), await connect(owner, 'linux', 'laptop')];
 
+  await (part === 'crash' ? crashes(pc, laptop) : rescues(owner, pc));
+
+  const page = await fetch(`http://localhost:${port}/`);
+  check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
+  check((await call('GET', '/docs')).status === 404, 'the API documentation is off');
+}
+
+async function crashes(pc, laptop) {
   // 1. Killed while bytes arrive
   const big = crypto.randomBytes(100_000_000);
   const upload = await begin(pc, 'big.bin', big);
@@ -230,6 +242,14 @@ async function main() {
   }
   check(seen.get(current.id)?.sha256 === sha256(content) && seen.size === items.length, 'a second device learns the same state');
 
+}
+
+async function rescues(owner, pc) {
+  const content = crypto.randomBytes(20_000_000);
+  const upload = await begin(pc, 'big.bin', content);
+  await send(pc, upload.id, content);
+  const current = (await complete(pc, upload.id, content)).json;
+
   // The only administrator turned on a second factor and lost everything
   const setupFactor = (await call('POST', '/account/second-factor', { as: owner })).json;
   const counter = Buffer.alloc(8);
@@ -246,9 +266,47 @@ async function main() {
   const rights = compose('exec', '-T', 'api', 'stat', '-c', '%a', '/data/server-key').trim();
   check(rights === '600', `only the server can read its key (${rights})`);
 
-  const page = await fetch(`http://localhost:${port}/`);
-  check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
-  check((await call('GET', '/docs')).status === 404, 'the API documentation is off');
+  // 5. The key file is lost for good, as docs/INSTALL.md describes it
+  compose('exec', '-T', 'api', 'rm', '/data/server-key');
+  compose('restart', 'api');
+  check(await until('the server refuses without its key', async () => /server-key is missing/.test(apiLog()), 60), 'without its key the server refuses to start');
+  compose('stop', 'api');
+  const replaced = compose('run', '--rm', '-T', 'api', 'node', 'apps/api/dist/maintenance.js', 'new-server-key');
+  compose('up', '-d', '--no-build');
+  await until('start with a new key', healthy, 90);
+  const own = await call('POST', '/auth/first-password', { body: { token: (await login(fresh)).json.firstPassword.ticket, password: 'chosen by meera' } });
+  const inside = (res) => ({ Cookie: /dainas_sid=[^;]+/.exec(res.headers.get('set-cookie') ?? '')?.[0] ?? '', 'X-CSRF-Token': res.json?.csrfToken ?? '' });
+  const before = inside(own);
+  check(/next start makes a new key/.test(replaced) && (await call('GET', '/files', { as: before })).status === 200, 'the command for a lost key brings the server back');
+
+  // 6. Back to the state before an upgrade, as docs/INSTALL.md describes it
+  const written = compose('exec', '-T', 'api', 'node', '-e',
+    `const { Pool } = require('pg'); const { writeSnapshot } = require('./apps/api/dist/database/snapshot.js');
+     (async () => { const pool = new Pool(); const c = await pool.connect(); console.log(await writeSnapshot(c, '/data', 1)); c.release(); await pool.end(); })()`).trim();
+  await call('POST', '/files/folders', { as: before, body: { parentId: null, name: 'made after the copy' } });
+
+  // The copy by hand that the guide describes, and back again
+  compose('down');
+  const volume = (name, ...args) => execFileSync('docker', ['run', '--rm', '-v', `${project}_${name}:/v`, '-v', `${tmp}:/copy`, 'postgres:17-alpine', ...args], { encoding: 'utf8' });
+  for (const name of ['dainas_database', 'dainas_files']) volume(name, 'tar', 'czf', `/copy/${name}.tar.gz`, '-C', '/v', '.');
+  compose('down', '-v');
+  for (const name of ['dainas_database', 'dainas_files']) volume(name, 'tar', 'xzf', `/copy/${name}.tar.gz`, '-C', '/v');
+  compose('up', '-d', '--no-build');
+  await until('start on the copied volumes', healthy, 90);
+  check((await download(before, current.id)) === sha256(content), 'both volumes copied by hand and put back: everything is there');
+  volume('dainas_files', 'sh', '-c', 'rm -f /copy/*.tar.gz');
+
+  compose('down');
+  execFileSync('docker', ['volume', 'rm', `${project}_dainas_database`], { stdio: 'ignore' });
+  compose('up', '-d', '--wait', 'postgres');
+  const restored = compose('run', '--rm', '-T', 'api', 'node', 'apps/api/dist/database/migrate.js', 'restore', written);
+  compose('up', '-d', '--no-build');
+  await until('start with the restored database', healthy, 90);
+  check((await call('GET', '/files', { as: before })).status === 401, 'after going back nobody stays signed in');
+  const again = inside(await login('chosen by meera'));
+  const names = ((await call('GET', '/files', { as: again })).json?.items ?? []).map((i) => i.name);
+  check(/Restored \d+ rows/.test(restored) && names.includes('big.bin') && !names.includes('made after the copy'), 'going back restores the state of the copy');
+  check((await download(again, current.id)) === sha256(content), 'and the files are the right ones');
 }
 
 try {

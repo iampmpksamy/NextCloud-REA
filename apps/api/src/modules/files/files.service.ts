@@ -672,6 +672,7 @@ export class FilesService {
       `SELECT space_id, id FROM nodes WHERE trashed_at < NOW() - ${TRASH_LIFETIME} AND purged_at IS NULL LIMIT 1000`
     );
     for (const r of due) {
+      if (this.stopping) return;
       try {
         const hashes = await this.db.tx(async (tx) => {
           const { rows } = await tx.query('UPDATE spaces SET revision = revision + 1 WHERE id = $1 RETURNING revision', [r['space_id']]);

@@ -249,6 +249,7 @@ describe('People, sessions and devices', () => {
     const login = await connect('linux', 'stranger');
     await server.http().delete(`/api/v1/devices/login/${login.userCode}`).expect(401);
     await write(tom, 'delete', `/devices/login/${login.userCode}`).expect(204);
+    expect(await poll(login.pollToken)).toEqual({ status: 'refused' }); // Once, so that the app can say so
     expect(await poll(login.pollToken)).toEqual({ status: 'expired' });
     await write(tom, 'post', `/devices/login/${login.userCode}/approve`).expect(404);
   });

@@ -135,6 +135,12 @@ export class SetupStepsController {
       {
         step: 'storage',
         result: 'warning',
+        title: 'Disk encryption',
+        detail: 'Files lie on the disk as they are. If somebody could take the disk, turn on the disk encryption of your NAS or system.'
+      },
+      {
+        step: 'storage',
+        result: 'warning',
         title: 'Test version',
         detail: `At most ${gb(this.config.storageLimitBytes)} in total, because there is no backup yet. Use test files only.`
       }

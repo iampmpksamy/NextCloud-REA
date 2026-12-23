@@ -18,17 +18,17 @@ const WAYS: Array<{ id: Reach; title: string; text: string }> = [
   {
     id: 'private',
     title: 'Only in my home network or through my VPN',
-    text: 'The safest start. Set WEB_BIND=0.0.0.0 so that other devices in the network can open the server. Passkeys need a name and HTTPS, for example from your VPN.'
+    text: 'The safest start. Set WEB_BIND=0.0.0.0 so that other devices in the network can open the server, WEB_ORIGIN to its address there, and, without HTTPS, SESSION_COOKIE_SECURE=false. Passkeys need a name and HTTPS, for example from your VPN.'
   },
   {
     id: 'tunnel',
     title: 'A tunnel, no open ports',
-    text: 'Point the tunnel of your provider to this server. It brings the name and the certificate. Then set WEB_ORIGIN to that name and TRUST_PROXY_HOPS=2.'
+    text: 'Point the tunnel of your provider to this server. It brings the name and the certificate. Then set WEB_ORIGIN to that name, TRUST_PROXY_HOPS=2, WEB_BIND=127.0.0.1 and SESSION_COOKIE_SECURE=true.'
   },
   {
     id: 'ports',
     title: 'Open port 443 on my router',
-    text: 'Put a web server with a certificate in front, forward port 443 to it, and let your domain point to your address. Then set WEB_ORIGIN to the domain and TRUST_PROXY_HOPS=2.'
+    text: 'Put a web server with a certificate in front, forward port 443 to it, and let your domain point to your address. Then set WEB_ORIGIN to the domain, TRUST_PROXY_HOPS=2, WEB_BIND=127.0.0.1 and SESSION_COOKIE_SECURE=true.'
   }
 ];
 
