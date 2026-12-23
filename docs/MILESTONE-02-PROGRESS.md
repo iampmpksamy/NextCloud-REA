@@ -12,8 +12,8 @@ Own server, after the approved design M01-R2. Branch `milestone/02-own-server`, 
 | 6 | Workspaces | Done: members, roles, limits, moving between spaces. Guests and rules come later, see below |
 | 7 | Server key, second factor, passkeys | Done |
 | 8 | Outgoing mail, forgotten password, reset command | Done |
-| 9 | People: recover with notice, remove | Open |
-| 10 | Setup steps, account switching, connection check | Open; refusing a device is done |
+| 9 | People: recover with notice, remove | Done |
+| 10 | Setup steps, account switching, connection check, region | Done; the text is in English only, see below |
 | 11 | Remove the Nextcloud parts | Code done; old documents and scripts open |
 | 12 | Release 0.2.0 as a test version | Open |
 
@@ -59,9 +59,23 @@ It prints a new password, turns second factor and passkeys off, removes the mail
 
 Different from the design: a mail address and the test message are confirmed with a code to type, not with a link, because mail programs open links by themselves. The password form stays on the account page. The sender has a fixed name. Changing the password, connecting a device and adding members need a recent sign-in as well; the review showed why.
 
-Not there yet: an administrator cannot turn off the second factor of somebody else in the browser. This comes with package 9; until then the reset command does it.
-
 New libraries: `@simplewebauthn/server` and `browser` (MIT), `nodemailer` (MIT-0), `qrcode-generator` (MIT).
+
+## People and first steps
+
+| Topic | Behaviour |
+|---|---|
+| Password from an administrator | Opens no session. The person chooses an own one first, after the second factor if there is one. The same after the reset command |
+| Helping somebody | Only through `POST /admin/users/{id}/recover`: a new password, or the second factor off. Both end every session and remove passkeys, are logged, and told by mail if there is an address. Not for the own account. The general edit route refuses a password |
+| Removing somebody | Asks about the personal files. Given away, the personal space becomes the workspace "Files of ..." of the receiver, with versions and trash; nothing is copied. Deleted, the content goes with the next housekeeping, unless others have it too. Workspace files stay |
+| Last owner | A person who is the only owner of a workspace cannot be removed before another one is named |
+| Audit log | Keeps the username of removed people |
+| Several accounts in one browser | At most 5, in a cookie that no script can read. Switching gives a new token and loads the page again. Signing out ends all of them; so does a normal sign-in |
+| Setup steps | Machine, address, storage, finish. They can be stopped and continued; the home page reminds. A wrong address stops the step and says which setting to change |
+| Connection check | Status, sign-in, file list and upload speed, with an export without names, files or secrets |
+| Region | Dates and times like the browser, India, United Kingdom or United States |
+
+Different from the design: the backup step only says that it comes later (M03). The certificate date is not shown, because a browser does not tell it to pages. No QR code on the page "Connect a device", because there is no phone app yet (M05). No profile picture, no switch for less motion (the setting of the device counts). The text of the pages is not translated.
 
 ## Found by the review and fixed
 
@@ -121,9 +135,9 @@ The gaps in the tests that the reviewer named are closed. These fixes were check
 | Check | Result |
 |---|---|
 | Build, type check, lint | PASS |
-| Unit, security, server, browser, Rust | PASS: 15, 8, 101, 18, 4 tests |
+| Unit, security, server, browser, Rust | PASS: 15, 8, 118, 26, 4 tests |
 | Real containers: 9 kills of the server, 1 of the database in the middle of 80 saves, removal and new start | PASS, 20 checks, among them the reset command. Every stored file compared with its checksum |
-| Protections and fixes switched off one by one | A test failed in 54 of 55 cases. The other one is covered twice: uploads of a removed member are deleted, and refused as well |
+| Protections and fixes switched off one by one | A test failed in 63 of 64 cases. The other one is covered twice: uploads of a removed member are deleted, and refused as well |
 
 Open from the review: folder, trash and people lists are not split into pages, and one very large change is one page of the change feed (P3, planned for M03).
 
@@ -132,4 +146,3 @@ Open from the review: folder, trash and people lists are not split into pages, a
 - Rate limits and the lock per upload are in the memory of one API process. Run only one.
 - Content whose upload was given up after a crash at the last moment stays on disk. The regular check of M03 removes it.
 - Finishing reads the whole file again. The web server waits five minutes for it; the client then asks again.
-- Setting a new password for somebody else still goes through the general edit form; package 9 gives it an own route.

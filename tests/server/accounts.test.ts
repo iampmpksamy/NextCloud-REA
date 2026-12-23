@@ -118,8 +118,8 @@ describe('People, sessions and devices', () => {
   });
 
   it('signs a disabled person out at once', async () => {
-    await write(admin, 'post', '/admin/users').send({ username: 'gone', displayName: 'Gone', password: PASSWORD }).expect(201);
-    const gone = await server.signIn('gone');
+    await write(admin, 'post', '/admin/users').send({ username: 'gone', displayName: 'Gone', password: 'the first password' }).expect(201);
+    const gone = await server.signIn('gone', 'the first password', PASSWORD);
     await write(admin, 'patch', `/admin/users/${gone.id}`).send({ disabled: true }).expect(200);
     await gone.agent.get('/api/v1/files').expect(401);
     await server.http().post('/api/v1/auth/login').send({ username: 'gone', password: PASSWORD }).expect(401);
@@ -192,8 +192,8 @@ describe('People, sessions and devices', () => {
   });
 
   it('forgets approved but uncollected codes when the password changes or others are signed out', async () => {
-    await write(admin, 'post', '/admin/users').send({ username: 'codes', displayName: 'Codes', password: PASSWORD }).expect(201);
-    const p = await server.signIn('codes');
+    await write(admin, 'post', '/admin/users').send({ username: 'codes', displayName: 'Codes', password: 'the first password' }).expect(201);
+    const p = await server.signIn('codes', 'the first password', PASSWORD);
     const approved = async () => {
       const login = await connect();
       await write(p, 'post', `/devices/login/${login.userCode}/approve`).expect(204);

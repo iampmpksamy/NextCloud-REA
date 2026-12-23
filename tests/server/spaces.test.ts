@@ -329,8 +329,8 @@ describe('Workspaces', () => {
   });
 
   it('never blocks forever when limits and files change at the same moment', async () => {
-    await call(admin, 'post', '/admin/users', { username: 'busy', displayName: 'Busy', password: PASSWORD }).expect(201);
-    const busy = await server.signIn('busy');
+    await call(admin, 'post', '/admin/users', { username: 'busy', displayName: 'Busy', password: 'the first password' }).expect(201);
+    const busy = await server.signIn('busy', 'the first password', PASSWORD);
     const service = server.app.get(SpacesService);
     const lock = service.lock.bind(service);
     let limit: Promise<{ status: number }> | undefined;

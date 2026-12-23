@@ -1,3 +1,17 @@
+import type { Region } from '@dainas/shared-types';
+
+let region: string | undefined;
+/** How dates and times look. "system" follows the browser. */
+export function setRegion(value: Region): void {
+  region = value === 'system' ? undefined : value;
+}
+export function formatTime(d: Date, seconds = false): string {
+  return d.toLocaleTimeString(region, { hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
+}
+export function formatFull(iso: string): string {
+  return new Date(iso).toLocaleString(region, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];
@@ -13,6 +27,6 @@ export function formatBytes(bytes: number): string {
 export function formatWhen(iso: string): string {
   const d = new Date(iso);
   return new Date().toDateString() === d.toDateString()
-    ? `Today ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
-    : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    ? `Today ${formatTime(d)}`
+    : d.toLocaleDateString(region, { day: 'numeric', month: 'short', year: 'numeric' });
 }

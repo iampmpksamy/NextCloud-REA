@@ -21,15 +21,21 @@ import type {
   MailSettingsInput,
   NewPassword,
   NewRecoveryCodes,
+  OtherAccount,
   Passkey,
   PasskeyRequest,
   PasskeySignIn,
+  Reach,
+  RecoverUser,
+  RemoveUser,
   RoadmapItem,
   SecondFactor,
   SecondFactorSetup,
   ServerStatus,
   SessionStatus,
+  SetupProgress,
   SetupRequest,
+  SetupStep,
   SignInOptions,
   Space,
   SpaceRole,
@@ -95,6 +101,8 @@ export class DainasCloudClient {
   /** Called when somebody else has signed in in another tab. What this page shows is no longer theirs. */
   onAccountChanged: (() => void) | undefined;
 
+  /** Set on the page "Add account": the accounts that are signed in stay signed in. */
+  addingAccount = false;
   /** Called before a risky action. Resolves to true after the person has confirmed, then the action is repeated. */
   onConfirmNeeded: ((ways: { secondFactor: boolean; passkey: boolean }) => Promise<boolean>) | undefined;
   private confirming: Promise<boolean> | null = null;
@@ -128,6 +136,7 @@ export class DainasCloudClient {
     const headers: Record<string, string> = {};
     if (method !== 'GET' && this.csrfToken) headers['X-CSRF-Token'] = this.csrfToken;
     if (this.accountId) headers['X-Account'] = this.accountId;
+    if (this.addingAccount) headers['X-Add-Account'] = '1';
     const raw = body instanceof Blob;
     if (body !== undefined) headers['Content-Type'] = raw ? 'application/octet-stream' : 'application/json';
     const res = await fetch(`${this.baseUrl}${path}`, {
@@ -176,6 +185,17 @@ export class DainasCloudClient {
   sendSecondFactor(input: SecondFactor): Promise<SessionStatus> {
     return this.remember(this.send('/auth/second-factor', 'POST', input));
   }
+  /** After a password that came from an administrator. */
+  sendFirstPassword(input: NewPassword): Promise<SessionStatus> {
+    return this.remember(this.send('/auth/first-password', 'POST', input));
+  }
+  async listOtherAccounts(): Promise<OtherAccount[]> {
+    return (await this.request<{ items: OtherAccount[] }>('/accounts')).items;
+  }
+  /** Load the page again afterwards: everything on it belongs to the other account. */
+  activateAccount(id: string): Promise<SessionStatus> {
+    return this.request(`/accounts/${encodeURIComponent(id)}/activate`, 'POST');
+  }
   getSignInOptions(): Promise<SignInOptions> {
     return this.request('/auth/options');
   }
@@ -205,6 +225,9 @@ export class DainasCloudClient {
   // ── Account and devices ──
   getAccount(): Promise<UserSummary> {
     return this.request('/account');
+  }
+  renameAccount(displayName: string): Promise<UserSummary> {
+    return this.request('/account', 'PATCH', { displayName });
   }
   changePassword(input: ChangePassword): Promise<void> {
     return this.request('/account/password', 'POST', input);
@@ -426,6 +449,41 @@ export class DainasCloudClient {
   }
   updateUser(id: string, change: UpdateUser): Promise<UserSummary> {
     return this.request(`/admin/users/${encodeURIComponent(id)}`, 'PATCH', change);
+  }
+  recoverUser(id: string, input: RecoverUser): Promise<void> {
+    return this.request(`/admin/users/${encodeURIComponent(id)}/recover`, 'POST', input);
+  }
+  removeUser(id: string, input: RemoveUser): Promise<void> {
+    return this.request(`/admin/users/${encodeURIComponent(id)}`, 'DELETE', input);
+  }
+  /** `from` is the address in the browser. */
+  getSetupProgress(from: string): Promise<SetupProgress> {
+    return this.request(`/setup/checks?from=${encodeURIComponent(from)}`);
+  }
+  saveSetupStep(step: SetupStep, from: string, reach?: Reach): Promise<SetupProgress> {
+    return this.request(`/setup/steps/${step}`, 'PUT', { from, ...(reach ? { reach } : {}) });
+  }
+
+  // ── Connection check. Each one throws when it fails. ──
+  checkHealth(signal: AbortSignal): Promise<{ status: string; version: string; storage: boolean }> {
+    return this.request('/health', 'GET', undefined, signal);
+  }
+  async checkSession(signal: AbortSignal): Promise<void> {
+    await this.request('/account', 'GET', undefined, signal);
+  }
+  async checkFiles(signal: AbortSignal): Promise<void> {
+    await this.request('/files', 'GET', undefined, signal);
+  }
+  /** Sends bytes that are thrown away again. Returns the seconds the bytes took. */
+  async checkUpload(bytes: number, signal: AbortSignal): Promise<number> {
+    const { id } = await this.request<UploadState>('/uploads', 'POST', { parentId: null, name: 'connection-check.tmp', size: bytes }, signal);
+    try {
+      const from = performance.now();
+      await this.request(`/uploads/${id}?offset=0`, 'PUT', new Blob([new Uint8Array(bytes)]), signal);
+      return (performance.now() - from) / 1000;
+    } finally {
+      await this.patiently(() => this.request(`/uploads/${id}`, 'DELETE')).catch(() => undefined);
+    }
   }
   async listAllWorkspaces(): Promise<AdminWorkspace[]> {
     return (await this.request<{ items: AdminWorkspace[] }>('/admin/workspaces')).items;

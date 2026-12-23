@@ -20,7 +20,7 @@ async function main(): Promise<void> {
       console.log(`New password for ${name}: ${password}`);
       if (wasDisabled) console.log('The account was disabled. It is enabled again.');
       if (removedEmail) console.log(`The mail address ${removedEmail} was removed. Add it again only if it is yours.`);
-      console.log('Sign in and change it at once. Then turn the second factor on again.');
+      console.log('Sign in with it; you choose your own at once. Then turn the second factor on again.');
     } else if (command === 'new-server-key') {
       const dataDir = process.env['DATA_DIR']?.trim();
       if (!dataDir) throw new Error('Set DATA_DIR.');

@@ -67,6 +67,8 @@ describe('6DAiNAS Cloud in the browser', () => {
     await page.getByText('This is not the code from the server log.').waitFor();
     await page.getByLabel('Setup code').fill(server.setupCode);
     await button('Finish setup').click();
+    await link('Finish later').click();
+    await page.getByText('Setting up your server is not finished.').waitFor();
     await page.getByRole('heading', { name: 'Hello, Meera Nair' }).waitFor();
     await page.goto(`${web.url}/setup`);
     await page.getByRole('heading', { name: 'Hello, Meera Nair' }).waitFor();
@@ -145,7 +147,7 @@ describe('6DAiNAS Cloud in the browser', () => {
     await button('Add person').click();
     await page.getByLabel('Username').fill('tom');
     await page.getByLabel('Name', { exact: true }).fill('Tom Okafor');
-    await page.getByLabel('First password').fill(PASSWORD);
+    await page.getByLabel('First password').fill('given by meera');
     await page.getByLabel('Storage limit in GB').fill('5');
     await button('Add').click();
     await page.getByText('Tom Okafor can sign in now.').waitFor();
@@ -160,8 +162,10 @@ describe('6DAiNAS Cloud in the browser', () => {
     tom.setDefaultTimeout(8000);
     await tom.goto(`${web.url}/admin/people`);
     await tom.getByLabel('Username').fill('tom');
-    await tom.getByLabel('Password').fill(PASSWORD);
+    await tom.getByLabel('Password').fill('given by meera');
     await tom.getByRole('button', { name: 'Sign in' }).click();
+    await tom.getByLabel('New password').fill(PASSWORD);
+    await tom.getByRole('button', { name: 'Save and continue' }).click();
     await tom.getByRole('heading', { name: 'Hello, Tom Okafor' }).waitFor(); // Not the administration
     await tom.getByRole('link', { name: 'Files', exact: true }).click();
     await tom.getByText('This folder is empty.').waitFor();

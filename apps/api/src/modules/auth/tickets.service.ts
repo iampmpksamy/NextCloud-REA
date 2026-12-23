@@ -4,6 +4,7 @@ import { Database, type Queryable } from '../../database/database.service';
 
 export type TicketKind =
   | 'second_factor'
+  | 'first_password'
   | 'second_factor_setup'
   | 'recovery_codes'
   | 'passkey'
@@ -20,6 +21,7 @@ export interface Ticket {
 
 const MINUTES: Record<TicketKind, number> = {
   second_factor: 10,
+  first_password: 15,
   second_factor_setup: 30,
   recovery_codes: 30,
   passkey: 5,

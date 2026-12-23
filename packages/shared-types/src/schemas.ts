@@ -6,7 +6,12 @@ export type ThemeMode = z.infer<typeof ThemeModeSchema>;
 export const DensityModeSchema = z.enum(['comfortable', 'compact']);
 export type DensityMode = z.infer<typeof DensityModeSchema>;
 
+/** How dates and numbers look. The text itself is English. */
+export const RegionSchema = z.enum(['system', 'en-GB', 'en-IN', 'en-US']);
+export type Region = z.infer<typeof RegionSchema>;
+
 export const UserPreferencesSchema = z.object({
+  region: RegionSchema.default('system'),
   theme: ThemeModeSchema.default('system'),
   density: DensityModeSchema.default('comfortable')
 });
@@ -43,6 +48,10 @@ export interface UserSummary {
   usedBytes: number;
 }
 export interface AdminUser extends UserSummary {
+  email: string | null;
+  secondFactor: boolean;
+  /** Names only. */
+  workspaces: string[];
   disabled: boolean;
   createdAt: string;
   lastSeenAt: string | null;
@@ -170,21 +179,61 @@ export const CreateUserSchema = z.object({
 });
 export type CreateUser = z.input<typeof CreateUserSchema>;
 
+/** No password here: taking over an account has its own route, which tells the person. */
 export const UpdateUserSchema = z
-  .object({
+  .strictObject({
     displayName: DisplayNameSchema,
     role: UserRoleSchema,
     quotaBytes: QuotaSchema,
-    disabled: z.boolean(),
-    password: PasswordSchema
+    disabled: z.boolean()
   })
   .partial();
 export type UpdateUser = z.infer<typeof UpdateUserSchema>;
+/** For somebody who cannot sign in any more. */
+export const RecoverUserSchema = z.union([z.strictObject({ password: PasswordSchema }), z.strictObject({ secondFactor: z.literal('off') })]);
+export type RecoverUser = z.infer<typeof RecoverUserSchema>;
+/** What happens to the personal files. Workspace files stay where they are. */
+export const RemoveUserSchema = z.union([
+  z.strictObject({ files: z.literal('give'), to: z.string().trim().min(1).max(64) }),
+  z.strictObject({ files: z.literal('delete'), confirm: z.string().trim().max(64) })
+]);
+export type RemoveUser = z.infer<typeof RemoveUserSchema>;
+export const UpdateAccountSchema = z.strictObject({ displayName: DisplayNameSchema });
+
+/** Accounts that are signed in in this browser, besides the one in use. */
+export interface OtherAccount {
+  username: string;
+  /** Null: the session ended, sign in again. */
+  id: string | null;
+  displayName: string | null;
+}
+
+// ── First steps of the administrator ──
+export const SetupStepSchema = z.enum(['machine', 'address', 'storage', 'finish']);
+export type SetupStep = z.infer<typeof SetupStepSchema>;
+export const ReachSchema = z.enum(['ports', 'tunnel', 'private']);
+export type Reach = z.infer<typeof ReachSchema>;
+export const SaveStepSchema = z.object({ from: z.string().max(300), reach: ReachSchema.optional() });
+export interface SetupCheck {
+  step: SetupStep;
+  result: 'good' | 'warning' | 'bad';
+  title: string;
+  detail: string;
+}
+export interface SetupProgress {
+  done: SetupStep[];
+  finished: boolean;
+  reach: Reach | null;
+  address: string;
+  checks: SetupCheck[];
+}
 
 export interface SessionStatus {
   authenticated: boolean;
   /** The password was right, but a code is needed too. Send this with the code. */
   secondFactor?: { ticket: string };
+  /** The password came from somebody else and has to be replaced first. Send this with the new one. */
+  firstPassword?: { ticket: string };
   user?: UserSummary;
   /** Send back as X-CSRF-Token with every write. */
   csrfToken?: string;

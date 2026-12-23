@@ -1,7 +1,8 @@
-import { Component, inject } from '@angular/core';
-import type { DensityMode, ThemeMode } from '@dainas/shared-types';
+import { Component, computed, inject } from '@angular/core';
+import type { DensityMode, Region, ThemeMode } from '@dainas/shared-types';
 import { StatusBadgeComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
+import { formatFull } from '../../core/format';
 
 @Component({
   selector: 'app-appearance-settings',
@@ -56,6 +57,19 @@ import { CloudStateService } from '../../core/cloud-state.service';
           }
         </div>
       </section>
+
+      <section class="surface-card pref-section">
+        <h2>Region</h2>
+        <div class="form-field region">
+          <label for="region">Dates and times</label>
+          <select id="region" class="form-input" [value]="state.region()" (change)="chooseRegion($event)">
+            @for (r of regions; track r.id) {
+              <option [value]="r.id" [selected]="r.id === state.region()">{{ r.label }}</option>
+            }
+          </select>
+          <span class="field-hint">Example: {{ example() }}. The pages themselves are in English.</span>
+        </div>
+      </section>
     </div>
   `,
   styles: [
@@ -68,6 +82,9 @@ import { CloudStateService } from '../../core/cloud-state.service';
       .pref-section h2 {
         margin: 0;
         font-size: 1rem;
+      }
+      .region {
+        max-width: 22rem;
       }
       .option-grid {
         display: grid;
@@ -100,6 +117,18 @@ import { CloudStateService } from '../../core/cloud-state.service';
 })
 export class AppearanceSettingsComponent {
   readonly state = inject(CloudStateService);
+  readonly regions: Array<{ id: Region; label: string }> = [
+    { id: 'system', label: 'Like this browser' },
+    { id: 'en-IN', label: 'India' },
+    { id: 'en-GB', label: 'United Kingdom' },
+    { id: 'en-US', label: 'United States' }
+  ];
+  private readonly now = new Date().toISOString();
+  readonly example = computed(() => (this.state.region(), formatFull(this.now)));
+
+  chooseRegion(event: Event): void {
+    this.state.chooseRegion((event.target as HTMLSelectElement).value as Region);
+  }
 
   readonly themeOptions: Array<{ id: ThemeMode; label: string; desc: string }> = [
     { id: 'light', label: 'Light', desc: 'Dark text on a bright page' },

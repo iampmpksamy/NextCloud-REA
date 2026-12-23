@@ -171,8 +171,9 @@ export class SpacesService {
   async create(userId: string, serverRole: UserRole, body: unknown): Promise<Workspace> {
     const { name, kind } = CreateWorkspaceSchema.parse(body);
     const id = await this.db.tx(async (tx) => {
+      const person = await tx.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+      if (!person.rowCount) fail(HttpStatus.UNAUTHORIZED, 'SESSION_REQUIRED', 'Sign in to continue.');
       if (serverRole !== 'admin') {
-        await tx.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
         const { rows } = await tx.query(
           // Counted by who made them: giving one away does not allow another.
           `SELECT COUNT(*) AS n FROM spaces WHERE created_by = $1`,
@@ -306,6 +307,50 @@ export class SpacesService {
       await tx.query('DELETE FROM spaces WHERE id = $1', [id]);
       await this.audit.record(userId, 'workspace.deleted', access.name, tx);
     });
+  }
+
+  // ── Removing a person ──
+
+  /** Holds all spaces of a person, and refuses if a workspace would be left without an owner. */
+  async releasePerson(tx: Queryable, userId: string): Promise<void> {
+    await tx.query(
+      `SELECT 1 FROM spaces WHERE id IN (SELECT space_id FROM memberships WHERE user_id = $1) ORDER BY id FOR UPDATE`,
+      [userId]
+    );
+    const { rows } = await tx.query(
+      `SELECT s.name FROM memberships m JOIN spaces s ON s.id = m.space_id
+       WHERE m.user_id = $1 AND m.role = 'owner' AND s.kind <> 'personal' AND NOT EXISTS (
+         SELECT 1 FROM memberships o JOIN users u ON u.id = o.user_id
+         WHERE o.space_id = s.id AND o.user_id <> $1 AND o.role = 'owner' AND u.disabled_at IS NULL)
+       ORDER BY LOWER(s.name)`,
+      [userId]
+    );
+    if (rows.length) {
+      const names = rows.map((r) => String(r['name']));
+      conflict('LAST_OWNER', `Name another owner first for: ${names.join(', ')}.`, { workspaces: names });
+    }
+  }
+
+  /** The personal space becomes a workspace of somebody else. Files, versions and trash stay as they are. */
+  async givePersonal(tx: Queryable, userId: string, displayName: string, to: string): Promise<void> {
+    const receiver = await this.findPerson(tx, to);
+    if (receiver === userId) conflict('SAME_PERSON', 'Choose somebody else.');
+    const { rows } = await tx.query(
+      `UPDATE spaces SET kind = 'business', person_id = NULL, name = $2 WHERE person_id = $1 RETURNING id`,
+      [userId, `Files of ${displayName}`.slice(0, 100)]
+    );
+    await tx.query('DELETE FROM uploads WHERE space_id = $1', [rows[0]!['id']]);
+    await tx.query('DELETE FROM memberships WHERE space_id = $1', [rows[0]!['id']]);
+    await tx.query(`INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, 'owner')`, [rows[0]!['id'], receiver]);
+  }
+
+  /** The content on disk goes with the next housekeeping, once nothing else refers to it. */
+  async deletePersonal(tx: Queryable, userId: string): Promise<void> {
+    const { rows } = await tx.query('SELECT id FROM spaces WHERE person_id = $1', [userId]);
+    const id = rows[0]!['id'];
+    await tx.query('DELETE FROM versions WHERE node_id IN (SELECT id FROM nodes WHERE space_id = $1)', [id]);
+    await tx.query('DELETE FROM nodes WHERE space_id = $1', [id]);
+    await tx.query('DELETE FROM spaces WHERE id = $1', [id]);
   }
 
   // ── Administration: sees names and sizes, never files ──

@@ -2,6 +2,9 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   ChangePasswordSchema,
   CreateUserSchema,
+  RecoverUserSchema,
+  RemoveUserSchema,
+  UpdateAccountSchema,
   UpdateUserSchema,
   UsernameSchema,
   type AdminUser,
@@ -70,12 +73,12 @@ export class UsersService {
   /** The person and the space for their files. */
   async insert(
     tx: Queryable,
-    user: { username: string; displayName: string; passwordHash: string; role: string; quotaBytes: number | null }
+    user: { username: string; displayName: string; passwordHash: string; role: string; quotaBytes: number | null; given?: boolean }
   ): Promise<string> {
     try {
       const { rows } = await tx.query(
-        'INSERT INTO users (username, display_name, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id',
-        [user.username, user.displayName, user.passwordHash, user.role]
+        'INSERT INTO users (username, display_name, password_hash, role, password_given) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+        [user.username, user.displayName, user.passwordHash, user.role, user.given ?? false]
       );
       const id = String(rows[0]!['id']);
       await this.spaces.createPersonal(tx, id, user.quotaBytes);
@@ -112,15 +115,15 @@ export class UsersService {
   }
 
   async preferences(userId: string): Promise<UserPreferences> {
-    const [r] = await this.db.query('SELECT theme, density FROM preferences WHERE user_id = $1', [userId]);
-    return (r as UserPreferences | undefined) ?? { theme: 'system', density: 'comfortable' };
+    const [r] = await this.db.query('SELECT theme, density, region FROM preferences WHERE user_id = $1', [userId]);
+    return (r as UserPreferences | undefined) ?? { theme: 'system', density: 'comfortable', region: 'system' };
   }
 
   async savePreferences(userId: string, p: UserPreferences): Promise<UserPreferences> {
     await this.db.query(
-      `INSERT INTO preferences (user_id, theme, density) VALUES ($1, $2, $3)
-       ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme, density = EXCLUDED.density`,
-      [userId, p.theme, p.density]
+      `INSERT INTO preferences (user_id, theme, density, region) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme, density = EXCLUDED.density, region = EXCLUDED.region`,
+      [userId, p.theme, p.density, p.region]
     );
     return p;
   }
@@ -129,11 +132,17 @@ export class UsersService {
 
   async list(): Promise<AdminUser[]> {
     const rows = await this.db.query(
-      `${PERSON}, (SELECT MAX(last_seen_at) FROM sessions x WHERE x.user_id = u.id) AS seen
+      `${PERSON}, EXISTS (SELECT 1 FROM second_factors f WHERE f.user_id = u.id) AS factor,
+         ARRAY(SELECT w.name FROM memberships m JOIN spaces w ON w.id = m.space_id
+               WHERE m.user_id = u.id AND w.kind <> 'personal' ORDER BY LOWER(w.name)) AS workspaces,
+         (SELECT MAX(last_seen_at) FROM sessions x WHERE x.user_id = u.id) AS seen
        ${FROM_PERSON} ORDER BY LOWER(u.username)`
     );
     return rows.map((r) => ({
       ...toSummary(r),
+      email: (r['email'] as string | null) ?? null,
+      secondFactor: Boolean(r['factor']),
+      workspaces: r['workspaces'] as string[],
       disabled: r['disabled_at'] !== null,
       createdAt: (r['created_at'] as Date).toISOString(),
       lastSeenAt: r['seen'] ? (r['seen'] as Date).toISOString() : null
@@ -145,56 +154,130 @@ export class UsersService {
     const passwordHash = await hashPassword(password);
     const id = await this.db.tx(async (tx) => {
       await this.sessions.holdAdmin(tx, admin);
-      const created = await this.insert(tx, { ...user, passwordHash });
+      const created = await this.insert(tx, { ...user, passwordHash, given: true });
       await this.audit.record(admin.userId, 'user.created', user.username, tx);
       return created;
     });
     return this.summary(id);
   }
 
+  /**
+   * All administrators are locked, so two of them cannot remove each other at the same moment.
+   * NO KEY: whoever saves a file holds a space and refers to a person; a full lock could block both forever.
+   */
+  private async holdPerson(tx: Queryable, admin: ActiveSession, id: string): Promise<{ user: Row; onlyAdmin: boolean }> {
+    if (!UUID.test(id)) notFound('This person does not exist.');
+    const admins = await tx.query(`SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL ORDER BY id FOR NO KEY UPDATE`);
+    await this.sessions.holdAdmin(tx, admin);
+    const { rows } = await tx.query('SELECT * FROM users WHERE id = $1 FOR NO KEY UPDATE', [id]);
+    const user = (rows[0] as Row | undefined) ?? notFound('This person does not exist.');
+    return { user, onlyAdmin: admins.rows.length === 1 && admins.rows[0]!['id'] === id };
+  }
+
   async update(admin: ActiveSession, id: string, body: unknown): Promise<UserSummary> {
     const change = UpdateUserSchema.parse(body);
-    if (!UUID.test(id)) notFound('This person does not exist.');
-    const passwordHash = change.password === undefined ? null : await hashPassword(change.password);
-    const email = await this.db.tx(async (tx) => {
-      // All administrators are locked, so two of them cannot remove each other at the same moment.
-      // NO KEY: whoever saves a file holds a space and refers to a person; a full lock could block both forever.
-      const admins = await tx.query(`SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL ORDER BY id FOR NO KEY UPDATE`);
-      await this.sessions.holdAdmin(tx, admin);
-      const { rows } = await tx.query('SELECT * FROM users WHERE id = $1 FOR NO KEY UPDATE', [id]);
-      const user = (rows[0] as Row | undefined) ?? notFound('This person does not exist.');
-      const losesAdmin = change.role === 'member' || change.disabled === true;
-      if (losesAdmin && admins.rows.length === 1 && admins.rows[0]!['id'] === id) {
+    await this.db.tx(async (tx) => {
+      const { user, onlyAdmin } = await this.holdPerson(tx, admin, id);
+      if (onlyAdmin && (change.role === 'member' || change.disabled === true)) {
         conflict('LAST_ADMIN', 'This is the only administrator. Name another one first.');
       }
       await tx.query(
         `UPDATE users SET display_name = COALESCE($2, display_name), role = COALESCE($3, role),
-           disabled_at = CASE WHEN $4::boolean IS NULL THEN disabled_at WHEN $4 THEN COALESCE(disabled_at, NOW()) END,
-           password_hash = COALESCE($5, password_hash)
+           disabled_at = CASE WHEN $4::boolean IS NULL THEN disabled_at WHEN $4 THEN COALESCE(disabled_at, NOW()) END
          WHERE id = $1`,
-        [id, change.displayName ?? null, change.role ?? null, change.disabled ?? null, passwordHash]
+        [id, change.displayName ?? null, change.role ?? null, change.disabled ?? null]
       );
       if (change.quotaBytes !== undefined) {
         await tx.query('UPDATE spaces SET quota_bytes = $2 WHERE person_id = $1', [id, change.quotaBytes]);
       }
-      if (passwordHash) {
-        // A stranger who had the account may have added a passkey, or a mail address to come back with.
-        await tx.query('DELETE FROM passkeys WHERE user_id = $1', [id]);
-        await tx.query('UPDATE users SET email = NULL WHERE id = $1', [id]);
-        await this.sessions.unlockCodes(tx, id);
-      }
-      if (change.disabled || passwordHash) await this.sessions.endOthers(tx, id, null);
-      // Names of the changed fields only, never a password.
+      if (change.disabled) await this.sessions.endOthers(tx, id, null);
       await this.audit.record(admin.userId, 'user.changed', `${String(user['username'])}: ${Object.keys(change).join(', ')}`, tx);
+    });
+    return this.summary(id);
+  }
+
+  /**
+   * The only way for an administrator into the account of somebody else. It is logged, and the person
+   * is told. A lost phone may hold a passkey too, so both ways remove passkeys.
+   */
+  async recover(admin: ActiveSession, id: string, body: unknown): Promise<void> {
+    const input = RecoverUserSchema.parse(body);
+    if (id === admin.userId) conflict('USE_SETTINGS', 'Use Settings for your own account.');
+    const newPassword = 'password' in input;
+    const hash = newPassword ? await hashPassword(input.password) : null;
+    const email = await this.db.tx(async (tx) => {
+      const { user } = await this.holdPerson(tx, admin, id);
+      if (newPassword) {
+        // A stranger who had the account may have added a mail address to come back with.
+        await tx.query('UPDATE users SET password_hash = $2, password_given = TRUE, email = NULL WHERE id = $1', [id, hash]);
+        await this.sessions.unlockCodes(tx, id);
+      } else {
+        await tx.query('DELETE FROM second_factors WHERE user_id = $1', [id]);
+      }
+      await tx.query('DELETE FROM passkeys WHERE user_id = $1', [id]);
+      await this.sessions.endOthers(tx, id, null);
+      await this.audit.record(admin.userId, newPassword ? 'user.password_set' : 'user.second_factor_off', String(user['username']), tx);
       return user['email'] as string | null;
     });
-    if (passwordHash) {
+    if (newPassword) {
       this.mail.tellAddress(
         email,
         'New password',
-        'An administrator set a new password for your account. Passkeys and this mail address were removed from it. You can add them again in Settings.'
+        'An administrator set a new password for your account. You replace it when you sign in. Passkeys and this mail address were removed from the account. You can add them again in Settings.'
+      );
+    } else {
+      this.mail.tellAddress(
+        email,
+        'Second factor turned off',
+        'An administrator turned off the second factor of your account and removed its passkeys. You can set them up again in Settings.'
       );
     }
-    return this.summary(id);
+  }
+
+  async remove(admin: ActiveSession, id: string, body: unknown): Promise<void> {
+    const input = RemoveUserSchema.parse(body);
+    if (id === admin.userId) conflict('OWN_ACCOUNT', 'You cannot remove yourself. Another administrator can do it.');
+    const work = async (tx: Queryable) => {
+      const { user } = await this.holdPerson(tx, admin, id);
+      const username = String(user['username']);
+      if (input.files === 'delete' && input.confirm.toLowerCase() !== username.toLowerCase()) {
+        fail(HttpStatus.BAD_REQUEST, 'NOT_CONFIRMED', `Type ${username} to delete the files for good.`);
+      }
+      await this.sessions.endOthers(tx, id, null);
+      await this.spaces.releasePerson(tx, id);
+      if (input.files === 'give') await this.spaces.givePersonal(tx, id, String(user['display_name']), input.to);
+      else await this.spaces.deletePersonal(tx, id);
+      await tx.query('DELETE FROM users WHERE id = $1', [id]);
+      await this.audit.record(admin.userId, 'user.removed', `${username}: files ${input.files === 'give' ? `given to ${input.to}` : 'deleted'}`, tx);
+      return user['email'] as string | null;
+    };
+    // An upload of this person that starts at the same moment takes the same locks the other way round.
+    // The database then ends one of the two; nothing has happened yet, so the removal starts again.
+    const attempt = (left: number): Promise<string | null> =>
+      this.db.tx(work).catch((err: { code?: string }) => {
+        if (err.code === '40P01' && left > 0) return attempt(left - 1);
+        throw err;
+      });
+    const email = await attempt(5);
+    this.mail.tellAddress(email, 'Account removed', 'An administrator removed your account.');
+  }
+
+  /** The new password after one that came from somebody else. */
+  async replaceGiven(tx: Queryable, userId: string, givenHash: string, hash: string): Promise<boolean> {
+    const { rowCount } = await tx.query(
+      `UPDATE users SET password_hash = $3, password_given = FALSE
+       WHERE id = $1 AND password_hash = $2 AND password_given AND disabled_at IS NULL`,
+      [userId, givenHash, hash]
+    );
+    if (!rowCount) return false;
+    await this.sessions.endOthers(tx, userId, null);
+    await this.audit.record(userId, 'account.password_changed', undefined, tx);
+    return true;
+  }
+
+  async rename(userId: string, body: unknown): Promise<UserSummary> {
+    const { displayName } = UpdateAccountSchema.parse(body);
+    await this.db.query('UPDATE users SET display_name = $2 WHERE id = $1', [userId, displayName]);
+    return this.summary(userId);
   }
 }

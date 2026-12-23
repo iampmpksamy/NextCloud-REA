@@ -2,9 +2,11 @@ import { Component, ElementRef, HostListener, computed, inject, signal } from '@
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { DainasBrandMarkComponent, DainasIconComponent, type IconName, StatusBadgeComponent } from '@dainas/ui';
+import type { OtherAccount } from '@dainas/shared-types';
 import { filter, map } from 'rxjs';
 import { CloudStateService } from './core/cloud-state.service';
 import { formatBytes } from './core/format';
+import { TransfersService } from './core/transfers.service';
 import { DialogComponent } from './features/files/dialog.component';
 import { TransfersComponent } from './features/files/transfers.component';
 import { ConfirmComponent } from './features/start/confirm.component';
@@ -21,6 +23,7 @@ const SETTINGS_NAV: NavItem[] = [
   { icon: 'sun', label: 'Appearance', link: '/settings/appearance' },
   { icon: 'shield', label: 'Security and devices', link: '/settings/devices' },
   { icon: 'users', label: 'Workspaces', link: '/settings/workspaces' },
+  { icon: 'activity', label: 'Connection check', link: '/diagnostics' },
   { icon: 'info', label: 'Release status', link: '/settings/release' }
 ];
 const ADMIN_NAV: NavItem[] = [
@@ -92,7 +95,7 @@ const ADMIN_NAV: NavItem[] = [
                 aria-controls="account-menu"
                 [attr.aria-expanded]="accountMenuOpen()"
                 [attr.aria-label]="'Account menu, ' + user.displayName"
-                (click)="accountMenuOpen.set(!accountMenuOpen())"
+                (click)="toggleAccountMenu()"
               >
                 <span class="avatar" aria-hidden="true">{{ initials(user.displayName) }}</span>
               </button>
@@ -113,6 +116,19 @@ const ADMIN_NAV: NavItem[] = [
                     </a>
                   }
                   <hr />
+                  @for (a of others(); track a.username) {
+                    @if (a.id) {
+                      <button type="button" (click)="switchTo(a.id)">
+                        <dainas-icon name="user" /> <span class="space-name">{{ a.displayName }}<small class="other">{{ a.username }}</small></span>
+                      </button>
+                    } @else {
+                      <a routerLink="/add-account" [queryParams]="{ name: a.username }" (click)="accountMenuOpen.set(false)">
+                        <dainas-icon name="user" /> <span class="space-name">{{ a.username }}<small class="other">Sign in again to use it</small></span>
+                      </a>
+                    }
+                  }
+                  <a routerLink="/add-account" (click)="accountMenuOpen.set(false)"><dainas-icon name="plus" /> Add account</a>
+                  <hr />
                   <a routerLink="/settings/account" (click)="accountMenuOpen.set(false)">
                     <dainas-icon name="settings" /> Settings
                   </a>
@@ -121,7 +137,7 @@ const ADMIN_NAV: NavItem[] = [
                       <dainas-icon name="server" /> Administration
                     </a>
                   }
-                  <button type="button" (click)="signOut()"><dainas-icon name="logout" /> Sign out</button>
+                  <button type="button" (click)="signOut()"><dainas-icon name="logout" /> {{ others().length ? 'Sign out of all accounts' : 'Sign out' }}</button>
                 </div>
               }
             </div>
@@ -250,6 +266,11 @@ const ADMIN_NAV: NavItem[] = [
         gap: 0.65rem;
         flex-shrink: 0;
         white-space: nowrap;
+      }
+      .other {
+        display: block;
+        color: var(--dainas-text-muted);
+        font-size: 0.78rem;
       }
       .menu-toggle {
         display: inline-flex;
@@ -526,9 +547,11 @@ const ADMIN_NAV: NavItem[] = [
 export class AppComponent {
   readonly state = inject(CloudStateService);
   private readonly router = inject(Router);
+  private readonly transfers = inject(TransfersService);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly mobileNavOpen = signal(false);
+  readonly others = signal<OtherAccount[]>([]);
   readonly accountMenuOpen = signal(false);
   readonly menuError = signal<string | null>(null);
   readonly bytes = formatBytes;
@@ -541,7 +564,7 @@ export class AppComponent {
     { initialValue: this.router.url }
   );
   readonly section = computed(() => {
-    if (this.url().startsWith('/settings')) return { label: 'Settings', items: SETTINGS_NAV };
+    if (/^\/(settings|diagnostics)/.test(this.url())) return { label: 'Settings', items: SETTINGS_NAV };
     if (this.url().startsWith('/admin')) return { label: 'Administration', items: ADMIN_NAV };
     const id = this.state.workspaceId();
     const items: NavItem[] = [
@@ -578,6 +601,23 @@ export class AppComponent {
 
   reload(): void {
     location.reload();
+  }
+
+  toggleAccountMenu(): void {
+    this.accountMenuOpen.update((open) => !open);
+    this.menuError.set(null);
+    if (this.accountMenuOpen()) void this.state.client.listOtherAccounts().then((a) => this.others.set(a), () => undefined);
+  }
+
+  async switchTo(id: string): Promise<void> {
+    if (this.transfers.busy()) return this.menuError.set('Wait until your uploads are finished, or cancel them.');
+    try {
+      await this.state.client.activateAccount(id);
+      location.assign('/home'); // Nothing of this account may stay on the page
+    } catch (err) {
+      this.menuError.set(this.state.errorText(err));
+      this.others.set(await this.state.client.listOtherAccounts().catch(() => []));
+    }
   }
 
   async signOut(): Promise<void> {

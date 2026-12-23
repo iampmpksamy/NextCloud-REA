@@ -139,6 +139,19 @@ describe('Second factor', () => {
     await second(server, ticket, code(hers.secret)).expect(401);
   });
 
+  it('asks for an own password after the code, when an administrator has set one', async () => {
+    const [admin, lena] = [await server.signIn('admin'), await server.signIn('lena')];
+    const hers = await turnOn(lena);
+    await call(admin, 'post', `/admin/users/${lena.id}/recover`, { password: 'set by the admin' }).expect(204);
+    await nextStep(server);
+    const ticket = (await password(server, 'lena', 'set by the admin').expect(200)).body.secondFactor.ticket;
+    const res = await second(server, ticket, code(hers.secret)).expect(200);
+    expect(res.body).toEqual({ authenticated: false, firstPassword: { ticket: expect.any(String) } });
+    await call(lena, 'get', '/account').expect(401);
+    await server.http().post('/api/v1/auth/first-password').send({ token: res.body.firstPassword.ticket, password: PASSWORD }).expect(200);
+    await server.storage.pool.query('DELETE FROM second_factors WHERE user_id = $1', [lena.id]);
+  });
+
   it('asks again before risky actions, with both factors', async () => {
     await age(server, tom, 11);
     for (const [method, url] of [
@@ -174,6 +187,8 @@ describe('Second factor', () => {
     for (const [method, url] of [
       ['post', '/admin/users'],
       ['patch', `/admin/users/${tom.id}`],
+      ['post', `/admin/users/${tom.id}/recover`],
+      ['delete', `/admin/users/${tom.id}`],
       ['patch', `/admin/workspaces/${crypto.randomUUID()}`],
       ['put', '/admin/mail'],
       ['post', '/admin/mail/test'],
@@ -304,7 +319,7 @@ describe('Passkeys', () => {
     expect((await call(tom, 'get', '/account/passkeys')).body.items).toHaveLength(0);
     expect((await add(tom, new Authenticator(ORIGIN))).status).toBe(204);
     const admin = await server.signIn('admin');
-    await call(admin, 'patch', `/admin/users/${tom.id}`, { password: 'set by the admin' }).expect(200);
+    await call(admin, 'post', `/admin/users/${tom.id}/recover`, { password: 'set by the admin' }).expect(204);
     expect((await server.storage.pool.query('SELECT 1 FROM passkeys')).rows).toEqual([]);
   });
 
@@ -512,12 +527,12 @@ describe('Mail and forgotten passwords', () => {
     expect(await backAgain()).toBe(0);
 
     await setEmail(eve, 'intruder@example.com');
-    await call(admin, 'patch', `/admin/users/${eve.id}`, { password: 'set by the admin' }).expect(200);
+    await call(admin, 'post', `/admin/users/${eve.id}/recover`, { password: 'set by the admin' }).expect(204);
     await settled();
     expect(lastTo('intruder@example.com')).toContain('An administrator set a new password');
     expect(await backAgain()).toBe(0);
 
-    await setEmail(await server.signIn('eve', 'set by the admin'), 'intruder@example.com');
+    await setEmail(await server.signIn('eve', 'set by the admin', 'her own once more'), 'intruder@example.com');
     expect(await resetAccount(server.storage.pool, 'eve')).toMatchObject({ removedEmail: 'intruder@example.com' });
     expect(await backAgain()).toBe(0);
   });
@@ -630,13 +645,15 @@ describe('Sessions that should not be enough', () => {
       admin,
       () => [
         call(admin, 'post', '/admin/users', { username: 'mole', displayName: 'Mole', password: PASSWORD, role: 'admin' }),
-        call(admin, 'patch', `/admin/users/${tom.rows[0].id}`, { password: 'taken over by me' }),
+        call(admin, 'patch', `/admin/users/${tom.rows[0].id}`, { disabled: true }),
+        call(admin, 'post', `/admin/users/${tom.rows[0].id}/recover`, { password: 'taken over by me' }),
+        call(admin, 'delete', `/admin/users/${tom.rows[0].id}`, { files: 'delete', confirm: 'tom' }),
         call(admin, 'patch', `/admin/workspaces/${space.id}`, { owner: 'eve' }),
         call(admin, 'put', '/admin/mail', { host: '8.8.8.8', port: 465, encryption: 'tls', username: null, sender: 'a@example.com' })
       ],
       `UPDATE users SET role = 'member' WHERE id = $1`
     );
-    expect(statuses).toEqual([403, 403, 403, 403]);
+    expect(statuses).toEqual([403, 403, 403, 403, 403, 403]);
     expect((await server.storage.pool.query(`SELECT 1 FROM users WHERE username = 'mole'`)).rows).toEqual([]);
   });
 
@@ -673,7 +690,7 @@ describe('Rescue on the server machine', () => {
       const { password: fresh } = await resetAccount(server.storage.pool, 'ADMIN');
       await call(admin, 'get', '/account').expect(401);
       await password(server, 'admin').expect(401);
-      const again = await server.signIn('admin', fresh);
+      const again = await server.signIn('admin', fresh, 'chosen by myself');
       const [entry] = (await call(again, 'get', '/admin/audit').expect(200)).body.items.filter((e: { action: string }) => e.action === 'account.reset_on_server');
       expect(entry).toMatchObject({ target: 'admin', user: null });
     } finally {
@@ -718,7 +735,7 @@ describe('Rescue on the server machine', () => {
       // Given up while the server still runs with the old key in memory
       const running = await startServer({ storage, config: { webOrigin: ORIGIN } });
       const [reset] = [await resetAccount(storage.pool, 'admin')];
-      const boss = await running.signIn('admin', reset.password);
+      const boss = await running.signIn('admin', reset.password, 'chosen by myself');
       await turnOn(boss);
       await fs.rm(file);
       expect(await forgetServerKey(storage.pool, storage.dataDir)).toEqual({ secondFactors: 1 });
@@ -726,7 +743,7 @@ describe('Rescue on the server machine', () => {
       await call(boss, 'post', '/account/second-factor/finish', { ticket: setup.ticket, code: code(setup.secret) }).expect(503);
       await running.close();
       const after = await startServer({ storage });
-      await after.signIn('admin', reset.password);
+      await after.signIn('admin', 'chosen by myself');
       await after.close();
       const { rows } = await storage.pool.query(`SELECT value FROM settings WHERE key = 'server_key_id'`);
       expect(rows[0].value).toBe(serverKeyId(Buffer.from((await fs.readFile(file, 'utf8')).trim(), 'hex')));

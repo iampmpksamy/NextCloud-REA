@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import type { AuditEvent } from '@dainas/shared-types';
 import { CloudStateService } from '../../core/cloud-state.service';
+import { formatFull } from '../../core/format';
 
 const TEXTS: Record<string, string> = {
   'server.set_up': 'Set up the server',
@@ -25,6 +26,10 @@ const TEXTS: Record<string, string> = {
   'server.key_replaced': 'Server key replaced on the server machine',
   'user.created': 'Added a person',
   'user.changed': 'Changed a person',
+  'user.password_set': 'Set a new password for a person',
+  'user.second_factor_off': 'Turned off the second factor of a person',
+  'user.removed': 'Removed a person',
+  'server.setup_finished': 'Finished the setup steps',
   'device.connected': 'Connected a device',
   'device.revoked': 'Signed out a device',
   'device.refused': 'Refused a device',
@@ -93,6 +98,6 @@ export class AuditComponent {
   }
 
   timeOf(e: AuditEvent): string {
-    return new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    return formatFull(e.at);
   }
 }

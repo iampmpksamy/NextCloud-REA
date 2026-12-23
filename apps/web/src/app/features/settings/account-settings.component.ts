@@ -12,12 +12,24 @@ import { CloudStateService } from '../../core/cloud-state.service';
       <h1>Account</h1>
       @if (state.user(); as u) {
         <dl class="kv-list surface-card">
-          <div class="kv-item"><dt>Name</dt><dd>{{ u.displayName }}</dd></div>
           <div class="kv-item"><dt>Username</dt><dd>{{ u.username }}</dd></div>
           <div class="kv-item"><dt>Mail address</dt><dd>{{ email() }} <a routerLink="/settings/account/mail">Change</a></dd></div>
           <div class="kv-item"><dt>Role</dt><dd>{{ u.role === 'admin' ? 'Administrator' : 'Member' }}</dd></div>
         </dl>
       }
+      <form class="surface-card stack" (ngSubmit)="rename()">
+        <div class="form-field">
+          <label for="display-name">Name</label>
+          <input id="display-name" name="display-name" type="text" class="form-input" autocomplete="name" maxlength="100" [(ngModel)]="displayName" required aria-describedby="display-name-hint" />
+          <span class="field-hint" id="display-name-hint">People in your workspaces see it.</span>
+        </div>
+        <div aria-live="polite">
+          @if (renamed(); as text) {
+            <p class="page-subtitle">{{ text }}</p>
+          }
+        </div>
+        <div><button type="submit" class="btn btn-secondary">Save name</button></div>
+      </form>
       <form class="surface-card stack" (ngSubmit)="change()">
         <h2>Change password</h2>
         <p class="page-subtitle">Every other browser and device is signed out.</p>
@@ -47,6 +59,8 @@ import { CloudStateService } from '../../core/cloud-state.service';
 })
 export class AccountSettingsComponent {
   readonly state = inject(CloudStateService);
+  displayName = this.state.user()?.displayName ?? '';
+  readonly renamed = signal<string | null>(null);
   current = '';
   next = '';
   removePasskeys = false;
@@ -65,6 +79,15 @@ export class AccountSettingsComponent {
     const security = await this.state.client.getSecurity().catch(() => null);
     this.email.set(security ? (security.email ?? 'None') : '');
     this.hasEmail.set(Boolean(security?.email));
+  }
+
+  async rename(): Promise<void> {
+    try {
+      this.state.user.set(await this.state.client.renameAccount(this.displayName));
+      this.renamed.set('Your name is saved.');
+    } catch (err) {
+      this.renamed.set(this.state.errorText(err));
+    }
   }
 
   async change(): Promise<void> {

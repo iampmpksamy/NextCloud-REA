@@ -52,6 +52,8 @@ export const routes: Routes = [
     canActivate: [signedIn],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'home' },
+      { path: 'add-account', title: title('Add account'), data: { adding: true }, loadComponent: () => import('./features/start/sign-in.component').then((m) => m.SignInComponent) },
+      { path: 'diagnostics', title: title('Connection check'), loadComponent: () => import('./features/settings/connection-check.component').then((m) => m.ConnectionCheckComponent) },
       { path: 'home', title: title('Home'), loadComponent: () => import('./features/home/home.component').then((m) => m.HomeComponent) },
       { path: 'files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'files/:folder', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
@@ -72,6 +74,8 @@ export const routes: Routes = [
       { path: 'settings/release', title: title('Release status'), loadComponent: () => import('./features/settings/release.component').then((m) => m.ReleaseComponent) },
       { path: 'admin', pathMatch: 'full', redirectTo: 'admin/people' },
       { path: 'admin/people', title: title('People'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/people.component').then((m) => m.PeopleComponent) },
+      { path: 'admin/people/:id', title: title('Person'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/person.component').then((m) => m.PersonComponent) },
+      { path: 'admin/setup', title: title('Set up your server'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/setup-steps.component').then((m) => m.SetupStepsComponent) },
       { path: 'admin/workspaces', title: title('Workspaces'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/workspaces.component').then((m) => m.AdminWorkspacesComponent) },
       { path: 'admin/mail', title: title('Outgoing mail'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/mail.component').then((m) => m.MailComponent) },
       { path: 'admin/server', title: title('Server'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/server.component').then((m) => m.ServerComponent) },

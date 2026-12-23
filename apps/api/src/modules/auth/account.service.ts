@@ -128,7 +128,7 @@ export class AccountService {
     await this.db.tx(async (tx) => {
       const { rowCount } = await tx.query('SELECT 1 FROM users WHERE id = $1 AND disabled_at IS NULL FOR NO KEY UPDATE', [userId]);
       if (!rowCount || !(await this.tickets.take(tx, 'password_reset', token))) return expired();
-      await tx.query('UPDATE users SET password_hash = $2 WHERE id = $1', [userId, hash]);
+      await tx.query('UPDATE users SET password_hash = $2, password_given = FALSE WHERE id = $1', [userId, hash]);
       await tx.query('DELETE FROM passkeys WHERE user_id = $1', [userId]);
       await this.sessions.endOthers(tx, userId, null);
       await this.sessions.unlockCodes(tx, userId);

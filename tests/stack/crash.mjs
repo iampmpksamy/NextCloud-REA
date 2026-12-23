@@ -242,7 +242,7 @@ async function main() {
   check(on.status === 204 && (await login('correct horse battery')).json.authenticated === false, 'the password alone no longer opens the account');
   const said = compose('exec', '-T', 'api', 'node', 'apps/api/dist/maintenance.js', 'reset-account', 'meera');
   const fresh = /New password for meera: (\S+)/.exec(said)?.[1];
-  check(Boolean(fresh) && (await login('correct horse battery')).status === 401 && (await login(fresh)).json.authenticated === true, 'the reset command lets the only administrator back in');
+  check(Boolean(fresh) && (await login('correct horse battery')).status === 401 && Boolean((await login(fresh)).json.firstPassword), 'the reset command lets the only administrator back in');
   const rights = compose('exec', '-T', 'api', 'stat', '-c', '%a', '/data/server-key').trim();
   check(rights === '600', `only the server can read its key (${rights})`);
 

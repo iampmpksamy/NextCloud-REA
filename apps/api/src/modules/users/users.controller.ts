@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Inject, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   UserPreferencesSchema,
@@ -27,6 +27,11 @@ export class AccountController {
   @Get()
   me(@Req() req: AuthenticatedRequest): Promise<UserSummary> {
     return this.users.summary(req.auth!.userId);
+  }
+
+  @Patch()
+  rename(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<UserSummary> {
+    return this.users.rename(req.auth!.userId, body);
   }
 
   /** Signs out every other browser and device. */
@@ -71,6 +76,20 @@ export class AdminController {
   @UseGuards(RecentSignInGuard)
   update(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<UserSummary> {
     return this.users.update(req.auth!, id, body);
+  }
+
+  @Post('users/:id/recover')
+  @HttpCode(204)
+  @UseGuards(RecentSignInGuard)
+  async recover(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<void> {
+    await this.users.recover(req.auth!, id, body);
+  }
+
+  @Delete('users/:id')
+  @HttpCode(204)
+  @UseGuards(RecentSignInGuard)
+  async remove(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<void> {
+    await this.users.remove(req.auth!, id, body);
   }
 
   @Get('audit')

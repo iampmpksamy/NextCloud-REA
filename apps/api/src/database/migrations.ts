@@ -19,6 +19,8 @@ CREATE TABLE users (
   display_name TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
   password_hash TEXT NOT NULL,
+  -- Set by somebody else: has to be replaced at the next sign-in
+  password_given BOOLEAN NOT NULL DEFAULT FALSE,
   -- Only after it was confirmed with a code
   email TEXT,
   disabled_at TIMESTAMPTZ,
@@ -102,7 +104,7 @@ CREATE INDEX passkeys_user ON passkeys (user_id);
 CREATE TABLE tickets (
   token_hash TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN
-    ('second_factor', 'second_factor_setup', 'recovery_codes', 'passkey', 'passkey_setup', 'password_reset', 'email', 'mail_test')),
+    ('second_factor', 'first_password', 'second_factor_setup', 'recovery_codes', 'passkey', 'passkey_setup', 'password_reset', 'email', 'mail_test')),
   user_id UUID REFERENCES users ON DELETE CASCADE,
   data TEXT NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL
@@ -124,13 +126,16 @@ CREATE TABLE device_logins (
 CREATE TABLE preferences (
   user_id UUID PRIMARY KEY REFERENCES users ON DELETE CASCADE,
   theme TEXT NOT NULL CHECK (theme IN ('light', 'dark', 'system')),
-  density TEXT NOT NULL CHECK (density IN ('comfortable', 'compact'))
+  density TEXT NOT NULL CHECK (density IN ('comfortable', 'compact')),
+  region TEXT NOT NULL CHECK (region IN ('system', 'en-GB', 'en-IN', 'en-US'))
 );
 
 CREATE TABLE audit_events (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   user_id UUID REFERENCES users ON DELETE SET NULL,
+  -- Stays when the person is removed
+  username TEXT,
   action TEXT NOT NULL,
   target TEXT
 );

@@ -29,6 +29,7 @@ import { MailService } from './modules/mail/mail.service';
 import { AdminSpacesController, SpacesController } from './modules/spaces/spaces.controller';
 import { SpacesService } from './modules/spaces/spaces.service';
 import { AuditService } from './modules/system/audit.service';
+import { SetupStepsController } from './modules/system/setup-steps.controller';
 import { SystemController } from './modules/system/system.controller';
 import { AccountController, AdminController } from './modules/users/users.controller';
 import { UsersService } from './modules/users/users.service';
@@ -102,6 +103,7 @@ export class AppModule {
         AuthController,
         DevicesController,
         AccountController,
+        SetupStepsController,
         SecurityController,
         MailController,
         AdminController,

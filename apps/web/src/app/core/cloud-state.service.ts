@@ -1,6 +1,7 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { CloudApiError, DainasCloudClient } from '@dainas/cloud-sdk';
-import type { DensityMode, SessionStatus, Space, ThemeMode, UserSummary } from '@dainas/shared-types';
+import type { DensityMode, Region, SessionStatus, Space, ThemeMode, UserSummary } from '@dainas/shared-types';
+import { setRegion } from './format';
 
 const THEME_STORAGE_KEY = 'dainas_theme';
 
@@ -28,6 +29,7 @@ export class CloudStateService {
   readonly isAdmin = computed(() => this.user()?.role === 'admin');
 
   readonly theme = signal<ThemeMode>(this.readStoredTheme());
+  readonly region = signal<Region>('system');
   readonly density = signal<DensityMode>('comfortable');
 
   private loading: Promise<'signed-in' | 'signed-out' | 'setup'> | null = null;
@@ -82,6 +84,8 @@ export class CloudStateService {
     this.sessionEnded.set(false);
     if (status.preferences) {
       this.density.set(status.preferences.density);
+      this.region.set(status.preferences.region);
+      setRegion(status.preferences.region);
       this.showTheme(status.preferences.theme);
     }
   }
@@ -120,10 +124,16 @@ export class CloudStateService {
     this.savePreferences();
   }
 
+  chooseRegion(region: Region): void {
+    this.region.set(region);
+    setRegion(region);
+    this.savePreferences();
+  }
+
   private savePreferences(): void {
     if (!this.user()) return;
     // The page already shows the choice; if saving fails it is simply asked again next time.
-    this.client.savePreferences({ theme: this.theme(), density: this.density() }).catch(() => undefined);
+    this.client.savePreferences({ theme: this.theme(), density: this.density(), region: this.region() }).catch(() => undefined);
   }
 
   errorText(err: unknown): string {

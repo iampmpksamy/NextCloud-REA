@@ -55,7 +55,8 @@ export interface TestServer {
   storage: TestStorage;
   setupCode: string;
   http(): ReturnType<typeof request>;
-  signIn(username: string, password?: string): Promise<Person>;
+  /** `own` replaces a password that somebody else has set. */
+  signIn(username: string, password?: string, own?: string): Promise<Person>;
   close(): Promise<void>;
 }
 
@@ -77,9 +78,10 @@ export async function startServer(
   const http = () => request(app.getHttpServer());
   const setupCode = (app.get(AuthService) as unknown as { setupCode: string | null }).setupCode ?? '';
 
-  const signIn = async (username: string, password = PASSWORD): Promise<Person> => {
+  const signIn = async (username: string, password = PASSWORD, own?: string): Promise<Person> => {
     const agent = request.agent(app.getHttpServer());
-    const res = await agent.post('/api/v1/auth/login').send({ username, password }).expect(200);
+    let res = await agent.post('/api/v1/auth/login').send({ username, password }).expect(200);
+    if (own) res = await agent.post('/api/v1/auth/first-password').send({ token: res.body.firstPassword.ticket, password: own }).expect(200);
     return { agent, csrf: res.body.csrfToken, id: res.body.user.id };
   };
 
@@ -97,6 +99,8 @@ export async function startServer(
         .send({ username, displayName: username, password: PASSWORD })
         .expect(201);
     }
+    // As if everybody had replaced the first password
+    await storage.pool.query('UPDATE users SET password_given = FALSE');
   }
   return {
     app,

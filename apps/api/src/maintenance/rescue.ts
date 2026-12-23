@@ -32,7 +32,7 @@ export async function resetAccount(pool: Pool, username: string): Promise<{ pass
     const { rows } = await tx.query('SELECT id, username, disabled_at, email FROM users WHERE LOWER(username) = LOWER($1) FOR NO KEY UPDATE', [username]);
     const user = rows[0] as { id: string; username: string; disabled_at: Date | null; email: string | null } | undefined;
     if (!user) throw new Error(`There is no account "${username}".`);
-    await tx.query('UPDATE users SET password_hash = $2, disabled_at = NULL, email = NULL WHERE id = $1', [user.id, hash]);
+    await tx.query('UPDATE users SET password_hash = $2, password_given = TRUE, disabled_at = NULL, email = NULL WHERE id = $1', [user.id, hash]);
     await tx.query('DELETE FROM second_factors WHERE user_id = $1', [user.id]);
     await tx.query('DELETE FROM passkeys WHERE user_id = $1', [user.id]);
     await tx.query('DELETE FROM device_logins WHERE approved_by = $1', [user.id]);

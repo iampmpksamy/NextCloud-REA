@@ -6,17 +6,20 @@ import {
   DeviceLoginPollSchema,
   DeviceLoginStartSchema,
   LoginRequestSchema,
+  NewPasswordSchema,
   SecondFactorSchema,
   SetupRequestSchema,
+  UsernameSchema,
   type DeviceKind,
   type DeviceLoginPolled,
   type DeviceLoginStarted,
   type DeviceSummary,
+  type OtherAccount,
   type PasskeyRequest,
   type SessionStatus,
   type SignInOptions
 } from '@dainas/shared-types';
-import { csrfTokenFor, hashPassword, hashToken, newToken, readableCode, safeEqual } from '../../common/crypto.util';
+import { csrfTokenFor, hashPassword, hashToken, newToken, readableCode, safeEqual, verifyPassword } from '../../common/crypto.util';
 import { BeforeSignIn } from '../../common/csrf.guard';
 import { describeBrowser } from '../../common/device-name';
 import { conflict, fail, notFound } from '../../common/errors';
@@ -37,6 +40,13 @@ import { TicketsService } from './tickets.service';
 const DEVICE_LOGIN_LIFETIME = "INTERVAL '10 minutes'";
 /** The server decides when a session ends; the cookie only has to outlive it. */
 const COOKIE_LIFETIME_MS = 400 * 24 * 60 * 60 * 1000;
+/** Sessions of the other accounts of this browser. Like the session cookie, no script can read it. */
+const KEPT_COOKIE = 'dainas_accounts';
+const MAX_KEPT = 4;
+interface Kept {
+  token: string;
+  username: string;
+}
 const cleanCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 @Injectable()
@@ -94,7 +104,7 @@ export class AuthService {
     }
     return this.openBrowserSession(person.id, req, res, async (tx) => {
       if (!(await this.sessions.isEnabled(tx, person.id, person.passwordHash))) this.wrongCredentials();
-      if (!(await this.security.hasSecondFactor(tx, person.id))) return null;
+      if (!(await this.security.hasSecondFactor(tx, person.id))) return this.askForOwnPassword(tx, person.id);
       // Bound to this password: after a change, the first step has to be done again.
       return { authenticated: false, secondFactor: { ticket: await this.tickets.issue(tx, 'second_factor', person.id, person.passwordHash) } };
     });
@@ -118,10 +128,31 @@ export class AuthService {
       // Not an exception: that would undo the counting of the failure.
       if (check !== 'ok') return { authenticated: false };
       if (!(await this.tickets.take(tx, 'second_factor', ticket))) return again();
-      return null;
+      return this.askForOwnPassword(tx, userId);
     });
-    if (!status.authenticated) refuseCode(check as Exclude<CodeCheck, 'ok'>);
+    if ((check as CodeCheck) !== 'ok') refuseCode(check as Exclude<CodeCheck, 'ok'>);
     return status;
+  }
+
+  /** Somebody else knows a given password, so it opens no session. It only allows to choose an own one. */
+  private async askForOwnPassword(tx: Queryable, userId: string): Promise<SessionStatus | null> {
+    const { rows } = await tx.query('SELECT password_hash FROM users WHERE id = $1 AND password_given', [userId]);
+    if (!rows[0]) return null;
+    const ticket = await this.tickets.issue(tx, 'first_password', userId, String(rows[0]['password_hash']));
+    return { authenticated: false, firstPassword: { ticket } };
+  }
+
+  async firstPassword(body: unknown, req: Request, res: Response): Promise<SessionStatus> {
+    const { token, password } = NewPasswordSchema.parse(body);
+    const again = () => fail(HttpStatus.UNAUTHORIZED, 'SIGN_IN_AGAIN', 'This took too long. Enter your password again.');
+    const ticket = await this.db.tx((tx) => this.tickets.peek(tx, 'first_password', token));
+    if (!ticket?.userId) return again();
+    const userId = ticket.userId;
+    if (await verifyPassword(password, ticket.data)) {
+      fail(HttpStatus.BAD_REQUEST, 'SAME_PASSWORD', 'Choose another password than the one you were given.');
+    }
+    const hash = await hashPassword(password);
+    return this.openBrowserSession(userId, req, res, async (tx) => ((await this.users.replaceGiven(tx, userId, ticket.data, hash)) ? null : again()));
   }
 
   async passkeySignIn(body: unknown, req: Request, res: Response): Promise<SessionStatus> {
@@ -176,17 +207,94 @@ export class AuthService {
     check: (tx: Queryable) => Promise<SessionStatus | null>
   ): Promise<SessionStatus> {
     const previous = readCookie(req, this.config.sessionCookieName);
+    let others: Kept[] = [];
     const browser = describeBrowser(req.headers['user-agent']);
     const token = await this.db.tx(async (tx) => {
       const instead = await check(tx);
       if (instead) return instead;
-      if (previous) await tx.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(previous)]);
+      others = await this.keepOrEnd(tx, userId, req, previous);
       await this.audit.record(userId, 'sign_in', browser, tx);
       return this.sessions.create(tx, userId, 'web', browser);
     });
     if (typeof token !== 'string') return token;
+    this.saveKept(res, others);
     res.cookie(this.config.sessionCookieName, token, { ...this.cookieOptions, maxAge: COOKIE_LIFETIME_MS });
     return this.describe(userId, token);
+  }
+
+  // ── Several accounts in one browser ──
+
+  private kept(req: Request): Kept[] {
+    return (readCookie(req, KEPT_COOKIE) ?? '')
+      .split(',')
+      .map((entry) => entry.split(':'))
+      .filter(([token, username]) => /^sid_[0-9a-f]{64}$/.test(token ?? '') && UsernameSchema.safeParse(username).success)
+      .slice(0, MAX_KEPT)
+      .map(([token, username]) => ({ token: token!, username: username! }));
+  }
+
+  private saveKept(res: Response, kept: Kept[]): void {
+    if (!kept.length) res.clearCookie(KEPT_COOKIE, this.cookieOptions);
+    else res.cookie(KEPT_COOKIE, kept.map((k) => `${k.token}:${k.username}`).join(','), { ...this.cookieOptions, maxAge: COOKIE_LIFETIME_MS });
+  }
+
+  /**
+   * "Add account" keeps the person who is signed in now, and the others of this browser. Any other
+   * sign-in ends them all: it could be a different person at a shared computer.
+   */
+  private async keepOrEnd(tx: Queryable, userId: string, req: Request, previous: string | undefined): Promise<Kept[]> {
+    const kept = this.kept(req);
+    const { rows } = previous
+      ? await tx.query(
+          `SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
+           WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.disabled_at IS NULL`,
+          [hashToken(previous)]
+        )
+      : { rows: [] };
+    const now = rows[0] as { id: string; username: string } | undefined;
+    const adding = req.headers['x-add-account'] === '1' && now !== undefined;
+    const all = previous ? [{ token: previous, username: now?.username ?? '' }, ...kept] : kept;
+    if (!adding) {
+      await tx.query(`DELETE FROM sessions WHERE kind = 'web' AND token_hash = ANY($1::text[])`, [all.map((k) => hashToken(k.token))]);
+      return [];
+    }
+    // Signing in again replaces the older session of the same person.
+    const again = await tx.query(
+      `DELETE FROM sessions WHERE kind = 'web' AND user_id = $1 AND token_hash = ANY($2::text[]) RETURNING token_hash`,
+      [userId, all.map((k) => hashToken(k.token))]
+    );
+    const gone = new Set(again.rows.map((r) => String(r['token_hash'])));
+    const { rows: me } = await tx.query('SELECT LOWER(username) AS name FROM users WHERE id = $1', [userId]);
+    const stay = all.filter((k) => !gone.has(hashToken(k.token)) && k.username.toLowerCase() !== me[0]?.['name']);
+    if (stay.length > MAX_KEPT) conflict('TOO_MANY_ACCOUNTS', `At most ${MAX_KEPT + 1} accounts fit in one browser.`);
+    return stay;
+  }
+
+  async otherAccounts(req: Request): Promise<OtherAccount[]> {
+    const accounts: OtherAccount[] = [];
+    for (const { token, username } of this.kept(req)) {
+      const session = await this.sessions.find(token, 'cookie');
+      const person = session && (await this.users.summary(session.userId));
+      accounts.push({ username: person?.username ?? username, id: person?.id ?? null, displayName: person?.displayName ?? null });
+    }
+    return accounts;
+  }
+
+  /** Changes places: the chosen account comes to the front with a new token, the current one is kept. */
+  async activate(session: ActiveSession, id: string, req: Request, res: Response): Promise<SessionStatus> {
+    const kept = this.kept(req);
+    for (const chosen of kept) {
+      const found = await this.sessions.find(chosen.token, 'cookie');
+      if (found?.userId !== id) continue;
+      const token = newToken('sid');
+      const rows = await this.db.query('UPDATE sessions SET token_hash = $2 WHERE token_hash = $1 RETURNING id', [hashToken(chosen.token), hashToken(token)]);
+      if (!rows.length) break;
+      const current = { token: readCookie(req, this.config.sessionCookieName)!, username: session.username };
+      this.saveKept(res, [current, ...kept.filter((k) => k !== chosen)]);
+      res.cookie(this.config.sessionCookieName, token, { ...this.cookieOptions, maxAge: COOKIE_LIFETIME_MS });
+      return this.describe(id, token);
+    }
+    return conflict('SIGN_IN_AGAIN', 'This account is not signed in any more. Sign in again.');
   }
 
   private get cookieOptions() {
@@ -217,6 +325,16 @@ export class AuthService {
     if (session) {
       await this.sessions.end(session.userId, session.sessionId);
       await this.audit.record(session.userId, 'sign_out');
+    }
+    // All accounts of this browser. Otherwise the next person at this computer could open the others.
+    if (credential?.source !== 'bearer') {
+      for (const { token } of this.kept(req)) {
+        const other = await this.sessions.find(token, 'cookie');
+        if (!other) continue;
+        await this.sessions.end(other.userId, other.sessionId);
+        await this.audit.record(other.userId, 'sign_out');
+      }
+      this.saveKept(res, []);
     }
     res.clearCookie(this.config.sessionCookieName, this.cookieOptions);
   }
@@ -328,6 +446,28 @@ export class AuthController {
   @RateLimit({ max: 20, windowSeconds: 300 })
   secondFactor(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<SessionStatus> {
     return this.auth.secondFactor(body, req, res);
+  }
+
+  @Post('auth/first-password')
+  @HttpCode(200)
+  @BeforeSignIn()
+  @RateLimit({ max: 10, windowSeconds: 300 })
+  firstPassword(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<SessionStatus> {
+    return this.auth.firstPassword(body, req, res);
+  }
+
+  @Get('accounts')
+  @UseGuards(SessionGuard)
+  async accounts(@Req() req: AuthenticatedRequest): Promise<{ items: OtherAccount[] }> {
+    return { items: req.auth!.kind === 'web' ? await this.auth.otherAccounts(req) : [] };
+  }
+
+  @Post('accounts/:id/activate')
+  @HttpCode(200)
+  @UseGuards(SessionGuard)
+  activate(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Res({ passthrough: true }) res: Response): Promise<SessionStatus> {
+    if (req.auth!.kind !== 'web') fail(HttpStatus.FORBIDDEN, 'BROWSER_ONLY', 'Do this in the browser.');
+    return this.auth.activate(req.auth!, id, req, res);
   }
 
   @Get('auth/options')

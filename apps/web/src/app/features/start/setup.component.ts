@@ -86,7 +86,7 @@ export class SetupComponent {
           password: this.password
         })
       );
-      await this.router.navigateByUrl('/home');
+      await this.router.navigateByUrl('/admin/setup');
     } catch (err) {
       this.error.set(this.state.errorText(err));
     } finally {

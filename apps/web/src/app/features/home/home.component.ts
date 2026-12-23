@@ -18,6 +18,12 @@ import { formatBytes, formatWhen } from '../../core/format';
       <div class="alert-banner" data-tone="warning">
         <span>This is a test version without backup. Use it for test files only.</span>
       </div>
+      @if (setupOpen()) {
+        <div class="alert-banner" data-tone="warning" role="status">
+          <span>Setting up your server is not finished.</span>
+          <a routerLink="/admin/setup" class="btn btn-secondary btn-sm">Continue</a>
+        </div>
+      }
       @if (nearlyFull()) {
         <div class="alert-banner" data-tone="warning" role="status">
           <span>Your storage is almost full. Emptying the trash frees space.</span>
@@ -93,6 +99,7 @@ export class HomeComponent {
   readonly state = inject(CloudStateService);
   readonly items = signal<FileItem[]>([]);
   readonly loaded = signal(false);
+  readonly setupOpen = signal(false);
   readonly nearlyFull = computed(() => {
     const u = this.state.user();
     return Boolean(u && u.quotaBytes && u.usedBytes > u.quotaBytes * 0.9);
@@ -101,6 +108,9 @@ export class HomeComponent {
   readonly when = formatWhen;
 
   constructor() {
+    if (this.state.isAdmin()) {
+      void this.state.client.getSetupProgress(location.origin).then((p) => this.setupOpen.set(!p.finished), () => undefined);
+    }
     void this.state.client
       .listFolder(null)
       .then(({ items }) => this.items.set([...items].sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 6)))

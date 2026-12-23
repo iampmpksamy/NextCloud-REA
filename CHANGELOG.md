@@ -10,6 +10,8 @@
 - Second factor with recovery codes, passkeys, and a confirmation before risky actions.
 - Outgoing mail, forgotten passwords by mail, confirmed mail addresses, notices about account changes.
 - `maintenance.js reset-account` lets a locked-out administrator back in.
+- Administrators can remove people and decide about their files, and help after a lost phone. A given password has to be replaced at the first sign-in.
+- Setup steps, several accounts in one browser, connection check, region for dates.
 - Apps connect with a code that is approved in the browser, and can be refused there.
 - A copy of the database before every upgrade, and a command to restore it.
 - A test that kills the running containers and compares every stored file.
