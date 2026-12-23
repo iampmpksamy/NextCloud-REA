@@ -21,7 +21,7 @@ import { Database } from '../../database/database.service';
 import { closedServer, openRestored, RescueError } from '../../maintenance/rescue';
 import { AuthService } from '../auth/auth.controller';
 import { CLOSED_SETTING } from '../auth/sessions.service';
-import { KEY_SETTING, RESTORE_BROWSER_SETTING } from './backup';
+import { KEY_SETTING, readRestoreMark, RESTORE_BROWSER_SETTING, type StoredKeys } from './backup';
 import { readRecoveryKey } from './format';
 import { JobsService } from './jobs.service';
 
@@ -56,6 +56,13 @@ export class RestoreService {
   private async isClosed(): Promise<boolean> {
     // While the tables are being replaced there may be none.
     return this.db.query('SELECT 1 FROM settings WHERE key = $1', [CLOSED_SETTING]).then((r) => r.length > 0, () => false);
+  }
+
+  /** Asked every few seconds while this server is new: the page that started it may be closed. */
+  async notice(): Promise<void> {
+    if (this.auth.waitsForOpening || !(await this.isClosed()) || (await readRestoreMark(this.config.dataDir))) return;
+    this.reloading ??= this.reload().finally(() => (this.reloading = null));
+    await this.reloading;
   }
 
   private async mustBeNew(code: string): Promise<void> {
@@ -104,26 +111,32 @@ export class RestoreService {
 
   async progress(req: Request): Promise<RestoreProgress> {
     await this.mustBeThisBrowser(req);
-    if (await this.isClosed()) {
-      if (!this.auth.waitsForOpening) {
-        this.reloading ??= this.reload().finally(() => (this.reloading = null));
-        await this.reloading;
-      }
-      return { state: 'restored', text: null };
-    }
+    await this.notice();
+    if (this.auth.waitsForOpening) return { state: 'restored', text: null };
     const job = this.jobId ? await this.jobs.get(this.jobId).catch(() => null) : null;
-    return job?.state === 'failed' ? { state: 'failed', text: job.error } : { state: 'running', text: job?.progress ?? null };
+    if (job?.state === 'failed') return { state: 'failed', text: job.error };
+    if (job) return { state: 'running', text: job.progress };
+    // Its row went with the old tables. The mark in the data folder says how it ended.
+    const mark = await readRestoreMark(this.config.dataDir);
+    if (mark && !mark.failed) return { state: 'running', text: null };
+    if (!mark) await this.notice();
+    if (this.auth.waitsForOpening) return { state: 'restored', text: null };
+    // Were the tables removed? Then make this a new, empty server again. It gets a new setup code.
+    const whole = await this.db.query(`SELECT 1 FROM settings WHERE key = 'instance_id'`).then((x) => x.length > 0, () => false);
+    if (!whole) await this.reload();
+    return { state: 'failed', text: mark?.failed ?? 'The restore was interrupted. Start it again; what was copied is kept.' };
   }
 
   /** The first browser is lost: a new code from the log and the key let another one go on, and end the first. */
   async continue(body: unknown, res: Response): Promise<void> {
     const input = ContinueRestoreSchema.parse(body);
+    await this.notice();
     if (!this.auth.waitsForOpening) conflict('ALREADY_SET_UP', 'This server is not waiting to be opened.');
     this.auth.checkSetupCode(input.code);
     const [r] = await this.db.query('SELECT value FROM settings WHERE key = $1', [KEY_SETTING]);
-    const stored = JSON.parse(String(r?.['value'] ?? '{}')) as { number?: number; sealed?: string };
-    const right = stored.sealed ? this.key.open(`backup-key:${stored.number}`, stored.sealed) : '';
-    if (!safeEqual(this.typedKey(input.recoveryKey), right)) fail(HttpStatus.FORBIDDEN, 'WRONG_RECOVERY_KEY', `This is not recovery key number ${stored.number}.`);
+    const stored = r ? (JSON.parse(String(r['value'])) as StoredKeys).current : null;
+    const right = stored ? this.key.open(`backup-key:${stored.number}`, stored.sealed) : '';
+    if (!safeEqual(this.typedKey(input.recoveryKey), right)) fail(HttpStatus.FORBIDDEN, 'WRONG_RECOVERY_KEY', `This is not recovery key number ${stored?.number}.`);
     await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [
       RESTORE_BROWSER_SETTING,
       this.setCookie(res)

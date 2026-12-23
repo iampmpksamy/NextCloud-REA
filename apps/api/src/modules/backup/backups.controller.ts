@@ -37,8 +37,8 @@ export class BackupsController {
   @Post('disk')
   @HttpCode(202)
   @UseGuards(RecentSignInGuard)
-  useDisk(@Req() req: AuthenticatedRequest): Promise<Job> {
-    return this.backups.useDisk(req.auth!);
+  useDisk(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<Job> {
+    return this.backups.useDisk(req.auth!, body);
   }
 
   /** The answer is the only time that the key is shown. */

@@ -30,6 +30,7 @@ import { readCookie, readSessionCredential } from '../../common/session-credenti
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database, type Queryable } from '../../database/database.service';
 import { MailService } from '../mail/mail.service';
+import { readRestoreMark } from '../backup/backup';
 import { AuditService } from '../system/audit.service';
 import { UsersService } from '../users/users.service';
 import { AccountService } from './account.service';
@@ -86,6 +87,13 @@ export class AuthService {
     return this.closed;
   }
 
+  /** The command on the server machine may have opened it meanwhile. */
+  async refresh(): Promise<void> {
+    if (!this.closed) return;
+    const [still] = await this.db.query('SELECT 1 FROM settings WHERE key = $1', [CLOSED_SETTING]);
+    if (!still) this.opened();
+  }
+
   opened(): void {
     this.closed = false;
     this.setupCode = null;
@@ -105,6 +113,8 @@ export class AuthService {
     const userId = await this.db.tx(async (tx) => {
       await tx.query('LOCK TABLE users IN EXCLUSIVE MODE');
       if (await this.users.exists(tx)) conflict('ALREADY_SET_UP', 'This server is already set up.');
+      // The row of the job disappears for a moment while the tables are replaced; the mark in the data folder stays.
+      if ((await readRestoreMark(this.config.dataDir))?.failed === null) conflict('ALREADY_RUNNING', 'A backup is being restored onto this server.');
       const restoring = await tx.query(`SELECT 1 FROM jobs WHERE kind = 'restore' AND state IN ('queued', 'running')`);
       if (restoring.rowCount) conflict('ALREADY_RUNNING', 'A backup is being restored onto this server.');
       return this.users.insert(tx, { ...input, passwordHash, role: 'admin', quotaBytes: null });
@@ -415,7 +425,8 @@ export class AuthController {
   ) {}
 
   @Get('setup')
-  setupState(): SetupState {
+  async setupState(): Promise<SetupState> {
+    await this.auth.refresh();
     return { needed: this.auth.setupNeeded, restored: this.auth.waitsForOpening };
   }
 

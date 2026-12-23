@@ -54,7 +54,9 @@ export class BlobStore {
     );
     if (databaseId && databaseId === folderId) return;
     const folderEmpty = (await fs.readdir(this.blobs)).length === 0;
-    if (databaseId || !folderEmpty) {
+    // A restore was cut off before the database had its rows. The page for restoring can go on with it.
+    const restoring = await fs.stat(path.join(this.config.dataDir, 'restore-in-progress')).then(() => true, () => false);
+    if (databaseId || (!folderEmpty && !restoring)) {
       throw new Error(
         `FATAL: The data folder ${this.config.dataDir} does not belong to this database. ` +
           'Check that both come from the same installation or the same backup. Nothing was changed.'

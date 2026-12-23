@@ -26,7 +26,7 @@ const BATCH = 2000;
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** Tables in an order in which rows can be inserted. Deferred references do not matter here. */
-async function tablesInOrder(client: PoolClient): Promise<string[]> {
+export async function tablesInOrder(client: PoolClient): Promise<string[]> {
   const { rows: tables } = await client.query<{ name: string }>(
     `SELECT relname AS name FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
        AND relname <> 'schema_migrations' ORDER BY relname`
@@ -133,7 +133,9 @@ export async function restoreRows(
   pool: Pool,
   input: AsyncIterator<string>,
   migrations: readonly Migration[] = MIGRATIONS,
-  after?: AfterRestore
+  after?: AfterRestore,
+  /** Requests may have written something into the new, empty tables. It must not get in the way. */
+  clear = false
 ): Promise<number> {
   const head = JSON.parse((await input.next()).value ?? 'null') as { dainas?: number; version?: number } | null;
   if (head?.dainas !== 1 || !head.version) throw new Error('This file is no copy of a 6DAiNAS database.');
@@ -143,6 +145,12 @@ export async function restoreRows(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    if (clear) {
+      const all = (await tablesInOrder(client)).map(quote).join(', ');
+      await client.query(`LOCK TABLE ${all} IN ACCESS EXCLUSIVE MODE`);
+      if ((await client.query('SELECT 1 FROM users LIMIT 1')).rowCount) throw new Error('Somebody has set up this server meanwhile. Nothing was restored.');
+      await client.query(`TRUNCATE ${all}`);
+    }
     await client.query('CREATE TEMP TABLE incoming (row JSON) ON COMMIT DROP');
     let table: string | null = null;
     let batch: string[] = [];

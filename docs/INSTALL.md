@@ -1,6 +1,6 @@
-# Install and look after 6DAiNAS Cloud 0.2.0
+# Install and look after 6DAiNAS Cloud
 
-**A test version. Use test files only:** there is no backup yet, and the server stores at most 5 GB.
+**A test version. Use test files only.** The server stores at most 5 GB.
 
 ## What you need
 
@@ -95,6 +95,10 @@ The backup is encrypted, runs while people work, and copies only what is new.
 From then on a backup runs every day. The newest of the last 7 days, 4 weeks and 12 months stay. Once a week every file of the newest one is read again and compared. If a backup fails, or none succeeded for two days, administrators see it on the home page and get a mail, if mail is set up.
 
 **This machine is lost.** On another one: install as above, connect the backup disk and name it in `.env`, start the server. On its first page choose "Restore from a backup instead". You need the setup code of the new machine and the recovery key. Until you have looked at who may still have access and opened the server, nobody can sign in: somebody whose rights were taken away after the backup would otherwise be back. All devices have to be connected again.
+
+Then choose the backup disk on the new machine as well. Tick "The old machine is gone for good" only if that is true. **Try the whole way once on a spare machine before you need it:** without that tick, the original and the copy do not disturb each other.
+
+If the disk was unplugged and connected again, run `docker compose up -d --force-recreate worker`.
 
 The same without a browser:
 

@@ -9,7 +9,7 @@ import { codeAt, fromBase32, stepAt } from '../../apps/api/src/common/totp';
 import { closedServer, openServer } from '../../apps/api/src/maintenance/rescue';
 import { Backup } from '../../apps/api/src/modules/backup/backup';
 import { decrypt, encrypt, encryptedSize, newRecoveryKey, PIECE, readRecoveryKey } from '../../apps/api/src/modules/backup/format';
-import { BACKUP_LOCK } from '../../apps/api/src/modules/backup/lock';
+import { BACKUP_LOCK, BACKUP_RUNNING } from '../../apps/api/src/modules/backup/lock';
 import { listBackups } from '../../apps/api/src/modules/backup/repository';
 import { createStorage, PASSWORD, type Person, startServer, type TestServer, type TestStorage } from '../helpers/test-server';
 
@@ -24,6 +24,8 @@ async function put(p: Person, name: string, data: Buffer, more: object = {}) {
 }
 const everyFile = async (dir: string) =>
   (await fs.readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
+/** The only folder of a server on this disk. */
+const ownFolder = async (disk: string) => path.join(disk, (await fs.readdir(disk)).filter((d) => d.startsWith('server-')).sort()[0]!);
 const folder = () => fs.mkdtemp(path.join(os.tmpdir(), 'dainas-backup-'));
 
 async function ready(storage: TestStorage, disk: string): Promise<{ backup: Backup; key: string }> {
@@ -135,6 +137,9 @@ describe('Backup and restore', () => {
     await backup.useTarget(true);
     ({ key } = await backup.newKey());
     await expect(backup.create()).rejects.toThrow('recovery key');
+    const abandoned = key;
+    ({ key } = await backup.newKey()); // The page was closed before the first one was written down
+    expect(key).not.toBe(abandoned);
     await expect(backup.confirmKey('AAAA')).rejects.toThrow('last group');
     await backup.confirmKey(key.slice(-4).toLowerCase());
     const { rows: stored } = await server.storage.pool.query(`SELECT value FROM settings WHERE key = 'backup_key'`);
@@ -148,7 +153,7 @@ describe('Backup and restore', () => {
     const again = await backup.create();
     expect(again.report).toMatchObject({ files: 5, copied: 0 });
     expect(await listBackups(disk)).toHaveLength(2);
-    expect(await backup.check(first)).toEqual({ files: 5, damaged: [] });
+    expect(await backup.check(first)).toEqual({ files: 5, damaged: [], listDamaged: false });
     const hashes = (await server.storage.pool.query('SELECT hash FROM blobs')).rows.map((r) => String(r.hash));
     for (const file of await everyFile(disk)) {
       const text = (await fs.readFile(file)).toString('latin1');
@@ -175,13 +180,13 @@ describe('Backup and restore', () => {
     const file = path.join(server.storage.dataDir, 'blobs', hash.slice(0, 2), hash.slice(2, 4), hash);
     const holder = await server.storage.pool.connect();
     try {
-      await holder.query('SELECT pg_advisory_lock($1)', [BACKUP_LOCK]);
+      await holder.query('SELECT pg_advisory_lock($1), pg_advisory_lock($2)', [BACKUP_LOCK, BACKUP_RUNNING]);
       await expect(backup.create()).rejects.toThrow('Another backup');
       await call(tom, 'delete', `/files/${gone.id}`).expect(204);
       await call(tom, 'delete', `/trash/${gone.id}`).expect(200);
       await server.app.get(Lifecycle).tidy();
       expect((await fs.stat(file)).size).toBeGreaterThan(0);
-      await holder.query('SELECT pg_advisory_unlock($1)', [BACKUP_LOCK]);
+      await holder.query('SELECT pg_advisory_unlock($1), pg_advisory_unlock($2)', [BACKUP_LOCK, BACKUP_RUNNING]);
     } finally {
       holder.release();
     }
@@ -237,8 +242,29 @@ describe('Backup and restore', () => {
       });
       expect((content.body as Buffer).equals(big)).toBe(true);
       await put(again, 'works again.txt', Buffer.from('new'));
-      // Its own next backup needs a disk to be named again
-      await expect(new Backup(storage.pool, storage.dataDir, disk).create()).rejects.toThrow('disk first');
+      // Its own next backup needs a disk to be named again. It keeps apart from the original, which may still be alive.
+      const clone = new Backup(storage.pool, storage.dataDir, disk);
+      await expect(clone.create()).rejects.toThrow('disk first');
+      const before = (await listBackups(disk)).map((b) => b.name);
+      await clone.useTarget(true);
+      await expect(clone.remove([before[0]!])).rejects.toThrow('Only backups of this server');
+      const own = await clone.create();
+      expect(own.report.copied).toBe(own.report.files); // Everything anew in its own folder
+      await clone.remove([]);
+      expect((await backup.check(before[0]!)).damaged).toEqual([]);
+      expect(new Set((await listBackups(disk)).map((b) => b.server)).size).toBe(2);
+      // The old machine is gone for good: its folder goes over, and the original would simply start a new one
+      const third = await empty();
+      const heir = new Backup(third.pool, third.dataDir, disk);
+      await heir.restore(name, key);
+      await heir.useTarget(true, true);
+      const { report } = await heir.create();
+      expect(report.copied).toBe(0);
+      expect((await backup.create()).report.unreadable).toEqual([]);
+      await fs.rename(path.join(disk, `server-${await heir.owner()}-key-1`), path.join(disk, `server-${await backup.owner()}-key-1-x`));
+      await fs.rm(path.join(disk, `server-${await backup.owner()}-key-1`), { recursive: true });
+      await fs.rename(path.join(disk, `server-${await backup.owner()}-key-1-x`), path.join(disk, `server-${await backup.owner()}-key-1`));
+      await fs.rm(path.join(disk, `server-${await clone.owner()}-key-1`), { recursive: true });
     } finally {
       await restored.close();
     }
@@ -246,7 +272,7 @@ describe('Backup and restore', () => {
 
   it('goes on after an interruption, and names what is damaged', async () => {
     const [newest] = await listBackups(disk);
-    const content = (await everyFile(path.join(disk, 'key-1', 'content'))).sort();
+    const content = (await everyFile(path.join(await ownFolder(disk), 'content'))).sort();
     const victim = content[0]!;
     const good = await fs.readFile(victim);
     const bad = Buffer.from(good);
@@ -257,7 +283,10 @@ describe('Backup and restore', () => {
     const machine = new Backup(storage.pool, storage.dataDir, disk);
     await expect(machine.restore(newest!.name, key)).rejects.toThrow(/1 of \d+ files of this backup are damaged[\s\S]*[0-9a-f]{64}/);
     expect((await storage.pool.query(`SELECT 1 FROM pg_class WHERE relname = 'users'`)).rowCount).toBe(0);
-    await expect(startServer({ storage })).rejects.toThrow('does not belong');
+    // Started in between, it is a new server, and the restore can go on
+    const between = await startServer({ storage });
+    await between.http().get('/api/v1/setup').expect(200, { needed: true, restored: false });
+    await between.close();
 
     // The disk is repaired: the same command goes on. (The server made empty tables when it was started in between.)
     await fs.writeFile(victim, good);
@@ -296,6 +325,138 @@ describe('Backup and restore', () => {
     expect((await old.check(first)).damaged).toEqual([]); // The server still knows its earlier key
     await expect(old.check(first, other.key)).rejects.toThrow('not recovery key number 1');
     expect((await new Backup(server.storage.pool, server.storage.dataDir, disk).check(first, key)).damaged).toEqual([]);
+    await fs.rm(target, { recursive: true });
+  });
+
+  it('tells a wrong key from a damaged proof, and a damaged list from a good backup', async () => {
+    const target = await folder();
+    const { backup: own, key: secret } = await ready(server.storage, target);
+    const { name } = await own.create();
+    const dir = await ownFolder(target);
+    const flip = async (file: string, at = -1) => {
+      const data = await fs.readFile(file);
+      data[at < 0 ? data.length + at : at]! ^= 1;
+      await fs.writeFile(file, data);
+    };
+    await flip(path.join(dir, 'proof'));
+    expect((await own.check(name)).damaged).toEqual([]); // The second copy
+    await fs.rm(path.join(dir, 'proof'));
+    await flip(path.join(dir, 'proof-2'));
+    await expect(own.check(name, newRecoveryKey())).rejects.toThrow('not recovery key');
+    expect((await own.check(name, secret)).damaged).toEqual([]); // The list itself proves the key
+    expect((await fs.readdir(dir)).sort()).toEqual(['backups', 'content', 'proof', 'proof-2']);
+
+    await flip(path.join(dir, 'backups', `${name}.backup`));
+    expect(await own.check(name)).toEqual({ files: 0, damaged: [], listDamaged: true });
+    expect((await own.holes([name])).get(name)).toBe(1);
+    const storage = await empty();
+    await expect(new Backup(storage.pool, storage.dataDir, target).restore(name, secret)).rejects.toThrow('Try an older one');
+    expect(await fs.readdir(storage.dataDir)).toEqual([]);
+    expect((await storage.pool.query(`SELECT 1 FROM pg_class WHERE relname = 'users'`)).rowCount).toBe(0);
+    await fs.rm(target, { recursive: true });
+  });
+
+  it('restores what it can when the disk has a bad spot, and stops when the disk goes away', async () => {
+    const target = await folder();
+    const { backup: own, key: secret } = await ready(server.storage, target);
+    const { name, report } = await own.create();
+    const dir = await ownFolder(target);
+    const [victim] = (await everyFile(path.join(dir, 'content'))).sort();
+    // Reading it gives an error of the system, not wrong bytes
+    await fs.rm(victim!);
+    await fs.mkdir(victim!);
+    const storage = await empty();
+    const machine = new Backup(storage.pool, storage.dataDir, target);
+    await expect(machine.restore(name, secret)).rejects.toThrow(/1 of \d+ files/);
+    expect(await machine.restore(name, secret, undefined, { withoutDamaged: true })).toMatchObject({ files: report.files - 1 });
+
+    const other = await empty();
+    const marker = path.join(target, '6dainas-backup.json');
+    const machine2 = new Backup(other.pool, other.dataDir, target);
+    let first = true;
+    machine2.tick = () => {
+      if (first) void fs.rename(dir, `${dir}-away`).then(() => fs.rm(marker));
+      first = false;
+    };
+    await expect(machine2.restore(name, secret)).rejects.toThrow('went away');
+    await fs.rm(target, { recursive: true });
+  });
+
+  it('refuses a backup of a newer version before it touches anything', async () => {
+    const target = await folder();
+    const { backup: own, key: secret } = await ready(server.storage, target);
+    const { rows: before } = await server.storage.pool.query('SELECT * FROM schema_migrations ORDER BY id');
+    await server.storage.pool.query(`INSERT INTO schema_migrations (id, name, fingerprint) VALUES (999, 'later', 'x')`);
+    await expect(own.create()).rejects.toThrow('being updated');
+    await server.storage.pool.query('DELETE FROM schema_migrations WHERE id = 999');
+    expect((await server.storage.pool.query('SELECT * FROM schema_migrations ORDER BY id')).rows).toEqual(before);
+    const { name } = await own.create();
+    const { MIGRATIONS } = await import('../../apps/api/src/database/migrations');
+    const last = (MIGRATIONS as unknown as unknown[]).pop()!;
+    try {
+      const storage = await empty();
+      await fs.writeFile(path.join(storage.dataDir, 'untouched'), '');
+      await expect(new Backup(storage.pool, storage.dataDir, target).restore(name, secret)).rejects.toThrow('newer version');
+      expect(await fs.readdir(storage.dataDir)).toEqual(['untouched']);
+    } finally {
+      (MIGRATIONS as unknown as unknown[]).push(last);
+    }
+    await fs.rm(target, { recursive: true });
+  });
+
+  it('can be restored again after a crash at any point', async () => {
+    const [newest] = await listBackups(disk);
+    for (const where of ['before the rows', 'after the rows'] as const) {
+      const storage = await empty();
+      const machine = new Backup(storage.pool, storage.dataDir, disk);
+      const real = storage.pool.connect.bind(storage.pool);
+      if (where === 'before the rows') {
+        // The connection for the rows is refused: tables may exist, rows do not
+        type Callback = Parameters<typeof real>[0];
+        (storage.pool as unknown as { connect: unknown }).connect = (done?: Callback) => (done ? real(done) : Promise.reject(new Error('killed')));
+        await expect(machine.restore(newest!.name, key)).rejects.toThrow('killed');
+        storage.pool.connect = real;
+        await (await startServer({ storage })).close();
+        await machine.restore(newest!.name, key);
+      } else {
+        await machine.restore(newest!.name, key);
+        await fs.writeFile(path.join(storage.dataDir, 'restore-in-progress'), JSON.stringify({ name: newest!.name, failed: null }));
+      }
+      const back = await startServer({ storage });
+      await back.http().get('/api/v1/setup').expect(200, { needed: false, restored: true });
+      await expect(fs.stat(path.join(storage.dataDir, 'restore-in-progress'))).rejects.toThrow('ENOENT');
+      // Opened by the command, while the server runs: the page follows
+      await openServer(storage.pool, 'admin', []);
+      await back.http().get('/api/v1/setup').expect(200, { needed: false, restored: false });
+      await back.close();
+    }
+  });
+
+  it('waits for a clean-up instead of failing, and does not hold open files after damage', async () => {
+    const target = await folder();
+    const { backup: own } = await ready(server.storage, target);
+    const cleaning = await server.storage.pool.connect();
+    await cleaning.query('BEGIN');
+    await cleaning.query('SELECT pg_advisory_xact_lock_shared($1)', [BACKUP_LOCK]);
+    const made = own.create();
+    await expect
+      .poll(async () => Number((await server.storage.pool.query(`SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory'`)).rows[0].n))
+      .toBe(1);
+    await cleaning.query('COMMIT');
+    cleaning.release();
+    const { name } = await made;
+    for (const file of await everyFile(path.join(await ownFolder(target), 'content'))) {
+      const data = await fs.readFile(file);
+      data[40]! ^= 1;
+      await fs.writeFile(file, data);
+    }
+    if (process.platform === 'linux') {
+      const open = async () => (await fs.readdir('/proc/self/fd')).length;
+      const before = await open();
+      expect((await own.check(name)).damaged.length).toBeGreaterThan(3);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(await open()).toBeLessThanOrEqual(before + 1);
+    }
     await fs.rm(target, { recursive: true });
   });
 });

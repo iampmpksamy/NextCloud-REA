@@ -3,18 +3,18 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ServerKey, SERVER_KEY_SETTING } from '../../common/server-key';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
-import { MailService } from '../mail/mail.service';
 import { AuditService } from '../system/audit.service';
-import { Backup, BackupError, InterruptedError } from './backup';
-import { BackupsService, isComplete, SCHEDULE_SETTING, toSummary } from './backups.service';
+import { Backup, BackupError, InterruptedError, markInterrupted } from './backup';
+import { ALIVE_SETTING, BackupsService, isComplete, SCHEDULE_SETTING, toSummary } from './backups.service';
 import { DamagedBackupError, WrongKeyError } from './format';
 import { JobsService } from './jobs.service';
 import { listBackups } from './repository';
-import { CHECK_EVERY, DAY, isDue, type Schedule, toRemove } from './schedule';
+import { CHECK_EVERY, DAY, isDue, isPast, MANY_INTERRUPTIONS, type Schedule, toRemove } from './schedule';
 
 type Row = Record<string, unknown>;
 const WORKER_LOCK = 620_114_006;
-const WARNED_SETTING = 'backup_warned_at';
+/** Longer than the slowest piece of 1 MiB can take. */
+const STUCK = 10 * 60_000;
 
 /** Does the slow work, one job after the other. The only part that reaches the backup disk. */
 @Injectable()
@@ -24,32 +24,44 @@ export class WorkerService {
   private readonly folder = process.env['BACKUP_FOLDER']?.trim() || '/backup';
   private stopping = false;
   private keyId: string | null = null;
+  /** When something moved last. A job that hangs on a dead disk must not look alive. */
+  private moved = Date.now();
 
   constructor(
-    @Inject(APP_CONFIG) config: AppConfig,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(Database) private readonly db: Database,
     @Inject(ServerKey) private readonly key: ServerKey,
     @Inject(JobsService) private readonly jobs: JobsService,
     @Inject(BackupsService) private readonly backups: BackupsService,
-    @Inject(MailService) private readonly mail: MailService,
     @Inject(AuditService) private readonly audit: AuditService
   ) {
     this.backup = new Backup(this.db.connections, config.dataDir, this.folder);
+    this.backup.tick = () => (this.moved = Date.now());
   }
 
   /** Until `stop`. Only one worker at a time: a second one waits. */
-  async run(alive: () => Promise<void>): Promise<void> {
+  async run(note: () => Promise<void>): Promise<void> {
+    const alive = async () => {
+      if (Date.now() - this.moved > STUCK) return;
+      await note();
+      await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [ALIVE_SETTING, new Date().toISOString()]).catch(() => undefined);
+    };
     const guard = await this.db.connections.connect();
-    guard.on('error', () => (this.stopping = true)); // Without its lock it must not go on
+    guard.on('error', () => this.stop()); // Without its lock it must not go on, also not in the middle of a backup
     try {
       for (;;) {
         const { rows } = await guard.query<{ mine: boolean }>('SELECT pg_try_advisory_lock($1) AS mine', [WORKER_LOCK]);
         if (rows[0]!.mine || this.stopping) break;
+        this.moved = Date.now();
         await alive();
         await this.pause(2000);
       }
       // Whatever was running belonged to a worker that is gone.
-      await this.db.query(`UPDATE jobs SET state = 'failed', error = 'Interrupted because the server stopped.', finished_at = NOW() WHERE state = 'running'`);
+      await markInterrupted(this.config.dataDir);
+      await this.db.query(`UPDATE jobs SET state = 'failed', error = 'Interrupted because the server stopped.', input = '{}', finished_at = NOW() WHERE state = 'running'`);
+      if ((await this.interruptions(new Date())) >= MANY_INTERRUPTIONS) {
+        await this.backups.tellAdministrators('interrupted', 'Backup is interrupted again and again', 'Something ends every backup before it is finished. Perhaps the memory of the server is too small. Look at: docker compose logs worker');
+      }
       const beat = setInterval(() => void alive().catch(() => undefined), 10_000);
       try {
         await alive();
@@ -80,6 +92,7 @@ export class WorkerService {
   /** One job, if there is one or one is due. */
   async step(now = new Date()): Promise<boolean> {
     await this.loadKey();
+    this.moved = Date.now();
     const [job] = await this.db.query(
       `UPDATE jobs SET state = 'running', started_at = NOW() WHERE id = (
          SELECT id FROM jobs WHERE state = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`
@@ -88,9 +101,7 @@ export class WorkerService {
       await this.perform(job);
       return true;
     }
-    if (await this.planWork(now)) return true;
-    await this.warnIfLate(now);
-    return false;
+    return this.planWork(now);
   }
 
   /** The key changes when a backup is restored onto this server. */
@@ -108,10 +119,8 @@ export class WorkerService {
     if (!r) return false;
     const schedule = JSON.parse(String(r['value'])) as Schedule;
     if (!schedule.enabled) return false;
-    const [last] = await this.db.query(
-      `SELECT started_at, state, error FROM jobs WHERE kind = 'create' AND started_at IS NOT NULL ORDER BY started_at DESC LIMIT 1`
-    );
-    const before = last && { startedAt: last['started_at'] as Date, ok: last['state'] === 'done', interrupted: String(last['error'] ?? '').startsWith('Interrupted') };
+    const [last] = await this.lastTries(now, 1);
+    const before = last && { startedAt: last['started_at'] as Date, ok: last['state'] === 'done', interruptions: await this.interruptions(now) };
     if (isDue(now, schedule, before ?? null)) {
       await this.jobs.add('create');
       return true;
@@ -119,13 +128,27 @@ export class WorkerService {
     // Once a week everything is read again, because a disk can forget
     const known = (await this.db.query('SELECT * FROM backups ORDER BY created_at DESC')).map(toSummary);
     const newest = known.find(isComplete);
-    const checked = Math.max(0, ...known.map((b) => (b.checkedAt ? Date.parse(b.checkedAt) : 0)));
+    const checked = Math.max(0, ...known.map((b) => (b.checkedAt && isPast(new Date(b.checkedAt), now) ? Date.parse(b.checkedAt) : 0)));
     const [tried] = await this.db.query(`SELECT 1 FROM jobs WHERE kind = 'check' AND created_at > $1`, [new Date(now.getTime() - DAY)]);
     if (newest && !tried && now.getTime() - checked > CHECK_EVERY) {
       await this.jobs.add('check', { name: newest.name });
       return true;
     }
     return false;
+  }
+
+  /** Without those that a wrong clock put into the future. */
+  private lastTries(now: Date, count: number): Promise<Row[]> {
+    return this.db.query(
+      `SELECT started_at, state, error FROM jobs WHERE kind = 'create' AND started_at IS NOT NULL AND started_at <= $1 ORDER BY started_at DESC LIMIT $2`,
+      [new Date(now.getTime() + 5 * 60_000), count]
+    );
+  }
+
+  private async interruptions(now: Date): Promise<number> {
+    const tries = await this.lastTries(now, MANY_INTERRUPTIONS);
+    const other = tries.findIndex((t) => !String(t['error'] ?? '').startsWith('Interrupted'));
+    return other < 0 ? tries.length : other;
   }
 
   private async perform(job: Row): Promise<void> {
@@ -143,9 +166,11 @@ export class WorkerService {
       const text = known ? (err as Error).message : 'Something unexpected went wrong. The log of the worker says more.';
       this.logger.error(`${kind}: ${err instanceof Error ? err.message : 'unknown error'}`);
       await this.db.query(`UPDATE jobs SET state = 'failed', error = $2, input = '{}', finished_at = NOW() WHERE id = $1`, [id, text]).catch(() => undefined);
-      if (kind === 'create' && !(err instanceof InterruptedError)) {
-        await this.audit.record(by, 'backup.failed', text.slice(0, 300)).catch(() => undefined);
-        await this.tellAdministrators('Backup failed', `The backup did not work:\n\n${text}\n\nIt is tried again in an hour if it was planned.`);
+      if ((kind === 'create' || kind === 'check') && !(err instanceof InterruptedError)) {
+        await this.audit.record(by, kind === 'create' ? 'backup.failed' : 'backup.check.failed', text.slice(0, 300)).catch(() => undefined);
+        await this.backups
+          .tellAdministrators(kind, kind === 'create' ? 'Backup failed' : 'The check of a backup failed', `${kind === 'create' ? 'The backup' : 'The check of the backup'} did not work:\n\n${text}`)
+          .catch(() => undefined);
       }
     }
     await this.db.query(`DELETE FROM jobs WHERE finished_at < NOW() - INTERVAL '90 days'`).catch(() => undefined);
@@ -154,34 +179,53 @@ export class WorkerService {
   private async work(kind: string, input: Record<string, unknown>, by: string | null, say: (text: string) => void): Promise<Record<string, unknown>> {
     switch (kind) {
       case 'use_disk': {
-        await this.backup.useTarget(process.env['BACKUP_ON_SAME_DISK'] === 'true');
+        await this.backup.useTarget(process.env['BACKUP_ON_SAME_DISK'] === 'true', input['continueOld'] === true);
         await this.audit.record(by, 'backup.disk_chosen');
         await this.readDisk();
+        await this.countDamage();
         return { backups: (await listBackups(this.folder)).length };
       }
       case 'list':
-        return { backups: await listBackups(this.folder).catch(() => []) };
+        return {
+          backups: await listBackups(this.folder).catch((err: NodeJS.ErrnoException) => {
+            throw new BackupError(err.code === 'ENOENT' ? 'There is no backup disk. Name it in the file .env, see docs/INSTALL.md, Backup.' : `The backup disk cannot be read (${err.code}). Does its folder belong to user 1000?`);
+          })
+        };
       case 'create': {
-        const { name, report } = await this.backup.create(say);
+        await this.tidy(); // First, so that an almost full disk has room
+        const { name, report } = await this.backup.create(say).catch(async (err: unknown) => {
+          if (!(err instanceof BackupError) || !err.message.includes('disk is full')) throw err;
+          await this.backup.remove([]); // What interrupted runs left behind
+          return this.backup.create(say);
+        });
         await this.audit.record(by, 'backup.created', `${name}: ${report.files} files${report.unreadable.length ? `, ${report.unreadable.length} unreadable` : ''}`);
         await this.readDisk();
+        await this.countDamage(); // What was damaged may have been copied again
         if (report.unreadable.length) {
-          await this.tellAdministrators('Backup not complete', `${report.unreadable.length} files could not be read on the server. Its disk may be failing. All other files are in the backup.`);
+          await this.backups.tellAdministrators('unreadable', 'Backup not complete', `${report.unreadable.length} files could not be read on the server. Its disk may be failing. All other files are in the backup.`);
         } else {
-          await this.db.query('DELETE FROM settings WHERE key = $1', [WARNED_SETTING]);
+          await this.backups.allWell();
         }
         await this.tidy();
         return { name, files: report.files, copied: report.copied, unreadable: report.unreadable.length };
       }
       case 'check': {
         const name = String(input['name']);
-        const { files, damaged } = await this.backup.check(name);
-        await this.db.query('UPDATE backups SET checked_at = NOW(), damaged = $2 WHERE name = $1', [name, damaged.length]);
-        await this.audit.record(by, damaged.length ? 'backup.check.failed' : 'backup.checked', name);
-        if (damaged.length) {
-          await this.tellAdministrators('Backup damaged', `${damaged.length} of ${files} files of the backup ${name} are damaged. The backup disk may be failing. The next backup copies them again.`);
+        const { files, damaged, listDamaged } = await this.backup.check(name);
+        await this.db.query('UPDATE backups SET checked_at = NOW(), damaged = $2 WHERE name = $1', [name, listDamaged ? 1 : damaged.length]);
+        await this.countDamage();
+        const bad = listDamaged || damaged.length > 0;
+        await this.audit.record(by, bad ? 'backup.check.failed' : 'backup.checked', name);
+        if (bad) {
+          await this.backups.tellAdministrators(
+            'damaged',
+            'Backup damaged',
+            listDamaged
+              ? `The backup ${name} cannot be restored: its list is damaged. The backup disk may be failing. Make a new backup, better on another disk.`
+              : `${damaged.length} of ${files} files of the backup ${name} are damaged. The backup disk may be failing. The next backup copies them again, if they are still on the server.`
+          );
         }
-        return { name, files, damaged: damaged.length };
+        return { name, files, damaged: damaged.length, listDamaged };
       }
       case 'restore': {
         const key = this.key.open('restore-job', String(input['key']));
@@ -195,7 +239,8 @@ export class WorkerService {
 
   /** Brings the table in line with the disk, which may have been used by another server before. */
   private async readDisk(): Promise<void> {
-    const there = await listBackups(this.folder);
+    const owner = await this.backup.owner();
+    const there = (await listBackups(this.folder)).filter((b) => b.server === owner);
     await this.db.query('DELETE FROM backups WHERE NOT (name = ANY($1::text[]))', [there.map((b) => b.name)]);
     const known = new Set((await this.db.query('SELECT name FROM backups')).map((r) => String(r['name'])));
     for (const b of there) {
@@ -208,6 +253,14 @@ export class WorkerService {
     }
   }
 
+  /** Damage in one file concerns every backup that names it. */
+  private async countDamage(): Promise<void> {
+    const known = await this.db.query('SELECT name FROM backups WHERE files IS NOT NULL');
+    for (const [name, missing] of await this.backup.holes(known.map((r) => String(r['name'])))) {
+      await this.db.query('UPDATE backups SET damaged = $2 WHERE name = $1 AND damaged IS DISTINCT FROM $2 AND NOT (damaged IS NULL AND $2 = 0)', [name, missing]);
+    }
+  }
+
   private async tidy(): Promise<void> {
     const known = (await this.db.query('SELECT * FROM backups')).map(toSummary);
     // Backups of an unknown key are left alone: nobody here can say what they are worth.
@@ -217,27 +270,9 @@ export class WorkerService {
       await this.backup.remove(old);
     } catch (err) {
       if (!(err instanceof InterruptedError)) this.logger.warn(`Old backups were not removed: ${err instanceof Error ? err.message : 'unknown error'}`);
+      return; // The table stays as it is: the disk may only be away
     }
     await this.readDisk();
-  }
-
-  private async warnIfLate(now: Date): Promise<void> {
-    const { late, lastGood } = await this.backups.overview(now);
-    if (!late) return;
-    const [r] = await this.db.query('SELECT value FROM settings WHERE key = $1', [WARNED_SETTING]);
-    if (r && now.getTime() - Date.parse(String(r['value'])) < DAY) return;
-    await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [WARNED_SETTING, now.toISOString()]);
-    this.logger.warn('No complete backup for more than 48 hours.');
-    await this.tellAdministrators('No backup for two days', lastGood ? `The last complete backup is from ${lastGood.slice(0, 16).replace('T', ' ')} UTC.` : 'There is no complete backup yet.');
-  }
-
-  private async tellAdministrators(subject: string, text: string): Promise<void> {
-    const admins = await this.db.query(`SELECT email FROM users WHERE role = 'admin' AND disabled_at IS NULL AND email IS NOT NULL`).catch(() => []);
-    for (const a of admins) {
-      this.mail.inBackground(async () => {
-        if (await this.mail.isReady()) await this.mail.send(String(a['email']), subject, `${text}\n\nMore: Administration, Backup.`);
-      });
-    }
   }
 
   /** For the health check of the container. */

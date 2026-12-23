@@ -235,6 +235,8 @@ export class RestoreComponent implements OnDestroy {
     try {
       await action();
     } catch (err) {
+      // After an interruption there is a new code in the log
+      if (err instanceof CloudApiError && err.code === 'WRONG_SETUP_CODE' && this.step() === 'choose') this.step.set('code');
       this.error.set(this.cloud.errorText(err));
     } finally {
       this.busy.set(false);

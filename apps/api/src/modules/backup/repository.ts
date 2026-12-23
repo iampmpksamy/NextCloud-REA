@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { syncDirectory } from '../../common/sync-directory';
-import { DamagedBackupError, decrypt, encrypt, encryptedSize, masterKey, WrongKeyError } from './format';
+import { DamagedBackupError, decrypt, encrypt, encryptedSize, masterKey, UnreadableBackupError, WrongKeyError } from './format';
 
 const MARKER = '6dainas-backup.json';
 const PROOF = 'this key fits';
@@ -25,6 +25,8 @@ export interface Report {
 }
 export interface BackupEntry {
   name: string;
+  /** Which server made it. */
+  server: string;
   keyNumber: number;
   createdAt: string;
 }
@@ -52,69 +54,117 @@ export async function prepareFolder(folder: string): Promise<string> {
   return id;
 }
 
-/** Every backup that was finished, newest first. Needs no key. */
+const FOLDER = /^server-([0-9a-f]{12})-key-(\d+)$/;
+export const newServerId = () => crypto.randomBytes(6).toString('hex');
+const folderOf = (server: string, keyNumber: number) => `server-${server}-key-${keyNumber}`;
+const orNothing = (err: NodeJS.ErrnoException): string[] => {
+  // Any other trouble must not look like "there are no backups"
+  if (err.code === 'ENOENT') return [];
+  throw err;
+};
+
+/** Every backup that was finished, of every server that uses this disk, newest first. Needs no key. */
 export async function listBackups(folder: string): Promise<BackupEntry[]> {
   const found: BackupEntry[] = [];
   for (const dir of await fs.readdir(folder)) {
-    const keyNumber = Number(/^key-(\d+)$/.exec(dir)?.[1] ?? 0);
-    if (!keyNumber) continue;
-    for (const file of await fs.readdir(path.join(folder, dir, 'backups')).catch(() => [] as string[])) {
+    const [, server, key] = FOLDER.exec(dir) ?? [];
+    if (!server) continue;
+    for (const file of await fs.readdir(path.join(folder, dir, 'backups')).catch(orNothing)) {
       const name = file.replace(/\.backup$/, '');
       if (name === file || !NAME.test(name)) continue;
-      found.push({ name, keyNumber, createdAt: `${name.slice(0, 10)}T${name.slice(11, 19).replace(/-/g, ':')}Z` });
+      found.push({ name, server, keyNumber: Number(key), createdAt: `${name.slice(0, 10)}T${name.slice(11, 19).replace(/-/g, ':')}Z` });
     }
   }
   return found.sort((a, b) => b.name.localeCompare(a.name));
 }
 
+/** Highest key number of one server. */
+export async function highestKey(folder: string, server: string): Promise<number> {
+  const numbers = (await fs.readdir(folder)).map((d) => FOLDER.exec(d)).filter((m) => m?.[1] === server).map((m) => Number(m![2]));
+  return Math.max(0, ...numbers);
+}
+
+/** The folders get another owner. If the old server still lives, it finds nothing and starts anew: no harm to either. */
+export async function takeOver(folder: string, from: string, to: string): Promise<void> {
+  for (const dir of await fs.readdir(folder)) {
+    const [, server, key] = FOLDER.exec(dir) ?? [];
+    if (server === from) await fs.rename(path.join(folder, dir), path.join(folder, folderOf(to, Number(key))));
+  }
+  await syncDirectory(folder);
+}
+
 /** Without the key: the list and its report. The content is tidied up separately. */
 export async function removeBackupFiles(folder: string, b: BackupEntry): Promise<void> {
-  const dir = path.join(folder, `key-${b.keyNumber}`, 'backups');
+  const dir = path.join(folder, folderOf(b.server, b.keyNumber), 'backups');
   for (const ending of ['backup', 'report']) await fs.rm(path.join(dir, `${b.name}.${ending}`), { force: true });
   await syncDirectory(dir);
 }
 
 /**
- * One folder per recovery key. A new key starts a new one, because it must not open what was
- * written with the old key, and the other way round.
+ * One folder per server and recovery key. Servers never share one, so none can remove what another
+ * needs, not even a copy of a server that was restored to try it out.
  *
- *   6dainas-backup.json          which disk this is
- *   key-1/proof                  tells a wrong key from a damaged backup
- *   key-1/content/ab/abcd…       content, stored once, under a name that reveals nothing
- *   key-1/backups/<time>.backup  database, server key and the list of content
- *   key-1/backups/<time>.report  what happened
+ *   6dainas-backup.json                           which disk this is
+ *   server-1a2b…-key-1/proof, proof-2             tells a wrong key from a damaged backup
+ *   server-1a2b…-key-1/content/ab/abcd…           content, stored once, under a name that reveals nothing
+ *   server-1a2b…-key-1/backups/<time>.backup      database, server key and the list of content
+ *   server-1a2b…-key-1/backups/<time>.report      what happened
  */
 export class BackupFolder {
   private readonly dir: string;
   private readonly nameKey: Buffer;
+  /** Called for every piece, so that somebody can see that it still moves. */
+  tick: () => void = () => undefined;
 
   private constructor(
     readonly folder: string,
+    readonly server: string,
     readonly keyNumber: number,
     private readonly key: Buffer
   ) {
-    this.dir = path.join(folder, `key-${keyNumber}`);
+    this.dir = path.join(folder, folderOf(server, keyNumber));
     this.nameKey = Buffer.from(crypto.hkdfSync('sha256', key, '', 'dainas-backup:names', 32));
   }
 
-  static async open(folder: string, keyNumber: number, recoveryKey: string, create: boolean): Promise<BackupFolder> {
-    const repo = new BackupFolder(folder, keyNumber, await masterKey(recoveryKey));
-    const proof = path.join(repo.dir, 'proof');
-    const exists = await fs.stat(proof).then(() => true, () => false);
-    if (exists) {
-      const text = await repo.readAll(proof, 'proof').catch((err: unknown) => {
-        if (err instanceof DamagedBackupError) throw new WrongKeyError(`This is not recovery key number ${keyNumber}.`);
-        throw err;
-      });
-      if (text !== PROOF) throw new WrongKeyError(`This is not recovery key number ${keyNumber}.`);
-    } else if (create) {
-      await fs.mkdir(path.join(repo.dir, 'content'), { recursive: true });
-      await fs.mkdir(path.join(repo.dir, 'backups'), { recursive: true });
-      await repo.write(proof, 'proof', [PROOF]);
-    } else {
-      throw new DamagedBackupError(`There is no backup with key number ${keyNumber} here.`);
-    }
+  static async open(folder: string, server: string, keyNumber: number, recoveryKey: string, create: boolean): Promise<BackupFolder> {
+    const repo = new BackupFolder(folder, server, keyNumber, await masterKey(recoveryKey));
+    const exists = await fs.stat(repo.dir).then(() => true, (err: NodeJS.ErrnoException) => orNothing(err).length > 0);
+    if (!exists && !create) throw new DamagedBackupError(`There is no backup with key number ${keyNumber} here.`);
+    await fs.mkdir(path.join(repo.dir, 'content'), { recursive: true }).catch((err: NodeJS.ErrnoException) => {
+      if (create) throw err; // Reading needs no right to write
+    });
+    await fs.mkdir(path.join(repo.dir, 'backups'), { recursive: true }).catch((err: NodeJS.ErrnoException) => {
+      if (create) throw err;
+    });
+    if (!(await repo.fits(create))) throw new WrongKeyError(`This is not recovery key number ${keyNumber}.`);
     return repo;
+  }
+
+  /** A damaged proof must not lock out intact backups. So a list that opens proves the key as well. */
+  private async fits(create: boolean): Promise<boolean> {
+    const proofs = ['proof', 'proof-2'].map((p) => path.join(this.dir, p));
+    const good = await Promise.all(proofs.map((p) => this.readAll(p, 'proof').then((t) => t === PROOF, () => false)));
+    let right = good.some(Boolean);
+    if (!right) {
+      const lists = (await fs.readdir(path.join(this.dir, 'backups')).catch(orNothing)).filter((f) => f.endsWith('.backup')).sort().reverse();
+      for (const file of lists) {
+        right = await this.opens(path.join(this.dir, 'backups', file), `backup:${file.slice(0, -7)}`);
+        if (right) break;
+      }
+      // Nothing was backed up here yet, so there is nothing that another key could belong to
+      if (!right && !lists.length) right = create;
+    }
+    if (right) for (const [i, p] of proofs.entries()) if (!good[i]) await this.write(p, 'proof', [PROOF]).catch(() => undefined);
+    return right;
+  }
+
+  private async opens(file: string, purpose: string): Promise<boolean> {
+    try {
+      for await (const piece of decrypt(this.key, purpose, createReadStream(file))) return piece.length >= 0;
+    } catch {
+      // Wrong key, or damaged at the very beginning
+    }
+    return false;
   }
 
   static newName(now = new Date()): string {
@@ -157,11 +207,14 @@ export class BackupFolder {
 
   async writeContent(hash: string, source: AsyncIterable<Buffer>): Promise<void> {
     const file = this.contentPath(hash);
-    await fs.mkdir(path.dirname(file), { recursive: true });
+    // The new folder has to survive a power cut too
+    if (await fs.mkdir(path.dirname(file), { recursive: true })) await syncDirectory(path.dirname(path.dirname(file)));
     const digest = crypto.createHash('sha256');
+    const tick = () => this.tick();
     async function* checked(): AsyncGenerator<Buffer> {
       for await (const chunk of source) {
         digest.update(chunk);
+        tick();
         yield chunk;
       }
       // Before the last piece is written, so a damaged file never gets a name on the backup disk
@@ -173,9 +226,18 @@ export class BackupFolder {
   /** The content, checked piece by piece and against its checksum at the end. */
   async *readContent(hash: string): AsyncGenerator<Buffer> {
     const digest = crypto.createHash('sha256');
-    for await (const piece of decrypt(this.key, `content:${hash}`, createReadStream(this.contentPath(hash)))) {
-      digest.update(piece);
-      yield piece;
+    const source = createReadStream(this.contentPath(hash));
+    try {
+      for await (const piece of decrypt(this.key, `content:${hash}`, source)) {
+        digest.update(piece);
+        this.tick();
+        yield piece;
+      }
+    } catch (err) {
+      if (err instanceof DamagedBackupError || !(err as NodeJS.ErrnoException).code) throw err;
+      throw new UnreadableBackupError(`The backup disk could not read a file (${(err as NodeJS.ErrnoException).code}).`);
+    } finally {
+      source.destroy();
     }
     if (digest.digest('hex') !== hash) throw new DamagedBackupError('This file of the backup is damaged.');
   }
@@ -192,13 +254,20 @@ export class BackupFolder {
     const root = path.join(this.dir, 'content');
     let gone = 0;
     for (const sub of await fs.readdir(root)) {
-      for (const file of await fs.readdir(path.join(root, sub))) {
+      const files = new Set(await fs.readdir(path.join(root, sub)));
+      for (const file of files) {
         goOn();
+        this.tick();
         if (keep.has(file)) continue;
+        // Set aside as damaged, still needed, and not copied again yet: perhaps somebody can save it
+        const name = file.replace(/\.damaged$/, '');
+        if (name !== file && keep.has(name) && !files.has(name)) continue;
         await fs.rm(path.join(root, sub, file), { force: true });
         gone += 1;
       }
     }
+    const lists = path.join(this.dir, 'backups');
+    for (const file of await fs.readdir(lists)) if (/\.(unfinished|part)$/.test(file)) await fs.rm(path.join(lists, file), { force: true });
     return gone;
   }
 

@@ -26,6 +26,10 @@ import { whileRunning } from '../../core/jobs';
           } @else {
             <p>Connect another disk to the server and name it in the file .env, as described in docs/INSTALL.md under "Backup". A second folder on the same disk does not help when that disk fails.</p>
           }
+          @if (b.previous) {
+            <label class="check"><input type="checkbox" name="continue-old" [(ngModel)]="continueOld" /> The old machine is gone for good: go on with its backups on this disk</label>
+            <p class="page-subtitle">Leave this empty if you only try out a restore. This server then keeps its own backups, and those of the other one stay untouched.</p>
+          }
           <div><button type="button" class="btn" [class.btn-primary]="!b.disk" [class.btn-secondary]="b.disk" [disabled]="busy()" (click)="useDisk()">{{ b.disk ? 'Use the connected disk' : 'Use this disk' }}</button></div>
         </section>
         <section class="surface-card stack">
@@ -83,6 +87,7 @@ export class BackupSettingsComponent implements OnDestroy {
   zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   hour = 2;
   lastGroup = '';
+  continueOld = false;
   private left = false;
 
   constructor() {
@@ -100,7 +105,7 @@ export class BackupSettingsComponent implements OnDestroy {
 
   useDisk(): Promise<void> {
     return this.run(async () => {
-      const job = await this.cloud.client.useBackupDisk();
+      const job = await this.cloud.client.useBackupDisk(this.continueOld);
       for (;;) {
         await whileRunning(this.cloud.client, (b) => this.state.set(b), () => this.left);
         if (this.left) return null;

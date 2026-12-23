@@ -26,11 +26,11 @@ import { whileRunning } from '../../core/jobs';
         @if (state(); as b) {
           @if (b.running; as job) {
             <div class="alert-banner" data-tone="warning"><span>{{ what[job.kind] }}{{ job.progress ? ': ' + job.progress : '…' }}</span></div>
-          } @else if (b.lastError) {
-            <div class="alert-banner" data-tone="error"><span>The last backup did not work. {{ b.lastError }}</span></div>
           }
-          @if (b.late) {
-            <div class="alert-banner" data-tone="error"><span>There has been no complete backup for more than two days.</span></div>
+          @if (b.problem) {
+            <div class="alert-banner" data-tone="error"><span>{{ b.problem }}</span></div>
+          } @else if (b.lastError && !b.running) {
+            <div class="alert-banner" data-tone="error"><span>The last backup did not work. {{ b.lastError }}</span></div>
           }
         }
       </div>

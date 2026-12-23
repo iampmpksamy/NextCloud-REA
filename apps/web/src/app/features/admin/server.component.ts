@@ -10,7 +10,7 @@ import { formatBytes } from '../../core/format';
     <div class="page-stack">
       <h1>Server</h1>
       <div class="alert-banner" data-tone="warning">
-        <span>This is a test version without backup. Use it for test files only.</span>
+        <span>This is a test version. Use it for test files only.</span>
       </div>
       @if (status(); as s) {
         <dl class="kv-list surface-card">

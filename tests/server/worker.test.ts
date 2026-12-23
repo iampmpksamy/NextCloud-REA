@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../../apps/api/src/config';
 import { AuthService } from '../../apps/api/src/modules/auth/auth.controller';
 import { MailService } from '../../apps/api/src/modules/mail/mail.service';
+import { BackupsService } from '../../apps/api/src/modules/backup/backups.service';
 import { WorkerService } from '../../apps/api/src/modules/backup/worker.service';
 import { createWorker } from '../../apps/api/src/worker';
 import { type MailServer, startMailServer } from '../helpers/mail-server';
@@ -134,15 +135,30 @@ describe('Backups in the browser and by the clock', () => {
     expect(mail.mails.at(-1)).toMatchObject({ to: 'admin@example.com', text: expect.stringContaining('The backup disk is not there') });
     await fs.writeFile(marker, text);
 
-    // Two days later, without a good one
-    const later = new Date(Date.now() + 49 * 3600_000);
-    await server.storage.pool.query(`UPDATE jobs SET started_at = $1`, [later]);
-    const before = mail.mails.length;
-    await work(w.worker, later);
-    await work(w.worker, later);
-    await settle();
-    expect(mail.mails.slice(before).map((m) => m.text)).toEqual([expect.stringContaining('No backup for two days')]); // Once a day
-    await server.storage.pool.query(`UPDATE jobs SET started_at = NOW()`);
+    // The API warns by itself: a worker that does not run cannot. Once a day, not every ten minutes.
+    const api = server.app.get(BackupsService);
+    const sent = async () => {
+      await server.app.get(MailService).settled();
+      return mail.mails.splice(0).map((m) => m.text);
+    };
+    await sent();
+    const later = (hours: number) => new Date(Date.now() + hours * 3600_000);
+    await api.warn(later(49));
+    await api.warn(later(49.2));
+    expect(await sent()).toEqual([expect.stringContaining('no complete backup for more than two days')]);
+    await api.warn(later(74));
+    expect(await sent()).toHaveLength(1);
+    await server.storage.pool.query(`INSERT INTO settings (key, value) VALUES ('worker_alive', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [later(-1).toISOString()]);
+    await server.storage.pool.query(`DELETE FROM settings WHERE key = 'backup_warned'`);
+    await api.warn();
+    expect(await sent()).toEqual([expect.stringContaining('The worker does not run')]);
+    expect((await overview()).problem).toContain('The worker does not run');
+    await server.storage.pool.query(`DELETE FROM settings WHERE key IN ('worker_alive', 'backup_warned')`);
+    // A backup from the future is no proof of anything
+    await server.storage.pool.query(`UPDATE backups SET created_at = created_at + INTERVAL '5 years'`);
+    await server.storage.pool.query(`UPDATE settings SET value = jsonb_set(value::jsonb, '{since}', to_jsonb((NOW() - INTERVAL '3 days')::text))::text WHERE key = 'backup_schedule'`);
+    expect(await overview()).toMatchObject({ lastGood: null, late: true });
+    await server.storage.pool.query(`UPDATE backups SET created_at = created_at - INTERVAL '5 years'`);
 
     const [blob] = (await server.storage.pool.query('SELECT hash FROM blobs')).rows;
     const fresh = await put(tom, 'soon damaged.bin', Buffer.from('will be damaged'));
@@ -163,7 +179,7 @@ describe('Backups in the browser and by the clock', () => {
   });
 
   it('are tidied up without touching content that a remaining one needs', async () => {
-    const count = async () => (await fs.readdir(path.join(disk, 'key-1', 'content'), { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).length;
+    const count = async () => (await fs.readdir(path.join(disk, (await fs.readdir(disk)).find((d) => d.startsWith('server-'))!, 'content'), { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).length;
     const gone = await put(tom, 'only today.txt', Buffer.from('only in one backup'));
     await call(admin, 'post', '/admin/backups').expect(202);
     await work(w.worker);
@@ -181,6 +197,44 @@ describe('Backups in the browser and by the clock', () => {
     await call(admin, 'post', `/admin/backups/${left[0]!.name}/check`).expect(202);
     await work(w.worker);
     expect((await overview()).backups[0]).toMatchObject({ damaged: 0 });
+  });
+
+  it('are marked when they are damaged, with a mail, and healed by the next one', async () => {
+    const dir = path.join(disk, (await fs.readdir(disk)).find((d) => d.startsWith('server-'))!);
+    const flip = async (file: string) => {
+      const data = await fs.readFile(file);
+      data[data.length - 1]! ^= 1;
+      await fs.writeFile(file, data);
+    };
+    const [today] = (await overview()).backups as Array<{ name: string }>;
+    const file = (await fs.readdir(path.join(dir, 'content'), { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name))[0]!;
+    await flip(file);
+    mail.mails.splice(0);
+    await call(admin, 'post', `/admin/backups/${today!.name}/check`).expect(202);
+    await work(w.worker);
+    await settle();
+    expect((await overview()).backups[0]).toMatchObject({ damaged: 1 });
+    expect((await overview()).problem).toContain('damaged');
+    expect(mail.mails.at(-1)!.text).toContain('1 of');
+    await call(admin, 'post', '/admin/backups').expect(202);
+    await work(w.worker);
+    expect((await overview()).backups.every((b: { damaged: number | null }) => !b.damaged)).toBe(true);
+    expect((await overview()).problem).toBeNull();
+
+    // The list itself
+    const [newest] = (await overview()).backups as Array<{ name: string }>;
+    await flip(path.join(dir, 'backups', `${newest!.name}.backup`));
+    mail.mails.splice(0);
+    await call(admin, 'post', `/admin/backups/${newest!.name}/check`).expect(202);
+    await work(w.worker);
+    await settle();
+    expect(mail.mails.at(-1)!.text).toContain('cannot be restored');
+    expect(await overview()).toMatchObject({ lastGood: null, problem: expect.stringContaining('damaged') });
+    const { rows } = await server.storage.pool.query(`SELECT 1 FROM audit_events WHERE action = 'backup.check.failed'`);
+    expect(rows).toHaveLength(2);
+    await call(admin, 'post', '/admin/backups').expect(202);
+    await work(w.worker);
+    expect((await overview()).lastGood).not.toBeNull();
   });
 
   it('start again after the worker was killed in the middle', async () => {
@@ -256,6 +310,8 @@ describe('A new server takes over a backup', () => {
     const setup = await fresh.http().post('/api/v1/setup').send({ code: code(), username: 'thief', displayName: 'T', password: PASSWORD });
     expect(setup.status).toBe(409); // Nobody sets it up while it is being restored
     await work(w.worker);
+    // The page may be closed: the server notices by itself, and another browser can take over
+    await expect.poll(async () => (await fresh.http().get('/api/v1/setup')).body.restored, { timeout: 8000 }).toBe(true);
     expect((await mine.get('/api/v1/setup/restore').expect(200)).body.state).toBe('restored');
     expect((await fresh.http().get('/api/v1/setup').expect(200)).body).toEqual({ needed: false, restored: true });
     await fresh.http().post('/api/v1/setup').send({ code: code(), username: 'thief', displayName: 'T', password: PASSWORD }).expect(409);
@@ -287,9 +343,10 @@ describe('A new server takes over a backup', () => {
     await put(tom, 'works.txt', Buffer.from('works'));
 
     // The new machine goes on with backups after choosing the disk again
-    expect((await call(admin, 'get', '/admin/backups').expect(200)).body).toMatchObject({ disk: false, key: { number: 1, confirmed: true } });
-    await call(admin, 'post', '/admin/backups/disk').expect(202);
+    expect((await call(admin, 'get', '/admin/backups').expect(200)).body).toMatchObject({ disk: false, previous: true, key: { number: 1, confirmed: true } });
+    await call(admin, 'post', '/admin/backups/disk', { continueOld: true }).expect(202);
     await work(w.worker);
+    expect((await call(admin, 'get', '/admin/backups')).body).toMatchObject({ disk: true, previous: false, backups: [{ files: 1 }] });
     await call(admin, 'post', '/admin/backups').expect(202);
     await work(w.worker);
     expect((await call(admin, 'get', '/admin/backups')).body.backups[0]).toMatchObject({ files: 2, unreadable: 0 });

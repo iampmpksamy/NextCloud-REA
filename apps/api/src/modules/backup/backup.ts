@@ -5,37 +5,51 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { SERVER_KEY_FILE, readServerKey, ServerKey } from '../../common/server-key';
 import { syncDirectory } from '../../common/sync-directory';
 import { APP_VERSION, type AppConfig } from '../../config';
 import { MIGRATIONS } from '../../database/migrations';
 import { migrateUp } from '../../database/migrator';
-import { restoreRows, snapshotLines } from '../../database/snapshot';
+import { restoreRows, snapshotLines, tablesInOrder } from '../../database/snapshot';
 import { CLOSED_SETTING } from '../auth/sessions.service';
-import { DamagedBackupError, newRecoveryKey } from './format';
-import { BACKUP_LOCK } from './lock';
-import { BackupFolder, listBackups, prepareFolder, readMarker, removeBackupFiles, type Report } from './repository';
+import { DamagedBackupError, newRecoveryKey, UnreadableBackupError } from './format';
+import { BACKUP_LOCK, BACKUP_RUNNING } from './lock';
+import { BackupFolder, highestKey, listBackups, newServerId, prepareFolder, readMarker, removeBackupFiles, type Report, takeOver } from './repository';
 
 export const KEY_SETTING = 'backup_key';
 export const TARGET_SETTING = 'backup_target';
 /** The browser that may open a restored server. */
 export const RESTORE_BROWSER_SETTING = 'restore_browser';
-const RESTORING = 'restore-in-progress';
+/** Under which name this server writes on backup disks. A restored server gets a new one. */
+export const OWNER_SETTING = 'backup_owner';
+/** The server that this one was restored from. */
+export const PREVIOUS_OWNER_SETTING = 'backup_previous_owner';
+export const RESTORING = 'restore-in-progress';
+const WAIT_FOR_CLEANUP = '10min';
 type Say = (text: string) => void;
-interface StoredKey {
+interface NumberedKey {
   number: number;
   /** Encrypted with the server key, so that backups run without anybody typing. */
   sealed: string;
-  confirmed: boolean;
+}
+export interface StoredKeys {
+  current: NumberedKey | null;
+  /** Shown, but the owner has not proved yet that it was saved. The current one counts until then. */
+  pending: NumberedKey | null;
   /** Earlier keys, so that old backups can still be checked and tidied up. */
-  older?: Array<{ number: number; sealed: string }>;
+  older: NumberedKey[];
 }
 interface Target {
   id: string;
-  /** Highest key number that was found on the disk. A new key never reuses one. */
-  highestKey: number;
 }
+/** In the data folder while a restore runs, because the database is replaced meanwhile. */
+export interface RestoreMark {
+  name: string;
+  /** Why it stopped. Empty while it runs. */
+  failed: string | null;
+}
+
 interface Head {
   dainas: 'backup';
   format: 1;
@@ -53,6 +67,8 @@ export class InterruptedError extends BackupError {}
 export class Backup {
   /** Ends a running backup, check or restore at the next file. */
   stopping = false;
+  /** Called whenever something moves. */
+  tick: () => void = () => undefined;
 
   constructor(
     private readonly pool: Pool,
@@ -81,37 +97,47 @@ export class Backup {
     return key;
   }
 
-  private async storedKey(): Promise<StoredKey | null> {
+  private async keys(): Promise<StoredKeys> {
     const text = await this.setting(KEY_SETTING);
-    return text ? (JSON.parse(text) as StoredKey) : null;
+    return text ? (JSON.parse(text) as StoredKeys) : { current: null, pending: null, older: [] };
+  }
+
+  /** Made when it is needed first. */
+  async owner(): Promise<string> {
+    await this.pool.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT DO NOTHING', [OWNER_SETTING, newServerId()]);
+    return (await this.setting(OWNER_SETTING))!;
+  }
+
+  private async open(server: string, keyNumber: number, key: string, create: boolean): Promise<BackupFolder> {
+    const repo = await BackupFolder.open(this.folder, server, keyNumber, key, create);
+    repo.tick = () => this.tick();
+    return repo;
+  }
+
+  private async diskIsThere(): Promise<boolean> {
+    const wanted = (await this.target())?.id;
+    return Boolean(wanted) && (await readMarker(this.folder).catch(() => null)) === wanted;
   }
 
   // ── Before the first backup ──
 
-  /** Shown once. Backups do not start before the owner has proved that it was saved. */
+  /** Shown once. It counts only after the owner has proved that it was saved. */
   async newKey(): Promise<{ number: number; key: string }> {
-    const old = await this.storedKey();
-    const target = await this.target();
-    if (!target) throw new BackupError('Choose the backup disk first.');
-    const number = Math.max(old?.number ?? 0, target.highestKey) + 1;
+    if (!(await this.target())) throw new BackupError('Choose the backup disk first.');
+    const keys = await this.keys();
+    const number = Math.max(0, keys.current?.number ?? 0, ...keys.older.map((k) => k.number)) + 1;
     const key = newRecoveryKey();
     const sealed = (await this.serverKey()).seal(`backup-key:${number}`, key);
-    await this.save(KEY_SETTING, JSON.stringify({
-        number,
-        sealed,
-        confirmed: false,
-        // A key that was never confirmed was never used
-        older: [...(old?.older ?? []), ...(old?.confirmed ? [{ number: old.number, sealed: old.sealed }] : [])]
-      } satisfies StoredKey));
+    await this.save(KEY_SETTING, JSON.stringify({ ...keys, pending: { number, sealed } } satisfies StoredKeys));
     return { number, key };
   }
 
   async confirmKey(lastGroup: string): Promise<void> {
-    const stored = await this.storedKey();
-    if (!stored) throw new BackupError('Make a recovery key first.');
-    const key = (await this.serverKey()).open(`backup-key:${stored.number}`, stored.sealed);
+    const { current, pending, older } = await this.keys();
+    if (!pending) throw new BackupError('Make a recovery key first.');
+    const key = (await this.serverKey()).open(`backup-key:${pending.number}`, pending.sealed);
     if (lastGroup.toUpperCase().trim() !== key.slice(-4)) throw new BackupError('This is not the last group of the recovery key.');
-    await this.save(KEY_SETTING, JSON.stringify({ ...stored, confirmed: true }));
+    await this.save(KEY_SETTING, JSON.stringify({ current: pending, pending: null, older: current ? [...older, current] : older } satisfies StoredKeys));
   }
 
   private async target(): Promise<Target | null> {
@@ -120,7 +146,7 @@ export class Backup {
   }
 
   /** Remembers this disk. Later backups go only there. */
-  async useTarget(allowSameDisk: boolean): Promise<void> {
+  async useTarget(allowSameDisk: boolean, continueOld = false): Promise<void> {
     const target = await fs.stat(this.folder).catch(() => null);
     if (!target?.isDirectory()) throw new BackupError(`There is no backup disk: the folder ${this.folder} does not exist. How to connect one: docs/INSTALL.md, Backup.`);
     if (!allowSameDisk && target.dev === (await fs.stat(this.dataDir)).dev) {
@@ -130,22 +156,25 @@ export class Backup {
       if (err.code === 'EACCES' || err.code === 'EROFS') throw new BackupError(`The server may not write into ${this.folder}.`);
       throw err;
     });
-    const highestKey = Math.max(0, ...(await listBackups(this.folder)).map((b) => b.keyNumber));
-    await this.save(TARGET_SETTING, JSON.stringify({ id, highestKey } satisfies Target));
+    const previous = await this.setting(PREVIOUS_OWNER_SETTING);
+    if (continueOld && previous) {
+      await takeOver(this.folder, previous, await this.owner());
+      await this.pool.query('DELETE FROM settings WHERE key = $1', [PREVIOUS_OWNER_SETTING]);
+    }
+    await this.save(TARGET_SETTING, JSON.stringify({ id } satisfies Target));
   }
 
   // ── Backup ──
 
   async create(say: Say = () => undefined): Promise<{ name: string; report: Report }> {
-    const stored = await this.storedKey();
-    if (!stored?.confirmed) throw new BackupError('Make a recovery key and confirm that you have saved it.');
-    const wanted = (await this.target())?.id;
-    if (!wanted) throw new BackupError('Choose the backup disk first.');
-    if ((await readMarker(this.folder).catch(() => null)) !== wanted) {
+    const { current } = await this.keys();
+    if (!current) throw new BackupError('Make a recovery key and confirm that you have saved it.');
+    if (!(await this.target())) throw new BackupError('Choose the backup disk first.');
+    if (!(await this.diskIsThere())) {
       throw new BackupError(`The backup disk is not there. ${this.folder} is empty or another disk.`);
     }
-    const key = (await this.serverKey()).open(`backup-key:${stored.number}`, stored.sealed);
-    const repo = await BackupFolder.open(this.folder, stored.number, key, true);
+    const key = (await this.serverKey()).open(`backup-key:${current.number}`, current.sealed);
+    const repo = await this.open(await this.owner(), current.number, key, true);
     const secret = (await readServerKey(this.dataDir))!;
 
     const started = Date.now();
@@ -155,16 +184,25 @@ export class Backup {
     const onError = (err: Error) => (broken = err);
     client.on('error', onError);
     try {
-      const { rows: lock } = await client.query<{ free: boolean }>('SELECT pg_try_advisory_lock($1) AS free', [BACKUP_LOCK]);
-      if (!lock[0]!.free) throw new BackupError('Another backup is running.');
+      await this.claim(client);
+      // Clean-ups hold this one for moments only. Wait for them instead of giving up.
+      await client.query(`SET lock_timeout = '${WAIT_FOR_CLEANUP}'`);
+      await client.query('SELECT pg_advisory_lock($1)', [BACKUP_LOCK]).catch(() => {
+        throw new BackupError('The clean-up of deleted files did not end. Try again later.');
+      });
 
       // One moment in time. Everything it names stays on the disk, because deleting waits for the lock.
       const instanceId = (await this.setting('instance_id'))!;
       const report: Report = { createdAt: new Date().toISOString(), appVersion: APP_VERSION, people: 0, files: 0, bytes: 0, copied: 0, seconds: 0, unreadable: [] };
       const head: Head = { dainas: 'backup', format: 1, createdAt: report.createdAt, appVersion: APP_VERSION, instanceId, serverKey: secret.toString('hex') };
+      const tables = await tablesInOrder(client);
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      // Before the first look, so that no update of the server can change a table under this backup
+      await client.query(`LOCK TABLE schema_migrations, ${tables.map((t) => `"${t}"`).join(', ')} IN ACCESS SHARE MODE`);
       const contents: Array<{ hash: string; size: number }> = [];
       try {
+        const { rows: version } = await client.query<{ v: number }>('SELECT MAX(id) AS v FROM schema_migrations');
+        if (Number(version[0]!.v) !== MIGRATIONS.length) throw new InterruptedError('Interrupted because the server is being updated.');
         const { rows } = await client.query<{ hash: string; size: string }>('SELECT hash, size FROM blobs ORDER BY hash');
         for (const r of rows) contents.push({ hash: r.hash, size: Number(r.size) });
         const { rows: people } = await client.query<{ n: string }>('SELECT COUNT(*) AS n FROM users');
@@ -187,6 +225,7 @@ export class Backup {
       let last = Date.now();
       for (const [i, c] of contents.entries()) {
         this.goOn();
+        this.tick();
         if (broken) throw new BackupError('The database went away. The backup was not finished.');
         report.files += 1;
         report.bytes += c.size;
@@ -217,10 +256,15 @@ export class Backup {
       if ((err as NodeJS.ErrnoException).code === 'ENOSPC') throw new BackupError('The backup disk is full. The older backups are still there.');
       throw err;
     } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [BACKUP_LOCK]).catch(() => undefined);
       client.removeListener('error', onError);
-      client.release(broken);
+      client.on('error', () => undefined);
+      client.release(broken ?? true); // Ends the connection, and with it both locks
     }
+  }
+
+  private async claim(client: PoolClient): Promise<void> {
+    const { rows } = await client.query<{ free: boolean }>('SELECT pg_try_advisory_lock($1) AS free', [BACKUP_RUNNING]);
+    if (!rows[0]!.free) throw new BackupError('Another backup is running.');
   }
 
   /** Reads the finished list back from the disk and looks for every content that it names. */
@@ -235,37 +279,90 @@ export class Backup {
     throw new BackupError('The backup could not be read back. Check the disk.');
   }
 
-  /** Reads every file of a backup again and compares it. What is damaged is copied again by the next backup. */
-  async check(name: string, recoveryKey?: string): Promise<{ files: number; damaged: string[] }> {
+  /**
+   * Reads every file of a backup again and compares it. What is damaged is set aside, so that the next
+   * backup copies it again. If the list itself is damaged, this backup is worth nothing.
+   */
+  async check(name: string, recoveryKey?: string): Promise<{ files: number; damaged: string[]; listDamaged: boolean }> {
     const repo = await this.openFor(name, recoveryKey);
-    const { contents, rest } = await openBackup(repo, name);
-    for (let line = await rest.next(); !line.done; line = await rest.next()); // Checked while reading
+    let contents: Array<{ hash: string; size: number }>;
+    try {
+      contents = await readWhole(repo, name);
+    } catch (err) {
+      if (!(await this.stillThere())) throw new BackupError('The backup disk went away during the check.');
+      if (err instanceof BackupError) throw err;
+      return { files: 0, damaged: [], listDamaged: true };
+    }
     const damaged: string[] = [];
     for (const { hash } of contents) {
       this.goOn();
-      try {
-        for await (const piece of repo.readContent(hash)) void piece;
-      } catch (err) {
-        const { code } = err as NodeJS.ErrnoException;
-        if (!(err instanceof DamagedBackupError) && code !== 'ENOENT' && code !== 'EIO') throw err;
-        damaged.push(hash);
-        await repo.setAside(hash);
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          for await (const piece of repo.readContent(hash)) void piece;
+          break;
+        } catch (err) {
+          if (!(err instanceof DamagedBackupError)) throw err;
+          // A cable or a sleeping disk can fail once
+          if (err instanceof UnreadableBackupError && attempt < 3) {
+            await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+            continue;
+          }
+          if (!(await this.stillThere())) throw new BackupError('The backup disk went away during the check.');
+          damaged.push(hash);
+          await repo.setAside(hash);
+          break;
+        }
       }
     }
-    return { files: contents.length, damaged };
+    return { files: contents.length, damaged, listDamaged: false };
+  }
+
+  /** Any backup disk, also on a server that has not chosen one. */
+  private async stillThere(): Promise<boolean> {
+    return (await readMarker(this.folder).catch(() => null)) !== null;
+  }
+
+  /**
+   * How many files each backup misses. Content is stored once, so damage in one file concerns every
+   * backup that names it, and copying it again heals all of them.
+   */
+  async holes(names: string[]): Promise<Map<string, number>> {
+    const result = new Map<string, number>();
+    const there = new Map<string, boolean>();
+    for (const name of names) {
+      this.goOn();
+      this.tick();
+      try {
+        const repo = await this.openFor(name);
+        let missing = 0;
+        for (const c of await readWhole(repo, name)) {
+          const key = `${repo.keyNumber}:${c.hash}`;
+          if (!there.has(key)) there.set(key, await repo.hasContent(c.hash, c.size));
+          if (!there.get(key)) missing += 1;
+        }
+        const { unreadable } = await repo.readReport(name).catch(() => ({ unreadable: [] as string[] }));
+        // Those were never in it, and are counted there
+        result.set(name, Math.max(0, missing - unreadable.length));
+      } catch (err) {
+        if (!(err instanceof DamagedBackupError)) throw err;
+        result.set(name, 1);
+      }
+    }
+    return result;
   }
 
   private async openFor(name: string, recoveryKey?: string): Promise<BackupFolder> {
     const entry = (await listBackups(this.folder)).find((b) => b.name === name);
     if (!entry) throw new BackupError(`There is no backup "${name}".`);
-    const key = recoveryKey ?? (await this.knownKey(entry.keyNumber));
-    if (!key) throw new BackupError(`This backup needs recovery key number ${entry.keyNumber}.`);
-    return BackupFolder.open(this.folder, entry.keyNumber, key, false);
+    const mine = [await this.setting(OWNER_SETTING).catch(() => null), await this.setting(PREVIOUS_OWNER_SETTING).catch(() => null)].includes(entry.server);
+    const key = recoveryKey ?? (mine ? await this.knownKey(entry.keyNumber) : null);
+    if (!key) throw new BackupError(`This backup needs recovery key number ${entry.keyNumber}${mine ? '' : ' of the server that made it'}.`);
+    return this.open(entry.server, entry.keyNumber, key, false);
   }
 
   private async knownKey(number: number): Promise<string | null> {
-    const stored = await this.storedKey();
-    const found = [...(stored ? [stored] : []), ...(stored?.older ?? [])].find((k) => k.number === number);
+    const { current, older } = await this.keys();
+    const found = [...(current ? [current] : []), ...older].find((k) => k.number === number);
     return found ? (await this.serverKey()).open(`backup-key:${number}`, found.sealed) : null;
   }
 
@@ -278,31 +375,32 @@ export class Backup {
   }
 
   /**
-   * Removes backups, then the content that no other backup names. If the list of one that stays cannot
-   * be read, its content is not touched: better a full disk than a backup with holes.
+   * Removes backups of this server, then the content that no other of its backups names. If the list
+   * of one that stays cannot be read, content is not touched: better a full disk than a backup with
+   * holes. Without names it only clears away what interrupted runs left.
    */
   async remove(names: string[]): Promise<void> {
-    if (!names.length) return;
-    const wanted = (await this.target())?.id;
-    if (!wanted || (await readMarker(this.folder).catch(() => null)) !== wanted) throw new BackupError('The backup disk is not there.');
+    if (!(await this.diskIsThere())) throw new BackupError('The backup disk is not there.');
+    const owner = await this.owner();
     const client = await this.pool.connect();
+    client.on('error', () => undefined);
     try {
-      const { rows } = await client.query<{ free: boolean }>('SELECT pg_try_advisory_lock($1) AS free', [BACKUP_LOCK]);
-      if (!rows[0]!.free) throw new BackupError('Another backup is running.');
-      const before = await listBackups(this.folder);
+      await this.claim(client);
+      const before = (await listBackups(this.folder)).filter((b) => b.server === owner);
       const going = before.filter((b) => names.includes(b.name));
+      if (names.length && going.length < names.length) throw new BackupError('Only backups of this server can be removed.');
+      if (going.length && going.length === before.length) throw new BackupError('The last backup is not removed.');
       for (const b of going) await removeBackupFiles(this.folder, b);
-      for (const number of new Set(going.map((b) => b.keyNumber))) {
-        const staying = before.filter((b) => b.keyNumber === number && !names.includes(b.name));
+      const { current } = await this.keys();
+      for (const number of new Set([...going.map((b) => b.keyNumber), ...(current ? [current.number] : [])])) {
         const key = await this.knownKey(number);
-        if (!key) continue;
-        const repo = await BackupFolder.open(this.folder, number, key, false);
+        if (!key || number > (await highestKey(this.folder, owner))) continue;
+        const repo = await this.open(owner, number, key, false);
         const needed = new Set<string>();
         try {
-          for (const b of staying) {
-            const { contents, rest } = await openBackup(repo, b.name);
-            for (const c of contents) needed.add(c.hash);
-            for (let line = await rest.next(); !line.done; line = await rest.next()); // To the end: only then it is proved
+          for (const b of before) {
+            if (b.keyNumber !== number || names.includes(b.name)) continue;
+            for (const c of await readWhole(repo, b.name)) needed.add(c.hash);
           }
         } catch {
           continue;
@@ -310,8 +408,7 @@ export class Backup {
         await repo.sweep(needed, () => this.goOn());
       }
     } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [BACKUP_LOCK]).catch(() => undefined);
-      client.release();
+      client.release(true);
     }
   }
 
@@ -329,30 +426,50 @@ export class Backup {
     options: { withoutDamaged?: boolean; browser?: string } = {}
   ): Promise<{ files: number; rows: number; missing: string[]; head: Omit<Head, 'serverKey'> }> {
     const repo = await this.openFor(name, recoveryKey);
-    const { head, contents, rest } = await openBackup(repo, name);
+    // First to the end, before anything is touched: is the list whole, and can this version read it?
+    const contents = await readWhole(repo, name);
+    const { head } = await openBackup(repo, name);
     const blobs = path.join(this.dataDir, 'blobs');
     const marker = path.join(this.dataDir, RESTORING);
-    const begun = await fs.readFile(marker, 'utf8').catch(() => null);
+    const begun = await readRestoreMark(this.dataDir);
     const used = (await fs.readdir(blobs).catch(() => [] as string[])).length > 0 || (await fs.stat(path.join(this.dataDir, 'instance-id')).then(() => true, () => false));
     // A new server that was started but never set up counts as empty
     const unused = !begun && used && (await this.neverSetUp(blobs));
     if (!begun && used && !unused) throw new BackupError('This server already has files. Restore onto an empty one.');
     await this.assertEmptyDatabase(begun !== null || unused, false);
     // Another backup was begun here, and nobody has ever used what it brought
-    if (begun && begun !== name) await fs.rm(blobs, { recursive: true, force: true });
+    if (begun && begun.name !== name) await fs.rm(blobs, { recursive: true, force: true });
 
     // Said before anything starts
     const need = contents.reduce((sum, c) => sum + c.size, 0);
     const disk = await fs.statfs(this.dataDir);
-    if (!begun && disk.bavail * disk.bsize < need * 1.05) {
+    if (begun?.name !== name && disk.bavail * disk.bsize < need * 1.05) {
       throw new BackupError(`Not enough space: ${(need / 1e9).toFixed(1)} GB are needed, ${((disk.bavail * disk.bsize) / 1e9).toFixed(1)} GB are free.`);
     }
-    await fs.writeFile(marker, name, { mode: 0o600, flush: true });
+    await writeWhole(marker, JSON.stringify({ name, failed: null } satisfies RestoreMark));
+    try {
+      return await this.restoreAll(repo, name, head, contents, blobs, say, options);
+    } catch (err) {
+      const text = err instanceof BackupError || err instanceof DamagedBackupError ? err.message : 'Something unexpected went wrong. The log of the worker says more.';
+      await writeWhole(marker, JSON.stringify({ name, failed: text } satisfies RestoreMark)).catch(() => undefined);
+      throw err;
+    }
+  }
 
+  private async restoreAll(
+    repo: BackupFolder,
+    name: string,
+    head: Head,
+    contents: Array<{ hash: string; size: number }>,
+    blobs: string,
+    say: Say,
+    options: { withoutDamaged?: boolean; browser?: string }
+  ): Promise<{ files: number; rows: number; missing: string[]; head: Omit<Head, 'serverKey'> }> {
     const damaged: string[] = [];
     let last = Date.now();
     for (const [i, { hash, size }] of contents.entries()) {
       this.goOn();
+      this.tick();
       const dir = path.join(blobs, hash.slice(0, 2), hash.slice(2, 4));
       const file = path.join(dir, hash);
       if (await fs.stat(file).then((s) => s.size === size, () => false)) continue; // From before an interruption, compared then
@@ -361,9 +478,10 @@ export class Backup {
         await pipeline(repo.readContent(hash), createWriteStream(`${file}.part`, { mode: 0o600, flush: true }));
         await fs.rename(`${file}.part`, file);
         await syncDirectory(dir);
+        await syncDirectory(path.dirname(dir));
       } catch (err) {
         await fs.rm(`${file}.part`, { force: true });
-        if (!(err instanceof DamagedBackupError) && (err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+        if (!(err instanceof DamagedBackupError)) throw err; // Trouble with the disk of this server
         damaged.push(hash);
       }
       if (Date.now() - last > 5000) {
@@ -371,30 +489,44 @@ export class Backup {
         say(`${i + 1} of ${contents.length} files`);
       }
     }
+    if (damaged.length && !(await this.stillThere())) throw new BackupError('The backup disk went away. Connect it and start again; what was copied is kept.');
     if (damaged.length && !options.withoutDamaged) {
-      throw new BackupError(`${damaged.length} of ${contents.length} files of this backup are damaged or missing. The database was not touched. Try an older backup, or repeat with --without-damaged:\n${damaged.join('\n')}`);
+      throw new BackupError(`${damaged.length} of ${contents.length} files of this backup are damaged or missing. Nothing else was changed. Try an older backup, or repeat with --without-damaged:\n${damaged.join('\n')}`);
     }
-    for (const dir of await fs.readdir(blobs).catch(() => [] as string[])) await syncDirectory(path.join(blobs, dir));
+    if (contents.length) await syncDirectory(blobs);
 
-    // From here on it takes seconds. The tables of a server that was never set up make room now.
-    await this.assertEmptyDatabase(begun !== null || unused, true);
-    await fs.rm(path.join(this.dataDir, 'instance-id'), { force: true });
-    const secret = path.join(this.dataDir, SERVER_KEY_FILE);
-    await fs.writeFile(`${secret}.part`, `${head.serverKey}\n`, { mode: 0o600, flush: true });
-    await fs.rename(`${secret}.part`, secret);
-    const rows = await restoreRows(this.pool, rest, MIGRATIONS, async (client) => {
-      await client.query('DELETE FROM uploads'); // Their bytes are not part of a backup
-      for (const [key, value] of [[CLOSED_SETTING, head.createdAt], ['generation', crypto.randomUUID()], ...(options.browser ? [[RESTORE_BROWSER_SETTING, options.browser]] : [])]) {
-        await client.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, value]);
-      }
-      // This machine may have another disk, or none
-      await client.query('DELETE FROM settings WHERE key = $1', [TARGET_SETTING]);
-    });
+    /*
+     * From here on it takes seconds. After a crash at any point the server starts again:
+     *  - before the rows are in: as a new one, with the mark of this restore, which can be repeated
+     *  - after that: as the restored one, because ID and key are already in place
+     */
+    await this.assertEmptyDatabase(true, true);
+    await writeWhole(path.join(this.dataDir, SERVER_KEY_FILE), `${head.serverKey}\n`);
+    await writeWhole(path.join(this.dataDir, 'instance-id'), `${head.instanceId}\n`);
+    const { rest } = await openBackup(repo, name);
+    const rows = await restoreRows(
+      this.pool,
+      rest,
+      MIGRATIONS,
+      async (client) => {
+        await client.query('DELETE FROM uploads'); // Their bytes are not part of a backup
+        await client.query(`DELETE FROM settings WHERE key = ANY($1::text[])`, [[TARGET_SETTING, OWNER_SETTING]]);
+        for (const [key, value] of [
+          [CLOSED_SETTING, head.createdAt],
+          ['generation', crypto.randomUUID()],
+          // This server writes under its own name from now on. The original may still be alive.
+          [PREVIOUS_OWNER_SETTING, repo.server],
+          ...(options.browser ? [[RESTORE_BROWSER_SETTING, options.browser]] : [])
+        ]) {
+          await client.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, value]);
+        }
+      },
+      true
+    );
     await migrateUp(this.pool); // The backup may come from an older version
     await this.pool.query('DELETE FROM jobs');
-    // Last: without it, the server does not start.
-    await fs.writeFile(path.join(this.dataDir, 'instance-id'), `${head.instanceId}\n`, { mode: 0o600, flush: true });
-    await fs.rm(marker);
+    await this.pool.query('DELETE FROM backups');
+    await fs.rm(path.join(this.dataDir, RESTORING), { force: true });
     await syncDirectory(this.dataDir);
     const { serverKey: _secret, ...about } = head;
     return { files: contents.length - damaged.length, rows, missing: damaged, head: about };
@@ -414,6 +546,48 @@ export class Backup {
     // Tables without a single person: from an interruption, or from a new server that nobody has set up
     await this.pool.query('DROP SCHEMA public CASCADE');
     await this.pool.query('CREATE SCHEMA public');
+  }
+}
+
+/** Under its name only when it is complete. */
+async function writeWhole(file: string, text: string): Promise<void> {
+  await fs.writeFile(`${file}.part`, text, { mode: 0o600, flush: true });
+  await fs.rename(`${file}.part`, file);
+  await syncDirectory(path.dirname(file));
+}
+
+/** Whoever was restoring here is gone. */
+export async function markInterrupted(dataDir: string): Promise<void> {
+  const mark = await readRestoreMark(dataDir);
+  if (mark && !mark.failed) {
+    await writeWhole(path.join(dataDir, RESTORING), JSON.stringify({ ...mark, failed: 'The restore was interrupted. Start it again; what was copied is kept.' } satisfies RestoreMark));
+  }
+}
+
+export async function readRestoreMark(dataDir: string): Promise<RestoreMark | null> {
+  const text = await fs.readFile(path.join(dataDir, RESTORING), 'utf8').catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+  return text === null ? null : (JSON.parse(text) as RestoreMark);
+}
+
+/** Reads a backup to its end, which proves every byte of it, and gives back the list of content. */
+async function readWhole(repo: BackupFolder, name: string): Promise<Array<{ hash: string; size: number }>> {
+  try {
+    const { contents, rest } = await openBackup(repo, name);
+    const first = await rest.next();
+    const { version } = JSON.parse(String(first.value)) as { version?: number };
+    if (!version) throw new DamagedBackupError('This backup is damaged. Try an older one.');
+    if (version > MIGRATIONS.length) throw new BackupError('This backup was made by a newer version. Install that version first.');
+    let end = false;
+    for (let line = await rest.next(); !line.done; line = await rest.next()) end = line.value.startsWith('{"end":');
+    if (!end) throw new DamagedBackupError('This backup is damaged. Try an older one.');
+    return contents;
+  } catch (err) {
+    if (err instanceof BackupError) throw err;
+    if (err instanceof DamagedBackupError) throw new DamagedBackupError('The list of this backup is damaged. Try an older one.');
+    throw new UnreadableBackupError('The list of this backup cannot be read. Try an older one.');
   }
 }
 

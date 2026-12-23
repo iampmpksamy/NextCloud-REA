@@ -14,6 +14,8 @@ const TAG = 16;
 export const PIECE = 1024 * 1024;
 
 export class DamagedBackupError extends Error {}
+/** The disk could not give out what lies on it. For whoever needs the file it is the same as damaged. */
+export class UnreadableBackupError extends DamagedBackupError {}
 export class WrongKeyError extends Error {}
 
 export const encryptedSize = (size: number) => MAGIC.length + SALT + size + TAG * Math.max(1, Math.ceil(size / PIECE));
@@ -76,19 +78,23 @@ export async function* decrypt(key: Buffer, purpose: string, source: AsyncIterab
     for (let next = await input.next(); !next.done; next = await input.next()) yield next.value;
   }
   let index = 0;
-  for await (const { data, last } of pieces(rest(), PIECE + TAG)) {
-    if (data.length < TAG) throw damaged();
-    const decipher = crypto
-      .createDecipheriv('aes-256-gcm', own, nonce(index, last), { authTagLength: TAG })
-      .setAuthTag(data.subarray(-TAG));
-    let plain: Buffer;
-    try {
-      plain = Buffer.concat([decipher.update(data.subarray(0, -TAG)), decipher.final()]);
-    } catch {
-      throw damaged();
+  try {
+    for await (const { data, last } of pieces(rest(), PIECE + TAG)) {
+      if (data.length < TAG) throw damaged();
+      const decipher = crypto
+        .createDecipheriv('aes-256-gcm', own, nonce(index, last), { authTagLength: TAG })
+        .setAuthTag(data.subarray(-TAG));
+      let plain: Buffer;
+      try {
+        plain = Buffer.concat([decipher.update(data.subarray(0, -TAG)), decipher.final()]);
+      } catch {
+        throw damaged();
+      }
+      yield plain;
+      index += 1;
     }
-    yield plain;
-    index += 1;
+  } finally {
+    await input.return?.(); // Closes the file, also after damage
   }
 }
 

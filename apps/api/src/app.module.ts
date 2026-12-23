@@ -1,5 +1,7 @@
 import 'reflect-metadata';
+import fs from 'node:fs/promises';
 import type { Server } from 'node:http';
+import path from 'node:path';
 import {
   type BeforeApplicationShutdown,
   type DynamicModule,
@@ -23,6 +25,7 @@ import { SecurityService } from './modules/auth/security.service';
 import { AdminGuard, RecentSignInGuard, SessionGuard } from './modules/auth/session.guard';
 import { SessionsService } from './modules/auth/sessions.service';
 import { TicketsService } from './modules/auth/tickets.service';
+import { RESTORING } from './modules/backup/backup';
 import { BackupsController } from './modules/backup/backups.controller';
 import { BackupsService } from './modules/backup/backups.service';
 import { JobsService } from './modules/backup/jobs.service';
@@ -48,10 +51,12 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
   private readonly logger = new Logger(Lifecycle.name);
   finishWithinMs = 15_000;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private watch: ReturnType<typeof setInterval> | null = null;
   private running: Promise<void> | null = null;
 
   constructor(
     @Inject(HttpAdapterHost) private readonly adapter: HttpAdapterHost,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(Database) private readonly db: Database,
     @Inject(BlobStore) private readonly blobs: BlobStore,
     @Inject(AuthService) private readonly auth: AuthService,
@@ -61,7 +66,8 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
     @Inject(ServerKey) private readonly key: ServerKey,
     @Inject(TicketsService) private readonly tickets: TicketsService,
     @Inject(MailService) private readonly mail: MailService,
-    @Inject(RestoreService) private readonly restore: RestoreService
+    @Inject(RestoreService) private readonly restore: RestoreService,
+    @Inject(BackupsService) private readonly backups: BackupsService
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -69,6 +75,10 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
     await this.load();
     this.timer = setInterval(() => void this.tidy(), HOUSEKEEPING_MS);
     this.timer.unref();
+    this.watch = setInterval(() => {
+      if (this.auth.setupNeeded) void this.restore.notice().catch(() => undefined);
+    }, 3000);
+    this.watch.unref();
   }
 
   /** Also after a backup was restored onto this running, empty server. */
@@ -83,6 +93,8 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
       await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2)', [SERVER_KEY_SETTING, id]);
     });
     await this.auth.start();
+    // Cut off after the last row and before the last step
+    if (this.auth.waitsForOpening) await fs.rm(path.join(this.config.dataDir, RESTORING), { force: true });
   }
 
   /**
@@ -102,6 +114,7 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
 
   async onApplicationShutdown(): Promise<void> {
     clearInterval(this.timer ?? undefined);
+    clearInterval(this.watch ?? undefined);
     this.files.stopping = true;
     await this.running;
     await this.mail.settled();
@@ -114,6 +127,7 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
         await this.tickets.cleanUp();
         await this.audit.cleanUp();
         await this.files.cleanUp();
+        await this.backups.warn();
       } catch (err) {
         this.logger.warn(`Housekeeping stopped: ${err instanceof Error ? err.message : 'unknown error'}`);
       } finally {

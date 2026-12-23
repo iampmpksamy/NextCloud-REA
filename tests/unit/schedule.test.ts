@@ -17,13 +17,13 @@ describe('When a backup runs', () => {
   it('misses no night when the clock is changed, and has one backup in each', () => {
     for (const [from, days] of [['2027-03-26T12:00:00Z', 5], ['2026-10-23T12:00:00Z', 5]] as const) {
       const schedule = { ...berlin, enabled: true, since: from };
-      let last: { startedAt: Date; ok: boolean; interrupted: boolean } | null = null;
+      let last: { startedAt: Date; ok: boolean; interruptions: number } | null = null;
       const runs: Date[] = [];
       for (let t = at(from).getTime(); t < at(from).getTime() + days * DAY; t += 5 * 60_000) {
         const now = new Date(t);
         if (isDue(now, schedule, last)) {
           runs.push(now);
-          last = { startedAt: now, ok: true, interrupted: false };
+          last = { startedAt: now, ok: true, interruptions: 0 };
         }
       }
       expect(runs.length, from).toBeGreaterThanOrEqual(days);
@@ -36,15 +36,24 @@ describe('When a backup runs', () => {
     const s = { ...india, enabled: true, since: '2026-12-01T00:00:00Z' };
     const slot = at('2026-12-23T20:30:00Z');
     const later = (minutes: number) => new Date(slot.getTime() + minutes * 60_000);
-    const run = (minutes: number, ok: boolean, interrupted = false) => ({ startedAt: later(minutes), ok, interrupted });
+    const run = (minutes: number, ok: boolean, interruptions = 0) => ({ startedAt: later(minutes), ok, interruptions });
     expect(isDue(later(600), s, run(-1440, true))).toBe(true); // On again at noon
     expect(isDue(later(600), s, run(0, true))).toBe(false);
     expect(isDue(later(30), s, run(0, false))).toBe(false);
     expect(isDue(later(60), s, run(0, false))).toBe(true);
-    expect(isDue(later(1), s, run(0, false, true))).toBe(true); // Interrupted by a restart: at once
+    expect(isDue(later(1), s, run(0, false, 1))).toBe(true); // Interrupted by a restart: at once
+    expect(isDue(later(1), s, run(0, false, 3))).toBe(false); // Again and again: something is wrong
+    expect(isDue(later(61), s, run(0, false, 3))).toBe(true);
     expect(isDue(later(1), { ...s, enabled: false }, null)).toBe(false);
     expect(isDue(later(1), { ...s, since: later(0.5).toISOString() }, null)).toBe(false); // Turned on just now: first tonight
     expect(isDue(later(1441), { ...s, since: later(0.5).toISOString() }, null)).toBe(true);
+  });
+
+  it('is not stopped by a clock that was once in the future', () => {
+    const s = { ...india, enabled: true, since: '2026-12-01T00:00:00Z' };
+    const now = at('2026-12-23T21:00:00Z');
+    expect(isDue(now, s, { startedAt: at('2031-01-01T00:00:00Z'), ok: true, interruptions: 0 })).toBe(true);
+    expect(isDue(now, { ...s, since: '2031-01-01T00:00:00Z' }, null)).toBe(true);
   });
 });
 

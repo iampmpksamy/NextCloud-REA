@@ -240,6 +240,10 @@ export interface BackupOverview {
   key: { number: number; confirmed: boolean } | null;
   lastGood: string | null;
   lastError: string | null;
+  /** This server was restored, and the backups of the old one can be continued. */
+  previous: boolean;
+  /** The most important trouble, in words. */
+  problem: string | null;
   /** No complete backup for more than 48 hours. */
   late: boolean;
   running: Job | null;
@@ -258,6 +262,8 @@ export const BackupSettingsSchema = z.strictObject({
   timeZone: z.string().max(100).refine(isTimeZone, 'This time zone is not known.')
 });
 export type BackupSettings = z.infer<typeof BackupSettingsSchema>;
+
+export const UseDiskSchema = z.object({ continueOld: z.boolean().default(false) });
 
 /** Restoring onto a new server. The code proves access to its log, the key opens the backup. */
 export const LookForBackupsSchema = z.strictObject({ code: z.string().trim().min(1).max(64) });

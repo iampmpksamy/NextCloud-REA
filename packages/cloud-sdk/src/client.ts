@@ -530,8 +530,8 @@ export class DainasCloudClient {
   saveBackupSettings(input: BackupSettings): Promise<BackupOverview> {
     return this.request('/admin/backups/settings', 'PUT', input);
   }
-  useBackupDisk(): Promise<Job> {
-    return this.request('/admin/backups/disk', 'POST');
+  useBackupDisk(continueOld = false): Promise<Job> {
+    return this.request('/admin/backups/disk', 'POST', { continueOld });
   }
   newRecoveryKey(): Promise<{ number: number; key: string }> {
     return this.request('/admin/backups/recovery-key', 'POST');

@@ -38,14 +38,20 @@ export function nextSlot(now: Date, s: Pick<Schedule, 'hour' | 'timeZone'>): Dat
   return new Date(now.getTime() + DAY);
 }
 
+/** A clock that was wrong once leaves times in the future. They say nothing. */
+export const isPast = (t: Date, now: Date) => t.getTime() <= now.getTime() + 5 * MINUTE;
+/** After this many interruptions in a row it waits, because something ends every backup. */
+export const MANY_INTERRUPTIONS = 3;
+
 /** Also after the machine was off at that hour, and again an hour after a failure. */
-export function isDue(now: Date, s: Schedule, last: { startedAt: Date; ok: boolean; interrupted: boolean } | null): boolean {
+export function isDue(now: Date, s: Schedule, last: { startedAt: Date; ok: boolean; interruptions: number } | null): boolean {
   if (!s.enabled) return false;
   const slot = lastSlot(now, s);
-  if (slot < new Date(s.since)) return false;
-  if (!last || last.startedAt < slot) return true;
+  const since = new Date(s.since);
+  if (isPast(since, now) && slot < since) return false;
+  if (!last || !isPast(last.startedAt, now) || last.startedAt < slot) return true;
   if (last.ok) return false;
-  return last.interrupted || now.getTime() - last.startedAt.getTime() >= RETRY_AFTER;
+  return (last.interruptions > 0 && last.interruptions < MANY_INTERRUPTIONS) || now.getTime() - last.startedAt.getTime() >= RETRY_AFTER;
 }
 
 export interface Kept {

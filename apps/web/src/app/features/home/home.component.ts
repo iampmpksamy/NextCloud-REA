@@ -16,8 +16,14 @@ import { formatBytes, formatWhen } from '../../core/format';
         <a routerLink="/files" class="btn btn-primary">Open files</a>
       </div>
       <div class="alert-banner" data-tone="warning">
-        <span>This is a test version without backup. Use it for test files only.</span>
+        <span>This is a test version. Use it for test files only.</span>
       </div>
+      @if (noBackup() && !setupOpen()) {
+        <div class="alert-banner" data-tone="warning">
+          <span>There is no daily backup yet.</span>
+          <a routerLink="/admin/backup" class="btn btn-secondary btn-sm">Set up the backup</a>
+        </div>
+      }
       @if (setupOpen()) {
         <div class="alert-banner" data-tone="warning" role="status">
           <span>Setting up your server is not finished.</span>
@@ -106,6 +112,7 @@ export class HomeComponent {
   readonly items = signal<FileItem[]>([]);
   readonly loaded = signal(false);
   readonly setupOpen = signal(false);
+  readonly noBackup = signal(false);
   readonly backupProblem = signal<string | null>(null);
   readonly nearlyFull = computed(() => {
     const u = this.state.user();
@@ -118,7 +125,10 @@ export class HomeComponent {
     if (this.state.isAdmin()) {
       void this.state.client.getSetupProgress(location.origin).then((p) => this.setupOpen.set(!p.finished), () => undefined);
       void this.state.client.getBackups().then(
-        (b) => this.backupProblem.set(b.late ? 'There has been no complete backup for more than two days.' : b.enabled && b.lastError ? 'The last backup did not work.' : null),
+        (b) => {
+          this.backupProblem.set(b.problem);
+          this.noBackup.set(!b.enabled);
+        },
         () => undefined
       );
     }

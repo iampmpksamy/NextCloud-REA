@@ -5,11 +5,14 @@ import { listBackups } from './modules/backup/repository';
 
 const USAGE = `Usage: docker compose exec worker node apps/api/dist/backup.js <command>
 (docker compose run --rm worker … for "restore")
-  use-disk [--same-disk]   Remember the disk under BACKUP_FOLDER as the place for backups
+  use-disk [--same-disk] [--continue]
+                           Remember the disk under BACKUP_FOLDER as the place for backups.
+                           --continue: the old machine is gone, go on with its backups
   new-key                  Make a recovery key. It is shown once
   confirm-key <last group> Prove that you have saved it
   create                   Back up now, while the server runs
   list                     Show the backups on the disk
+  remove <name>            Remove one backup, and what only it needed
   check [name]             Read every file of a backup again and compare it. Without a name: the newest
   restore [name] [--without-damaged]
                            Bring everything back onto an empty server. Asks for the recovery key`;
@@ -27,8 +30,9 @@ async function askForKey(): Promise<string> {
 }
 
 async function main(): Promise<void> {
-  const words = process.argv.slice(2).filter((w) => w !== '--without-damaged');
-  const withoutDamaged = words.length < process.argv.length - 2;
+  const flags = process.argv.slice(2).filter((w) => w.startsWith('--'));
+  const words = process.argv.slice(2).filter((w) => !w.startsWith('--'));
+  const withoutDamaged = flags.includes('--without-damaged');
   const [command, argument] = words;
   const connectionString = process.env['DATABASE_URL']?.trim();
   if (!connectionString && !process.env['PGHOST']) throw new Error('Set DATABASE_URL, or PGHOST and its companions.');
@@ -46,7 +50,7 @@ async function main(): Promise<void> {
   try {
     switch (command) {
       case 'use-disk':
-        await backup.useTarget(argument === '--same-disk');
+        await backup.useTarget(flags.includes('--same-disk'), flags.includes('--continue'));
         console.log('Backups go to this disk from now on.');
         break;
       case 'new-key': {
@@ -71,11 +75,20 @@ async function main(): Promise<void> {
         break;
       }
       case 'list':
-        for (const b of await listBackups(folder)) console.log(`${b.name}   key ${b.keyNumber}`);
+        for (const b of await listBackups(folder)) console.log(`${b.name}   key ${b.keyNumber}   server ${b.server}`);
+        break;
+      case 'remove':
+        await backup.remove([argument ?? '']);
+        console.log('Removed.');
         break;
       case 'check': {
         const name = argument ?? (await newest());
-        const { files, damaged } = await backup.check(name, process.env['RECOVERY_KEY']);
+        const { files, damaged, listDamaged } = await backup.check(name, process.env['RECOVERY_KEY']);
+        if (listDamaged) {
+          console.log(`WORTHLESS: the list of ${name} is damaged. It cannot be restored.`);
+          process.exitCode = 3;
+          break;
+        }
         console.log(damaged.length ? `DAMAGED: ${damaged.length} of ${files} files in ${name}. The next backup copies them again.` : `${name} is complete: ${files} files compared.`);
         if (damaged.length) process.exitCode = 3;
         break;
