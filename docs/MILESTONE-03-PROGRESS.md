@@ -4,9 +4,9 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 
 | # | Work | State |
 |---:|---|---|
-| 1 | Backup engine: encrypted, while people work, only what is new, checked; restore onto an empty machine; server closed after a restore | Done, on the command line |
-| 2 | Worker with schedule (daily), how long backups are kept, regular check, warning after 48 hours | Open |
-| 3 | Pages: backup, target and recovery key, restore onto a new server, who may still have access | Open |
+| 1 | Backup engine: encrypted, while people work, only what is new, checked; restore onto an empty machine; server closed after a restore | Done |
+| 2 | Worker with schedule (daily), how long backups are kept, weekly check, warning after 48 hours | Done. Reading every file on the server again within 30 days is open |
+| 3 | Pages: backup, disk and recovery key, restore onto a new server, who may still have access | Done |
 | 4 | Restore to a copy on the running server, check it, then replace; rights withdrawn since stay withdrawn | Open |
 | 5 | Backup to S3 storage | Open |
 | 6 | Lift the 5 GB limit | Open, after 2 to 4 and an independent review |
@@ -27,4 +27,17 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | Restore | Only onto an empty server. Every file is compared before the database gets a row. Can be repeated after an interruption |
 | Afterwards | No old session or device. Nobody can sign in before `open-server`. Everybody chooses a new password |
 
-Known limits: backups are never removed yet, so the disk fills up in the end; backups run only when started by hand; a restore after losing `server-key` alone is not needed, but a backup without a readable `server-key` is refused.
+## Worker and pages
+
+| Topic | Behaviour |
+|---|---|
+| Worker | Own process and container, same code. Takes one job after the other from PostgreSQL. Only it reaches the backup disk. Killed in the middle: the job is noted as interrupted, a planned backup starts again at once |
+| Time | Every day at one hour, in the time zone of the administrator, also with half hours and clock changes. Missed because the machine was off: runs when it is on again. Failed: again after an hour |
+| What stays | The newest complete backup of each of the last 7 days, 4 weeks and 12 months that have one. Incomplete ones for a week. Nothing is removed as long as there is no complete one. Content goes only if the lists of all remaining backups could be read |
+| Check | Once a week the newest complete backup is read completely, or on request |
+| Warnings | On the home page and by mail: failed, not complete, damaged, or no complete backup for 48 hours (once a day) |
+| Restore onto a new server | Setup code and recovery key. Only the browser that entered them can look at who has access and open the server; another one can take over with a new code and the key |
+
+Different from the design: daily only, no hourly backup; what stays is fixed; the disk is always `/backup` inside the container, so there is no field for the folder.
+
+Known limits: a restore onto the running server is not possible yet; the monthly restore into a copy is missing; only one disk, no S3.

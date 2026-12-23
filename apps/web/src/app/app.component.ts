@@ -30,6 +30,7 @@ const ADMIN_NAV: NavItem[] = [
   { icon: 'users', label: 'People', link: '/admin/people' },
   { icon: 'folder', label: 'Workspaces', link: '/admin/workspaces' },
   { icon: 'mail', label: 'Outgoing mail', link: '/admin/mail' },
+  { icon: 'archive', label: 'Backup', link: '/admin/backup' },
   { icon: 'server', label: 'Server', link: '/admin/server' },
   { icon: 'log', label: 'Audit log', link: '/admin/audit' }
 ];

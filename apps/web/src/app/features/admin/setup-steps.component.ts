@@ -11,7 +11,7 @@ const STEPS: Array<{ id: Step; title: string }> = [
   { id: 'machine', title: 'Check this machine' },
   { id: 'address', title: 'Address and HTTPS' },
   { id: 'storage', title: 'Storage' },
-  { id: 'backup', title: 'Backup, comes later' },
+  { id: 'backup', title: 'Backup' },
   { id: 'finish', title: 'Finish' }
 ];
 const WAYS: Array<{ id: Reach; title: string; text: string }> = [
@@ -63,8 +63,9 @@ const WAYS: Array<{ id: Reach; title: string; text: string }> = [
               </fieldset>
             }
             @if (step() === 'finish') {
-              <p>Your server is ready for test files. Backup arrives with the next version; until then the server stores only a small amount.</p>
+              <p>Your server is ready for test files. This version stores only a small amount.</p>
               <ul class="plain">
+                <li><a routerLink="/admin/backup/settings">Set up the backup</a> on another disk</li>
                 <li><a routerLink="/settings/security/second-factor">Turn on your second factor</a></li>
                 <li><a routerLink="/admin/mail">Set up outgoing mail</a>, so that people can replace a forgotten password</li>
                 <li><a routerLink="/admin/people">Add people</a></li>

@@ -139,7 +139,7 @@ async function main() {
   const owner = { Cookie: /dainas_sid=[^;]+/.exec(cookie)?.[0] ?? '', 'X-CSRF-Token': setup.json.csrfToken };
   const [pc, laptop] = [await connect(owner, 'windows', 'OFFICE-PC'), await connect(owner, 'linux', 'laptop')];
 
-  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(pc) }[part]();
+  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(owner, pc) }[part]();
 
   const page = await fetch(`http://localhost:${port}/`);
   check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
@@ -261,11 +261,11 @@ async function crashes(pc, laptop) {
 }
 
 /** The restore drill of the plan: only the backup disk and the recovery key survive. */
-async function backups(pc) {
-  const tool = (how, ...args) => compose(...(how === 'exec' ? ['exec', '-T'] : ['run', '--rm', '-T']), 'api', 'node', 'apps/api/dist/backup.js', ...args);
+async function backups(owner, pc) {
+  const tool = (how, ...args) => compose(...(how === 'exec' ? ['exec', '-T'] : ['run', '--rm', '-T']), 'worker', 'node', 'apps/api/dist/backup.js', ...args);
   const refused = (work) => { try { work(); return ''; } catch (err) { return String(err.stderr); } };
   // Inside the data volume, because where the temporary folder lies differs from machine to machine
-  check(/same disk/.test(refused(() => compose('exec', '-T', '-e', 'BACKUP_FOLDER=/data/uploads', 'api', 'node', 'apps/api/dist/backup.js', 'use-disk'))), 'a folder on the disk of the server is refused as backup disk');
+  check(/same disk/.test(refused(() => compose('exec', '-T', '-e', 'BACKUP_FOLDER=/data/uploads', 'worker', 'node', 'apps/api/dist/backup.js', 'use-disk'))), 'a folder on the disk of the server is refused as backup disk');
   tool('exec', 'use-disk', '--same-disk');
   const recovery = /^ {2}(([A-Z0-9]{4}-){5}[A-Z0-9]{4})$/m.exec(tool('exec', 'new-key'))[1];
   check(/confirm that you have saved/.test(refused(() => tool('exec', 'create'))), 'no backup before the key is confirmed');
@@ -295,7 +295,7 @@ async function backups(pc) {
   }));
   await sleep(500);
   const atStart = saved;
-  const { stdout } = await run('docker', composeArgs('exec', '-T', 'api', 'node', 'apps/api/dist/backup.js', 'create'), { cwd: root });
+  const { stdout } = await run('docker', composeArgs('exec', '-T', 'worker', 'node', 'apps/api/dist/backup.js', 'create'), { cwd: root });
   const during = saved - atStart;
   working = false;
   await work;
@@ -304,19 +304,34 @@ async function backups(pc) {
   check(/is complete/.test(tool('exec', 'check')), 'every file of the backup was read again and compared');
   const want = new Map((await call('GET', '/files', { as: pc })).json.items.map((i) => [i.id, i.sha256]));
 
+  // By the pages and the worker as well, also after the worker was killed in the middle of it
+  const { json: job } = await call('POST', '/admin/backups', { as: owner });
+  check(Boolean(job.id), 'a backup asked for in the browser');
+  await until('the worker finishes it', async () => (await call('GET', `/admin/backups/jobs/${job.id}`, { as: owner })).json.state === 'done', 60);
+  await call('POST', '/admin/backups', { as: owner });
+  await sleep(300);
+  await kill('worker');
+  compose('up', '-d', '--no-build');
+  await until('the worker is back and at rest', async () => {
+    const { json: b } = await call('GET', '/admin/backups', { as: owner });
+    return b.running === null && b.backups.length > 0;
+  }, 60);
+  check(/is complete/.test(tool('exec', 'check')), 'the newest backup is whole after the worker was killed');
+
   // The machine is lost
   compose('down', '-v');
   const from = Date.now();
   compose('up', '-d', '--wait', 'postgres');
-  check(/not recovery key|not a recovery key/.test(refused(() => execFileSync('docker', composeArgs('run', '--rm', '-T', '-e', 'RECOVERY_KEY=AAAA-BBBB-CCCC-DDDD-EEEE-FFFF', 'api', 'node', 'apps/api/dist/backup.js', 'restore'), { cwd: root, stdio: 'pipe', encoding: 'utf8' }))), 'a wrong key restores nothing');
-  const said = execFileSync('docker', composeArgs('run', '--rm', '-T', 'api', 'node', 'apps/api/dist/backup.js', 'restore'), { cwd: root, input: `${recovery}\n`, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+  check(/not recovery key|not a recovery key/.test(refused(() => execFileSync('docker', composeArgs('run', '--rm', '-T', '-e', 'RECOVERY_KEY=AAAA-BBBB-CCCC-DDDD-EEEE-FFFF', '--no-deps', 'worker', 'node', 'apps/api/dist/backup.js', 'restore'), { cwd: root, stdio: 'pipe', encoding: 'utf8' }))), 'a wrong key restores nothing');
+  const said = execFileSync('docker', composeArgs('run', '--rm', '-T', '--no-deps', 'worker', 'node', 'apps/api/dist/backup.js', 'restore'), { cwd: root, input: `${recovery}\n`, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
   compose('up', '-d', '--no-build');
   await until('start of the restored server', healthy, 90);
   const seconds = Math.round((Date.now() - from) / 1000);
   check(/Restored \d+ files/.test(said), `${/Restored [^,]+/.exec(said)?.[0]}, running again after ${seconds} s`);
   check((await call('GET', '/files', { as: pc })).status === 401, 'an old device stays out');
   check((await call('POST', '/auth/login', { body: { username: 'meera', password: 'correct horse battery' } })).status === 503, 'nobody signs in before the server is opened');
-  check(!/Setup code/.test(apiLog()), 'and nobody can set it up as a new one');
+  const newCode = /Setup code: (\S+)/.exec(apiLog())?.[1];
+  check((await call('POST', '/setup', { body: { code: newCode, username: 'thief', displayName: 'T', password: 'a long password' } })).status === 409, 'and nobody can set it up as a new one');
   const maintain = (...args) => compose('exec', '-T', 'api', 'node', 'apps/api/dist/maintenance.js', ...args);
   check(/ADMINISTRATOR +meera/.test(maintain('open-server')), 'the owner sees who has access');
   const fresh = /New password for meera: (\S+)/.exec(maintain('open-server', 'meera'))[1];
@@ -367,7 +382,7 @@ async function rescues(owner, pc) {
   // 6. Back to the state before an upgrade, as docs/INSTALL.md describes it
   const written = compose('exec', '-T', 'api', 'node', '-e',
     `const { Pool } = require('pg'); const { writeSnapshot } = require('./apps/api/dist/database/snapshot.js');
-     (async () => { const pool = new Pool(); const c = await pool.connect(); console.log(await writeSnapshot(c, '/data', 1)); c.release(); await pool.end(); })()`).trim();
+     (async () => { const pool = new Pool(); const c = await pool.connect(); console.log(await writeSnapshot(c, '/data', require('./apps/api/dist/database/migrations.js').MIGRATIONS.length)); c.release(); await pool.end(); })()`).trim();
   await call('POST', '/files/folders', { as: before, body: { parentId: null, name: 'made after the copy' } });
 
   // The copy by hand that the guide describes, and back again

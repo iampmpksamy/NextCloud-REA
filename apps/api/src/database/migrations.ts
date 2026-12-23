@@ -227,5 +227,45 @@ ALTER TABLE nodes DROP CONSTRAINT nodes_version;
 DROP TABLE uploads, versions, nodes, blobs, memberships, spaces, audit_events, preferences, device_logins, tickets,
   passkeys, recovery_codes, second_factors, sessions, users, settings;
 `
+  },
+  {
+    id: 2,
+    name: 'worker_and_backups',
+    up: `
+-- Work for the worker, one after the other. The pages read the progress here.
+CREATE TABLE jobs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind TEXT NOT NULL CHECK (kind IN ('use_disk', 'list', 'create', 'check', 'restore')),
+  state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'failed')),
+  -- Secrets in here are encrypted with the server key
+  input JSONB NOT NULL DEFAULT '{}',
+  progress TEXT,
+  result JSONB,
+  error TEXT,
+  -- Empty for work that the schedule asked for
+  created_by UUID REFERENCES users ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  started_at TIMESTAMPTZ,
+  finished_at TIMESTAMPTZ
+);
+CREATE INDEX jobs_state ON jobs (state, created_at);
+CREATE INDEX jobs_person ON jobs (created_by);
+
+-- What lies on the backup disk, so that the pages can show it without the disk.
+CREATE TABLE backups (
+  name TEXT PRIMARY KEY,
+  key_number INTEGER NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  -- Empty where the key of this backup is not known here
+  files BIGINT,
+  bytes BIGINT,
+  copied BIGINT,
+  seconds INTEGER,
+  unreadable INTEGER,
+  checked_at TIMESTAMPTZ,
+  damaged INTEGER
+);
+`,
+    down: 'DROP TABLE backups, jobs;'
   }
 ];

@@ -8,9 +8,10 @@ const PUBLIC = [
   'POST /api/v1/auth/login', 'POST /api/v1/auth/second-factor', 'POST /api/v1/auth/first-password',
   'POST /api/v1/auth/passkey/start', 'POST /api/v1/auth/passkey/finish', 'POST /api/v1/auth/password-reset',
   'POST /api/v1/auth/password-reset/complete', 'POST /api/v1/auth/logout', 'GET /api/v1/auth/session', 'GET /api/v1/auth/options',
+  'POST /api/v1/setup/restore', 'POST /api/v1/setup/restore/look', 'POST /api/v1/setup/restore/continue', 'POST /api/v1/setup/restore/open',
   'POST /api/v1/devices/login', 'POST /api/v1/devices/login/poll'
 ].sort();
-const FOR_ADMINS = /^\w+ \/api\/v1\/(admin\/|setup\/)/;
+const FOR_ADMINS = /^\w+ \/api\/v1\/(admin\/|setup\/(checks|steps))/;
 
 interface Layer {
   route?: { path: string; methods: Record<string, boolean> };

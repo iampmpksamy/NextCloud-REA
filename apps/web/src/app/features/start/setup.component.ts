@@ -1,12 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { CloudStateService } from '../../core/cloud-state.service';
 
 @Component({
   selector: 'app-setup',
   standalone: true,
-  imports: [FormsModule],
+  imports: [RouterLink, FormsModule],
   template: `
     <div class="start">
       <h1>Set up your server</h1>
@@ -39,6 +39,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
         }
         <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'Setting up…' : 'Finish setup' }}</button>
       </form>
+      <a routerLink="/setup/restore">Restore from a backup instead</a>
     </div>
   `,
   styles: [`

@@ -207,6 +207,90 @@ export interface OtherAccount {
   displayName: string;
 }
 
+// ── Backup ──
+export type JobKind = 'use_disk' | 'list' | 'create' | 'check' | 'restore';
+export interface Job {
+  id: string;
+  kind: JobKind;
+  state: 'queued' | 'running' | 'done' | 'failed';
+  progress: string | null;
+  error: string | null;
+  result: Record<string, unknown> | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+export interface BackupSummary {
+  name: string;
+  keyNumber: number;
+  createdAt: string;
+  /** Empty where the key of this backup is not known to the server. */
+  files: number | null;
+  bytes: number | null;
+  seconds: number | null;
+  unreadable: number | null;
+  checkedAt: string | null;
+  damaged: number | null;
+}
+export interface BackupOverview {
+  enabled: boolean;
+  hour: number;
+  timeZone: string | null;
+  next: string | null;
+  disk: boolean;
+  key: { number: number; confirmed: boolean } | null;
+  lastGood: string | null;
+  lastError: string | null;
+  /** No complete backup for more than 48 hours. */
+  late: boolean;
+  running: Job | null;
+  backups: BackupSummary[];
+}
+const isTimeZone = (zone: string) => {
+  try {
+    return Boolean(new Intl.DateTimeFormat('en', { timeZone: zone }));
+  } catch {
+    return false;
+  }
+};
+export const BackupSettingsSchema = z.strictObject({
+  enabled: z.boolean(),
+  hour: z.number().int().min(0).max(23),
+  timeZone: z.string().max(100).refine(isTimeZone, 'This time zone is not known.')
+});
+export type BackupSettings = z.infer<typeof BackupSettingsSchema>;
+
+/** Restoring onto a new server. The code proves access to its log, the key opens the backup. */
+export const LookForBackupsSchema = z.strictObject({ code: z.string().trim().min(1).max(64) });
+export const StartRestoreSchema = z.strictObject({ code: z.string().trim().min(1).max(64), name: z.string().max(60), recoveryKey: z.string().max(60) });
+export type StartRestore = z.infer<typeof StartRestoreSchema>;
+export const ContinueRestoreSchema = z.strictObject({ code: z.string().trim().min(1).max(64), recoveryKey: z.string().max(60) });
+export type ContinueRestore = z.infer<typeof ContinueRestoreSchema>;
+export interface FoundBackup {
+  name: string;
+  keyNumber: number;
+  createdAt: string;
+}
+export interface RestoreProgress {
+  state: 'running' | 'failed' | 'restored';
+  text: string | null;
+}
+export interface RestoredAccess {
+  backupFrom: string;
+  people: Array<{ username: string; displayName: string; role: UserRole; disabled: boolean; workspaces: string[] }>;
+}
+export const OpenServerSchema = z.strictObject({
+  administrator: z.string().min(1).max(64),
+  password: PasswordSchema,
+  disable: z.array(z.string().max(64)).max(10_000),
+  askEverybody: z.boolean()
+});
+export type OpenServer = z.infer<typeof OpenServerSchema>;
+export interface SetupState {
+  needed: boolean;
+  /** Restored from a backup, and waiting for the review of who may still come in. */
+  restored: boolean;
+}
+
 // ── First steps of the administrator ──
 export const SetupStepSchema = z.enum(['machine', 'address', 'storage', 'finish']);
 export type SetupStep = z.infer<typeof SetupStepSchema>;

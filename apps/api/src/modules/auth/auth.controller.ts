@@ -17,6 +17,7 @@ import {
   type OtherAccount,
   type PasskeyRequest,
   type SessionStatus,
+  type SetupState,
   type SignInOptions
 } from '@dainas/shared-types';
 import { csrfTokenFor, hashPassword, hashToken, newToken, readableCode, safeEqual, verifyPassword } from '../../common/crypto.util';
@@ -34,7 +35,7 @@ import { UsersService } from '../users/users.service';
 import { AccountService } from './account.service';
 import { type AuthenticatedRequest, RecentSignInGuard, SessionGuard } from './session.guard';
 import { type CodeCheck, refuseCode, SecurityService } from './security.service';
-import { type ActiveSession, SessionsService } from './sessions.service';
+import { type ActiveSession, CLOSED_SETTING, SessionsService } from './sessions.service';
 import { TicketsService } from './tickets.service';
 
 const DEVICE_LOGIN_LIFETIME = "INTERVAL '10 minutes'";
@@ -59,28 +60,53 @@ export class AuthService {
     @Inject(AuditService) private readonly audit: AuditService
   ) {}
 
+  /** A restored server that nobody has opened yet. */
+  private closed = false;
+
   async start(): Promise<string | null> {
-    if (await this.users.exists()) return null;
+    const [closed] = await this.db.query('SELECT 1 FROM settings WHERE key = $1', [CLOSED_SETTING]);
+    this.closed = Boolean(closed);
+    this.setupCode = null;
+    if (!this.closed && (await this.users.exists())) return null;
     this.setupCode = readableCode(3);
-    this.logger.log(`This server has no administrator yet. Open ${this.config.webOrigin}/setup`);
+    this.logger.log(
+      this.closed
+        ? `This server was restored from a backup and is not open yet. Open ${this.config.webOrigin}/setup/restore`
+        : `This server has no administrator yet. Open ${this.config.webOrigin}/setup`
+    );
     this.logger.log(`Setup code: ${this.setupCode}`);
     return this.setupCode;
   }
 
   get setupNeeded(): boolean {
-    return this.setupCode !== null;
+    return this.setupCode !== null && !this.closed;
+  }
+
+  get waitsForOpening(): boolean {
+    return this.closed;
+  }
+
+  opened(): void {
+    this.closed = false;
+    this.setupCode = null;
+  }
+
+  checkSetupCode(typed: string): void {
+    if (!this.setupCode || !safeEqual(hashToken(cleanCode(typed)), hashToken(cleanCode(this.setupCode)))) {
+      fail(HttpStatus.FORBIDDEN, 'WRONG_SETUP_CODE', 'This is not the code from the server log.');
+    }
   }
 
   async setup(body: unknown, req: Request, res: Response): Promise<SessionStatus> {
     const input = SetupRequestSchema.parse(body);
-    if (!this.setupCode) conflict('ALREADY_SET_UP', 'This server is already set up.');
-    if (!safeEqual(hashToken(cleanCode(input.code)), hashToken(cleanCode(this.setupCode)))) {
-      fail(HttpStatus.FORBIDDEN, 'WRONG_SETUP_CODE', 'This is not the code from the server log.');
-    }
+    if (!this.setupNeeded) conflict('ALREADY_SET_UP', 'This server is already set up.');
+    this.checkSetupCode(input.code);
     const passwordHash = await hashPassword(input.password);
     const userId = await this.db.tx(async (tx) => {
       await tx.query('LOCK TABLE users IN EXCLUSIVE MODE');
       if (await this.users.exists(tx)) conflict('ALREADY_SET_UP', 'This server is already set up.');
+      const restoring = await tx.query(`SELECT 1 FROM jobs WHERE kind = 'restore' AND state IN ('queued', 'running')`);
+      if (restoring.rowCount) conflict('ALREADY_RUNNING', 'A backup is being restored onto this server.');
       return this.users.insert(tx, { ...input, passwordHash, role: 'admin', quotaBytes: null });
     });
     this.setupCode = null;
@@ -389,8 +415,8 @@ export class AuthController {
   ) {}
 
   @Get('setup')
-  setupState(): { needed: boolean } {
-    return { needed: this.auth.setupNeeded };
+  setupState(): SetupState {
+    return { needed: this.auth.setupNeeded, restored: this.auth.waitsForOpening };
   }
 
   @Post('setup')

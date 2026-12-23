@@ -2,8 +2,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { hashPassword, readableCode } from '../common/crypto.util';
+import type { Queryable } from '../database/database.service';
 import { CLOSED_SETTING } from '../modules/auth/sessions.service';
 import { DamagedKeyError, readServerKey, SERVER_KEY_FILE, SERVER_KEY_SETTING, serverKeyId } from '../common/server-key';
+
+/** Something the person can put right. */
+export class RescueError extends Error {}
 
 async function inTransaction<T>(pool: Pool, work: (tx: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
@@ -29,19 +33,21 @@ export async function administrators(pool: Pool): Promise<string[]> {
 export async function resetAccount(pool: Pool, username: string): Promise<{ password: string; wasDisabled: boolean; removedEmail: string | null }> {
   const password = readableCode(4);
   const hash = await hashPassword(password);
-  return inTransaction(pool, async (tx) => {
-    const { rows } = await tx.query('SELECT id, username, disabled_at, email FROM users WHERE LOWER(username) = LOWER($1) FOR NO KEY UPDATE', [username]);
-    const user = rows[0] as { id: string; username: string; disabled_at: Date | null; email: string | null } | undefined;
-    if (!user) throw new Error(`There is no account "${username}".`);
-    await tx.query('UPDATE users SET password_hash = $2, password_given = TRUE, disabled_at = NULL, email = NULL WHERE id = $1', [user.id, hash]);
-    await tx.query('DELETE FROM second_factors WHERE user_id = $1', [user.id]);
-    await tx.query('DELETE FROM passkeys WHERE user_id = $1', [user.id]);
-    await tx.query('DELETE FROM device_logins WHERE approved_by = $1', [user.id]);
-    await tx.query('DELETE FROM tickets WHERE user_id = $1', [user.id]);
-    await tx.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
-    await tx.query(`INSERT INTO audit_events (user_id, action, target) VALUES (NULL, 'account.reset_on_server', $1)`, [user.username]);
-    return { password, wasDisabled: user.disabled_at !== null, removedEmail: user.email };
-  });
+  return { password, ...(await inTransaction(pool, (tx) => resetWithin(tx, username, hash))) };
+}
+
+async function resetWithin(tx: Queryable, username: string, hash: string): Promise<{ wasDisabled: boolean; removedEmail: string | null }> {
+  const { rows } = await tx.query('SELECT id, username, disabled_at, email FROM users WHERE LOWER(username) = LOWER($1) FOR NO KEY UPDATE', [username]);
+  const user = rows[0] as { id: string; username: string; disabled_at: Date | null; email: string | null } | undefined;
+  if (!user) throw new Error(`There is no account "${username}".`);
+  await tx.query('UPDATE users SET password_hash = $2, password_given = TRUE, disabled_at = NULL, email = NULL WHERE id = $1', [user.id, hash]);
+  await tx.query('DELETE FROM second_factors WHERE user_id = $1', [user.id]);
+  await tx.query('DELETE FROM passkeys WHERE user_id = $1', [user.id]);
+  await tx.query('DELETE FROM device_logins WHERE approved_by = $1', [user.id]);
+  await tx.query('DELETE FROM tickets WHERE user_id = $1', [user.id]);
+  await tx.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
+  await tx.query(`INSERT INTO audit_events (user_id, action, target) VALUES (NULL, 'account.reset_on_server', $1)`, [user.username]);
+  return { wasDisabled: user.disabled_at !== null, removedEmail: user.email };
 }
 
 /** For a lost key file. What it protected cannot be read any more, so it is removed. */
@@ -72,6 +78,7 @@ export async function forgetServerKey(pool: Pool, dataDir: string): Promise<{ se
 }
 
 export interface PersonWithAccess {
+  id: string;
   username: string;
   displayName: string;
   role: string;
@@ -80,41 +87,56 @@ export interface PersonWithAccess {
 }
 
 /** Since when the server is closed after a restore, and who could come in. Null: it is open. */
-export async function closedServer(pool: Pool): Promise<{ backupFrom: string; people: PersonWithAccess[] } | null> {
-  const closed = await pool.query<{ value: string }>('SELECT value FROM settings WHERE key = $1', [CLOSED_SETTING]);
+export async function closedServer(q: Queryable): Promise<{ backupFrom: string; people: PersonWithAccess[] } | null> {
+  const closed = await q.query('SELECT value FROM settings WHERE key = $1', [CLOSED_SETTING]);
   if (!closed.rows[0]) return null;
-  const { rows } = await pool.query(
-    `SELECT username, display_name, role, disabled_at IS NOT NULL AS disabled,
+  const { rows } = await q.query(
+    `SELECT id, username, display_name, role, disabled_at IS NOT NULL AS disabled,
        ARRAY(SELECT s.name || ' (' || m.role || ')' FROM memberships m JOIN spaces s ON s.id = m.space_id
              WHERE m.user_id = u.id AND s.kind <> 'personal' ORDER BY s.name) AS workspaces
      FROM users u ORDER BY role, LOWER(username)`
   );
   return {
-    backupFrom: closed.rows[0].value,
-    people: rows.map((r) => ({ username: r.username, displayName: r.display_name, role: r.role, disabled: r.disabled, workspaces: r.workspaces }))
+    backupFrom: String(closed.rows[0]['value']),
+    people: rows.map((r) => ({ id: r.id, username: r.username, displayName: r.display_name, role: r.role, disabled: r.disabled, workspaces: r.workspaces }))
   };
 }
 
-/**
- * Lets people in again after a restore. One administrator gets a new password; everybody else has to
- * choose a new one with the old password, because it may have become known since.
- */
+export interface Opening {
+  administrator: string;
+  /** Hash of the new password of this administrator. */
+  hash: string;
+  /** Somebody else made up the password, so it has to be replaced at the first sign-in. */
+  given: boolean;
+  disable: string[];
+  /** Everybody else chooses a new password with the old one, because it may have become known since. */
+  askEverybody: boolean;
+}
+
+/** Lets people in again after a restore. All of it, or nothing. */
+export async function openRestored(tx: Queryable, o: Opening): Promise<void> {
+  await tx.query('SELECT 1 FROM settings WHERE key = $1 FOR UPDATE', [CLOSED_SETTING]);
+  const closed = await closedServer(tx);
+  if (!closed) throw new RescueError('This server is open already.');
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  if (o.disable.some((d) => same(d, o.administrator))) throw new RescueError('The administrator who opens the server cannot be disabled.');
+  for (const name of [o.administrator, ...o.disable]) {
+    if (!closed.people.some((p) => same(p.username, name))) throw new RescueError(`There is no account "${name}".`);
+  }
+  if (closed.people.find((p) => same(p.username, o.administrator))!.role !== 'admin') throw new RescueError(`"${o.administrator}" is no administrator.`);
+  await resetWithin(tx, o.administrator, o.hash);
+  if (o.askEverybody) await tx.query('UPDATE users SET password_given = TRUE');
+  await tx.query('UPDATE users SET password_given = $2 WHERE LOWER(username) = LOWER($1)', [o.administrator, o.given]);
+  await tx.query('UPDATE users SET disabled_at = COALESCE(disabled_at, NOW()) WHERE LOWER(username) = ANY($1::text[])', [o.disable.map((d) => d.toLowerCase())]);
+  await tx.query(`DELETE FROM settings WHERE key IN ($1, 'restore_browser')`, [CLOSED_SETTING]);
+  await tx.query(`INSERT INTO audit_events (user_id, action, target) VALUES (NULL, 'server.opened_after_restore', $1)`, [
+    `backup of ${closed.backupFrom}${o.disable.length ? `, disabled: ${o.disable.join(', ')}` : ''}`
+  ]);
+}
+
 export async function openServer(pool: Pool, administrator: string, disable: string[]): Promise<{ password: string }> {
-  if (disable.some((d) => d.toLowerCase() === administrator.toLowerCase())) throw new Error('The administrator who opens the server cannot be disabled.');
-  const closed = await closedServer(pool);
-  if (!closed) throw new Error('This server is open already.');
-  const known = new Map(closed.people.map((p) => [p.username.toLowerCase(), p]));
-  for (const name of [administrator, ...disable]) if (!known.has(name.toLowerCase())) throw new Error(`There is no account "${name}".`);
-  if (known.get(administrator.toLowerCase())!.role !== 'admin') throw new Error(`"${administrator}" is no administrator.`);
-  const { password } = await resetAccount(pool, administrator);
-  await inTransaction(pool, async (tx) => {
-    await tx.query('UPDATE users SET password_given = TRUE');
-    await tx.query('UPDATE users SET disabled_at = COALESCE(disabled_at, NOW()) WHERE LOWER(username) = ANY($1::text[])', [disable.map((d) => d.toLowerCase())]);
-    // Last, so that nobody comes in before
-    await tx.query('DELETE FROM settings WHERE key = $1', [CLOSED_SETTING]);
-    await tx.query(`INSERT INTO audit_events (user_id, action, target) VALUES (NULL, 'server.opened_after_restore', $1)`, [
-      `backup of ${closed.backupFrom}${disable.length ? `, disabled: ${disable.join(', ')}` : ''}`
-    ]);
-  });
+  const password = readableCode(4);
+  const hash = await hashPassword(password);
+  await inTransaction(pool, (tx) => openRestored(tx, { administrator, hash, given: true, disable, askEverybody: true }));
   return { password };
 }

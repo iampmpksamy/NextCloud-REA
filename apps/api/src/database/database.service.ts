@@ -56,6 +56,11 @@ export class Database implements OnApplicationShutdown {
     await migrateUp(this.pool, MIGRATIONS, copyBeforeUpgrade(this.config.dataDir, (text) => this.logger.log(text)));
   }
 
+  /** For the backup, which needs whole connections and streams. */
+  get connections(): Pool {
+    return this.pool;
+  }
+
   async onApplicationShutdown(): Promise<void> {
     await this.pool.end();
   }

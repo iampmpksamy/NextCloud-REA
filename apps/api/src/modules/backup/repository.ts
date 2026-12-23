@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { syncDirectory } from '../../common/sync-directory';
-import { DamagedBackupError, decrypt, encrypt, encryptedSize, masterKey } from './format';
+import { DamagedBackupError, decrypt, encrypt, encryptedSize, masterKey, WrongKeyError } from './format';
 
 const MARKER = '6dainas-backup.json';
 const PROOF = 'this key fits';
@@ -67,6 +67,13 @@ export async function listBackups(folder: string): Promise<BackupEntry[]> {
   return found.sort((a, b) => b.name.localeCompare(a.name));
 }
 
+/** Without the key: the list and its report. The content is tidied up separately. */
+export async function removeBackupFiles(folder: string, b: BackupEntry): Promise<void> {
+  const dir = path.join(folder, `key-${b.keyNumber}`, 'backups');
+  for (const ending of ['backup', 'report']) await fs.rm(path.join(dir, `${b.name}.${ending}`), { force: true });
+  await syncDirectory(dir);
+}
+
 /**
  * One folder per recovery key. A new key starts a new one, because it must not open what was
  * written with the old key, and the other way round.
@@ -96,10 +103,10 @@ export class BackupFolder {
     const exists = await fs.stat(proof).then(() => true, () => false);
     if (exists) {
       const text = await repo.readAll(proof, 'proof').catch((err: unknown) => {
-        if (err instanceof DamagedBackupError) throw new Error(`This is not recovery key number ${keyNumber}.`);
+        if (err instanceof DamagedBackupError) throw new WrongKeyError(`This is not recovery key number ${keyNumber}.`);
         throw err;
       });
-      if (text !== PROOF) throw new Error(`This is not recovery key number ${keyNumber}.`);
+      if (text !== PROOF) throw new WrongKeyError(`This is not recovery key number ${keyNumber}.`);
     } else if (create) {
       await fs.mkdir(path.join(repo.dir, 'content'), { recursive: true });
       await fs.mkdir(path.join(repo.dir, 'backups'), { recursive: true });
@@ -177,6 +184,22 @@ export class BackupFolder {
   async setAside(hash: string): Promise<void> {
     const file = this.contentPath(hash);
     await fs.rename(file, `${file}.damaged`).catch(() => undefined);
+  }
+
+  /** Deletes all content except what is needed, and what interrupted runs left behind. */
+  async sweep(needed: Set<string>, goOn: () => void): Promise<number> {
+    const keep = new Set([...needed].map((hash) => path.basename(this.contentPath(hash))));
+    const root = path.join(this.dir, 'content');
+    let gone = 0;
+    for (const sub of await fs.readdir(root)) {
+      for (const file of await fs.readdir(path.join(root, sub))) {
+        goOn();
+        if (keep.has(file)) continue;
+        await fs.rm(path.join(root, sub, file), { force: true });
+        gone += 1;
+      }
+    }
+    return gone;
   }
 
   writeBackup(name: string, lines: AsyncIterable<Buffer>): Promise<void> {

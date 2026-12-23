@@ -114,7 +114,7 @@ describe('Upgrades', () => {
 
       const client = await pool.connect();
       const files: string[] = [];
-      for (let i = 0; i < 6; i += 1) files.push(await writeSnapshot(client, dataDir, 1));
+      for (let i = 0; i < 6; i += 1) files.push(await writeSnapshot(client, dataDir, MIGRATIONS.length));
       client.release();
       expect(await fs.readdir(path.join(dataDir, 'before-upgrades'))).toHaveLength(5); // The oldest one goes
 

@@ -17,7 +17,7 @@ describe('Setting up a new server', () => {
     server.http().post('/api/v1/setup').send({ code, username, displayName: 'Meera', password: PASSWORD });
 
   it('needs the code from the log, works once, and signs the administrator in', async () => {
-    expect((await server.http().get('/api/v1/setup')).body).toEqual({ needed: true });
+    expect((await server.http().get('/api/v1/setup')).body).toEqual({ needed: true, restored: false });
     expect((await setup('AAAA-BBBB-CCCC').expect(403)).body.code).toBe('WRONG_SETUP_CODE');
 
     // Two people press the button at the same moment: one administrator, not two
@@ -27,7 +27,7 @@ describe('Setting up a new server', () => {
     expect(won.body.user.role).toBe('admin');
     expect(String(won.headers['set-cookie'])).toMatch(/dainas_sid=sid_[0-9a-f]{64};.*HttpOnly/);
 
-    expect((await server.http().get('/api/v1/setup')).body).toEqual({ needed: false });
+    expect((await server.http().get('/api/v1/setup')).body).toEqual({ needed: false, restored: false });
     await setup(server.setupCode, 'later').expect(409);
     expect((await server.storage.pool.query('SELECT 1 FROM users')).rowCount).toBe(1);
   });

@@ -1,6 +1,6 @@
 # The backup disk. Turned on in .env, see docs/INSTALL.md.
 services:
-  api:
+  worker:
     volumes:
       - type: bind
         source: ${BACKUP_DISK:?Set BACKUP_DISK in .env}

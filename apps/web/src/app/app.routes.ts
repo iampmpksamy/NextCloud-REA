@@ -7,6 +7,7 @@ const signedIn: CanActivateFn = async (_route, target) => {
   const router = inject(Router);
   const who = await inject(CloudStateService).whoIsThere();
   if (who === 'signed-in') return true;
+  if (who === 'restored') return router.createUrlTree(['/setup/restore']);
   return who === 'setup'
     ? router.createUrlTree(['/setup'])
     : router.createUrlTree(['/sign-in'], target.url === '/' ? {} : { queryParams: { next: target.url } });
@@ -17,6 +18,7 @@ const notSignedIn =
     const router = inject(Router);
     const who = await inject(CloudStateService).whoIsThere();
     if (who === page) return true;
+    if (who === 'restored') return router.createUrlTree(['/setup/restore']);
     return router.createUrlTree([who === 'signed-in' ? '/home' : who === 'setup' ? '/setup' : '/sign-in']);
   };
 const adminOnly: CanActivateFn = () => inject(CloudStateService).isAdmin() || inject(Router).createUrlTree(['/home']);
@@ -29,6 +31,14 @@ export const routes: Routes = [
     title: title('Set up'),
     canActivate: [notSignedIn('setup')],
     loadComponent: () => import('./features/start/setup.component').then((m) => m.SetupComponent)
+  },
+  {
+    path: 'setup/restore',
+    title: title('Restore from a backup'),
+    canActivate: [
+      async () => ['setup', 'restored'].includes(await inject(CloudStateService).whoIsThere()) || inject(Router).createUrlTree(['/home'])
+    ],
+    loadComponent: () => import('./features/start/restore.component').then((m) => m.RestoreComponent)
   },
   {
     path: 'sign-in',
@@ -79,6 +89,8 @@ export const routes: Routes = [
       { path: 'admin/workspaces', title: title('Workspaces'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/workspaces.component').then((m) => m.AdminWorkspacesComponent) },
       { path: 'admin/mail', title: title('Outgoing mail'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/mail.component').then((m) => m.MailComponent) },
       { path: 'admin/server', title: title('Server'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/server.component').then((m) => m.ServerComponent) },
+      { path: 'admin/backup', title: title('Backup'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/backup.component').then((m) => m.BackupComponent) },
+      { path: 'admin/backup/settings', title: title('Backup disk and recovery key'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/backup-settings.component').then((m) => m.BackupSettingsComponent) },
       { path: 'admin/audit', title: title('Audit log'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/audit.component').then((m) => m.AuditComponent) }
     ]
   },

@@ -24,6 +24,12 @@ import { formatBytes, formatWhen } from '../../core/format';
           <a routerLink="/admin/setup" class="btn btn-secondary btn-sm">Continue</a>
         </div>
       }
+      @if (backupProblem(); as text) {
+        <div class="alert-banner" data-tone="error" role="status">
+          <span>{{ text }}</span>
+          <a routerLink="/admin/backup" class="btn btn-secondary btn-sm">Open backup</a>
+        </div>
+      }
       @if (nearlyFull()) {
         <div class="alert-banner" data-tone="warning" role="status">
           <span>Your storage is almost full. Emptying the trash frees space.</span>
@@ -100,6 +106,7 @@ export class HomeComponent {
   readonly items = signal<FileItem[]>([]);
   readonly loaded = signal(false);
   readonly setupOpen = signal(false);
+  readonly backupProblem = signal<string | null>(null);
   readonly nearlyFull = computed(() => {
     const u = this.state.user();
     return Boolean(u && u.quotaBytes && u.usedBytes > u.quotaBytes * 0.9);
@@ -110,6 +117,10 @@ export class HomeComponent {
   constructor() {
     if (this.state.isAdmin()) {
       void this.state.client.getSetupProgress(location.origin).then((p) => this.setupOpen.set(!p.finished), () => undefined);
+      void this.state.client.getBackups().then(
+        (b) => this.backupProblem.set(b.late ? 'There has been no complete backup for more than two days.' : b.enabled && b.lastError ? 'The last backup did not work.' : null),
+        () => undefined
+      );
     }
     void this.state.client
       .listFolder(null)

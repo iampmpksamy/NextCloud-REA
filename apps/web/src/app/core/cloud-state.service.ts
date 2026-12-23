@@ -35,7 +35,7 @@ export class CloudStateService {
   readonly region = signal<Region>('system');
   readonly density = signal<DensityMode>('comfortable');
 
-  private loading: Promise<'signed-in' | 'signed-out' | 'setup'> | null = null;
+  private loading: Promise<'signed-in' | 'signed-out' | 'setup' | 'restored'> | null = null;
 
   constructor() {
     this.client.onSessionEnded = () => {
@@ -64,13 +64,14 @@ export class CloudStateService {
   }
 
   /** Asked by the router before the first page. Later calls use what is known. */
-  whoIsThere(): Promise<'signed-in' | 'signed-out' | 'setup'> {
+  whoIsThere(): Promise<'signed-in' | 'signed-out' | 'setup' | 'restored'> {
     if (this.user()) return Promise.resolve('signed-in');
     this.loading ??= (async () => {
       try {
         this.apply(await this.client.getSession());
         if (this.user()) return 'signed-in' as const;
-        return (await this.client.isSetupNeeded()).needed ? ('setup' as const) : ('signed-out' as const);
+        const setup = await this.client.getSetupState();
+        return setup.needed ? ('setup' as const) : setup.restored ? ('restored' as const) : ('signed-out' as const);
       } finally {
         this.loading = null;
       }

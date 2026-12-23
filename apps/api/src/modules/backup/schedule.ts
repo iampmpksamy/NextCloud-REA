@@ -1,0 +1,89 @@
+/** When backups run, and which ones stay. Pure functions, so that every odd date can be tested. */
+
+export interface Schedule {
+  enabled: boolean;
+  /** Hour of the day in this time zone, 0 to 23. */
+  hour: number;
+  timeZone: string;
+  /** Since when, so that a warning does not come before the first night. */
+  since: string;
+}
+
+const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+export const DAY = 24 * HOUR;
+/** No complete backup for this long is worth a warning. */
+export const WARN_AFTER = 48 * HOUR;
+export const CHECK_EVERY = 7 * DAY;
+const RETRY_AFTER = HOUR;
+
+/** The last moment at which a backup should have begun. Looks in steps of 15 minutes, because some time zones are not whole hours. */
+export function lastSlot(now: Date, s: Pick<Schedule, 'hour' | 'timeZone'>): Date {
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: s.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const wanted = `${String(s.hour).padStart(2, '0')}:00`;
+  const start = Math.floor(now.getTime() / (15 * MINUTE)) * 15 * MINUTE;
+  for (let back = 0; back <= 26 * 4; back += 1) {
+    const t = new Date(start - back * 15 * MINUTE);
+    if (clock.format(t) === wanted) return t;
+  }
+  // The night when the clock jumps over this hour
+  return new Date(start - DAY);
+}
+
+export function nextSlot(now: Date, s: Pick<Schedule, 'hour' | 'timeZone'>): Date {
+  for (let ahead = 1; ahead <= 26 * 4; ahead += 1) {
+    const slot = lastSlot(new Date(now.getTime() + ahead * 15 * MINUTE), s);
+    if (slot > now) return slot;
+  }
+  return new Date(now.getTime() + DAY);
+}
+
+/** Also after the machine was off at that hour, and again an hour after a failure. */
+export function isDue(now: Date, s: Schedule, last: { startedAt: Date; ok: boolean; interrupted: boolean } | null): boolean {
+  if (!s.enabled) return false;
+  const slot = lastSlot(now, s);
+  if (slot < new Date(s.since)) return false;
+  if (!last || last.startedAt < slot) return true;
+  if (last.ok) return false;
+  return last.interrupted || now.getTime() - last.startedAt.getTime() >= RETRY_AFTER;
+}
+
+export interface Kept {
+  name: string;
+  createdAt: Date;
+  /** Nothing unreadable, nothing found damaged. */
+  complete: boolean;
+}
+
+function weekOf(d: Date): string {
+  const day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7)); // Monday
+  return day.toISOString().slice(0, 10);
+}
+
+/**
+ * Keeps the newest complete backup of each of the last 7 days, 4 weeks and 12 months that have one.
+ * They are counted by what is there, not by the calendar: after a long pause nothing disappears
+ * only because time went by. Incomplete ones stay for a week, and as long as there is nothing better.
+ */
+export function toRemove(all: Kept[], now: Date): string[] {
+  const newest = [...all].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const complete = newest.filter((b) => b.complete);
+  if (!complete.length) return [];
+  const stay = new Set<string>();
+  for (const [count, period] of [
+    [7, (d: Date) => d.toISOString().slice(0, 10)],
+    [4, weekOf],
+    [12, (d: Date) => d.toISOString().slice(0, 7)]
+  ] as const) {
+    const seen = new Set<string>();
+    for (const b of complete) {
+      const p = period(b.createdAt);
+      if (seen.has(p) || seen.size >= count) continue;
+      seen.add(p);
+      stay.add(b.name);
+    }
+  }
+  for (const b of newest) if (!b.complete && now.getTime() - b.createdAt.getTime() < 7 * DAY) stay.add(b.name);
+  return newest.filter((b) => !stay.has(b.name)).map((b) => b.name);
+}

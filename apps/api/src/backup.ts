@@ -3,7 +3,8 @@ import { Pool } from 'pg';
 import { Backup } from './modules/backup/backup';
 import { listBackups } from './modules/backup/repository';
 
-const USAGE = `Usage: docker compose run --rm api node apps/api/dist/backup.js <command>
+const USAGE = `Usage: docker compose exec worker node apps/api/dist/backup.js <command>
+(docker compose run --rm worker … for "restore")
   use-disk [--same-disk]   Remember the disk under BACKUP_FOLDER as the place for backups
   new-key                  Make a recovery key. It is shown once
   confirm-key <last group> Prove that you have saved it
@@ -81,7 +82,7 @@ async function main(): Promise<void> {
       }
       case 'restore': {
         const name = argument ?? (await newest());
-        const { files, rows, missing, head } = await backup.restore(name, await askForKey(), console.log, withoutDamaged);
+        const { files, rows, missing, head } = await backup.restore(name, await askForKey(), console.log, { withoutDamaged });
         console.log(`Restored ${files} files and ${rows} rows, as of ${head.createdAt}.`);
         if (missing.length) console.log(`${missing.length} files are missing because the backup is damaged. Opening them gives an error.`);
         console.log('Nobody can sign in yet: people may have lost rights since that day. Start the server, then see who has access and open it:');

@@ -6,9 +6,12 @@ import type {
   AdminUser,
   AdminWorkspace,
   AuditEvent,
+  BackupOverview,
+  BackupSettings,
   ChangePassword,
   CompleteUpload,
   Confirm,
+  ContinueRestore,
   CreateFolder,
   CreateUser,
   CreateWorkspace,
@@ -16,11 +19,14 @@ import type {
   DeviceSummary,
   FileItem,
   FolderListing,
+  FoundBackup,
+  Job,
   LoginRequest,
   MailSettings,
   MailSettingsInput,
   NewPassword,
   NewRecoveryCodes,
+  OpenServer,
   OtherAccount,
   Passkey,
   PasskeyRequest,
@@ -28,6 +34,8 @@ import type {
   Reach,
   RecoverUser,
   RemoveUser,
+  RestoredAccess,
+  RestoreProgress,
   RoadmapItem,
   SecondFactor,
   SecondFactorSetup,
@@ -35,10 +43,12 @@ import type {
   SessionStatus,
   SetupProgress,
   SetupRequest,
+  SetupState,
   SetupStep,
   SignInOptions,
   Space,
   SpaceRole,
+  StartRestore,
   StartUpload,
   StructuredErrorResponse,
   TrashItem,
@@ -194,8 +204,27 @@ export class DainasCloudClient {
   }
 
   // ── Sign-in ──
-  isSetupNeeded(): Promise<{ needed: boolean }> {
+  getSetupState(): Promise<SetupState> {
     return this.request('/setup');
+  }
+  // ── A new server takes over a backup ──
+  async lookForBackups(code: string): Promise<FoundBackup[]> {
+    return (await this.request<{ items: FoundBackup[] }>('/setup/restore/look', 'POST', { code })).items;
+  }
+  startRestore(input: StartRestore): Promise<void> {
+    return this.request('/setup/restore', 'POST', input);
+  }
+  getRestoreProgress(): Promise<RestoreProgress> {
+    return this.request('/setup/restore');
+  }
+  continueRestore(input: ContinueRestore): Promise<void> {
+    return this.request('/setup/restore/continue', 'POST', input);
+  }
+  getRestoredAccess(): Promise<RestoredAccess> {
+    return this.request('/setup/restore/access');
+  }
+  openServer(input: OpenServer): Promise<void> {
+    return this.request('/setup/restore/open', 'POST', input);
   }
   setup(input: SetupRequest): Promise<SessionStatus> {
     return this.remember(this.send('/setup', 'POST', input));
@@ -483,6 +512,32 @@ export class DainasCloudClient {
   }
   saveSetupStep(step: SetupStep, from: string, reach?: Reach): Promise<SetupProgress> {
     return this.request(`/setup/steps/${step}`, 'PUT', { from, clock: Date.now(), ...(reach ? { reach } : {}) });
+  }
+
+  // ── Backup ──
+  getBackups(): Promise<BackupOverview> {
+    return this.request('/admin/backups');
+  }
+  getJob(id: string): Promise<Job> {
+    return this.request(`/admin/backups/jobs/${encodeURIComponent(id)}`);
+  }
+  startBackup(): Promise<Job> {
+    return this.request('/admin/backups', 'POST');
+  }
+  checkBackup(name: string): Promise<Job> {
+    return this.request(`/admin/backups/${encodeURIComponent(name)}/check`, 'POST');
+  }
+  saveBackupSettings(input: BackupSettings): Promise<BackupOverview> {
+    return this.request('/admin/backups/settings', 'PUT', input);
+  }
+  useBackupDisk(): Promise<Job> {
+    return this.request('/admin/backups/disk', 'POST');
+  }
+  newRecoveryKey(): Promise<{ number: number; key: string }> {
+    return this.request('/admin/backups/recovery-key', 'POST');
+  }
+  confirmRecoveryKey(lastGroup: string): Promise<void> {
+    return this.request('/admin/backups/recovery-key/confirm', 'POST', { code: lastGroup });
   }
 
   // ── Connection check. Each one throws when it fails. ──

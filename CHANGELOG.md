@@ -2,7 +2,9 @@
 
 ## [Unreleased] - Milestone 03
 ### Added
-- Encrypted backup while the server runs, a check of every file, and a restore onto an empty machine. On the command line for now; the schedule and the pages follow.
+- Encrypted backup to another disk: every day by itself, while people work, only what is new, with a recovery key. Old backups are tidied up, the newest is checked every week, and problems are reported.
+- Restore onto a new machine in the browser, with a review of who may still come in.
+- A worker for slow work, in its own container.
 - After a restore nobody can sign in until an administrator has looked at who has access and opened the server.
 ### Changed
 - Content is not deleted for good while a backup copies it.

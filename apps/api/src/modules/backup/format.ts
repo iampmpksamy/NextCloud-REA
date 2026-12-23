@@ -14,6 +14,7 @@ const TAG = 16;
 export const PIECE = 1024 * 1024;
 
 export class DamagedBackupError extends Error {}
+export class WrongKeyError extends Error {}
 
 export const encryptedSize = (size: number) => MAGIC.length + SALT + size + TAG * Math.max(1, Math.ceil(size / PIECE));
 
@@ -110,7 +111,7 @@ export function newRecoveryKey(): string {
 export function readRecoveryKey(typed: string): string {
   const letters = typed.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (letters.length !== RANDOM_LETTERS + 4 || checkGroup(letters.slice(0, RANDOM_LETTERS)) !== letters.slice(RANDOM_LETTERS)) {
-    throw new Error('This is not a recovery key. It has six groups of four letters and digits; check for a typing mistake.');
+    throw new WrongKeyError('This is not a recovery key. It has six groups of four letters and digits; check for a typing mistake.');
   }
   return letters.match(/.{4}/g)!.join('-');
 }

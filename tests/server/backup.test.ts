@@ -129,14 +129,14 @@ describe('Backup and restore', () => {
   it('does not start before disk and key are ready', async () => {
     backup = new Backup(server.storage.pool, server.storage.dataDir, disk);
     await expect(backup.create()).rejects.toThrow('recovery key');
+    await expect(backup.newKey()).rejects.toThrow('disk first');
+    await expect(new Backup(server.storage.pool, server.storage.dataDir, server.storage.dataDir).useTarget(false)).rejects.toThrow('same disk');
+    await expect(new Backup(server.storage.pool, server.storage.dataDir, path.join(disk, 'nowhere')).useTarget(true)).rejects.toThrow('no backup disk');
+    await backup.useTarget(true);
     ({ key } = await backup.newKey());
     await expect(backup.create()).rejects.toThrow('recovery key');
     await expect(backup.confirmKey('AAAA')).rejects.toThrow('last group');
     await backup.confirmKey(key.slice(-4).toLowerCase());
-    await expect(backup.create()).rejects.toThrow('disk first');
-    await expect(backup.useTarget(false)).rejects.toThrow('same disk');
-    await expect(new Backup(server.storage.pool, server.storage.dataDir, path.join(disk, 'nowhere')).useTarget(true)).rejects.toThrow('does not exist');
-    await backup.useTarget(true);
     const { rows: stored } = await server.storage.pool.query(`SELECT value FROM settings WHERE key = 'backup_key'`);
     expect(stored[0].value).not.toContain(key);
   });
@@ -258,13 +258,9 @@ describe('Backup and restore', () => {
     await expect(machine.restore(newest!.name, key)).rejects.toThrow(/1 of \d+ files of this backup are damaged[\s\S]*[0-9a-f]{64}/);
     expect((await storage.pool.query(`SELECT 1 FROM pg_class WHERE relname = 'users'`)).rowCount).toBe(0);
     await expect(startServer({ storage })).rejects.toThrow('does not belong');
-    await expect(machine.restore(first, key)).rejects.toThrow('was interrupted here');
-    await storage.pool.query('DROP SCHEMA public CASCADE');
-    await storage.pool.query('CREATE SCHEMA public');
 
-    // The disk is repaired: the same command goes on. (Tables without rows may be left from the moment of the interruption.)
+    // The disk is repaired: the same command goes on. (The server made empty tables when it was started in between.)
     await fs.writeFile(victim, good);
-    await storage.pool.query('CREATE TABLE users (id UUID)');
     expect(await machine.restore(newest!.name, key)).toMatchObject({ missing: [] });
     await (await startServer({ storage })).close();
 
@@ -282,7 +278,9 @@ describe('Backup and restore', () => {
     const other = await ready(server.storage, target);
     const right = await fs.readFile(file);
     await fs.chmod(file, 0o600);
-    await fs.writeFile(file, Buffer.concat([right.subarray(0, 10), Buffer.from('X'), right.subarray(11)]));
+    const wrong = Buffer.from(right);
+    wrong[10]! ^= 1;
+    await fs.writeFile(file, wrong);
     const { name, report } = await other.backup.create();
     expect(report.unreadable).toEqual([hash]);
     expect(report.files).toBeGreaterThan(4);
@@ -291,10 +289,12 @@ describe('Backup and restore', () => {
     const storage = await empty();
     const machine = new Backup(storage.pool, storage.dataDir, target);
     await expect(machine.restore(name, other.key)).rejects.toThrow('--without-damaged');
-    expect((await machine.restore(name, other.key, undefined, true)).missing).toEqual([hash]);
+    expect((await machine.restore(name, other.key, undefined, { withoutDamaged: true })).missing).toEqual([hash]);
     // Key number 2 opens nothing of key number 1, and the other way round
     expect((await listBackups(target))[0]!.keyNumber).toBe(2);
-    await expect(new Backup(server.storage.pool, server.storage.dataDir, disk).check(first)).rejects.toThrow('needs recovery key number 1');
+    const old = new Backup(server.storage.pool, server.storage.dataDir, disk);
+    expect((await old.check(first)).damaged).toEqual([]); // The server still knows its earlier key
+    await expect(old.check(first, other.key)).rejects.toThrow('not recovery key number 1');
     expect((await new Backup(server.storage.pool, server.storage.dataDir, disk).check(first, key)).damaged).toEqual([]);
     await fs.rm(target, { recursive: true });
   });

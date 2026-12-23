@@ -31,7 +31,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    environment:
+    environment: &settings
       NODE_ENV: production
       PGHOST: postgres
       PGDATABASE: dainas
@@ -58,6 +58,32 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+  # Slow work, for now backups. Only this part reaches the backup disk.
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    command: ["node", "apps/api/dist/worker.js"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      api:
+        condition: service_healthy
+    environment: *settings
+    volumes:
+      - dainas_files:/data
+    networks: [dainas]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"const a=Date.now()-Number(require('fs').readFileSync('/tmp/worker-alive','utf8'));process.exit(a<60000?0:1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   web:
     build:

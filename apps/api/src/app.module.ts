@@ -23,6 +23,10 @@ import { SecurityService } from './modules/auth/security.service';
 import { AdminGuard, RecentSignInGuard, SessionGuard } from './modules/auth/session.guard';
 import { SessionsService } from './modules/auth/sessions.service';
 import { TicketsService } from './modules/auth/tickets.service';
+import { BackupsController } from './modules/backup/backups.controller';
+import { BackupsService } from './modules/backup/backups.service';
+import { JobsService } from './modules/backup/jobs.service';
+import { RestoreController, RestoreService } from './modules/backup/restore.controller';
 import { BlobStore } from './modules/files/blob-store';
 import { FilesController, SyncController, TrashController, UploadsController } from './modules/files/files.controller';
 import { FilesService } from './modules/files/files.service';
@@ -56,10 +60,19 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ServerKey) private readonly key: ServerKey,
     @Inject(TicketsService) private readonly tickets: TicketsService,
-    @Inject(MailService) private readonly mail: MailService
+    @Inject(MailService) private readonly mail: MailService,
+    @Inject(RestoreService) private readonly restore: RestoreService
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
+    this.restore.reload = () => this.load();
+    await this.load();
+    this.timer = setInterval(() => void this.tidy(), HOUSEKEEPING_MS);
+    this.timer.unref();
+  }
+
+  /** Also after a backup was restored onto this running, empty server. */
+  private async load(): Promise<void> {
     await this.db.start();
     const [row] = await this.db.query(`SELECT value FROM settings WHERE key = 'instance_id'`);
     await this.blobs.start((row?.['value'] as string | undefined) ?? null, async (id) => {
@@ -70,8 +83,6 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
       await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2)', [SERVER_KEY_SETTING, id]);
     });
     await this.auth.start();
-    this.timer = setInterval(() => void this.tidy(), HOUSEKEEPING_MS);
-    this.timer.unref();
   }
 
   /**
@@ -126,6 +137,8 @@ export class AppModule {
         SetupStepsController,
         SecurityController,
         MailController,
+        BackupsController,
+        RestoreController,
         AdminController,
         FilesController,
         UploadsController,
@@ -144,6 +157,9 @@ export class AppModule {
         ServerKey,
         TicketsService,
         MailService,
+        JobsService,
+        BackupsService,
+        RestoreService,
         SecurityService,
         AccountService,
         SessionsService,
