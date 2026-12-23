@@ -31,7 +31,7 @@ The structure stays. Modules are added to the API, clients are added around it.
 | Tauri and Rust | Contracts exist; small footprint | Electron: size; Qt: licence and skills |
 | Capacitor | Reuses web modules; native parts as plugins | Separate Kotlin and Swift apps: double work |
 
-Accepted decisions are in `docs/adr/ADR-001` to `ADR-010`. New proposals are in [ADR/](ADR/README.md).
+Accepted decisions are in `docs/adr/ADR-001` to `ADR-010`. Six more, accepted with M01-R1, are in [ADR/](ADR/README.md).
 
 ## Rules
 

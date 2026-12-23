@@ -1,6 +1,6 @@
-# Proposed decisions
+# Decisions accepted with M01-R1
 
-ADR-001 to ADR-010 are accepted and live in `docs/adr/`. These six continue the numbering and move there once approved.
+ADR-001 to ADR-010 are accepted and live in `docs/adr/`. These six continue the numbering and move there at the start of M02.
 
 | ADR | Decision | From |
 |---|---|---|

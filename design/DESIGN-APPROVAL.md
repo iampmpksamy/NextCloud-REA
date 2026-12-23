@@ -1,17 +1,19 @@
 # Design approval
 
-Status: PENDING_USER_APPROVAL
+Status: APPROVED
 
 | Field | Value |
 |---|---|
 | Design revision | M01-R1 |
 | Manifest version | 1.0.0 |
-| Approved by | |
-| Date | |
+| Approved by | Repository owner, in the working session: "M01-R1 approved", no exceptions |
+| Date | 2026-12-23 |
 
 Only the owner may change the status.
 
-## Decisions needed
+## Decisions
+
+Approved without exceptions, so the recommendations below are accepted. Point 8 recommends waiting, so approval is not permission to push. Points 9 and 10 still need action by the owner.
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -26,6 +28,6 @@ Only the owner may change the status.
 | 9 | Restore write access to GitHub for issues and milestones? | Needed before M02; until then the local backlog applies |
 | 10 | Provide a Mac, signing accounts and test devices before M05? | Needed only from M05 |
 
-## How to approve
+## What happens next
 
-Reply with "M01-R1 approved", with any exceptions. Implementation starts only with a separate instruction.
+Implementation starts only with a separate instruction that names this revision.

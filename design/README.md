@@ -1,12 +1,12 @@
 # 6DAiNAS Cloud: design package, Milestone 01
 
-Revision **M01-R1**. Status: **waiting for the owner's approval**. Nothing here changes the application.
+Revision **M01-R1**. Status: **approved by the owner**. Nothing here changes the application.
 
 ## Where to start
 
 1. Open `06-prototypes/html/web.html` in a browser and click through it. It works offline.
 2. Read [the milestone report](08-design-qa/MILESTONE-01-REPORT.md).
-3. Decide the points in [DESIGN-APPROVAL.md](DESIGN-APPROVAL.md).
+3. See the accepted decisions in [DESIGN-APPROVAL.md](DESIGN-APPROVAL.md).
 
 ## Contents
 

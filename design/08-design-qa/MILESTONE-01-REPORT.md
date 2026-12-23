@@ -1,6 +1,6 @@
 # Milestone 01 report
 
-Final status: **READY_FOR_USER_REVIEW**. Revision M01-R1. Nothing is approved, implemented, pushed or deployed.
+Final status: **APPROVED** by the owner on 2026-12-23. Revision M01-R1. Nothing is implemented, pushed or deployed.
 
 1. **Classification.** E. Hybrid: reference analysis plus an existing application.
 2. **Codebase.** Version 0.1.0 works for connecting, signing in and read-only browsing. Build, type check, lint and 24 unit, security, integration and Rust tests pass on a clean copy. One of two end-to-end cases fails here on a clipped product name at 390 px. Everything else in the product is not built. See [CODEBASE-AUDIT.md](../00-discovery/CODEBASE-AUDIT.md).

@@ -2,7 +2,7 @@
 
 ## M01-R1, 23 December 2026
 
-First revision for review.
+First revision for review. Approved by the owner on 2026-12-23, without changes.
 
 Changes compared with the shipped v0.1.0 interface, all proposals:
 
