@@ -1,15 +1,16 @@
 sequenceDiagram
-  participant F as Local folder
-  participant W as Watcher
-  participant E as Sync engine
-  participant J as SQLite journal
-  participant U as Their server
-  F->>W: file changed
-  W->>E: settled for 2 s
-  E->>J: write intent
-  E->>U: PROPFIND, compare ETag
-  U->>E: ETag same as last sync
-  E->>U: upload chunks, If-Match
-  U->>E: new ETag
-  E->>J: mark synced
-  Note over E: if ETag differs: keep both, ask
+  participant F as Folder on PC 1
+  participant E as Sync engine PC 1
+  participant A as API
+  participant L as Sync engine PC 2
+  F->>E: file saved, settled for 2 s
+  Note over E: write intent to the journal
+  E->>A: upload in chunks, version it replaces
+  Note over A: checksum, new revision 4812
+  A->>E: done
+  A->>L: something changed (push or poll)
+  L->>A: GET /sync/changes?since=4807
+  A->>L: changes 4808 to 4812
+  L->>A: download by version
+  Note over L: verify checksum, then replace the local file
+  Note over E: server version differs: keep both, ask

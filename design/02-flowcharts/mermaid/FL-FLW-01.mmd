@@ -7,5 +7,5 @@ flowchart LR
   S2 --> K{"Worked?"}
   K -->|"Yes"| O(["Automation active, runs logged"])
   S1 -->|"Other route"| A["Start from template"]
-  K -->|"No"| F["Run failed: retry, then pause after 5 failures and notify"]
+  K -->|"No"| F["Run failed: retry, then pause after 3 failures and notify"]
   F -.-> S0

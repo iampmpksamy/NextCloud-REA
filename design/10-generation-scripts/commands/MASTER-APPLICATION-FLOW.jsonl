@@ -1,83 +1,83 @@
 {"command":"file.newBoard","params":{"name":"Master application flow"},"as":"n1"}
 {"command":"page.rename","params":{"name":"Master flow"},"as":"n2"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"From first launch to every module","text":"From first launch to every module","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Screen IDs are the web ones. Native apps","text":"Screen IDs are the web ones. Native apps follow the same order with their own screens.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":540,"width":240,"height":100,"text":"First launch","color":"#cfe8fb"},"as":"n5"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Screen IDs are the web ones. Apps ask fo","text":"Screen IDs are the web ones. Apps ask for the server address first and are approved in the browser.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":540,"width":240,"height":100,"text":"Open the address","color":"#cfe8fb"},"as":"n5"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n5"}],"fontSize":16},"as":"n6"}
-{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":540,"width":240,"height":100,"text":"Welcome\nWEB-ONBOARD-001","color":"#ffffff"},"as":"n7"}
+{"command":"board.shape","params":{"shape":"diamond","x":430,"y":540,"width":240,"height":100,"text":"Server set up?","color":"#fdecc8"},"as":"n7"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n7"}],"fontSize":16},"as":"n8"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":540,"width":240,"height":100,"text":"Connect a server\nWEB-CONNECT-001","color":"#ffffff"},"as":"n9"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":730,"width":240,"height":100,"text":"Set up the server\nADMIN-SETUP-002, 001","color":"#ffffff"},"as":"n9"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n9"}],"fontSize":16},"as":"n10"}
-{"command":"board.shape","params":{"shape":"diamond","x":1290,"y":540,"width":240,"height":100,"text":"Supported and healthy?","color":"#fdecc8"},"as":"n11"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":540,"width":240,"height":100,"text":"Sign in\nWEB-AUTH-001","color":"#ffffff"},"as":"n11"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1290,"y":730,"width":240,"height":100,"text":"Say what is wrong\nedit or retry","color":"#fbd9d9"},"as":"n13"}
+{"command":"board.shape","params":{"shape":"diamond","x":1290,"y":540,"width":240,"height":100,"text":"Second factor on?","color":"#fdecc8"},"as":"n13"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n13"}],"fontSize":16},"as":"n14"}
-{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":730,"width":240,"height":100,"text":"Set up a server\nADMIN-SETUP-001","color":"#ffffff"},"as":"n15"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1290,"y":730,"width":240,"height":100,"text":"Second factor\nWEB-AUTH-005","color":"#ffffff"},"as":"n15"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n15"}],"fontSize":16},"as":"n16"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1720,"y":540,"width":240,"height":100,"text":"Sign in\nWEB-AUTH-001, 002","color":"#ffffff"},"as":"n17"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1720,"y":540,"width":240,"height":100,"text":"Home\nWEB-DASH-001","color":"#d3efdf"},"as":"n17"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}
-{"command":"board.shape","params":{"shape":"diamond","x":2150,"y":540,"width":240,"height":100,"text":"Session valid?","color":"#fdecc8"},"as":"n19"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1720,"y":350,"width":240,"height":100,"text":"Connect a device\nWEB-LINK-001","color":"#ffffff"},"as":"n19"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n19"}],"fontSize":16},"as":"n20"}
-{"command":"board.shape","params":{"shape":"rectangle","x":2150,"y":730,"width":240,"height":100,"text":"Session ended\nWEB-AUTH-003","color":"#fbd9d9"},"as":"n21"}
+{"command":"board.shape","params":{"shape":"ellipse","x":1290,"y":350,"width":240,"height":100,"text":"Desktop or phone app\naddress, then code","color":"#cfe8fb"},"as":"n21"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n21"}],"fontSize":16},"as":"n22"}
-{"command":"board.shape","params":{"shape":"rectangle","x":2580,"y":540,"width":240,"height":100,"text":"Home\nWEB-DASH-001","color":"#d3efdf"},"as":"n23"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2150,"y":160,"width":240,"height":100,"text":"Drive\nfiles, share, trash, versions","color":"#ffffff"},"as":"n23"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n23"}],"fontSize":16},"as":"n24"}
-{"command":"board.shape","params":{"shape":"rectangle","x":3010,"y":160,"width":240,"height":100,"text":"Drive\nfiles, share, trash, versions","color":"#ffffff"},"as":"n25"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2150,"y":350,"width":240,"height":100,"text":"Work\nmail, calendar, notes, tasks","color":"#ffffff"},"as":"n25"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n25"}],"fontSize":16},"as":"n26"}
-{"command":"board.shape","params":{"shape":"rectangle","x":3010,"y":350,"width":240,"height":100,"text":"Work\nmail, calendar, notes, tasks","color":"#ffffff"},"as":"n27"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2150,"y":540,"width":240,"height":100,"text":"Talk\nmessages and calls","color":"#ffffff"},"as":"n27"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n27"}],"fontSize":16},"as":"n28"}
-{"command":"board.shape","params":{"shape":"rectangle","x":3010,"y":540,"width":240,"height":100,"text":"Talk\nmessages and calls","color":"#ffffff"},"as":"n29"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2150,"y":730,"width":240,"height":100,"text":"Assistants\npersonal and business","color":"#ffffff"},"as":"n29"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n29"}],"fontSize":16},"as":"n30"}
-{"command":"board.shape","params":{"shape":"rectangle","x":3010,"y":730,"width":240,"height":100,"text":"Assistant\nasks before changes","color":"#ffffff"},"as":"n31"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2150,"y":920,"width":240,"height":100,"text":"Apps and automations","color":"#ffffff"},"as":"n31"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n31"}],"fontSize":16},"as":"n32"}
-{"command":"board.shape","params":{"shape":"rectangle","x":3010,"y":920,"width":240,"height":100,"text":"Apps and automations","color":"#ffffff"},"as":"n33"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1720,"y":920,"width":240,"height":100,"text":"Settings, devices\nworkspaces","color":"#ffffff"},"as":"n33"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n33"}],"fontSize":16},"as":"n34"}
-{"command":"board.shape","params":{"shape":"rectangle","x":2580,"y":920,"width":240,"height":100,"text":"Settings and devices","color":"#ffffff"},"as":"n35"}
+{"command":"board.shape","params":{"shape":"diamond","x":1290,"y":920,"width":240,"height":100,"text":"Administrator?","color":"#fdecc8"},"as":"n35"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n35"}],"fontSize":16},"as":"n36"}
-{"command":"board.shape","params":{"shape":"diamond","x":2150,"y":920,"width":240,"height":100,"text":"Administrator?","color":"#fdecc8"},"as":"n37"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":920,"width":240,"height":100,"text":"Administration\npeople, storage, backup","color":"#ffffff"},"as":"n37"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n37"}],"fontSize":16},"as":"n38"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1720,"y":920,"width":240,"height":100,"text":"Administration\npeople, storage, backup","color":"#ffffff"},"as":"n39"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n39"}],"fontSize":16},"as":"n40"}
-{"command":"board.connector","params":{"from":{"$ref":"n23"},"to":{"$ref":"n25"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n41"}
-{"command":"board.connector","params":{"from":{"$ref":"n23"},"to":{"$ref":"n31"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n42"}
-{"command":"board.connector","params":{"from":{"$ref":"n23"},"to":{"$ref":"n35"},"style":"elbow","fromSide":"bottom","toSide":"top"},"as":"n43"}
-{"command":"board.connector","params":{"from":{"$ref":"n31"},"to":{"$ref":"n33"},"style":"elbow","fromSide":"bottom","toSide":"top"},"as":"n44"}
-{"command":"board.connector","params":{"from":{"$ref":"n5"},"to":{"$ref":"n7"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n45"}
-{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n9"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n46"}
-{"command":"board.connector","params":{"from":{"$ref":"n9"},"to":{"$ref":"n11"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n47"}
-{"command":"board.connector","params":{"from":{"$ref":"n17"},"to":{"$ref":"n19"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n48"}
-{"command":"board.connector","params":{"from":{"$ref":"n35"},"to":{"$ref":"n37"},"style":"elbow","fromSide":"left","toSide":"right"},"as":"n49"}
-{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n15"},"style":"elbow","label":"no server yet","fromSide":"bottom","toSide":"top"},"as":"n50"}
-{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n13"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n51"}
-{"command":"board.connector","params":{"from":{"$ref":"n19"},"to":{"$ref":"n21"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n52"}
-{"command":"board.connector","params":{"from":{"$ref":"n23"},"to":{"$ref":"n27"},"style":"elbow","label":"if installed","fromSide":"right","toSide":"left"},"as":"n53"}
-{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n17"},"style":"elbow","label":"Yes","fromSide":"right","toSide":"left"},"as":"n54"}
-{"command":"board.connector","params":{"from":{"$ref":"n19"},"to":{"$ref":"n23"},"style":"elbow","label":"Yes","fromSide":"right","toSide":"left"},"as":"n55"}
-{"command":"board.connector","params":{"from":{"$ref":"n23"},"to":{"$ref":"n29"},"style":"elbow","label":"if installed","fromSide":"right","toSide":"left"},"as":"n56"}
-{"command":"board.connector","params":{"from":{"$ref":"n37"},"to":{"$ref":"n39"},"style":"elbow","label":"Yes","fromSide":"left","toSide":"right"},"as":"n57"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Site map and who sees what","text":"Site map and who sees what","x":0,"y":1190,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n58"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"A module the server does not offer is hi","text":"A module the server does not offer is hidden; its direct link explains why.","x":0,"y":1250,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n59"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1730,"width":370,"height":110,"text":"Signed in","color":"#cfe8fb"},"as":"n60"}
+{"command":"board.connector","params":{"from":{"$ref":"n15"},"to":{"$ref":"n17"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n39"}
+{"command":"board.connector","params":{"from":{"$ref":"n19"},"to":{"$ref":"n17"},"style":"elbow","fromSide":"bottom","toSide":"top"},"as":"n40"}
+{"command":"board.connector","params":{"from":{"$ref":"n17"},"to":{"$ref":"n23"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n41"}
+{"command":"board.connector","params":{"from":{"$ref":"n17"},"to":{"$ref":"n25"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n42"}
+{"command":"board.connector","params":{"from":{"$ref":"n17"},"to":{"$ref":"n29"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n43"}
+{"command":"board.connector","params":{"from":{"$ref":"n17"},"to":{"$ref":"n33"},"style":"elbow","fromSide":"bottom","toSide":"top"},"as":"n44"}
+{"command":"board.connector","params":{"from":{"$ref":"n29"},"to":{"$ref":"n31"},"style":"elbow","fromSide":"bottom","toSide":"top"},"as":"n45"}
+{"command":"board.connector","params":{"from":{"$ref":"n5"},"to":{"$ref":"n7"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n46"}
+{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n13"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n47"}
+{"command":"board.connector","params":{"from":{"$ref":"n21"},"to":{"$ref":"n19"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n48"}
+{"command":"board.connector","params":{"from":{"$ref":"n17"},"to":{"$ref":"n27"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n49"}
+{"command":"board.connector","params":{"from":{"$ref":"n33"},"to":{"$ref":"n35"},"style":"elbow","fromSide":"left","toSide":"right"},"as":"n50"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n9"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n51"}
+{"command":"board.connector","params":{"from":{"$ref":"n13"},"to":{"$ref":"n15"},"style":"elbow","label":"Yes","fromSide":"bottom","toSide":"top"},"as":"n52"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n11"},"style":"elbow","label":"Yes","fromSide":"right","toSide":"left"},"as":"n53"}
+{"command":"board.connector","params":{"from":{"$ref":"n13"},"to":{"$ref":"n17"},"style":"elbow","label":"No","fromSide":"right","toSide":"left"},"as":"n54"}
+{"command":"board.connector","params":{"from":{"$ref":"n35"},"to":{"$ref":"n37"},"style":"elbow","label":"Yes","fromSide":"left","toSide":"right"},"as":"n55"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Site map and who sees what","text":"Site map and who sees what","x":0,"y":1190,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n56"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"A module that an administrator turned of","text":"A module that an administrator turned off is hidden; its direct link explains why.","x":0,"y":1250,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n57"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1730,"width":390,"height":110,"text":"Signed in","color":"#cfe8fb"},"as":"n58"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n58"}],"fontSize":16},"as":"n59"}
+{"command":"board.shape","params":{"shape":"rectangle","x":520,"y":1350,"width":390,"height":110,"text":"Drive, everyone\n/files /shared /favourites /photos /trash","color":"#ffffff"},"as":"n60"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n60"}],"fontSize":16},"as":"n61"}
-{"command":"board.shape","params":{"shape":"rectangle","x":520,"y":1350,"width":370,"height":110,"text":"Drive, everyone\n/files /shared /favourites /photos /trash","color":"#ffffff"},"as":"n62"}
+{"command":"board.shape","params":{"shape":"rectangle","x":520,"y":1540,"width":390,"height":110,"text":"Work, if turned on\n/talk /mail /calendar /contacts /notes /tasks /boards","color":"#ffffff"},"as":"n62"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n62"}],"fontSize":16},"as":"n63"}
-{"command":"board.shape","params":{"shape":"rectangle","x":520,"y":1540,"width":370,"height":110,"text":"Work, if installed\n/talk /mail /calendar /contacts /notes /tasks /boards","color":"#ffffff"},"as":"n64"}
+{"command":"board.shape","params":{"shape":"rectangle","x":520,"y":1730,"width":390,"height":110,"text":"Assist\n/assistant /workspaces/{id}/assistant /automations","color":"#ffffff"},"as":"n64"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n64"}],"fontSize":16},"as":"n65"}
-{"command":"board.shape","params":{"shape":"rectangle","x":520,"y":1730,"width":370,"height":110,"text":"Assist\n/assistant /automations","color":"#ffffff"},"as":"n66"}
+{"command":"board.shape","params":{"shape":"rectangle","x":520,"y":1920,"width":390,"height":110,"text":"Settings, everyone\n/settings /link /workspaces","color":"#ffffff"},"as":"n66"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n66"}],"fontSize":16},"as":"n67"}
-{"command":"board.shape","params":{"shape":"rectangle","x":520,"y":1920,"width":370,"height":110,"text":"Settings, everyone\n/settings /diagnostics /roadmap","color":"#ffffff"},"as":"n68"}
+{"command":"board.shape","params":{"shape":"rectangle","x":520,"y":2110,"width":390,"height":110,"text":"Administration, admins\n/admin /apps","color":"#fdecc8"},"as":"n68"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n68"}],"fontSize":16},"as":"n69"}
-{"command":"board.shape","params":{"shape":"rectangle","x":520,"y":2110,"width":370,"height":110,"text":"Administration, admins\n/admin /apps /setup","color":"#fdecc8"},"as":"n70"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":2110,"width":390,"height":110,"text":"Public link, guests\n/s/{token}","color":"#e4e0f7"},"as":"n70"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n70"}],"fontSize":16},"as":"n71"}
-{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":2110,"width":370,"height":110,"text":"Public link, guests\n/s/{token}","color":"#e4e0f7"},"as":"n72"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":1350,"width":390,"height":110,"text":"Signed out\n/sign-in, /setup once","color":"#e4e0f7"},"as":"n72"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n72"}],"fontSize":16},"as":"n73"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1040,"y":1730,"width":370,"height":110,"text":"Deep links\n/files/details, /talk/{room}, /automations/{id}","color":"#dddcd4"},"as":"n74"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1040,"y":1730,"width":390,"height":110,"text":"Deep links\n/files/{id}, /talk/{room}, /automations/{id}","color":"#dddcd4"},"as":"n74"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n74"}],"fontSize":16},"as":"n75"}
-{"command":"board.connector","params":{"from":{"$ref":"n60"},"to":{"$ref":"n62"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n76"}
-{"command":"board.connector","params":{"from":{"$ref":"n60"},"to":{"$ref":"n64"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n77"}
-{"command":"board.connector","params":{"from":{"$ref":"n60"},"to":{"$ref":"n68"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n78"}
-{"command":"board.connector","params":{"from":{"$ref":"n60"},"to":{"$ref":"n70"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n79"}
-{"command":"board.connector","params":{"from":{"$ref":"n62"},"to":{"$ref":"n74"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n80"}
-{"command":"board.connector","params":{"from":{"$ref":"n64"},"to":{"$ref":"n74"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n81"}
-{"command":"board.connector","params":{"from":{"$ref":"n60"},"to":{"$ref":"n66"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n82"}
-{"command":"board.connector","params":{"from":{"$ref":"n66"},"to":{"$ref":"n74"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n83"}
+{"command":"board.connector","params":{"from":{"$ref":"n58"},"to":{"$ref":"n60"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n76"}
+{"command":"board.connector","params":{"from":{"$ref":"n58"},"to":{"$ref":"n62"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n77"}
+{"command":"board.connector","params":{"from":{"$ref":"n58"},"to":{"$ref":"n66"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n78"}
+{"command":"board.connector","params":{"from":{"$ref":"n58"},"to":{"$ref":"n68"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n79"}
+{"command":"board.connector","params":{"from":{"$ref":"n60"},"to":{"$ref":"n74"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n80"}
+{"command":"board.connector","params":{"from":{"$ref":"n62"},"to":{"$ref":"n74"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n81"}
+{"command":"board.connector","params":{"from":{"$ref":"n58"},"to":{"$ref":"n64"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n82"}
+{"command":"board.connector","params":{"from":{"$ref":"n64"},"to":{"$ref":"n74"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n83"}

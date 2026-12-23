@@ -1,0 +1,76 @@
+{"command":"file.newBoard","params":{"name":"Failure and recovery"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Diagram"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Failure and recovery","text":"Failure and recovery","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"What breaks, what the person sees, how i","text":"What breaks, what the person sees, how it returns.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":160,"width":240,"height":100,"text":"No network","color":"#fbd9d9"},"as":"n5"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n5"}],"fontSize":16},"as":"n6"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":160,"width":240,"height":100,"text":"Saved copy with its time\nedits queue","color":"#fdecc8"},"as":"n7"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n7"}],"fontSize":16},"as":"n8"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":160,"width":240,"height":100,"text":"Queue replays, conflicts asked","color":"#d3efdf"},"as":"n9"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n9"}],"fontSize":16},"as":"n10"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":310,"width":240,"height":100,"text":"Interrupted upload","color":"#fbd9d9"},"as":"n11"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":310,"width":240,"height":100,"text":"Received bytes are kept","color":"#fdecc8"},"as":"n13"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n13"}],"fontSize":16},"as":"n14"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":310,"width":240,"height":100,"text":"Continue, verify checksum","color":"#d3efdf"},"as":"n15"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n15"}],"fontSize":16},"as":"n16"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":460,"width":240,"height":100,"text":"Database down","color":"#fbd9d9"},"as":"n17"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":460,"width":240,"height":100,"text":"Clear message, nothing is faked","color":"#fdecc8"},"as":"n19"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n19"}],"fontSize":16},"as":"n20"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":460,"width":240,"height":100,"text":"Returns by itself, else restore","color":"#d3efdf"},"as":"n21"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n21"}],"fontSize":16},"as":"n22"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":610,"width":240,"height":100,"text":"Wrong data folder","color":"#fbd9d9"},"as":"n23"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n23"}],"fontSize":16},"as":"n24"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":610,"width":240,"height":100,"text":"Server refuses to start","color":"#fdecc8"},"as":"n25"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n25"}],"fontSize":16},"as":"n26"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":610,"width":240,"height":100,"text":"Mount the right folder","color":"#d3efdf"},"as":"n27"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n27"}],"fontSize":16},"as":"n28"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":760,"width":240,"height":100,"text":"Files lost, server runs","color":"#fbd9d9"},"as":"n29"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n29"}],"fontSize":16},"as":"n30"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":760,"width":240,"height":100,"text":"Restore to a copy, check it","color":"#fdecc8"},"as":"n31"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n31"}],"fontSize":16},"as":"n32"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":760,"width":240,"height":100,"text":"Copy becomes the live server","color":"#d3efdf"},"as":"n33"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n33"}],"fontSize":16},"as":"n34"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":910,"width":240,"height":100,"text":"Machine lost","color":"#fbd9d9"},"as":"n35"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n35"}],"fontSize":16},"as":"n36"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":910,"width":240,"height":100,"text":"Empty server: setup code\nbackup, recovery key","color":"#fdecc8"},"as":"n37"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n37"}],"fontSize":16},"as":"n38"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":910,"width":240,"height":100,"text":"Everybody signs in again\ndevices compare all files","color":"#d3efdf"},"as":"n39"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n39"}],"fontSize":16},"as":"n40"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":1060,"width":240,"height":100,"text":"Bad update","color":"#fbd9d9"},"as":"n41"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n41"}],"fontSize":16},"as":"n42"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":1060,"width":240,"height":100,"text":"Health check fails","color":"#fdecc8"},"as":"n43"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n43"}],"fontSize":16},"as":"n44"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":1060,"width":240,"height":100,"text":"Previous version returns","color":"#d3efdf"},"as":"n45"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n45"}],"fontSize":16},"as":"n46"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":1210,"width":240,"height":100,"text":"Disk full","color":"#fbd9d9"},"as":"n47"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n47"}],"fontSize":16},"as":"n48"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":1210,"width":240,"height":100,"text":"Uploads stop, reading works","color":"#fdecc8"},"as":"n49"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n49"}],"fontSize":16},"as":"n50"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":1210,"width":240,"height":100,"text":"Free space, uploads continue","color":"#d3efdf"},"as":"n51"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n51"}],"fontSize":16},"as":"n52"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":1360,"width":240,"height":100,"text":"Stored file damaged","color":"#fbd9d9"},"as":"n53"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n53"}],"fontSize":16},"as":"n54"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":1360,"width":240,"height":100,"text":"Regular check raises an alarm","color":"#fdecc8"},"as":"n55"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n55"}],"fontSize":16},"as":"n56"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":1360,"width":240,"height":100,"text":"Good copy from the backup","color":"#d3efdf"},"as":"n57"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n57"}],"fontSize":16},"as":"n58"}
+{"command":"board.connector","params":{"from":{"$ref":"n5"},"to":{"$ref":"n7"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n59"}
+{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n13"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n60"}
+{"command":"board.connector","params":{"from":{"$ref":"n17"},"to":{"$ref":"n19"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n61"}
+{"command":"board.connector","params":{"from":{"$ref":"n23"},"to":{"$ref":"n25"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n62"}
+{"command":"board.connector","params":{"from":{"$ref":"n29"},"to":{"$ref":"n31"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n63"}
+{"command":"board.connector","params":{"from":{"$ref":"n35"},"to":{"$ref":"n37"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n64"}
+{"command":"board.connector","params":{"from":{"$ref":"n41"},"to":{"$ref":"n43"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n65"}
+{"command":"board.connector","params":{"from":{"$ref":"n47"},"to":{"$ref":"n49"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n66"}
+{"command":"board.connector","params":{"from":{"$ref":"n53"},"to":{"$ref":"n55"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n67"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n9"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n68"}
+{"command":"board.connector","params":{"from":{"$ref":"n13"},"to":{"$ref":"n15"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n69"}
+{"command":"board.connector","params":{"from":{"$ref":"n19"},"to":{"$ref":"n21"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n70"}
+{"command":"board.connector","params":{"from":{"$ref":"n25"},"to":{"$ref":"n27"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n71"}
+{"command":"board.connector","params":{"from":{"$ref":"n31"},"to":{"$ref":"n33"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n72"}
+{"command":"board.connector","params":{"from":{"$ref":"n37"},"to":{"$ref":"n39"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n73"}
+{"command":"board.connector","params":{"from":{"$ref":"n43"},"to":{"$ref":"n45"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n74"}
+{"command":"board.connector","params":{"from":{"$ref":"n49"},"to":{"$ref":"n51"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n75"}
+{"command":"board.connector","params":{"from":{"$ref":"n55"},"to":{"$ref":"n57"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n76"}

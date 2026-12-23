@@ -1,0 +1,28 @@
+{"command":"file.newBoard","params":{"name":"Where data lives"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Diagram"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Where data lives and moves","text":"Where data lives and moves","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Files and accounts live on this server a","text":"Files and accounts live on this server and nowhere else. Grey boxes are planned.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":350,"width":240,"height":100,"text":"Browser or app","color":"#cfe8fb"},"as":"n5"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n5"}],"fontSize":16},"as":"n6"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":350,"width":240,"height":100,"text":"API","color":"#ffffff"},"as":"n7"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n7"}],"fontSize":16},"as":"n8"}
+{"command":"board.shape","params":{"shape":"database","x":860,"y":160,"width":240,"height":100,"text":"Data folder\nfile content","color":"#dfe7f1"},"as":"n9"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n9"}],"fontSize":16},"as":"n10"}
+{"command":"board.shape","params":{"shape":"database","x":860,"y":350,"width":240,"height":100,"text":"PostgreSQL\naccounts, tree, versions","color":"#dfe7f1"},"as":"n11"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
+{"command":"board.shape","params":{"shape":"database","x":860,"y":540,"width":240,"height":100,"text":"Passages and vectors\nM08, only chosen sources","color":"#dddcd4"},"as":"n13"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n13"}],"fontSize":16},"as":"n14"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1290,"y":540,"width":240,"height":100,"text":"Local model\nM08","color":"#dddcd4"},"as":"n15"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n15"}],"fontSize":16},"as":"n16"}
+{"command":"board.shape","params":{"shape":"database","x":0,"y":540,"width":240,"height":100,"text":"Offline copy\nencrypted by the device","color":"#dddcd4"},"as":"n17"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}
+{"command":"board.shape","params":{"shape":"database","x":1290,"y":160,"width":240,"height":100,"text":"Backup\nboth parts together","color":"#dddcd4"},"as":"n19"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n19"}],"fontSize":16},"as":"n20"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n9"},"style":"elbow","label":"stream","fromSide":"right","toSide":"left"},"as":"n21"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n13"},"style":"elbow","label":"after consent","fromSide":"right","toSide":"left"},"as":"n22"}
+{"command":"board.connector","params":{"from":{"$ref":"n5"},"to":{"$ref":"n17"},"style":"elbow","label":"kept files","fromSide":"bottom","toSide":"top"},"as":"n23"}
+{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n19"},"style":"elbow","label":"snapshot","fromSide":"right","toSide":"left"},"as":"n24"}
+{"command":"board.connector","params":{"from":{"$ref":"n5"},"to":{"$ref":"n7"},"style":"elbow","label":"requests","fromSide":"right","toSide":"left"},"as":"n25"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n11"},"style":"elbow","label":"one transaction","fromSide":"right","toSide":"left"},"as":"n26"}
+{"command":"board.connector","params":{"from":{"$ref":"n13"},"to":{"$ref":"n15"},"style":"elbow","label":"permitted passages","fromSide":"right","toSide":"left"},"as":"n27"}
+{"command":"board.connector","params":{"from":{"$ref":"n9"},"to":{"$ref":"n19"},"style":"elbow","label":"checksums","fromSide":"right","toSide":"left"},"as":"n28"}

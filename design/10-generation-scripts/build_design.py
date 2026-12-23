@@ -10,12 +10,12 @@ import os, sys, subprocess, time, json
 from concurrent.futures import ThreadPoolExecutor
 import registry as R, kit, boards, states
 from common import *
-import screens_web as W, screens_desktop as D, screens_mobile as M
+import screens_web as W, screens_desktop as D, screens_mobile as M, screens_more as X
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.environ.get("DESIGN_OUT", os.path.dirname(HERE))
-ALL = {**W.S, **D.S, **M.S}
-REV = "M01-R1"
+ALL = {**W.S, **D.S, **M.S, **X.S}
+REV = "M01-R2"
 SIZES = [(1920, 1080), (1440, 900), (1366, 768), (1024, 768), (768, 1024), (390, 844)]
-RESPONSIVE = ["WEB-CONNECT-001", "WEB-DASH-001", "WEB-FILES-001", "WEB-PHOTOS-001", "WEB-AI-001"]
+RESPONSIVE = ["WEB-AUTH-001", "WEB-DASH-001", "WEB-FILES-001", "WEB-PHOTOS-001", "WEB-AI-001"]
 PNAME = {"web": "Web", "windows": "Windows", "linux": "Linux", "android": "Android phone", "ios": "iPhone", "android-tablet": "Android tablet", "ipad": "iPad"}
 def of(*p): return [s for s in R.SCREENS if s["platform"] in p]
 def size(t): return t["p"].get("width") or 1100, t["p"].get("height") or 820  # windows that hug their content
@@ -79,7 +79,7 @@ def hifi(platforms, web=False):
         if web: responsive(d, "Light"); shared(d, "Light")
         return d
     return f
-START = {"web": "WEB-ONBOARD-001", "windows": "WIN-INSTALL-001", "linux": "LNX-INSTALL-001", "android": "AND-SPLASH-001", "ios": "IOS-ONBOARD-001", "android-tablet": "TAB-FILES-001", "ipad": "IPAD-FILES-001"}
+START = {"web": "WEB-AUTH-001", "windows": "WIN-INSTALL-001", "linux": "LNX-INSTALL-001", "android": "AND-SPLASH-001", "ios": "IOS-ONBOARD-001", "android-tablet": "TAB-FILES-001", "ipad": "IPAD-FILES-001"}
 def proto(platforms):
     def f(name):
         d = start(name, "Click-through prototype. Links move between screens. Typing, drag and drop, real sign-in, uploads and playback are not simulated, and nothing here contacts a server.")
@@ -123,7 +123,7 @@ def specimen():
 def component_library(name):
     d = start(name, "Component sets with variants and text, icon and visibility properties. Edit a main component here; the same definitions are in every other file.")
     d.page("In use"); d.frame(None, "Specimen Light", specimen(), 0, 0); d.frame(None, "Specimen Dark", specimen(), 1080, 0, "Dark"); d.finish_page(); return d
-KEY = {"web": ["WEB-DASH-001", "WEB-FILES-001", "WEB-SHARE-001", "WEB-AI-002"], "windows": ["WIN-SYNC-001", "WIN-SYNC-003"], "linux": ["LNX-SYNC-001", "LNX-SETUP-002"], "android": ["AND-HOME-001", "AND-FILES-001", "AND-BACKUP-001"], "ios": ["IOS-HOME-001", "IOS-FILES-001", "IOS-BACKUP-001"], "android-tablet": ["TAB-FILES-001", "TAB-AI-001"], "ipad": ["IPAD-FILES-001", "IPAD-NOTES-001"]}
+KEY = {"web": ["WEB-DASH-001", "WEB-FILES-001", "WEB-SHARE-001", "WEB-AI-002", "WEB-BIZ-001", "WEB-WORK-001", "ADMIN-BACKUP-002"], "windows": ["WIN-SETUP-003", "WIN-SYNC-001", "WIN-SYNC-003"], "linux": ["LNX-SYNC-001", "LNX-SETUP-002"], "android": ["AND-HOME-001", "AND-FILES-001", "AND-BACKUP-001", "AND-MAIL-001", "AND-BIZ-001"], "ios": ["IOS-HOME-001", "IOS-FILES-001", "IOS-BACKUP-001", "IOS-CAL-001"], "android-tablet": ["TAB-FILES-001", "TAB-AI-001"], "ipad": ["IPAD-FILES-001", "IPAD-NOTES-001"]}
 def master_file(name):
     d = start(name, f"Overview of the 6DAiNAS Cloud design: {len(R.FEATURES)} features, {len(R.FLOWS)} flows, {len(R.SCREENS)} screens on 7 device types. Detail lives in the files listed on the Index page.")
     d.page("Index")
@@ -139,13 +139,15 @@ def master_file(name):
 
 def board(n): return lambda _: boards.BOARDS[n]()
 FILES_OUT = {n: ("02-flowcharts", board(n), t) for n, t in (("MASTER-APPLICATION-FLOW", "First launch to every module, and the site map"), ("USER-JOURNEYS", "Flows by module with failure and recovery"), ("SYSTEM-ARCHITECTURE", "Current and future structure"), ("AUTHENTICATION-FLOW", "Sign-in, sessions and revocation"), ("DATA-FLOW", "Data movement, sync, AI and tables"))}
+FILES_OUT.update({k: ("02-flowcharts/architecture", board(k), t) for k, (t, _) in boards.SINGLE.items()}); FILES_OUT.update({k: ("02-flowcharts/flows", board(k), t) for k, (t, _) in boards.GROUPS.items()})
 FILES_OUT.update({
     "DESIGN-SYSTEM": ("03-design-system", design_system, "Colour, type, spacing, icons"), "COMPONENT-LIBRARY": ("03-design-system", component_library, "Component sets and specimens"),
     "WEB-WIREFRAMES": ("04-wireframes", wires(["web"], True), "Web wireframes, responsive sizes, shared states"), "WINDOWS-WIREFRAMES": ("04-wireframes", wires(["windows"]), "Windows wireframes"), "LINUX-WIREFRAMES": ("04-wireframes", wires(["linux"]), "Linux wireframes"),
     "ANDROID-WIREFRAMES": ("04-wireframes", wires(["android"]), "Android phone wireframes"), "ANDROID-TABLET-WIREFRAMES": ("04-wireframes", wires(["android-tablet"]), "Android tablet wireframes"), "IOS-WIREFRAMES": ("04-wireframes", wires(["ios"]), "iPhone wireframes"), "IPAD-WIREFRAMES": ("04-wireframes", wires(["ipad"]), "iPad wireframes"),
-    "WEB-UI": ("05-high-fidelity", hifi(["web"], True), "Web screens, light and dark"), "WINDOWS-UI": ("05-high-fidelity", hifi(["windows"]), "Windows screens"), "LINUX-UI": ("05-high-fidelity", hifi(["linux"]), "Linux screens"), "ANDROID-UI": ("05-high-fidelity", hifi(["android"]), "Android phone screens"), "IOS-UI": ("05-high-fidelity", hifi(["ios"]), "iPhone screens"), "TABLET-UI": ("05-high-fidelity", hifi(["android-tablet", "ipad"]), "Android tablet and iPad screens"),
-    "WEB-PROTOTYPE": ("06-prototypes", proto(["web"]), "Web click-through"), "DESKTOP-PROTOTYPE": ("06-prototypes", proto(["windows", "linux"]), "Windows and Linux click-through"), "MOBILE-PROTOTYPE": ("06-prototypes", proto(["android", "ios", "android-tablet", "ipad"]), "Phone and tablet click-through")})
-FILES_OUT["MASTER-DESIGN"] = (".", master_file, "This overview")
+    "WEB-UI": ("05-high-fidelity", hifi(["web"], True), "Web screens, light and dark"), "WINDOWS-UI": ("05-high-fidelity", hifi(["windows"]), "Windows screens"), "LINUX-UI": ("05-high-fidelity", hifi(["linux"]), "Linux screens"), "ANDROID-UI": ("05-high-fidelity", hifi(["android"]), "Android phone screens"), "IOS-UI": ("05-high-fidelity", hifi(["ios"]), "iPhone screens"), "ANDROID-TABLET-UI": ("05-high-fidelity", hifi(["android-tablet"]), "Android tablet screens"), "IPAD-UI": ("05-high-fidelity", hifi(["ipad"]), "iPad screens"),
+    "WEB-PROTOTYPE": ("06-prototypes", proto(["web"]), "Web click-through"), "WINDOWS-PROTOTYPE": ("06-prototypes", proto(["windows"]), "Windows click-through"), "LINUX-PROTOTYPE": ("06-prototypes", proto(["linux"]), "Linux click-through"), "ANDROID-PROTOTYPE": ("06-prototypes", proto(["android"]), "Android phone click-through"), "ANDROID-TABLET-PROTOTYPE": ("06-prototypes", proto(["android-tablet"]), "Android tablet click-through"), "IOS-PROTOTYPE": ("06-prototypes", proto(["ios"]), "iPhone click-through"), "IPAD-PROTOTYPE": ("06-prototypes", proto(["ipad"]), "iPad click-through")})
+MASTER = "6DAiNAS-CLOUD-MASTER-DESIGN"
+FILES_OUT[MASTER] = (".", master_file, "This overview")
 
 def one(name):
     folder, f, _ = FILES_OUT[name]; path = os.path.normpath(f"{OUT}/{folder}/{name}.figcraft"); os.makedirs(os.path.dirname(path), exist_ok=True)

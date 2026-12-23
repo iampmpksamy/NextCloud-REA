@@ -1,0 +1,70 @@
+erDiagram
+  users {
+    uuid id PK
+    text username
+    text display_name
+    text role
+    text password_hash
+    bigint quota_bytes
+    bigint revision
+    timestamptz disabled_at
+  }
+  sessions {
+    uuid id PK
+    text token_hash
+    uuid user_id FK
+    text kind
+    text name
+    timestamptz last_seen_at
+    timestamptz expires_at
+  }
+  nodes {
+    uuid id PK
+    uuid owner_id FK
+    uuid parent_id FK
+    text name
+    text kind
+    uuid version_id FK
+    bigint revision
+    timestamptz trashed_at
+    timestamptz purged_at
+  }
+  versions {
+    uuid id PK
+    uuid node_id FK
+    text blob_hash FK
+    bigint size
+    text mime_type
+    uuid created_by FK
+    timestamptz created_at
+  }
+  blobs {
+    text hash PK
+    bigint size
+    timestamptz created_at
+  }
+  uploads {
+    uuid id PK
+    uuid user_id FK
+    uuid parent_id
+    text name
+    bigint size
+    uuid replaces
+    timestamptz expires_at
+  }
+  audit_events {
+    bigint id PK
+    timestamptz at
+    uuid user_id FK
+    text action
+    text target
+  }
+  preferences {
+    uuid user_id PK
+    text theme
+    text density
+  }
+  users ||--o{ sessions : "signs in"
+  users ||--o{ nodes : "owns"
+  nodes ||--o{ versions : "has"
+  versions ||--o{ blobs : "points to"

@@ -5,6 +5,6 @@ flowchart LR
   S0 --> S1["enable"]
   S1 --> K{"Worked?"}
   K -->|"Yes"| O(["App on with listed permissions"])
-  S1 -->|"Other route"| A["Limit to groups; disable"]
+  S1 -->|"Other route"| A["Limit to workspaces; disable"]
   K -->|"No"| F["Signature or version mismatch: cannot enable"]
   F -.-> S0

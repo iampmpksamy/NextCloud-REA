@@ -5,8 +5,8 @@ M01.08=F-CONN-01
 M01.09=F-CONN-03
 M01.10=F-AUTH-01 F-AUTH-02
 M01.11=F-DRV-01
-M02.01=F-AUTH-01
-M02.02=F-CONN-04
+M02.01=F-AUTH-01 F-AUTH-02
+M02.02=F-CONN-01
 M02.03=F-CONN-04
 M02.04=F-AUTH-04
 M02.05=F-AUTH-04
@@ -84,7 +84,7 @@ M08.04=F-AI-03
 M08.05=F-AI-01
 M08.06=F-AI-01 F-AI-03
 M08.07=F-AI-01
-M08.08=F-AI-01
+M08.08=F-AI-09
 M08.09=F-AI-01
 M08.10=F-AI-06
 M08.11=F-AI-02
@@ -116,78 +116,82 @@ M10.10=F-ADM-04
 M10.11=F-ADM-05
 M10.12=F-ADM-05
 M10.13=F-ADM-01
-M10.14=F-ADM-01""".splitlines())}
+M10.14=F-ADM-01
+M11.03=F-DRV-03
+M11.04=F-DRV-12
+M11.05=F-SYN-09
+M11.06=F-SHR-01
+M11.07=F-SYN-01
+M11.08=F-DRV-09
+M11.09=F-ADM-08
+M11.10=F-ADM-08""".splitlines())}
 
-# path prefix -> (permission, request, response, upstream or store, evidence)
+# path prefix -> (permission, request, response, where it is kept, state). State: prototype = exists and is tested on milestone/03-own-server
 CONTRACT = [
- ("/servers/discover", "none", "url, allowPrivateLan", "origin, product, version, maintenance, modules, latency", "status.php, OCS capabilities", "implemented"),
- ("/auth/login-flow", "none", "server URL, or flow id", "login URL, then session cookie", "Login Flow v2", "implemented"),
- ("/auth/credentials", "none", "server URL, username, app password", "session cookie", "OCS user, WebDAV probe", "implemented"),
- ("/auth/logout", "session", "none", "whether the upstream password was revoked", "DELETE core/apppassword", "implemented"),
- ("/auth/session", "session", "none", "user, server, quota, expiry", "cloud_sessions", "implemented"),
- ("/health", "none", "none", "status of API and store", "local", "implemented"), ("/roadmap", "none", "none", "milestones", "local", "implemented"),
- ("/preferences", "session", "theme, density, later language", "saved preferences", "user_preferences", "implemented"),
- ("/diagnostics", "none; events need a session", "none", "security flags; this person's recent checks, secrets removed", "diagnostic_events", "implemented"),
- ("/ai/capabilities", "none", "none", "enabled: false until M08", "local", "implemented"),
- ("/accounts", "session", "account id", "accounts of this person; new session scope", "accounts (new table)", "own design"),
- ("/devices/login-flow", "none", "server URL and device name, or flow id", "login URL; then device token, and for desktop its own app password once", "Login Flow v2, devices (new table)", "OBSERVED"),
- ("/devices", "session", "device id", "devices; revoked or pending", "devices (new table); DELETE core/apppassword, signed in with that device's password", "OBSERVED"),
- ("/files/preview", "file.read", "path, size", "image", "core/preview", "OBSERVED"), ("/files/content", "file.read", "path, Range", "stream", "WebDAV GET", "OBSERVED"),
- ("/files/batch", "file.write", "operation, paths, conflict rule", "result per item", "WebDAV MOVE, COPY, DELETE, MKCOL", "OBSERVED"),
- ("/files/{id}/versions", "file.read or file.write", "version id", "versions; restored version", "versions DAV", "OBSERVED"), ("/files/{id}/tags", "file.write", "tag ids", "tags", "systemtags DAV", "OBSERVED"),
- ("/files", "file.read", "path, filter, cursor", "items with ETag and permissions", "WebDAV PROPFIND", "implemented for path"),
- ("/uploads", "file.write", "path, size, checksum, chunk", "upload id, received chunks, final ETag", "uploads DAV", "OBSERVED"),
- ("/search", "session", "query, type, owner, date, folder", "results the person can open", "unified search", "DOCUMENTED"),
- ("/sharees", "session", "query", "people and groups", "sharees API", "OBSERVED"), ("/shares", "share.manage", "path, target, rights, expiry, password; share id to change or stop", "share", "files_sharing OCS", "DOCUMENTED"),
- ("/public/{token}/unlock", "link token", "password in the body", "short-lived cookie for this link", "public share", "DOCUMENTED"),
- ("/public", "link token", "token", "item name, size, rights, whether a password is needed", "public share", "DOCUMENTED"), ("/trash", "file.write", "item id", "items; restored path", "trashbin DAV", "OBSERVED"),
- ("/notifications", "session", "id", "notifications", "notifications OCS", "OBSERVED"), ("/activity", "session", "cursor", "events", "activity API v2", "OBSERVED"),
- ("/conflicts", "file.write", "decision", "both versions with device name; result", "conflicts (new table), reported by the device", "own design"),
- ("/office", "file.write", "file id", "editor URL, short-lived token", "WOPI or ONLYOFFICE", "DOCUMENTED"),
- ("/calendars", "session", "none", "calendars", "CalDAV", "DOCUMENTED"), ("/events", "calendar.write", "range or event", "events with ETag", "CalDAV", "DOCUMENTED"),
- ("/contacts", "session", "contact", "contacts with ETag", "CardDAV", "DOCUMENTED"), ("/mail", "session", "folder, message", "messages; send receipt", "Mail app or IMAP and SMTP", "UNVERIFIED"),
- ("/notes", "session", "note", "notes with ETag", "Notes app API", "UNVERIFIED"), ("/tasks", "session", "task", "tasks", "CalDAV VTODO", "DOCUMENTED"),
- ("/boards", "session", "board id", "lists and cards", "Deck app API", "UNVERIFIED"), ("/cards", "board.write", "list, position, fields", "card", "Deck app API", "UNVERIFIED"),
- ("/photos", "file.read", "cursor", "photos by day", "WebDAV search, core/preview", "DOCUMENTED"),
- ("/talk", "room member", "room, message, call action", "messages, call tickets, signals", "Talk app API and signaling", "UNVERIFIED"),
- ("/ai/chat", "ai.use", "question, source ids", "streamed answer with citation ids", "AI gateway", "own design"), ("/ai/sources", "ai.use", "paths, consent", "sources and index state", "ai_sources (new table)", "own design"),
- ("/ai/providers", "admin", "kind, model, limits, secret", "provider without the secret", "AI gateway", "own design"), ("/ai/usage", "admin", "range", "tokens and cost", "AI gateway", "own design"),
- ("/ai/conversations", "ai.use", "conversation id", "own conversations; kept 90 days", "ai_conversations (new table)", "own design"), ("/ai/memories", "ai.use", "item id", "own remembered items", "ai_memories (new table)", "own design"),
- ("/ai", "ai.use", "id, decision or document", "citation, proposal or fields", "AI gateway", "own design"),
- ("/workspaces", "member; admin to change members", "workspace id, members and roles", "workspaces; new scope", "workspaces, memberships (new tables)", "own design"),
- ("/apps", "admin", "app id, accepted permissions", "apps, state, compatibility", "app registry", "own design"), ("/automations", "automation.manage", "definition", "automation, test result", "automations (new table)", "own design"),
- ("/admin/users", "admin", "account, groups, quota", "accounts", "provisioning_api", "OBSERVED"), ("/admin/metrics", "admin", "none", "CPU, memory, disk", "serverinfo", "OBSERVED"),
- ("/admin/audit", "admin", "filters, cursor", "audit events", "audit_events (new table)", "own design"), ("/admin", "admin", "action parameters", "state and job id", "host agent, worker", "own design"),
- ("/setup/code", "none, rate limited", "setup code", "one-time setup token", "host agent", "own design"),
- ("/setup", "one-time setup token", "step values", "check results", "host agent", "own design")]
+ ("/server-info", "none", "none", "product, version, server generation, enabled modules", "settings", "design"),
+ ("/setup/restore/open", "only the browser that last entered setup code and recovery key", "reviewed list, new password of one administrator", "server opens for everybody", "users, sessions", "design"), ("/setup/restore/access", "only the browser that last entered setup code and recovery key", "none", "administrators, members, workspaces, shares, disabled accounts", "users, memberships, shares", "design"), ("/setup/restore", "code from the server log, until the server is opened", "backup location, recovery key", "progress, check result", "worker", "design"), ("/setup/checks", "admin", "none", "address, certificate, storage, backup target", "live", "design"), ("/setup/steps", "admin", "step values", "check result", "settings", "design"),
+ ("/setup", "code from the server log", "code, name, username, password", "whether setup is open; signed-in administrator", "users", "prototype"),
+ ("/auth/login", "none, rate limited", "username, password", "session cookie, or second factor needed", "users, sessions", "prototype"), ("/auth/password-reset/complete", "one-time token from the mail", "token, new password", "none; all sessions end", "password_resets, users", "design"), ("/auth/password-reset", "none, rate limited", "username or mail address", "always the same answer", "password_resets", "design"), ("/auth/confirm", "session", "password and code, or a passkey", "session marked as recently confirmed for 10 minutes", "sessions", "design"), ("/auth/passkey", "none, rate limited", "nothing; then the signed answer", "one-time challenge; then a session cookie", "passkeys, sessions", "design"), ("/auth/second-factor", "first step done", "code or recovery code", "session cookie", "users", "design"),
+ ("/auth/logout", "session", "none", "none", "sessions", "prototype"), ("/auth/session", "session", "none", "person, CSRF token, preferences", "sessions", "prototype"),
+ ("/account/preferences", "session", "theme, density; language follows in M02", "saved preferences", "preferences", "prototype"), ("/account/second-factor", "session and password", "secret, code", "recovery codes, once", "users", "design"), ("/account/email/confirm", "one-time token from the mail", "token", "saved address; notice to the old one", "users", "design"), ("/account/email", "session and password", "new address", "a message to the new address", "users", "design"), ("/account/password", "session and password", "old and new password", "none; other sessions end. Removing passkeys and app passwords is designed", "users, sessions", "prototype"), ("/account/passkeys", "session and password", "passkey registration, name", "passkeys", "passkeys", "design"), ("/account/app-passwords", "session", "name, scope", "password, once; list without passwords", "app_passwords", "design"),
+ ("/health", "none", "none", "state of database and storage", "live", "prototype"), ("/roadmap", "none", "none", "released and planned parts", "code", "prototype"), ("/modules", "session", "none", "modules this person can use", "settings", "design"),
+ ("/accounts", "session", "account id", "accounts used in this browser; new session token", "sessions", "design"),
+ ("/devices/login/{code}/approve", "session in a browser", "none", "none", "device_logins", "prototype"), ("/devices/login/{code}", "session", "none", "name and system of the device; or refused", "device_logins", "prototype"), ("/devices/login/poll", "poll token", "poll token", "state; device token, once", "sessions", "prototype"), ("/devices/login", "none, rate limited", "system, device name", "code, poll token, address to approve", "device_logins", "prototype"), ("/devices", "session", "device id", "browsers and devices of this person", "sessions", "prototype"),
+ ("/files/{id}/lock", "file.write; breaking: holder, manager or owner", "minutes, or reason for breaking", "lock with holder and end; 423 if held by somebody else", "locks", "design"), ("/files/{id}/content", "file.read", "Range", "bytes, always as a download", "data folder", "prototype"), ("/files/{id}/preview", "file.read", "size", "image", "worker", "design"), ("/files/{id}/versions", "file.read or file.write", "version id", "versions; restored version", "versions", "design, versions are already kept"), ("/files/{id}/tags", "file.write", "tag ids", "tags", "tags (new table)", "design"),
+ ("/files/batch", "file.write", "operation, ids, rule for taken names", "result per item", "nodes", "design; single items exist"), ("/files?filter", "file.read", "filter", "items", "nodes", "design"), ("/files/{id}", "file.read", "item id", "item with version and checksum", "nodes", "prototype"), ("/files", "file.read", "folder id; the space or share is designed", "path and items", "nodes", "prototype"),
+ ("/uploads/{id}/complete", "file.write", "checksum (optional in the prototype, will be required), new name or replaced version", "item, or 409 with the existing one. A repeated call gets 404 in the prototype and will get the same item", "versions, data folder", "prototype"), ("/uploads", "file.write", "folder, name, size, and space (designed); then bytes from a position", "received bytes", "uploads, data folder", "prototype"),
+ ("/search", "session", "words, type, owner, date, folder", "items the person can open", "search index (M03)", "design"), ("/sharees", "session", "words", "people and workspaces", "users, workspaces", "design"), ("/shares", "share.manage", "item, person or link, rights, end date, password", "share", "shares", "design"),
+ ("/public/{token}/unlock", "link token", "password in the body", "short-lived cookie for this link", "shares", "design"), ("/public", "link token", "none", "item name, size, rights, whether a password is needed", "shares", "design"),
+ ("/sync/scopes", "session", "none", "spaces and shares this person may see, each with its number", "spaces, shares", "design"),
+ ("/sync/changes", "file.read", "last known number; the space or share is designed", "changes after it, with markers for deleted items", "nodes", "prototype"),
+ ("/trash", "file.write", "item id", "items; restored item; number deleted", "nodes", "prototype"), ("/notifications", "session", "id", "notifications", "notifications (new table)", "design"), ("/activity", "session", "cursor", "events of items the person can open", "audit_events, nodes", "design"),
+ ("/conflicts", "file.write", "decision", "both versions with device name; result", "conflicts", "design"), ("/office", "file.write", "file id", "editor address, short-lived token", "office service by WOPI", "design"),
+ ("/calendars", "session", "none", "calendars", "calendar store, also served by CalDAV", "design"), ("/events", "calendar.write", "range or event", "events", "calendar store", "design"), ("/contacts", "session", "contact", "contacts", "contact store, also served by CardDAV", "design"), ("/tasks", "session", "task", "tasks", "calendar store", "design"),
+ ("/mail/accounts", "session", "IMAP and SMTP server, name, password", "test result, mailbox without the password", "stored_secrets", "design"), ("/mail/drafts", "session", "draft", "saved draft", "drafts folder of the mailbox", "design"), ("/mail", "session", "folder, message", "messages; send receipt", "the person's mailbox by IMAP and SMTP", "design"), ("/notes", "session", "note", "notes", "Markdown files in the drive", "design"), ("/boards", "session", "board id", "lists and cards", "boards (new tables)", "design"), ("/cards", "board.write", "list, position, fields", "card", "boards (new tables)", "design"),
+ ("/photos", "file.read", "cursor", "photos by day", "nodes, worker", "design"), ("/talk", "room member", "room, message, call action", "messages, call tickets, signals", "talk tables, TURN", "design"),
+ ("/workspaces", "member; owner for changes", "name, kind, rules, members and roles", "workspace", "workspaces, memberships", "design"),
+ ("/ai/chat", "ai.use", "question, workspace or own, source ids", "streamed answer with citation ids", "assistant", "design"), ("/ai/sources", "ai.use; owner for a workspace", "folders, consent", "sources and their state", "ai_sources", "design"), ("/ai/providers", "admin", "kind, model, limits, secret", "provider without the secret", "settings", "design"), ("/ai/usage", "admin", "range", "tokens and cost", "assistant", "design"),
+ ("/ai/conversations", "ai.use", "conversation id", "own conversations, kept 90 days", "assistant", "design"), ("/ai/memories", "ai.use", "item id", "own remembered items", "assistant", "design"), ("/ai", "ai.use", "id, decision or document", "citation, proposal, report or fields", "assistant", "design"),
+ ("/apps", "admin", "app id, accepted permissions", "apps, state, compatibility", "app registry", "design"), ("/automations", "automation.manage", "definition", "automation, test result", "automations", "design"),
+ ("/admin/mail", "admin, recent sign-in", "server, sender, password; test address", "settings without the password; test result", "settings, stored_secrets", "design"), ("/admin/users/{id}/recover", "admin, recent sign-in", "new password, or second factor off", "none; sessions end, audit entry, notice to the person", "users, stored_secrets", "design"), ("/admin/users", "admin, recent sign-in for roles", "account, role, limit; a first password only when creating, to be changed at the first sign-in. The prototype also takes a password when editing; that part moves to /recover", "accounts", "users", "prototype"), ("/admin/status", "admin", "none", "version, people, stored and free bytes", "live", "prototype"), ("/admin/audit", "admin", "cursor", "time, person, action, target. Filters, address, result and export are designed", "audit_events", "prototype"),
+ ("/admin/backups/settings", "admin, recent sign-in", "target, schedule", "settings without secrets", "settings", "design"), ("/admin/backups/recovery-key", "admin and password", "part of the saved key", "new key with its number, once; or confirmed", "server key", "design"), ("/admin/backups", "admin", "target, schedule", "backups with their check", "backups, worker", "design"), ("/admin/restores", "admin, recent sign-in", "backup id; server name to confirm", "copy, its check, result", "backups, worker", "design"), ("/admin/imports", "admin", "folder, person, trial or real", "counts, list of problems", "imports (new table)", "design"), ("/admin/updates", "admin, recent sign-in", "version", "state and job id", "host agent", "design"), ("/admin/rollback", "admin, recent sign-in", "version, server name to confirm", "changes that would be lost; state", "host agent", "design"), ("/admin", "admin", "action parameters", "state and job id", "api and worker", "design"),
+ ("/account", "session", "name, picture", "saved account", "users", "design; reading exists as prototype")]
 def contract(path): return next((c for c in CONTRACT if path.startswith(c[0])), None)
 
 # milestone -> scope detail. "done" is the completion requirement stated in the approved brief ("" where the brief gives none).
 M = {
- "M01": dict(weeks="W1 to W3", objective="Prove the connection, sign-in and read-only files, and approve one design.", depends="None", done="A functional web application connects to a test Nextcloud server, authenticates a user and displays actual files.",
-   security="Origin checks, encrypted secrets, log redaction", tests="Unit, security, integration, end to end on staging", risks="Design approved without checking real device limits", rollback="Design files only; revert the branch", deliverables="Web v0.1.0, design package"),
- "M02": dict(weeks="W3 to W8, shared with M03", objective="Several people and devices, each isolated and revocable.", depends="M01", done="Multiple users can authenticate independently, with proper isolation, logout and credential revocation.",
-   security="CSRF token, CSP and security headers, rate limits, encrypted poll token, permission on every route, audit log", tests="Cross-account access attempts on every route; revocation while in use", risks="Role model disagrees with upstream groups", rollback="Down migration; sessions are re-created by signing in", deliverables="API v0.2.0, account and device screens"),
- "M03": dict(weeks="W3 to W8, shared with M02", objective="Safe write operations on real files.", depends="M02", done="Real file operations must work between 6DAiNAS Cloud and Nextcloud without corrupting existing files.",
-   security="Path traversal tests, content type isolation for previews, share defaults from server policy", tests="Checksum after every transfer; interruption at every chunk; two writers on one file", risks="Data loss through overwrite", rollback="Writes behind a server flag; Trash and versions stay on", deliverables="Web drive v0.3.0"),
- "M04": dict(weeks="W8 to W14", objective="Two-way sync that never loses an edit.", depends="M03", done="Creating or modifying a file on Windows automatically synchronizes it to the server and Linux client, with verified conflict recovery.",
+ "M01": dict(weeks="W1 to W3", objective="Foundation, first web app and one approved design.", depends="None", done="Done in v0.1.0: a web app showed files of another server. Kept in the history.",
+   security="Origin checks, encrypted secrets, log redaction", tests="Unit, security, integration, end to end on staging", risks="Design approved without checking real device limits", rollback="Design files only; revert the branch", deliverables="Web v0.1.0, design packages M01-R1 and M01-R2"),
+ "M02": dict(weeks="W3 to W8, shared with M03", objective="A server that needs no other server: setup, people, roles, devices and security.", depends="M01-R2 approved", done="Two people use one server; neither can reach anything of the other on any route, and a revoked device is cut off at once.",
+   security="Slow password hashes, second factor, CSRF token, headers, rate limits, audit log, setup code", tests="Cross-account access attempts on every route; revocation while in use", risks="Losing the only administrator: removal is blocked, and a reset command on the machine rescues a forgotten password or lost second factor", rollback="Migrations have a way back; the earlier version stays on its branch", deliverables="Server v0.2.0, accounts, devices, workspaces"),
+ "M03": dict(weeks="W3 to W8, shared with M02", objective="Files that are safe on our own storage: upload, trash, versions, sharing, search, backup.", depends="M02", done="Every file comes back with the same checksum after broken uploads, a killed server, and a restore onto an empty machine that has only the backup and its recovery key.",
+   security="Checksums on every write, no silent overwrite, downloads never run as pages, share rules", tests="Fault injection at every step of an upload; two writers; backup during heavy use; restore drill within the time target; a scripted sync client that is ahead of the backup; rights of others on every route", risks="Data loss through our own mistakes. No real files before the restore drill passed", rollback="Database and data folder are restored together from the last backup", deliverables="Drive v0.3.0 with backup"),
+ "M04": dict(weeks="W8 to W14", objective="Windows and Linux apps that never lose an edit, and other apps through WebDAV.", depends="M03", done="Creating or modifying a file on Windows automatically synchronizes it to the server and Linux client, with verified conflict recovery.",
    security="Keystore only, signed updates, path normalisation, no elevated service", tests="Fault injection: kill, full disk, clock change, case and reserved names; two-client convergence", risks="Virtual files on Linux; code-signing cost", rollback="Installer keeps the previous version; journal is rebuilt from both sides", deliverables="MSI, Flatpak, deb, rpm, AppImage"),
- "M05": dict(weeks="W13 to W19", objective="Files, backup and sharing within mobile system limits.", depends="M03; sync rules of M04", done="The brief sets no single test. Proposed: camera backup survives restart and system limits on one real device of each kind.",
-   security="Biometric lock, no names in push payloads, encrypted cache", tests="Real devices: background limits, low storage, permission refusal", risks="macOS, Xcode and signing accounts are missing", rollback="Staged store rollout", deliverables="APK, AAB, iOS build"),
- "M06": dict(weeks="W18 to W25, shared with M07", objective="Work modules that read and save real data.", depends="M03", done="Supported productivity applications must read and save real user data through their respective APIs.",
-   security="Mail HTML isolation, WOPI token scope", tests="Round trip with a second client for each protocol", risks="Upstream apps not installed on the server", rollback="Each module has its own flag", deliverables="Ten modules"),
- "M07": dict(weeks="W18 to W25, shared with M06", objective="Messages and calls between accounts.", depends="M05 for push", done="Two separate accounts must be able to exchange messages and establish audio/video calls over LAN and WAN connections.",
-   security="Short-lived TURN credentials, room membership checks", tests="Calls across NAT, network switch during a call", risks="Signaling backend licence and compatibility", rollback="Module flag", deliverables="Talk on every platform"),
- "M08": dict(weeks="W24 to W31, shared with M09", objective="Answers with sources, and actions only after approval.", depends="M03, M06", done="The brief sets no single test. Proposed: no answer cites a file the person cannot open, and no write happens without a stored approval.",
+ "M05": dict(weeks="W13 to W19", objective="Files, backup and sharing within mobile system limits.", depends="M03, M04", done="The brief sets no single test. Proposed: camera backup survives restart and system limits on one real device of each kind.",
+   security="Biometric lock, no names in push payloads, encrypted cache", tests="Real devices: background limits, low storage, permission refusal", risks="macOS, Xcode and signing accounts are missing. iOS wakes the app between upload parts, so large videos may be slow: test on a device first. Push needs the owner's decision on ADR-023", rollback="Staged store rollout", deliverables="APK, AAB, iOS build"),
+ "M06": dict(weeks="W18 to W25, shared with M07", objective="Work modules with their own storage and open standards.", depends="M03", done="Calendar, contacts and tasks survive a round trip with another app; documents and notes are files in the drive.",
+   security="Mail HTML isolation, WOPI token scope", tests="Round trip with other CalDAV, CardDAV and IMAP software", risks="Office needs a separate service; mail depends on the person's mailbox", rollback="Each module has its own flag", deliverables="Ten modules"),
+ "M07": dict(weeks="W18 to W25, shared with M06", objective="Messages and calls between accounts.", depends="M05 for phone apps, M06 for calendar", done="Two separate accounts must be able to exchange messages and establish audio/video calls over LAN and WAN connections.",
+   security="Short-lived TURN credentials, room membership checks", tests="Calls across NAT, network switch during a call", risks="Calls across strict networks need a TURN server", rollback="Module flag", deliverables="Talk on every platform"),
+ "M08": dict(weeks="W24 to W31, shared with M09", objective="A personal and a business assistant: answers with sources, actions only after approval.", depends="M03, M06, M07 for call transcripts", done="The brief sets no single test. Proposed: no answer cites a file the person cannot open, and no write happens without a stored approval.",
    security="Injection tests, consent per source, secret redaction, external models off by default", tests="Permission-change tests on the index; injection corpus; refusal without sources", risks="Prompt injection; weak local hardware", rollback="Turn the gateway off; delete the index", deliverables="Assistant, gateway, usage page"),
  "M09": dict(weeks="W24 to W31, shared with M08", objective="Extensions and automations with narrow permissions.", depends="M02, M08", done="The brief sets no single test. Proposed: an app can do nothing outside the permissions shown at installation.",
    security="Signed manifests, sandbox, scoped tokens", tests="Permission escape attempts; retry and duplicate delivery", risks="Third-party code quality", rollback="Disable one app without restarting", deliverables="Catalogue, SDK, automations"),
- "M10": dict(weeks="W30 to W34", objective="A person can install, back up, restore and update a server.", depends="M02, M03", done="A clean staging installation can be deployed, backed up, restored and upgraded without data loss.",
-   security="Setup token used once, least-privilege host agent, encrypted backups", tests="Restore onto an empty machine, failed update", risks="A host agent needs strong rights", rollback="Automatic return to the last backup", deliverables="Compose bundle, administration"),
- "M11": dict(weeks="W33 to W39", objective="Decide with evidence whether to build an own storage engine.", depends="M10", done="Architecture decision gate: needs its own approval.",
-   security="Threat model of the storage engine", tests="Migration integrity on a copy", risks="Scope of several years", rollback="Stay on the compatible provider", deliverables="Research report, prototype"),
+ "M10": dict(weeks="W30 to W34", objective="Keep a server healthy: updates, storage on a NAS, monitoring, many people.", depends="M02, M03", done="An update that fails its check returns to the previous version without losing data.",
+   security="Recent sign-in for risky actions, least-privilege host agent, encrypted backups", tests="Failed update, manual rollback, storage that disappears", risks="A host agent needs strong rights", rollback="Automatic return to the last backup", deliverables="Compose bundle, administration"),
+ "M11": dict(weeks="W33 to W39", objective="Bring files in from disks and exports, and grow beyond one machine.", depends="M03, M10", done="An import of 100,000 files matches its source by checksum, and the source is unchanged.",
+   security="Import runs with read-only access to the source", tests="Import on a copy, repeated and interrupted", risks="Names that differ only in capitals", rollback="Imported items carry a mark and can be removed together", deliverables="Import, S3 storage"),
  "M12": dict(weeks="W37 to W44", objective="A signed, documented, accessible 1.0.", depends="M02 to M10", done="The brief sets no single test. Proposed: every item of the production checklist has evidence.",
    security="External audit, dependency and image scan", tests="Load, regression, assistive technology", risks="Store review, certificates", rollback="Previous signed release stays available", deliverables="v1.0.0")}
 
 # endpoints whose module arrives later than the first screen that can show them
-LATER = {"/activity": "M06"}
+LATER = {"/activity": "M06", "/modules": "M06", "/devices/login": "M02", "/sync/": "M03", "/server-info": "M03"}
+
+# Tasks of the approved brief that change with the own server. (new milestone, what happens)
+TASK_CHANGES = {
+ "M01.08": ("M04", "Kept for the apps; the web app needs no address"), "M01.09": ("done", "Done in v0.1.0 for another server; removed from the product, kept in the history"), "M01.10": ("done", "Done in v0.1.0; replaced by own accounts"), "M01.11": ("done", "Done in v0.1.0; replaced by own storage"),
+ "M02.01": ("M02", "Replaced: own sign-in and approval of apps by code"), "M02.02": ("M04", "Replaced: apps ask for the server address"), "M02.06": ("M02", "Own second factor instead of the other server's"),
+ "M10.01": ("M02", "Moved forward: the server is the product"), "M10.02": ("M02", "Moved forward"), "M10.06": ("M02", "Moved forward"), "M10.07": ("M02", "Moved forward"), "M10.10": ("M03", "Moved forward: no real files without backup"),
+ "M11.01": ("M01", "Decided by ADR-017"), "M11.02": ("M02", "Moved forward"), "M11.03": ("M03", "Split: local storage in M03, S3 as main storage in M11"), "M11.04": ("M04", "Moved forward: needed by WebDAV and Office"), "M11.05": ("M04", "Moved forward for other apps"), "M11.06": ("M03", "Moved forward"), "M11.07": ("M03", "Moved forward: change feed"), "M11.08": ("M03", "Moved forward"),
+ "M11.09": ("M11", "Replaced: import from any folder or export, no connection to another server"), "M11.10": ("M11", "Kept for the import"), "M11.11": ("M11", "Kept for the import")}

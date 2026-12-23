@@ -1,21 +1,21 @@
 flowchart LR
   subgraph g0["Person's device"]
-    b["Browser<br/>no upstream token"]
-    d["Desktop and mobile<br/>system keystore"]
+    b["Browser<br/>cookie that scripts cannot read"]
+    d["Desktop and phone<br/>token in the system keystore"]
   end
   subgraph g1["Our server"]
     a["API"]
-    db[("Metadata<br/>secret encrypted, AES-256-GCM")]
-    m["Local model"]
+    db[("Database<br/>hashes; secrets encrypted")]
     f["File content<br/>untrusted text"]
+    m["Local model"]
   end
   subgraph g2["Third party"]
-    u["Upstream server"]
-    x["External model"]
+    o["Other apps"]
+    x["External model<br/>off by default"]
   end
-  b -->|"HttpOnly cookie today"| a
-  d -->|"device token"| a
-  a -->|"scoped by account"| db
-  a -->|"TLS, SSRF guard"| u
+  b -->|"origin and CSRF check"| a
+  d -->|"revocable token"| a
+  a -->|"own rows only"| db
+  o -->|"password for one app"| a
   f -->|"data, never instructions"| m
-  m -->|"consent and redaction"| x
+  a -->|"consent per source"| x

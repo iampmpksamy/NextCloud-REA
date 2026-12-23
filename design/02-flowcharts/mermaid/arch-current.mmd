@@ -1,14 +1,12 @@
 flowchart LR
-  subgraph g0["Compose network dainas_internal"]
-    ng["web container<br/>nginx, Angular 22 PWA"]
-    api["api container<br/>NestJS 12, port 3000"]
-    pg[("postgres container<br/>PostgreSQL 17, metadata only")]
-    nc["nextcloud-staging container<br/>Nextcloud 30"]
-  end
   u(["Person with a browser"])
-  ex["A server the person names<br/>Nextcloud 35.x or compatible"]
-  u -->|"HTTP on 127.0.0.1"| ng
-  ng -->|"/api proxy"| api
+  ng["web<br/>nginx, Angular 22 PWA"]
+  api["api<br/>NestJS 12"]
+  pg[("PostgreSQL 17<br/>metadata only")]
+  np["nextcloud-provider<br/>removed in R2"]
+  ex["Another server<br/>removed in R2"]
+  u -->|"HTTPS"| ng
+  ng -->|"/api"| api
   api -->|"SQL"| pg
-  api -->|"OCS, WebDAV"| nc
-  api -->|"HTTPS, SSRF guard"| ex
+  api --> np
+  np -->|"WebDAV"| ex

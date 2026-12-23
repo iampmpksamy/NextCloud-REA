@@ -1,12 +1,11 @@
 flowchart LR
-  E(["Continue after server check"]) --> P{"Allowed? None. Verified server"}
+  E(["Any page while signed out"]) --> P{"Allowed? None. Account exists"}
   P -->|"No"| X["Explain who can help, or sign in"]
-  P -->|"Yes"| S0["Open server page"]
-  S0 --> S1["approve there"]
-  S1 --> S2["app polls"]
-  S2 --> S3["session starts"]
-  S3 --> K{"Worked?"}
-  K -->|"Yes"| O(["Session cookie on web, system keystore entry on native"])
-  S1 -->|"Other route"| A["Copy link or scan QR on another device; use an app password"]
-  K -->|"No"| F["Popup blocked: show link. Request expired: start again. Denied: return to methods. Cancel: polling stops"]
+  P -->|"Yes"| S0["Enter name and password"]
+  S0 --> S1["second factor if turned on"]
+  S1 --> S2["return to the wanted page"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["Session in a cookie that scripts cannot read"])
+  S1 -->|"Other route"| A["Use a passkey; use a recovery code"]
+  K -->|"No"| F["Wrong entry: one neutral message. Too many tries: wait time shown. Forgotten: link by mail or ask an administrator. Only administrator locked out: reset command on the server machine"]
   F -.-> S0

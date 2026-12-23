@@ -7,5 +7,5 @@ flowchart LR
   S2 --> K{"Worked?"}
   K -->|"Yes"| O(["Setting stored and synced"])
   S1 -->|"Other route"| A["Open diagnostics; see release status"]
-  K -->|"No"| F["Save failed: value returns to the stored one with a reason. Server-owned field: link to the server"]
+  K -->|"No"| F["Save failed: value returns to the stored one with a reason. Field managed by an administrator: say so"]
   F -.-> S0

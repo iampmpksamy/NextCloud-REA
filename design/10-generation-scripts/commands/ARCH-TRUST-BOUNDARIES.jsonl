@@ -1,0 +1,32 @@
+{"command":"file.newBoard","params":{"name":"Trust boundaries"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Diagram"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Trust boundaries","text":"Trust boundaries","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Each crossing names its control. Details","text":"Each crossing names its control. Details in 01-architecture/SECURITY-ARCHITECTURE.md.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"node.create","params":{"select":false,"type":"frame","name":"Boundary: Person's device","x":-30,"y":104,"width":400,"height":560,"props":{"fill":"#eef3f9","stroke":"#74859b","strokeWeight":2,"cornerRadius":14,"clip":false}},"as":"n5"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Person's device","text":"Person's device","x":-10,"y":118,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":600,"fill":"#0f172a"}},"as":"n6"}
+{"command":"node.create","params":{"select":false,"type":"frame","name":"Boundary: Our server","x":400,"y":104,"width":830,"height":560,"props":{"fill":"#eef3f9","stroke":"#74859b","strokeWeight":2,"cornerRadius":14,"clip":false}},"as":"n7"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Our server","text":"Our server","x":420,"y":118,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":600,"fill":"#0f172a"}},"as":"n8"}
+{"command":"node.create","params":{"select":false,"type":"frame","name":"Boundary: Third party","x":1260,"y":104,"width":400,"height":560,"props":{"fill":"#eef3f9","stroke":"#74859b","strokeWeight":2,"cornerRadius":14,"clip":false}},"as":"n9"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Third party","text":"Third party","x":1280,"y":118,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":600,"fill":"#0f172a"}},"as":"n10"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":160,"width":240,"height":100,"text":"Browser\ncookie that scripts cannot read","color":"#ffffff"},"as":"n11"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":350,"width":240,"height":100,"text":"Desktop and phone\ntoken in the system keystore","color":"#ffffff"},"as":"n13"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n13"}],"fontSize":16},"as":"n14"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":160,"width":240,"height":100,"text":"API","color":"#ffffff"},"as":"n15"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n15"}],"fontSize":16},"as":"n16"}
+{"command":"board.shape","params":{"shape":"database","x":430,"y":350,"width":240,"height":100,"text":"Database\nhashes; secrets encrypted","color":"#dfe7f1"},"as":"n17"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":540,"width":240,"height":100,"text":"File content\nuntrusted text","color":"#fdecc8"},"as":"n19"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n19"}],"fontSize":16},"as":"n20"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":540,"width":240,"height":100,"text":"Local model","color":"#dddcd4"},"as":"n21"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n21"}],"fontSize":16},"as":"n22"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1290,"y":160,"width":240,"height":100,"text":"Other apps","color":"#e4e0f7"},"as":"n23"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n23"}],"fontSize":16},"as":"n24"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1290,"y":350,"width":240,"height":100,"text":"External model\noff by default","color":"#fbd9d9"},"as":"n25"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n25"}],"fontSize":16},"as":"n26"}
+{"command":"board.connector","params":{"from":{"$ref":"n13"},"to":{"$ref":"n15"},"style":"elbow","label":"revocable token","fromSide":"right","toSide":"left"},"as":"n27"}
+{"command":"board.connector","params":{"from":{"$ref":"n15"},"to":{"$ref":"n17"},"style":"elbow","label":"own rows only","fromSide":"bottom","toSide":"top"},"as":"n28"}
+{"command":"board.connector","params":{"from":{"$ref":"n15"},"to":{"$ref":"n25"},"style":"elbow","label":"consent per source","fromSide":"right","toSide":"left"},"as":"n29"}
+{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n15"},"style":"elbow","label":"origin and CSRF check","fromSide":"right","toSide":"left"},"as":"n30"}
+{"command":"board.connector","params":{"from":{"$ref":"n23"},"to":{"$ref":"n15"},"style":"elbow","label":"password for one app","fromSide":"left","toSide":"right"},"as":"n31"}
+{"command":"board.connector","params":{"from":{"$ref":"n19"},"to":{"$ref":"n21"},"style":"elbow","label":"data, never instructions","fromSide":"right","toSide":"left"},"as":"n32"}

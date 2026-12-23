@@ -1,0 +1,24 @@
+task_id,task,was_planned_in,now_in,what_happens
+M01.08,Build server URL configuration screen,M01,M04,Kept for the apps; the web app needs no address
+M01.09,Implement Nextcloud capability discovery,M01,done,"Done in v0.1.0 for another server; removed from the product, kept in the history"
+M01.10,Implement initial authentication integration,M01,done,Done in v0.1.0; replaced by own accounts
+M01.11,Display real files through read-only WebDAV,M01,done,Done in v0.1.0; replaced by own storage
+M02.01,Nextcloud Login Flow v2,M02,M02,Replaced: own sign-in and approval of apps by code
+M02.02,Self-hosted server connection management,M02,M04,Replaced: apps ask for the server address
+M02.06,MFA-compatible authentication,M02,M02,Own second factor instead of the other server's
+M10.01,Docker Compose deployment,M10,M02,Moved forward: the server is the product
+M10.02,Self-hosted installation wizard,M10,M02,Moved forward
+M10.06,User and group administration,M10,M02,Moved forward
+M10.07,Storage quota management,M10,M02,Moved forward
+M10.10,Scheduled backup and restore,M10,M03,Moved forward: no real files without backup
+M11.01,Independent storage architecture evaluation,M11,M01,Decided by ADR-017
+M11.02,PostgreSQL metadata engine,M11,M02,Moved forward
+M11.03,Local filesystem and S3-compatible storage,M11,M03,"Split: local storage in M03, S3 as main storage in M11"
+M11.04,File locking and transaction design,M11,M04,Moved forward: needed by WebDAV and Office
+M11.05,WebDAV compatibility,M11,M04,Moved forward for other apps
+M11.06,Sharing and permission engine,M11,M03,Moved forward
+M11.07,Change notification service,M11,M03,Moved forward: change feed
+M11.08,Versioning and recovery engine,M11,M03,Moved forward
+M11.09,Nextcloud migration utility,M11,M11,"Replaced: import from any folder or export, no connection to another server"
+M11.10,Migration integrity verification,M11,M11,Kept for the import
+M11.11,Rollback and compatibility testing,M11,M11,Kept for the import

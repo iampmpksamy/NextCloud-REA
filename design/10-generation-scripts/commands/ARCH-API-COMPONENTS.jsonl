@@ -1,0 +1,38 @@
+{"command":"file.newBoard","params":{"name":"API components"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Diagram"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"API components","text":"API components","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Amber exists as a prototype. Only Files ","text":"Amber exists as a prototype. Only Files touches the data folder.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"node.create","params":{"select":false,"type":"frame","name":"Boundary: Modules","x":400,"y":104,"width":400,"height":1230,"props":{"fill":"#eef3f9","stroke":"#74859b","strokeWeight":2,"cornerRadius":14,"clip":false}},"as":"n5"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Modules","text":"Modules","x":420,"y":118,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":600,"fill":"#0f172a"}},"as":"n6"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":610,"width":240,"height":100,"text":"Guards\nsession, role, CSRF, limits","color":"#ffffff"},"as":"n7"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n7"}],"fontSize":16},"as":"n8"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":160,"width":240,"height":100,"text":"Accounts\nusers, sessions, devices","color":"#fdecc8"},"as":"n9"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n9"}],"fontSize":16},"as":"n10"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":310,"width":240,"height":100,"text":"Workspaces\nmembers, rules","color":"#dddcd4"},"as":"n11"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":460,"width":240,"height":100,"text":"Files\ntree, uploads, trash, changes","color":"#fdecc8"},"as":"n13"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n13"}],"fontSize":16},"as":"n14"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":610,"width":240,"height":100,"text":"Sharing\npeople, links","color":"#dddcd4"},"as":"n15"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n15"}],"fontSize":16},"as":"n16"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":760,"width":240,"height":100,"text":"Work modules\ncalendar, mail, notes, boards","color":"#dddcd4"},"as":"n17"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":910,"width":240,"height":100,"text":"Talk","color":"#dddcd4"},"as":"n19"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n19"}],"fontSize":16},"as":"n20"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":1060,"width":240,"height":100,"text":"Assistant\nretrieval, proposals","color":"#dddcd4"},"as":"n21"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n21"}],"fontSize":16},"as":"n22"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":1210,"width":240,"height":100,"text":"Administration\nbackup, updates, storage","color":"#dddcd4"},"as":"n23"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n23"}],"fontSize":16},"as":"n24"}
+{"command":"board.shape","params":{"shape":"database","x":860,"y":460,"width":240,"height":100,"text":"Content store\nSHA-256 files","color":"#dfe7f1"},"as":"n25"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n25"}],"fontSize":16},"as":"n26"}
+{"command":"board.shape","params":{"shape":"database","x":860,"y":1060,"width":240,"height":100,"text":"Audit log","color":"#fdecc8"},"as":"n27"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n27"}],"fontSize":16},"as":"n28"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n9"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n29"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n11"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n30"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n13"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n31"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n17"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n32"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n19"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n33"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n21"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n34"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n23"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n35"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n15"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n36"}
+{"command":"board.connector","params":{"from":{"$ref":"n13"},"to":{"$ref":"n25"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n37"}
+{"command":"board.connector","params":{"from":{"$ref":"n21"},"to":{"$ref":"n27"},"style":"elbow","label":"every module writes","fromSide":"right","toSide":"left"},"as":"n38"}

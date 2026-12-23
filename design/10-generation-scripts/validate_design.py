@@ -16,7 +16,7 @@ def inspect(n):
     if i.returncode: return n, None, i.stderr[-200:], None, None, None
     d = json.loads(i.stdout); t = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
     steps = [{"command": "page.list", "params": {}}, {"command": "annotation.list", "params": {"page": "all"}}]
-    if BD.FILES_OUT[n][0] != "02-flowcharts": steps += [{"command": "design.audit", "params": {"scope": "document", "modes": {"Theme": m}, "limit": 200000}} for m in (["Wireframe"] if "WIRE" in n else ["Light", "Dark"])]
+    if not BD.FILES_OUT[n][0].startswith("02-flowcharts"): steps += [{"command": "design.audit", "params": {"scope": "document", "modes": {"Theme": m}, "limit": 200000}} for m in (["Wireframe"] if "WIRE" in n else ["Light", "Dark"])]
     t.write("\n".join(map(json.dumps, steps))); t.close()
     r = subprocess.run(["figcraft-cli", "run", t.name, "--in", path(n), "--no-system-fonts"], capture_output=True, text=True); os.unlink(t.name)
     lines = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
@@ -73,7 +73,7 @@ for k, (h, bgs) in SHIP.items(): shipped[k] = {"value": h, "inShippedCss": h.low
 
 # 4 links
 rep = {}
-for n in ("WEB-PROTOTYPE", "DESKTOP-PROTOTYPE", "MOBILE-PROTOTYPE"):
+for n in [x for x in BD.FILES_OUT if x.endswith("-PROTOTYPE")]:
     N = DOC[n]["nodes"]; acts = [t for x in N.values() for t in x.get("interactions", [])]; rep[n] = {"links": len(acts), "flows": sum(len(N[str(p)].get("flows", [])) for p in DOC[n]["pages"]), "deadTargets": sum(1 for t in acts for d in re.findall(r'"dest(?:ination)?(?:Id)?": (\d+)', json.dumps(t)) if d not in N)}
 rec("prototype", "Interactions stored in the files point to existing frames", not any(v["deadTargets"] for v in rep.values()), str(rep))
 import build_data as D  # noqa: E402  (also rewrites the generated tables, so they always match)
@@ -96,6 +96,27 @@ flat = []
 for p in glob.glob(f"{OUT}/09-exports/png/*/*.png"):
     if len(Image.open(p).convert("RGB").resize((64, 64)).getcolors(4096) or range(99)) < 4: flat.append(os.path.basename(p))
 rec("exports", "No preview is blank", not flat, str(flat or ""))
+
+# 5b added in the final audit of M01-R2; the checks above and below are unchanged
+import adoption as AD, plan_data as P
+git = lambda *x: subprocess.run(["git", "-C", OUT, *x], capture_output=True, text=True, check=True).stdout
+late = [f"{f['id']} {f['milestone']} needs {d} {R.F[d]['milestone']}" for f in R.FEATURES for d in f["depends"].split() if int(R.F[d]["milestone"][1:]) > int(f["milestone"][1:])]; rec("traceability", "No feature depends on a later milestone", not late, str(late or ""))
+calls = [(s, a) for s in R.SCREENS for a in D.apis(s) if D.http(a)]; bad = sorted({a for s, a in calls if not (c := P.contract(a.split()[1].split("?")[0].rstrip("*"))) or not c[1] or not s["features"] or not s["flows"] or not s["acceptance"]}); rec("traceability", "Every endpoint has a permission, feature, flow, screen and acceptance", not bad, f"{len({a for _, a in calls})} endpoints {bad or ''}")
+have = set()
+for f in git("ls-tree", "-r", "--name-only", "--full-tree", AD.PROTO).split("\n"):
+    if not f.endswith(".controller.ts"): continue
+    base = ""
+    for m in re.finditer(r"@(Controller|Get|Post|Put|Patch|Delete)\((?:'([^']*)')?", git("show", f"{AD.PROTO}:{f}")):
+        if m[1] == "Controller": base = m[2].replace("api/v1", "").strip("/")
+        else: have.add(m[1].upper() + " " + re.sub(r":\w+", "{}", ("/" + base + "/" + (m[2] or "")).replace("//", "/").rstrip("/")))
+said = {re.sub(r"\{\w+\}", "{}", a.split("?")[0]) for _, a in calls if not a.endswith("*")}; rec("honesty", "Every endpoint called prototype exists in the prototype source", not said - have, f"{len(said)} endpoints {sorted(said - have) or ''}")
+tree = {b: set(git("ls-tree", "-r", "--name-only", "--full-tree", b).split("\n")) for b in (AD.APPROVED, AD.PROTO)}; listed = {p for r in AD.ROWS for p in r["paths"]}
+gone = [p for r in AD.ROWS for p in r["paths"] if p not in tree[r["branch"]]]; left = sorted(p for b in tree for p in tree[b] if p.split("/")[0] in ("apps", "packages", "crates", "infrastructure", "tests") and p.endswith((".ts", ".rs", ".css", ".sh", ".conf", "Dockerfile", ".yml")) and p not in listed)
+rec("honesty", "Adoption matrix covers every code file and names no missing one", not gone and not left, f"{len(listed)} files {gone or ''} {left or ''}")
+old = sorted({s for s in R.SC for x in [json.dumps(BD.ALL[s](), default=str)] if re.search("nextcloud|upstream", x, re.I)}); rec("honesty", "No screen needs or names another cloud server", not old, str(old or ""))
+moved = git("diff", "--name-only", AD.APPROVED, "--", ":/", ":(top,exclude)design").split(); rec("scope", "Nothing outside design/ differs from the approved code branch", not moved, str(moved[:5] or ""))
+r1 = git("rev-parse", "milestone/01-design-foundation").strip(); rec("scope", "The approved R1 commit is unchanged and an ancestor", r1.startswith("da8097b") and subprocess.run(["git", "-C", OUT, "merge-base", "--is-ancestor", r1, "HEAD"]).returncode == 0, r1[:7])
+num = {"features": len(R.FEATURES), "flows": len(R.FLOWS), "screens": len(R.SCREENS), "files": len(BD.FILES_OUT)}; fs = open(f"{OUT}/08-design-qa/M01-R2-FINAL-STATUS.md").read(); said = {k: int(m[1]) if (m := re.search(rf"^\| {k.capitalize()} \| (\d+)", fs, re.M)) else None for k in num}; rec("honesty", "Counts in the final status equal the registry", num == said, f"{num} {said if num != said else ''}")
 
 # 6 privacy
 txt = "".join(open(p, encoding="utf8", errors="ignore").read() for p in glob.glob(f"{OUT}/**/*", recursive=True) if p.endswith((".md", ".csv", ".json", ".jsonl", ".mmd", ".html", ".py")) and not p.endswith("validate_design.py"))

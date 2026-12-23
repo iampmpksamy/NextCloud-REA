@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant O as Owner
+  participant S as Server
+  participant B as PostgreSQL
+  participant F as Data folder
+  O->>S: docker compose up
+  S->>B: wait, then migrate
+  S->>F: compare the instance ID of both
+  S->>O: setup code in the log
+  O->>S: code, name, password
+  S->>B: first administrator, only once
+  S->>O: signed in, setup closed

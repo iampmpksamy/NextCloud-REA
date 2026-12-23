@@ -1,0 +1,27 @@
+{"command":"file.newBoard","params":{"name":"System context"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Diagram"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"System context","text":"System context","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"6DAiNAS Cloud is complete by itself. Eve","text":"6DAiNAS Cloud is complete by itself. Everything on the right is optional.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":160,"width":240,"height":100,"text":"Member","color":"#cfe8fb"},"as":"n5"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n5"}],"fontSize":16},"as":"n6"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":350,"width":240,"height":100,"text":"Administrator","color":"#cfe8fb"},"as":"n7"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n7"}],"fontSize":16},"as":"n8"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":540,"width":240,"height":100,"text":"Guest with a link","color":"#cfe8fb"},"as":"n9"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n9"}],"fontSize":16},"as":"n10"}
+{"command":"board.shape","params":{"shape":"rectangle","x":430,"y":350,"width":240,"height":100,"text":"6DAiNAS Cloud\nowner of accounts and files","color":"#d3efdf"},"as":"n11"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":160,"width":240,"height":100,"text":"Other apps\nWebDAV, CalDAV, CardDAV","color":"#e4e0f7"},"as":"n13"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n13"}],"fontSize":16},"as":"n14"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":350,"width":240,"height":100,"text":"Push, optional\nonly a wake-up signal","color":"#e4e0f7"},"as":"n15"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n15"}],"fontSize":16},"as":"n16"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":540,"width":240,"height":100,"text":"Mailbox of the person\nif set up","color":"#e4e0f7"},"as":"n17"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":730,"width":240,"height":100,"text":"External AI models\noff, needs consent","color":"#e4e0f7"},"as":"n19"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n19"}],"fontSize":16},"as":"n20"}
+{"command":"board.connector","params":{"from":{"$ref":"n5"},"to":{"$ref":"n11"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n21"}
+{"command":"board.connector","params":{"from":{"$ref":"n9"},"to":{"$ref":"n11"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n22"}
+{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n13"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n23"}
+{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n17"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n24"}
+{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n19"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n25"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n11"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n26"}
+{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n15"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n27"}

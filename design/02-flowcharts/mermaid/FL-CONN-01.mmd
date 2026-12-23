@@ -1,11 +1,13 @@
 flowchart LR
-  E(["First launch, or Add account"]) --> P{"Allowed? None. None"}
+  E(["First launch of an app, or Add account"]) --> P{"Allowed? None. Server is set up"}
   P -->|"No"| X["Explain who can help, or sign in"]
   P -->|"Yes"| S0["Enter address"]
-  S0 --> S1["check TLS, status and modules"]
-  S1 --> S2["continue to sign in"]
-  S2 --> K{"Worked?"}
-  K -->|"Yes"| O(["Verified server origin"])
-  S1 -->|"Other route"| A["LAN address: person allows it and policy permits"]
-  K -->|"No"| F["Bad address, TLS failure, maintenance, not a supported server: stay on the form with the reason; retry or edit"]
+  S0 --> S1["check certificate and version"]
+  S1 --> S2["app shows a code"]
+  S2 --> S3["approve in the browser"]
+  S3 --> S4["app continues"]
+  S4 --> K{"Worked?"}
+  K -->|"Yes"| O(["App has its own token in the system keystore"])
+  S1 -->|"Other route"| A["Scan the QR code, which only fills in the address"]
+  K -->|"No"| F["Bad address, certificate error or old version: stay on the form with the reason. Code expired: new code. Refused in the browser: the app says so and returns to the address"]
   F -.-> S0

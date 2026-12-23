@@ -9,5 +9,5 @@ flowchart LR
   S4 --> K{"Worked?"}
   K -->|"Yes"| O(["Both sides equal"])
   S1 -->|"Other route"| A["Paused by person, metered network or battery saver"]
-  K -->|"No"| F["Offline: queue. Server error: backoff. Locked file: retry when released. Invalid name: ask to rename"]
+  K -->|"No"| F["Offline: queue. Server error: backoff. New server generation: compare all files, upload what the server lacks, ask where both differ, delete nothing. Locked file: retry when released. Invalid name: ask to rename"]
   F -.-> S0

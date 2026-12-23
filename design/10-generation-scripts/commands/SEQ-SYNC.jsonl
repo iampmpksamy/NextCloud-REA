@@ -1,0 +1,31 @@
+{"command":"file.newBoard","params":{"name":"Two devices stay in step"},"as":"n1"}
+{"command":"page.rename","params":{"name":"Diagram"},"as":"n2"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Two devices stay in step","text":"Two devices stay in step","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"The change feed exists as a prototype; t","text":"The change feed exists as a prototype; the desktop app is M04.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"board.shape","params":{"shape":"rectangle","x":0,"y":150,"width":220,"height":72,"text":"Folder on PC 1","color":"#cfe8fb"},"as":"n5"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n5"}],"fontSize":16},"as":"n6"}
+{"command":"board.connector","params":{"from":{"x":110,"y":222},"to":{"x":110,"y":1052},"style":"straight","endCap":"none"},"as":"n7"}
+{"command":"board.shape","params":{"shape":"rectangle","x":340,"y":150,"width":220,"height":72,"text":"Sync engine PC 1","color":"#cfe8fb"},"as":"n8"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n8"}],"fontSize":16},"as":"n9"}
+{"command":"board.connector","params":{"from":{"x":450,"y":222},"to":{"x":450,"y":1052},"style":"straight","endCap":"none"},"as":"n10"}
+{"command":"board.shape","params":{"shape":"rectangle","x":680,"y":150,"width":220,"height":72,"text":"API","color":"#cfe8fb"},"as":"n11"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
+{"command":"board.connector","params":{"from":{"x":790,"y":222},"to":{"x":790,"y":1052},"style":"straight","endCap":"none"},"as":"n13"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1020,"y":150,"width":220,"height":72,"text":"Sync engine PC 2","color":"#cfe8fb"},"as":"n14"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n14"}],"fontSize":16},"as":"n15"}
+{"command":"board.connector","params":{"from":{"x":1130,"y":222},"to":{"x":1130,"y":1052},"style":"straight","endCap":"none"},"as":"n16"}
+{"command":"board.connector","params":{"from":{"x":110,"y":280},"to":{"x":450,"y":280},"style":"straight","label":"file saved, settled for 2 s"},"as":"n17"}
+{"command":"board.shape","params":{"shape":"rectangle","x":320,"y":328,"width":260,"height":48,"text":"write intent to the journal","color":"#fdecc8"},"as":"n18"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n18"}],"fontSize":14},"as":"n19"}
+{"command":"board.connector","params":{"from":{"x":450,"y":424},"to":{"x":790,"y":424},"style":"straight","label":"upload in chunks, version it replaces"},"as":"n20"}
+{"command":"board.shape","params":{"shape":"rectangle","x":660,"y":472,"width":260,"height":48,"text":"checksum, new revision 4812","color":"#fdecc8"},"as":"n21"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n21"}],"fontSize":14},"as":"n22"}
+{"command":"board.connector","params":{"from":{"x":790,"y":568},"to":{"x":450,"y":568},"style":"straight","label":"done"},"as":"n23"}
+{"command":"board.connector","params":{"from":{"x":790,"y":640},"to":{"x":1130,"y":640},"style":"straight","label":"something changed (push or poll)"},"as":"n24"}
+{"command":"board.connector","params":{"from":{"x":1130,"y":712},"to":{"x":790,"y":712},"style":"straight","label":"GET /sync/changes?since=4807"},"as":"n25"}
+{"command":"board.connector","params":{"from":{"x":790,"y":784},"to":{"x":1130,"y":784},"style":"straight","label":"changes 4808 to 4812"},"as":"n26"}
+{"command":"board.connector","params":{"from":{"x":1130,"y":856},"to":{"x":790,"y":856},"style":"straight","label":"download by version"},"as":"n27"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1000,"y":904,"width":260,"height":48,"text":"verify checksum, then replace the local file","color":"#fdecc8"},"as":"n28"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n28"}],"fontSize":14},"as":"n29"}
+{"command":"board.shape","params":{"shape":"rectangle","x":320,"y":976,"width":260,"height":48,"text":"server version differs: keep both, ask","color":"#fdecc8"},"as":"n30"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n30"}],"fontSize":14},"as":"n31"}

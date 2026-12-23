@@ -1,5 +1,5 @@
 {
- "$description": "6DAiNAS Cloud design tokens, M01-R1. Draft format follows the W3C design tokens community group layout.",
+ "$description": "6DAiNAS Cloud design tokens, M01-R2. Draft format follows the W3C design tokens community group layout.",
  "color": {
   "bg-canvas": {
    "$type": "color",
