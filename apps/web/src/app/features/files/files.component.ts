@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import type { CloudFileItem } from '@dainas/shared-types';
@@ -400,7 +400,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
     `
   ]
 })
-export class FilesComponent implements OnInit {
+export class FilesComponent {
   readonly state = inject(CloudStateService);
 
   readonly loading = signal(false);
@@ -421,10 +421,12 @@ export class FilesComponent implements OnInit {
     return items.filter((item) => item.name.toLowerCase().includes(q));
   });
 
-  ngOnInit(): void {
-    if (this.state.isAuthenticated()) {
-      void this.navigateTo('/');
-    }
+  constructor() {
+    // After a reload the session arrives a moment later than the page.
+    effect(() => {
+      if (!this.state.isAuthenticated()) return;
+      untracked(() => void this.navigateTo(this.state.filesListing()?.path ?? '/'));
+    });
   }
 
   async navigateTo(folderPath: string): Promise<void> {

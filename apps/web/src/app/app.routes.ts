@@ -27,7 +27,7 @@ export const routes: Routes = [
   },
   {
     path: 'dashboard',
-    title: 'Dashboard — 6DAiNAS Cloud',
+    title: 'Home — 6DAiNAS Cloud',
     loadComponent: () =>
       import('./features/dashboard/dashboard.component').then((m) => m.DashboardComponent)
   },
@@ -43,7 +43,7 @@ export const routes: Routes = [
   },
   {
     path: 'settings/account',
-    title: 'Account Settings — 6DAiNAS Cloud',
+    title: 'Account — 6DAiNAS Cloud',
     loadComponent: () =>
       import('./features/settings/account-settings.component').then(
         (m) => m.AccountSettingsComponent
@@ -51,23 +51,31 @@ export const routes: Routes = [
   },
   {
     path: 'settings/appearance',
-    title: 'Theme & Appearance — 6DAiNAS Cloud',
+    title: 'Appearance — 6DAiNAS Cloud',
     loadComponent: () =>
       import('./features/settings/appearance-settings.component').then(
         (m) => m.AppearanceSettingsComponent
       )
   },
   {
-    path: 'diagnostics',
-    title: 'Connection Diagnostics — 6DAiNAS Cloud',
+    path: 'settings/devices',
+    title: 'Security and devices — 6DAiNAS Cloud',
+    loadComponent: () => import('./features/settings/devices.component').then((m) => m.DevicesComponent)
+  },
+  {
+    path: 'settings/diagnostics',
+    title: 'Diagnostics — 6DAiNAS Cloud',
     loadComponent: () =>
       import('./features/diagnostics/diagnostics.component').then((m) => m.DiagnosticsComponent)
   },
   {
-    path: 'roadmap',
-    title: 'Roadmap — 6DAiNAS Cloud',
+    path: 'settings/release',
+    title: 'Release status — 6DAiNAS Cloud',
     loadComponent: () =>
       import('./features/roadmap/roadmap.component').then((m) => m.RoadmapComponent)
   },
+  { path: 'settings', redirectTo: 'settings/account', pathMatch: 'full' },
+  { path: 'diagnostics', redirectTo: 'settings/diagnostics' },
+  { path: 'roadmap', redirectTo: 'settings/release' },
   { path: '**', redirectTo: 'welcome' }
 ];

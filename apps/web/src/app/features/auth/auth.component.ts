@@ -1,4 +1,4 @@
-import { Component, OnDestroy, inject, signal } from '@angular/core';
+import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { StatusBadgeComponent } from '@dainas/ui';
@@ -21,6 +21,23 @@ import { CloudStateService } from '../../core/cloud-state.service';
           <dainas-status-badge tone="success" [dot]="true">Authenticated</dainas-status-badge>
         }
       </div>
+
+      @if (!state.isAuthenticated() && readyAccounts().length) {
+        <section class="surface-card signed-in" aria-labelledby="signed-in-title">
+          <h2 id="signed-in-title">Signed in on this browser</h2>
+          @for (acc of readyAccounts(); track acc.id) {
+            <div class="signed-in-row">
+              <span>
+                <strong>{{ acc.displayName }}</strong>
+                <small class="mono">{{ acc.loginName }} · {{ acc.serverUrl }}</small>
+              </span>
+              <button type="button" class="btn btn-secondary btn-sm" [disabled]="busy()" (click)="continueAs(acc.id)">
+                Continue
+              </button>
+            </div>
+          }
+        </section>
+      }
 
       <section class="surface-card auth-card">
         <div class="form-field">
@@ -151,6 +168,23 @@ import { CloudStateService } from '../../core/cloud-state.service';
   `,
   styles: [
     `
+      .signed-in h2 {
+        margin: 0 0 0.5rem;
+        font-size: 1rem;
+      }
+      .signed-in-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.5rem 0;
+      }
+      .signed-in-row span {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
       .auth-card {
         display: flex;
         flex-direction: column;
@@ -205,11 +239,26 @@ export class AuthComponent implements OnDestroy {
   secret = '';
 
   readonly busy = signal(false);
+  readonly readyAccounts = computed(() => this.state.accounts().filter((a) => a.state === 'ready'));
   readonly errorMessage = signal<string | null>(null);
   private pollTimer: ReturnType<typeof setInterval> | null = null;
 
   ngOnDestroy(): void {
     this.stopPolling();
+  }
+
+  async continueAs(id: string): Promise<void> {
+    this.errorMessage.set(null);
+    this.busy.set(true);
+    try {
+      await this.state.switchAccount(id);
+      await this.router.navigateByUrl('/dashboard');
+    } catch (err) {
+      this.errorMessage.set(this.state.formatErrorMessage(err));
+      await this.state.loadAccounts();
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   async beginLoginFlow(): Promise<void> {

@@ -11,7 +11,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
     <div class="page-stack">
       <div class="page-header">
         <div>
-          <h1>Account Settings</h1>
+          <h1>Account</h1>
           <p class="page-subtitle">Manage your active 6DAiNAS Cloud session and credential revocation.</p>
         </div>
       </div>
@@ -60,7 +60,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
             >
               {{ busy() ? 'Signing out…' : 'Sign Out & Revoke Session' }}
             </button>
-            <a routerLink="/settings/appearance" class="btn btn-secondary">Theme & Appearance</a>
+            <a routerLink="/settings/devices" class="btn btn-secondary">Security and devices</a>
           </div>
         </section>
       } @else {

@@ -11,7 +11,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
     <div class="page-stack">
       <div class="page-header">
         <div>
-          <h1>Cloud Dashboard</h1>
+          <h1>Home</h1>
           <p class="page-subtitle">Workspace overview and active connection status.</p>
         </div>
         @if (state.session()) {
@@ -61,7 +61,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
       <section class="surface-card">
         <div class="card-top">
           <h2>6DAiNAS Ecosystem Modules (Roadmap Preview)</h2>
-          <a routerLink="/roadmap" class="btn btn-secondary btn-sm">Full Roadmap</a>
+          <a routerLink="/settings/release" class="btn btn-secondary btn-sm">Release status</a>
         </div>
         <p class="page-subtitle">
           Only Milestone 01 features are active. Deferred capabilities are listed honestly below without fake controls.

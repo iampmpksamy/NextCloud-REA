@@ -1,6 +1,7 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { CloudApiError, DainasCloudClient } from '@dainas/cloud-sdk';
 import type {
+  AccountSummary,
   AiCapabilityStatus,
   CloudFileItem,
   DensityMode,
@@ -9,6 +10,7 @@ import type {
   LoginFlowStartResponse,
   RoadmapMilestoneItem,
   ServerDiscoverResponse,
+  SessionStatusResponse,
   SessionSummary,
   ThemeMode
 } from '@dainas/shared-types';
@@ -34,6 +36,11 @@ export class CloudStateService {
   readonly activeLoginFlow = signal<LoginFlowStartResponse | null>(null);
   readonly session = signal<SessionSummary | null>(null);
 
+  /** Accounts signed in on this browser, the current one included. */
+  readonly accounts = signal<AccountSummary[]>([]);
+  /** The server refused the session this page was using. The page stays; a dialog offers to sign in again. */
+  readonly sessionEnded = signal(false);
+
   readonly theme = signal<ThemeMode>(this.readInitialTheme());
   readonly density = signal<DensityMode>(this.readInitialDensity());
 
@@ -48,6 +55,9 @@ export class CloudStateService {
   private mediaQuery: MediaQueryList | null = null;
 
   constructor() {
+    this.client.onSessionEnded = () => {
+      if (this.session()) this.sessionEnded.set(true);
+    };
     this.applyThemeToDocument(this.theme());
     if (typeof window !== 'undefined') {
       window.addEventListener('online', () => this.isOffline.set(false));
@@ -74,15 +84,8 @@ export class CloudStateService {
 
     try {
       const status = await this.client.getSession();
-      if (status.authenticated && status.session) {
-        this.session.set(status.session);
-        this.configuredServerUrl.set(status.session.serverUrl);
-        if (status.preferences) {
-          this.theme.set(status.preferences.theme);
-          this.density.set(status.preferences.density);
-          this.applyThemeToDocument(status.preferences.theme);
-        }
-      }
+      this.applySession(status);
+      await this.loadAccounts();
     } catch {
       // Static preview or API offline: keep unauthenticated state honestly
     }
@@ -125,14 +128,9 @@ export class CloudStateService {
     if (!flow) return 'expired';
     const res = await this.client.pollLoginFlow(flow.flowId);
     if (res.status === 'authenticated' && res.session) {
-      this.session.set(res.session);
       this.activeLoginFlow.set(null);
-      this.configuredServerUrl.set(res.session.serverUrl);
-      if (res.preferences) {
-        this.theme.set(res.preferences.theme);
-        this.density.set(res.preferences.density);
-        this.applyThemeToDocument(res.preferences.theme);
-      }
+      this.applySession(res);
+      await this.loadAccounts();
     } else if (res.status === 'expired') {
       this.activeLoginFlow.set(null);
     }
@@ -154,14 +152,45 @@ export class CloudStateService {
     if (!res.authenticated || !res.session) {
       throw new Error('Authentication did not return an active session.');
     }
-    this.session.set(res.session);
-    this.configuredServerUrl.set(res.session.serverUrl);
-    if (res.preferences) {
-      this.theme.set(res.preferences.theme);
-      this.density.set(res.preferences.density);
-      this.applyThemeToDocument(res.preferences.theme);
-    }
+    this.applySession(res);
+    await this.loadAccounts();
     return res.session;
+  }
+
+  /** Makes the given session current. Data of another account is dropped before anything is shown. */
+  private applySession(status: Pick<SessionStatusResponse, 'session' | 'preferences'>): void {
+    const next = status.session;
+    if (!next) return;
+    const previous = this.session();
+    if (!previous || previous.userId !== next.userId || previous.serverUrl !== next.serverUrl) this.clearAccountData();
+    this.session.set(next);
+    this.sessionEnded.set(false);
+    this.configuredServerUrl.set(next.serverUrl);
+    this.allowPrivateLan.set(next.allowPrivateLan);
+    if (status.preferences) {
+      this.theme.set(status.preferences.theme);
+      this.density.set(status.preferences.density);
+      this.applyThemeToDocument(status.preferences.theme);
+    }
+  }
+
+  private clearAccountData(): void {
+    this.filesListing.set(null);
+    this.selectedFile.set(null);
+    this.diagnostics.set(null);
+  }
+
+  async loadAccounts(): Promise<void> {
+    try {
+      this.accounts.set(await this.client.listAccounts());
+    } catch {
+      this.accounts.set([]);
+    }
+  }
+
+  async switchAccount(id: string): Promise<void> {
+    this.applySession(await this.client.activateAccount(id));
+    await this.loadAccounts();
   }
 
   async loadFiles(folderPath = '/'): Promise<FileListingResponse> {
@@ -192,9 +221,10 @@ export class CloudStateService {
   async logout(): Promise<{ revokedUpstream: boolean; message: string }> {
     const result = await this.client.logout();
     this.session.set(null);
-    this.filesListing.set(null);
-    this.selectedFile.set(null);
+    this.sessionEnded.set(false);
+    this.clearAccountData();
     this.activeLoginFlow.set(null);
+    await this.loadAccounts();
     return { revokedUpstream: result.revokedUpstream, message: result.message };
   }
 

@@ -145,8 +145,8 @@ describe('6DAiNAS Cloud End-to-End Browser, Theme, Keyboard & Responsive Verific
       await detailsPanel.getByText('application/pdf').waitFor();
 
       // Verify Dashboard and Connection Diagnostics screens + authenticated mobile 390px header stability
-      await page.getByRole('link', { name: 'Dashboard' }).click();
-      await page.getByRole('heading', { name: 'Cloud Dashboard' }).waitFor();
+      await page.getByRole('link', { name: 'Home' }).click();
+      await page.getByRole('heading', { name: 'Home', exact: true }).waitFor();
       await page.setViewportSize({ width: 390, height: 844 });
       const authMobileHeaderOk = await page.evaluate(() => {
         const strong = document.querySelector('.brand-text strong') as HTMLElement | null;
@@ -158,12 +158,14 @@ describe('6DAiNAS Cloud End-to-End Browser, Theme, Keyboard & Responsive Verific
       expect(authMobileHeaderOk, 'authenticated 390px header keeps full brand title unclipped').toBe(true);
       await page.setViewportSize({ width: 1366, height: 768 });
 
+      await page.getByRole('button', { name: /Account menu/ }).click();
+      await page.getByRole('link', { name: 'Settings' }).click();
       await page.getByRole('link', { name: 'Diagnostics' }).click();
       await page.getByRole('heading', { name: 'Connection Diagnostics' }).waitFor();
       await page.getByText('Strictly Enforced').waitFor();
 
       // Theme switching verification
-      await page.getByRole('link', { name: 'Theme & Appearance' }).click();
+      await page.getByRole('link', { name: 'Appearance' }).click();
       await page.getByRole('radio', { name: /Dark/i }).click();
       const themeAttr = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
       expect(themeAttr).toBe('dark');
@@ -174,10 +176,136 @@ describe('6DAiNAS Cloud End-to-End Browser, Theme, Keyboard & Responsive Verific
       expect(activeTag.length).toBeGreaterThan(0);
 
       // Logout and verify session cleared
-      await page.getByRole('link', { name: 'Account Settings' }).click();
+      await page.getByRole('link', { name: 'Account', exact: true }).click();
       await page.getByRole('button', { name: /Sign Out & Revoke Session/i }).click();
       await page.getByRole('heading', { name: /Sign In to Nextcloud/i }).waitFor();
       expect(cspViolations).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('switches accounts, revokes a device and continues after an ended session', async () => {
+    const shots = process.env['E2E_SCREENSHOTS'];
+    const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const shot = async (name: string) => {
+      if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) });
+    };
+    /** Signs in through the browser flow; the fixture approves instead of a person. */
+    const approveNext = (user: string, appPassword: string) =>
+      page.waitForResponse((r) => r.url().endsWith('/auth/login-flow/start')).then(async (r) => {
+        const { loginUrl } = (await r.json()) as { loginUrl: string };
+        nc.approvePendingFlow(loginUrl.split('/').pop()!, user, appPassword);
+      });
+    const signIn = async (user: string, appPassword: string) => {
+      await page.getByLabel('Target Server URL').fill(nc.baseUrl);
+      await page.getByLabel('Allow private LAN / Docker staging server').check();
+      const approved = approveNext(user, appPassword);
+      await page.getByRole('button', { name: 'Start Browser Login Flow v2' }).click();
+      await approved;
+      await page.getByRole('heading', { name: 'Files Explorer' }).waitFor();
+    };
+    const menu = page.getByRole('button', { name: /Account menu/ });
+
+    try {
+      await page.goto(`${webServer.url}/auth`);
+      expect(await page.getByRole('navigation').count()).toBe(0); // No setup menu before signing in
+      await signIn('alice', 'e2e-alice');
+      await page.getByRole('button', { name: 'Documents' }).click();
+      await page.getByRole('button', { name: 'Roadmap-M01.pdf' }).waitFor();
+
+      // The session is ended elsewhere: the dialog opens and returns to the same folder
+      const other = await browser.newContext();
+      const otherPage = await other.newPage();
+      await otherPage.goto(`${webServer.url}/auth`);
+      await otherPage.evaluate(async (serverUrl) => {
+        const start = await fetch('/api/v1/auth/login-flow/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ serverUrl, allowPrivateLan: true })
+        });
+        (window as unknown as { flow: unknown }).flow = await start.json();
+      }, nc.baseUrl);
+      const flow = await otherPage.evaluate(() => (window as unknown as { flow: { loginUrl: string; flowId: string } }).flow);
+      nc.approvePendingFlow(flow.loginUrl.split('/').pop()!, 'alice', 'e2e-alice-other');
+      await otherPage.evaluate(async (flowId) => {
+        const post = (url: string, body: unknown, csrf = '') =>
+          fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+            body: JSON.stringify(body)
+          });
+        const done = (await (await post('/api/v1/auth/login-flow/poll', { flowId })).json()) as { csrfToken: string };
+        await post('/api/v1/devices/revoke-others', {}, done.csrfToken);
+      }, flow.flowId);
+
+      await page.getByRole('button', { name: 'Refresh' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Your session ended' });
+      await dialog.waitFor();
+      await shot('session-ended');
+      const approved = approveNext('alice', 'e2e-alice-2');
+      await dialog.getByRole('button', { name: 'Sign in again' }).click();
+      await approved;
+      await dialog.waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Roadmap-M01.pdf' }).waitFor();
+
+      // Revoke the other browser
+      await menu.click();
+      await page.getByRole('link', { name: 'Settings' }).click();
+      await page.getByRole('navigation').getByRole('link', { name: 'Security and devices' }).click();
+      await page.getByRole('button', { name: /^Revoke / }).waitFor();
+      await shot('devices');
+      await page.getByRole('button', { name: /^Revoke / }).click();
+      await page.getByRole('button', { name: 'Yes, revoke' }).click();
+      await page.getByText(/is signed out\./).waitFor();
+      expect(await page.getByRole('button', { name: /^Revoke / }).count()).toBe(0);
+      expect(nc.revokedTokens).toContain('e2e-alice-other');
+      await other.close();
+
+      // Second account, then back
+      await menu.click();
+      await page.getByRole('link', { name: 'Add account' }).click();
+      await page.getByLabel('Server URL').fill(nc.baseUrl);
+      await page.getByLabel(/Allow administrator-configured private LAN/i).check();
+      await page.getByRole('button', { name: /Validate & Discover Server/i }).click();
+      await page.getByText('This connection is not encrypted.').waitFor();
+      await page.getByRole('link', { name: 'Authenticate Account' }).click();
+      await signIn('bob', 'e2e-bob');
+      await page.getByRole('button', { name: 'BobPrivate.pdf' }).waitFor();
+      await menu.click();
+      await shot('account-menu');
+      await page.getByRole('button', { name: /ALICE/ }).last().click();
+      await page.getByRole('heading', { name: 'Home', exact: true }).waitFor();
+      await page.getByRole('link', { name: 'Files', exact: true }).click();
+      await page.getByRole('button', { name: 'AliceNotes.md' }).waitFor();
+      expect(await page.getByRole('button', { name: 'BobPrivate.pdf' }).count()).toBe(0);
+
+      // Escape closes the menu and returns the focus
+      await menu.click();
+      await page.keyboard.press('Escape');
+      expect(await page.locator('#account-menu').count()).toBe(0);
+      expect(await menu.evaluate((el) => el === document.activeElement)).toBe(true);
+
+      // Phone width: drawer navigation, no sideways scrolling
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(300); // The drawer slides out
+      expect(await page.locator('#primary-sidebar').isVisible()).toBe(false);
+      await menu.click();
+      await shot('phone-menu');
+      await page.keyboard.press('Escape');
+      await page.goto(`${webServer.url}/roadmap`); // Old address
+      await page.getByRole('heading', { name: 'Release status' }).waitFor();
+      await page.goto(`${webServer.url}/settings/devices`);
+      await page.getByText('This device').waitFor();
+      await shot('phone-devices');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+      await page.getByRole('button', { name: 'Toggle navigation menu' }).click();
+      await page.getByRole('link', { name: 'Back to files' }).click();
+      await page.getByRole('heading', { name: 'Files Explorer' }).waitFor();
+      await page.reload();
+      await page.getByRole('button', { name: 'AliceNotes.md' }).waitFor();
     } finally {
       await context.close();
     }
@@ -187,8 +315,8 @@ describe('6DAiNAS Cloud End-to-End Browser, Theme, Keyboard & Responsive Verific
     const viewports = [
       { name: 'desktop', width: 1920, height: 1080, expectToggle: false },
       { name: 'laptop', width: 1366, height: 768, expectToggle: false },
-      { name: 'tablet', width: 768, height: 1024, expectToggle: true },
-      { name: 'mobile', width: 390, height: 844, expectToggle: true }
+      { name: 'tablet', width: 768, height: 1024, expectToggle: false },
+      { name: 'mobile', width: 390, height: 844, expectToggle: false }
     ];
 
     for (const vp of viewports) {

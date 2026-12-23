@@ -346,6 +346,34 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
     await agentA.get('/api/v1/files?path=/').expect(401);
   });
 
+  it('revokes another session of the account so that its app password stops working on Nextcloud itself', async () => {
+    const signIn = async () => {
+      const secret = await createAppPassword(nextcloudUrl, userA, passA);
+      const agent = request.agent(apiApp.getHttpServer());
+      const res = await agent
+        .post('/api/v1/auth/credentials')
+        .send({ serverUrl: nextcloudUrl, username: userA, secret, allowPrivateLan: true })
+        .expect(201);
+      return { agent, secret, csrf: String(res.body.csrfToken) };
+    };
+    const direct = async (secret: string) =>
+      (
+        await fetch(`${nextcloudUrl}/remote.php/dav/files/${userA}/`, {
+          method: 'PROPFIND',
+          headers: { Depth: '0', Authorization: `Basic ${Buffer.from(`${userA}:${secret}`).toString('base64')}` }
+        })
+      ).status;
+
+    const here = await signIn();
+    const lost = await signIn();
+    expect(await direct(lost.secret)).toBe(207);
+    await here.agent.post('/api/v1/devices/revoke-others').set('X-CSRF-Token', here.csrf).expect(200, { revoked: 1, pending: 0 });
+    expect(await direct(lost.secret)).toBe(401);
+    expect(await direct(here.secret)).toBe(207);
+    await lost.agent.get('/api/v1/files?path=/').expect(401);
+    await here.agent.post('/api/v1/auth/logout').set('X-CSRF-Token', here.csrf).expect(201);
+  });
+
   it('survives PostgreSQL container restart, fails closed while down, and recovers persisted state cleanly', async () => {
     const pgContainer = process.env['LIVE_POSTGRES_CONTAINER']?.trim();
     if (!pgContainer) {
@@ -466,15 +494,17 @@ describe('Milestone 01.1 Live Docker PostgreSQL & Nextcloud 30 Staging Verificat
       }
 
       await page.setViewportSize({ width: 1366, height: 768 });
-      await page.getByRole('link', { name: 'Dashboard' }).click();
-      await page.getByRole('heading', { name: 'Cloud Dashboard' }).waitFor();
+      await page.getByRole('link', { name: 'Home' }).click();
+      await page.getByRole('heading', { name: 'Home', exact: true }).waitFor();
+      await page.getByRole('button', { name: /Account menu/ }).click();
+      await page.getByRole('link', { name: 'Settings' }).click();
       await page.getByRole('link', { name: 'Diagnostics' }).click();
       await page.getByRole('heading', { name: 'Connection Diagnostics' }).waitFor();
       await page.getByText('postgres (connected)').waitFor();
 
-      await page.getByRole('link', { name: 'Theme & Appearance' }).click();
+      await page.getByRole('link', { name: 'Appearance' }).click();
       await page.getByRole('radio', { name: /Dark/i }).click();
-      await page.getByRole('link', { name: 'Account Settings' }).click();
+      await page.getByRole('link', { name: 'Account', exact: true }).click();
       await page.getByRole('button', { name: /Sign Out & Revoke Session/i }).click();
       await page.getByRole('heading', { name: /Sign In to Nextcloud/i }).waitFor();
     } finally {

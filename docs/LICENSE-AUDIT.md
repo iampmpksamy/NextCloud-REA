@@ -23,6 +23,7 @@ All core runtime dependencies chosen for Milestone 01 use permissive licenses co
 - **NestJS (`@nestjs/*` `12.6.3`)**: MIT
 - **TypeScript (`6.0.3`), RxJS (`7.8.2`), Zod (`4.6.7`), `fast-xml-parser` (`5.12.1`)**: MIT / Apache-2.0 (tslib: 0BSD)
 - **PostgreSQL (`pg` `8.23.1`)**: MIT (driver) / PostgreSQL License (server)
+- **Icons in `packages/ui/src/icon.component.ts`**: Lucide, ISC, © Lucide Contributors and, for parts from Feather, MIT © Cole Bemis. Full text in `design/10-generation-scripts/LUCIDE-LICENSE.txt`
 - **Express / `cookie-parser` / `swagger-ui-express`**: MIT / Apache-2.0
 - **Dev & QA Tooling (`vitest`, `eslint`, `playwright`, `supertest`)**: MIT / Apache-2.0 (dev-only)
 

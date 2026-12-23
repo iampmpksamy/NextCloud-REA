@@ -11,7 +11,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
     <div class="page-stack">
       <div class="page-header">
         <div>
-          <h1>Ecosystem Roadmap (M01–M12)</h1>
+          <h1>Release status</h1>
           <p class="page-subtitle">
             Transparent release status. Future modules are explicitly deferred and never simulated.
           </p>

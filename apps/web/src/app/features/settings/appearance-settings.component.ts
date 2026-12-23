@@ -11,7 +11,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
     <div class="page-stack">
       <div class="page-header">
         <div>
-          <h1>Theme & Appearance</h1>
+          <h1>Appearance</h1>
           <p class="page-subtitle">
             Choose Light, Dark, or System appearance with 6DAiNAS neon-blue accessible contrast.
           </p>

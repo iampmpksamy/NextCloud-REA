@@ -74,7 +74,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
 
           <div class="status-actions">
             <a routerLink="/auth" class="btn btn-primary">Authenticate Account</a>
-            <a routerLink="/diagnostics" class="btn btn-secondary">Open Diagnostics</a>
+            <a routerLink="/settings/diagnostics" class="btn btn-secondary">Open Diagnostics</a>
           </div>
         </section>
       } @else {
