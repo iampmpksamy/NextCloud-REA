@@ -1,0 +1,4297 @@
+{
+ "revision": "M01-R1",
+ "statusMeaning": {
+  "IMPLEMENTED": "In the code on commit 1163b70",
+  "PARTIAL": "Part of it is in the code",
+  "CONTRACT": "Only types or contracts exist",
+  "PLANNED": "Not started"
+ },
+ "originMeaning": {
+  "APPROVED": "In the approved brief",
+  "PROPOSED": "Added by this design, needs approval"
+ },
+ "features": [
+  {
+   "featureId": "F-CONN-01",
+   "module": "Connection",
+   "name": "Server address entry and normalisation",
+   "description": "Server address entry and normalisation. Takes typed address; gives one https origin.",
+   "role": "Anyone",
+   "permissions": [
+    "None"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [],
+   "inputs": [
+    "Typed address"
+   ],
+   "outputs": [
+    "One HTTPS origin"
+   ],
+   "businessRules": [
+    "HTTPS is added when missing",
+    "path, query and user info are removed"
+   ],
+   "errors": [
+    "Not an address",
+    "host not found"
+   ],
+   "acceptanceCriteria": "A typed host resolves to one normalised HTTPS origin, or a named error.",
+   "priority": "P0",
+   "milestone": "M01",
+   "currentStatus": "IMPLEMENTED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M01.08"
+   ],
+   "flowIds": [
+    "FL-CONN-01",
+    "FL-MOB-01"
+   ],
+   "screenIds": [
+    "WEB-ONBOARD-001",
+    "WEB-CONNECT-001",
+    "WIN-SETUP-001",
+    "LNX-SETUP-001",
+    "AND-SPLASH-001",
+    "AND-ONBOARD-001",
+    "AND-AUTH-001",
+    "IOS-ONBOARD-001",
+    "IOS-AUTH-001"
+   ],
+   "endpoints": [
+    "GET /health",
+    "POST /devices/login-flow/poll",
+    "POST /devices/login-flow/start",
+    "POST /servers/discover"
+   ]
+  },
+  {
+   "featureId": "F-CONN-02",
+   "module": "Connection",
+   "name": "SSRF, DNS, redirect and TLS guard",
+   "description": "SSRF, DNS, redirect and TLS guard. Takes origin, lan permission; gives allowed or refused.",
+   "role": "System",
+   "permissions": [
+    "None"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-CONN-01"
+   ],
+   "inputs": [
+    "Origin",
+    "LAN permission"
+   ],
+   "outputs": [
+    "Allowed or refused"
+   ],
+   "businessRules": [
+    "Every resolved address is checked, also after redirects",
+    "LAN needs administrator policy and the person's choice"
+   ],
+   "errors": [
+    "SSRF_BLOCKED",
+    "cross-origin redirect",
+    "TLS failure"
+   ],
+   "acceptanceCriteria": "Private, loopback and metadata addresses are refused unless LAN access is allowed by policy and by the user.",
+   "priority": "P0",
+   "milestone": "M01",
+   "currentStatus": "IMPLEMENTED",
+   "origin": "APPROVED",
+   "tasks": [],
+   "flowIds": [
+    "FL-CONN-01"
+   ],
+   "screenIds": [
+    "WEB-CONNECT-001"
+   ],
+   "endpoints": [
+    "POST /servers/discover"
+   ]
+  },
+  {
+   "featureId": "F-CONN-03",
+   "module": "Connection",
+   "name": "Server status and capability discovery",
+   "description": "Server status and capability discovery. Takes verified origin; gives product, version, maintenance state, modules.",
+   "role": "Anyone",
+   "permissions": [
+    "None"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-CONN-01"
+   ],
+   "inputs": [
+    "Verified origin"
+   ],
+   "outputs": [
+    "Product, version, maintenance state, modules"
+   ],
+   "businessRules": [
+    "Results come from the live server, never from a guess"
+   ],
+   "errors": [
+    "Maintenance",
+    "not a supported server",
+    "timeout"
+   ],
+   "acceptanceCriteria": "Version, maintenance state and enabled modules are shown from live responses.",
+   "priority": "P0",
+   "milestone": "M01",
+   "currentStatus": "IMPLEMENTED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M01.09"
+   ],
+   "flowIds": [
+    "FL-CONN-01"
+   ],
+   "screenIds": [
+    "WEB-CONNECT-002",
+    "WIN-SETUP-001",
+    "LNX-SETUP-001",
+    "AND-AUTH-001",
+    "IOS-AUTH-001"
+   ],
+   "endpoints": [
+    "POST /devices/login-flow/poll",
+    "POST /devices/login-flow/start",
+    "POST /servers/discover"
+   ]
+  },
+  {
+   "featureId": "F-CONN-04",
+   "module": "Connection",
+   "name": "Several servers and accounts",
+   "description": "Several servers and accounts. Takes account choice; gives active account.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Account choice"
+   ],
+   "outputs": [
+    "Active account"
+   ],
+   "businessRules": [
+    "Caches, search and drafts are kept apart per account"
+   ],
+   "errors": [
+    "Target account expired"
+   ],
+   "acceptanceCriteria": "Switching account never shows data from the previous one.",
+   "priority": "P1",
+   "milestone": "M02",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M02.02",
+    "M02.03"
+   ],
+   "flowIds": [
+    "FL-AUTH-03"
+   ],
+   "screenIds": [
+    "WEB-AUTH-004",
+    "WIN-ACCOUNT-001",
+    "LNX-ACCOUNT-001",
+    "AND-PROFILE-001",
+    "IOS-PROFILE-001"
+   ],
+   "endpoints": [
+    "DELETE /devices/{id}",
+    "GET /accounts",
+    "GET /auth/session",
+    "GET /workspaces",
+    "POST /accounts/{id}/activate",
+    "POST /auth/logout",
+    "POST /workspaces/{id}/activate"
+   ]
+  },
+  {
+   "featureId": "F-CONN-05",
+   "module": "Connection",
+   "name": "Connection diagnostics",
+   "description": "Connection diagnostics. Takes none; gives recent checks without secrets.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-CONN-03"
+   ],
+   "inputs": [
+    "None"
+   ],
+   "outputs": [
+    "Recent checks without secrets"
+   ],
+   "businessRules": [
+    "A person sees only their own events"
+   ],
+   "errors": [
+    "Database unavailable"
+   ],
+   "acceptanceCriteria": "Recent checks show latency and result with secrets removed.",
+   "priority": "P2",
+   "milestone": "M01",
+   "currentStatus": "IMPLEMENTED",
+   "origin": "APPROVED",
+   "tasks": [],
+   "flowIds": [
+    "FL-SET-01"
+   ],
+   "screenIds": [
+    "WEB-DIAG-001"
+   ],
+   "endpoints": [
+    "GET /diagnostics",
+    "GET /health"
+   ]
+  },
+  {
+   "featureId": "F-AUTH-01",
+   "module": "Identity",
+   "name": "Browser sign-in (Login Flow v2)",
+   "description": "Browser sign-in (Login Flow v2). Takes verified origin; gives login page address, then a session.",
+   "role": "Anyone",
+   "permissions": [
+    "None"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-CONN-03"
+   ],
+   "inputs": [
+    "Verified origin"
+   ],
+   "outputs": [
+    "Login page address",
+    "then a session"
+   ],
+   "businessRules": [
+    "A request ends after 15 minutes",
+    "polling stops on cancel"
+   ],
+   "errors": [
+    "Expired",
+    "denied",
+    "upstream unreachable"
+   ],
+   "acceptanceCriteria": "The password is typed only on the server's own page; the app receives a revocable app password.",
+   "priority": "P0",
+   "milestone": "M01",
+   "currentStatus": "IMPLEMENTED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M01.10",
+    "M02.01"
+   ],
+   "flowIds": [
+    "FL-AUTH-01",
+    "FL-MOB-01"
+   ],
+   "screenIds": [
+    "WEB-AUTH-001",
+    "WEB-AUTH-002",
+    "WIN-SETUP-001",
+    "LNX-SETUP-001",
+    "AND-AUTH-001",
+    "IOS-AUTH-001"
+   ],
+   "endpoints": [
+    "POST /auth/credentials",
+    "POST /auth/login-flow/poll",
+    "POST /auth/login-flow/start",
+    "POST /devices/login-flow/poll",
+    "POST /devices/login-flow/start",
+    "POST /servers/discover"
+   ]
+  },
+  {
+   "featureId": "F-AUTH-02",
+   "module": "Identity",
+   "name": "App password sign-in",
+   "description": "App password sign-in. Takes username, app password; gives session.",
+   "role": "Anyone",
+   "permissions": [
+    "None"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-CONN-03"
+   ],
+   "inputs": [
+    "Username, app password"
+   ],
+   "outputs": [
+    "Session"
+   ],
+   "businessRules": [
+    "The secret is encrypted before it is stored",
+    "ordinary account passwords are to be refused from M02"
+   ],
+   "errors": [
+    "Wrong credentials",
+    "rate limited"
+   ],
+   "acceptanceCriteria": "A wrong secret gives one non-specific error and creates no session.",
+   "priority": "P1",
+   "milestone": "M01",
+   "currentStatus": "IMPLEMENTED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M01.10"
+   ],
+   "flowIds": [
+    "FL-AUTH-01"
+   ],
+   "screenIds": [
+    "WEB-AUTH-001",
+    "WIN-SETUP-001",
+    "LNX-SETUP-001",
+    "AND-AUTH-001",
+    "IOS-AUTH-001"
+   ],
+   "endpoints": [
+    "POST /auth/credentials",
+    "POST /auth/login-flow/start",
+    "POST /devices/login-flow/poll",
+    "POST /devices/login-flow/start",
+    "POST /servers/discover"
+   ]
+  },
+  {
+   "featureId": "F-AUTH-03",
+   "module": "Identity",
+   "name": "Session list, expiry and sign-out",
+   "description": "Session list, expiry and sign-out. Takes session; gives session list, ended session.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Session"
+   ],
+   "outputs": [
+    "Session list",
+    "ended session"
+   ],
+   "businessRules": [
+    "Sessions last 12 hours",
+    "the upstream password is revoked at sign-out and the stored secret erased"
+   ],
+   "errors": [
+    "Upstream unreachable: revocation is queued"
+   ],
+   "acceptanceCriteria": "Sign-out ends the session here and revokes the app password upstream.",
+   "priority": "P0",
+   "milestone": "M02",
+   "currentStatus": "PARTIAL",
+   "origin": "APPROVED",
+   "tasks": [
+    "M02.09"
+   ],
+   "flowIds": [
+    "FL-AUTH-02",
+    "FL-AUTH-04"
+   ],
+   "screenIds": [
+    "WEB-AUTH-003",
+    "WEB-SETTINGS-001",
+    "WEB-SETTINGS-003",
+    "WIN-ACCOUNT-001",
+    "LNX-ACCOUNT-001",
+    "AND-SETTINGS-001",
+    "AND-PROFILE-002",
+    "IOS-SETTINGS-001",
+    "IOS-PROFILE-002"
+   ],
+   "endpoints": [
+    "DELETE /devices/{id}",
+    "GET /auth/session",
+    "GET /devices",
+    "GET /preferences",
+    "POST /auth/logout",
+    "PUT /preferences"
+   ]
+  },
+  {
+   "featureId": "F-AUTH-04",
+   "module": "Identity",
+   "name": "Device registration and revocation",
+   "description": "Device registration and revocation. Takes device sign-in or device id; gives device record, revoked device.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-AUTH-03"
+   ],
+   "inputs": [
+    "Device sign-in or device id"
+   ],
+   "outputs": [
+    "Device record",
+    "revoked device"
+   ],
+   "businessRules": [
+    "Each device has its own upstream app password, so it can be revoked alone"
+   ],
+   "errors": [
+    "Upstream unreachable: revocation is queued and shown as pending"
+   ],
+   "acceptanceCriteria": "A revoked device cannot sync again without signing in.",
+   "priority": "P0",
+   "milestone": "M02",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M02.04",
+    "M02.05"
+   ],
+   "flowIds": [
+    "FL-AUTH-02",
+    "FL-AUTH-04"
+   ],
+   "screenIds": [
+    "WEB-SETTINGS-003",
+    "WIN-ACCOUNT-001",
+    "LNX-ACCOUNT-001",
+    "AND-SETTINGS-001",
+    "IOS-SETTINGS-001"
+   ],
+   "endpoints": [
+    "DELETE /devices/{id}",
+    "GET /auth/session",
+    "GET /devices",
+    "GET /preferences",
+    "POST /auth/logout",
+    "PUT /preferences"
+   ]
+  },
+  {
+   "featureId": "F-AUTH-05",
+   "module": "Identity",
+   "name": "Second-factor compatible sign-in",
+   "description": "Second-factor compatible sign-in. Takes second factor on the server's page; gives session.",
+   "role": "Member",
+   "permissions": [
+    "None"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Second factor on the server's page"
+   ],
+   "outputs": [
+    "Session"
+   ],
+   "businessRules": [
+    "We never see the second factor"
+   ],
+   "errors": [
+    "Denied on the server's page"
+   ],
+   "acceptanceCriteria": "Accounts with a second factor finish sign-in on the server page.",
+   "priority": "P1",
+   "milestone": "M02",
+   "currentStatus": "PARTIAL",
+   "origin": "APPROVED",
+   "tasks": [
+    "M02.06"
+   ],
+   "flowIds": [
+    "FL-AUTH-01"
+   ],
+   "screenIds": [
+    "WEB-AUTH-002",
+    "WIN-SETUP-001",
+    "LNX-SETUP-001",
+    "AND-AUTH-001",
+    "IOS-AUTH-001"
+   ],
+   "endpoints": [
+    "POST /auth/login-flow/poll",
+    "POST /devices/login-flow/poll",
+    "POST /devices/login-flow/start",
+    "POST /servers/discover"
+   ]
+  },
+  {
+   "featureId": "F-AUTH-06",
+   "module": "Identity",
+   "name": "Password recovery hand-off",
+   "description": "Password recovery hand-off. Takes link choice; gives upstream recovery page.",
+   "role": "Anyone",
+   "permissions": [
+    "None"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Link choice"
+   ],
+   "outputs": [
+    "Upstream recovery page"
+   ],
+   "businessRules": [
+    "We never handle the password"
+   ],
+   "errors": [
+    "Server has no recovery page"
+   ],
+   "acceptanceCriteria": "The link opens the server's own reset page; no reset is handled here.",
+   "priority": "P2",
+   "milestone": "M02",
+   "currentStatus": "PLANNED",
+   "origin": "PROPOSED",
+   "tasks": [],
+   "flowIds": [
+    "FL-AUTH-01"
+   ],
+   "screenIds": [
+    "WEB-AUTH-001"
+   ],
+   "endpoints": [
+    "POST /auth/credentials",
+    "POST /auth/login-flow/start"
+   ]
+  },
+  {
+   "featureId": "F-AUTH-07",
+   "module": "Identity",
+   "name": "Personal and business workspaces",
+   "description": "Personal and business workspaces. Takes workspace choice; gives files, people and rules of that space.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-CONN-04"
+   ],
+   "inputs": [
+    "Workspace choice"
+   ],
+   "outputs": [
+    "Files, people and rules of that space"
+   ],
+   "businessRules": [
+    "A business space can forbid external models and public links"
+   ],
+   "errors": [
+    "Membership ended"
+   ],
+   "acceptanceCriteria": "Each workspace keeps its own members, defaults and assistant scope.",
+   "priority": "P1",
+   "milestone": "M02",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M02.07"
+   ],
+   "flowIds": [
+    "FL-AUTH-03"
+   ],
+   "screenIds": [
+    "WEB-AUTH-004",
+    "WIN-ACCOUNT-001",
+    "LNX-ACCOUNT-001",
+    "AND-PROFILE-001",
+    "IOS-PROFILE-001"
+   ],
+   "endpoints": [
+    "DELETE /devices/{id}",
+    "GET /accounts",
+    "GET /auth/session",
+    "GET /workspaces",
+    "POST /accounts/{id}/activate",
+    "POST /auth/logout",
+    "POST /workspaces/{id}/activate"
+   ]
+  },
+  {
+   "featureId": "F-AUTH-08",
+   "module": "Identity",
+   "name": "Role-based access",
+   "description": "Role-based access. Takes role change; gives new rights at once.",
+   "role": "Admin",
+   "permissions": [
+    "Admin"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-07"
+   ],
+   "inputs": [
+    "Role change"
+   ],
+   "outputs": [
+    "New rights at once"
+   ],
+   "businessRules": [
+    "The upstream server stays the limit",
+    "the last administrator cannot be removed"
+   ],
+   "errors": [
+    "Not allowed",
+    "last administrator"
+   ],
+   "acceptanceCriteria": "Every API route checks a permission; hidden navigation is never the only control.",
+   "priority": "P0",
+   "milestone": "M02",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M02.08"
+   ],
+   "flowIds": [
+    "FL-ADM-02"
+   ],
+   "screenIds": [
+    "ADMIN-USERS-002"
+   ],
+   "endpoints": [
+    "GET /admin/roles",
+    "PUT /admin/users/{id}",
+    "PUT /workspaces/{id}/members"
+   ]
+  },
+  {
+   "featureId": "F-AUTH-09",
+   "module": "Identity",
+   "name": "Biometric app lock",
+   "description": "Biometric app lock. Takes biometric or device pin; gives unlocked app.",
+   "role": "Member",
+   "permissions": [
+    "None"
+   ],
+   "platforms": [
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Biometric or device PIN"
+   ],
+   "outputs": [
+    "Unlocked app"
+   ],
+   "businessRules": [
+    "The device PIN is always an alternative",
+    "locked again after the chosen time"
+   ],
+   "errors": [
+    "Too many attempts: device PIN"
+   ],
+   "acceptanceCriteria": "After the lock delay, content is hidden until the device confirms the person.",
+   "priority": "P1",
+   "milestone": "M05",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M05.10"
+   ],
+   "flowIds": [
+    "FL-MOB-01"
+   ],
+   "screenIds": [
+    "AND-AUTH-002",
+    "AND-AUTH-003",
+    "AND-SETTINGS-001",
+    "IOS-AUTH-002",
+    "IOS-AUTH-003",
+    "IOS-SETTINGS-001"
+   ],
+   "endpoints": [
+    "GET /preferences",
+    "PUT /preferences"
+   ]
+  },
+  {
+   "featureId": "F-DRV-01",
+   "module": "Drive",
+   "name": "Browse folders",
+   "description": "Browse folders. Takes folder path; gives items with size, change time and rights.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Folder path"
+   ],
+   "outputs": [
+    "Items with size, change time and rights"
+   ],
+   "businessRules": [
+    "Read from upstream on each visit",
+    "cached copies show their time"
+   ],
+   "errors": [
+    "Not found",
+    "no permission",
+    "upstream down"
+   ],
+   "acceptanceCriteria": "Folder contents match the server; a failure never shows sample files.",
+   "priority": "P0",
+   "milestone": "M01",
+   "currentStatus": "IMPLEMENTED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M01.11",
+    "M03.01"
+   ],
+   "flowIds": [
+    "FL-DRV-01"
+   ],
+   "screenIds": [
+    "WEB-FILES-001",
+    "WIN-MAIN-001",
+    "LNX-MAIN-001",
+    "LNX-MAIN-002",
+    "AND-FILES-001",
+    "IOS-FILES-001",
+    "TAB-FILES-001",
+    "TAB-FILES-002",
+    "IPAD-FILES-001",
+    "IPAD-FILES-002"
+   ],
+   "endpoints": [
+    "GET /files",
+    "GET /files/details"
+   ]
+  },
+  {
+   "featureId": "F-DRV-02",
+   "module": "Drive",
+   "name": "List and grid views",
+   "description": "List and grid views. Takes view choice; gives list or grid.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "View choice"
+   ],
+   "outputs": [
+    "List or grid"
+   ],
+   "businessRules": [
+    "The choice is remembered per person"
+   ],
+   "errors": [
+    "None beyond browsing"
+   ],
+   "acceptanceCriteria": "The chosen view persists per account.",
+   "priority": "P1",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.02"
+   ],
+   "flowIds": [
+    "FL-DRV-01"
+   ],
+   "screenIds": [
+    "WEB-FILES-001",
+    "WEB-FILES-002",
+    "AND-FILES-001",
+    "IOS-FILES-001"
+   ],
+   "endpoints": [
+    "GET /files",
+    "GET /files/preview"
+   ]
+  },
+  {
+   "featureId": "F-DRV-03",
+   "module": "Drive",
+   "name": "Upload with resume",
+   "description": "Upload with resume. Takes files, target folder; gives uploaded files.",
+   "role": "Member",
+   "permissions": [
+    "Create in folder"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "Files, target folder"
+   ],
+   "outputs": [
+    "Uploaded files"
+   ],
+   "businessRules": [
+    "Resumes from the last confirmed chunk",
+    "checksum compared",
+    "a same name asks first"
+   ],
+   "errors": [
+    "No space",
+    "connection lost",
+    "name not allowed"
+   ],
+   "acceptanceCriteria": "An interrupted 2 GB upload resumes without resending finished chunks.",
+   "priority": "P0",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.03",
+    "M03.04",
+    "M05.05"
+   ],
+   "flowIds": [
+    "FL-DRV-02"
+   ],
+   "screenIds": [
+    "WEB-FILES-004",
+    "AND-UPLOAD-001",
+    "IOS-UPLOAD-001"
+   ],
+   "endpoints": [
+    "POST /uploads",
+    "POST /uploads/{id}/complete",
+    "PUT /uploads/{id}/chunks/{n}"
+   ]
+  },
+  {
+   "featureId": "F-DRV-04",
+   "module": "Drive",
+   "name": "Download and bulk actions",
+   "description": "Download and bulk actions. Takes selected items; gives files or one archive, result per item.",
+   "role": "Member",
+   "permissions": [
+    "Edit item"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "Selected items"
+   ],
+   "outputs": [
+    "Files or one archive",
+    "result per item"
+   ],
+   "businessRules": [
+    "Partial success is shown per item"
+   ],
+   "errors": [
+    "One item fails: others continue"
+   ],
+   "acceptanceCriteria": "A partial bulk failure lists which items failed and why.",
+   "priority": "P0",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.05"
+   ],
+   "flowIds": [
+    "FL-DRV-03"
+   ],
+   "screenIds": [
+    "WEB-FILES-006",
+    "AND-FILES-001",
+    "AND-FILES-002",
+    "IOS-FILES-001",
+    "IOS-FILES-002"
+   ],
+   "endpoints": [
+    "GET /files",
+    "POST /files/batch",
+    "POST /shares"
+   ]
+  },
+  {
+   "featureId": "F-DRV-05",
+   "module": "Drive",
+   "name": "Rename, move, copy, create",
+   "description": "Rename, move, copy, create. Takes item, new name or folder; gives changed item.",
+   "role": "Member",
+   "permissions": [
+    "Edit item"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "Item, new name or folder"
+   ],
+   "outputs": [
+    "Changed item"
+   ],
+   "businessRules": [
+    "If-Match on every change",
+    "nothing is overwritten without asking"
+   ],
+   "errors": [
+    "Name taken",
+    "changed meanwhile",
+    "no permission"
+   ],
+   "acceptanceCriteria": "A name clash asks before anything is replaced.",
+   "priority": "P0",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.01",
+    "M03.06"
+   ],
+   "flowIds": [
+    "FL-DRV-03"
+   ],
+   "screenIds": [
+    "WEB-FILES-006",
+    "WEB-FILES-007",
+    "AND-FILES-002",
+    "IOS-FILES-002"
+   ],
+   "endpoints": [
+    "POST /files/batch",
+    "POST /shares"
+   ]
+  },
+  {
+   "featureId": "F-DRV-06",
+   "module": "Drive",
+   "name": "Favourites and tags",
+   "description": "Favourites and tags. Takes item, star or tag; gives marked item.",
+   "role": "Member",
+   "permissions": [
+    "Edit item"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "Item, star or tag"
+   ],
+   "outputs": [
+    "Marked item"
+   ],
+   "businessRules": [
+    "Favourites are personal",
+    "tags can be shared"
+   ],
+   "errors": [
+    "Tag not allowed"
+   ],
+   "acceptanceCriteria": "Changes appear on other devices after refresh.",
+   "priority": "P2",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.07"
+   ],
+   "flowIds": [
+    "FL-DRV-03"
+   ],
+   "screenIds": [
+    "WEB-FILES-010",
+    "AND-FILES-002",
+    "IOS-FILES-002"
+   ],
+   "endpoints": [
+    "GET /files?filter=favourites",
+    "POST /files/batch",
+    "POST /shares",
+    "PUT /files/{id}/tags"
+   ]
+  },
+  {
+   "featureId": "F-DRV-07",
+   "module": "Drive",
+   "name": "Search and filters",
+   "description": "Search and filters. Takes words, filters; gives items the person can open.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "Words, filters"
+   ],
+   "outputs": [
+    "Items the person can open"
+   ],
+   "businessRules": [
+    "Results never reveal names the person cannot open"
+   ],
+   "errors": [
+    "Search app missing: folder search only"
+   ],
+   "acceptanceCriteria": "Results only include files the person can open.",
+   "priority": "P1",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.07"
+   ],
+   "flowIds": [
+    "FL-DRV-01"
+   ],
+   "screenIds": [
+    "WEB-FILES-005",
+    "AND-SEARCH-001",
+    "IOS-SEARCH-001"
+   ],
+   "endpoints": [
+    "GET /search"
+   ]
+  },
+  {
+   "featureId": "F-DRV-08",
+   "module": "Drive",
+   "name": "Trash and recovery",
+   "description": "Trash and recovery. Takes item in trash; gives restored or deleted item.",
+   "role": "Member",
+   "permissions": [
+    "Edit item"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios"
+   ],
+   "dependencies": [
+    "F-DRV-05"
+   ],
+   "inputs": [
+    "Item in Trash"
+   ],
+   "outputs": [
+    "Restored or deleted item"
+   ],
+   "businessRules": [
+    "Kept 30 days unless the server says otherwise",
+    "permanent deletion needs a typed word"
+   ],
+   "errors": [
+    "Original folder gone: ask for another"
+   ],
+   "acceptanceCriteria": "Restore returns the item to its original folder or asks for a new one.",
+   "priority": "P0",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.10"
+   ],
+   "flowIds": [
+    "FL-DRV-04"
+   ],
+   "screenIds": [
+    "WEB-FILES-011",
+    "WEB-FILES-015",
+    "AND-FILES-005",
+    "AND-FILES-006",
+    "IOS-FILES-006",
+    "IOS-FILES-007"
+   ],
+   "endpoints": [
+    "DELETE /trash/{id}",
+    "GET /trash",
+    "POST /trash/{id}/restore"
+   ]
+  },
+  {
+   "featureId": "F-DRV-09",
+   "module": "Drive",
+   "name": "Version history",
+   "description": "Version history. Takes version; gives restored version.",
+   "role": "Member",
+   "permissions": [
+    "Edit item"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "Version"
+   ],
+   "outputs": [
+    "Restored version"
+   ],
+   "businessRules": [
+    "The current version is kept as a version"
+   ],
+   "errors": [
+    "Version expired"
+   ],
+   "acceptanceCriteria": "Restoring a version keeps the current one as a version.",
+   "priority": "P1",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.11"
+   ],
+   "flowIds": [
+    "FL-DRV-04"
+   ],
+   "screenIds": [
+    "WEB-FILES-008"
+   ],
+   "endpoints": [
+    "GET /files/{id}/versions",
+    "POST /files/{id}/versions/{v}/restore"
+   ]
+  },
+  {
+   "featureId": "F-DRV-10",
+   "module": "Drive",
+   "name": "Preview and details",
+   "description": "Preview and details. Takes file; gives preview and details.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "File"
+   ],
+   "outputs": [
+    "Preview and details"
+   ],
+   "businessRules": [
+    "Previews run without scripts"
+   ],
+   "errors": [
+    "No preview for this type"
+   ],
+   "acceptanceCriteria": "Unsupported types offer download instead of an empty viewer.",
+   "priority": "P1",
+   "milestone": "M03",
+   "currentStatus": "PARTIAL",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.12"
+   ],
+   "flowIds": [
+    "FL-DRV-01"
+   ],
+   "screenIds": [
+    "WEB-FILES-003",
+    "WEB-FILES-009",
+    "WIN-MAIN-003",
+    "AND-FILES-004",
+    "IOS-FILES-005",
+    "TAB-FILES-003",
+    "IPAD-FILES-003"
+   ],
+   "endpoints": [
+    "GET /files/content",
+    "GET /files/details"
+   ]
+  },
+  {
+   "featureId": "F-DRV-11",
+   "module": "Drive",
+   "name": "Storage quota",
+   "description": "Storage quota. Takes none; gives used and total space.",
+   "role": "Member",
+   "permissions": [
+    "Create in folder"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "None"
+   ],
+   "outputs": [
+    "Used and total space"
+   ],
+   "businessRules": [
+    "A warning appears at 90%"
+   ],
+   "errors": [
+    "Quota unknown"
+   ],
+   "acceptanceCriteria": "Used and total space match the server.",
+   "priority": "P2",
+   "milestone": "M03",
+   "currentStatus": "PARTIAL",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.12"
+   ],
+   "flowIds": [
+    "FL-DRV-02"
+   ],
+   "screenIds": [
+    "WEB-DASH-001",
+    "WEB-FILES-004",
+    "AND-PROFILE-001",
+    "IOS-PROFILE-001"
+   ],
+   "endpoints": [
+    "GET /activity",
+    "GET /auth/session",
+    "GET /files",
+    "POST /auth/logout",
+    "POST /uploads",
+    "POST /uploads/{id}/complete",
+    "PUT /uploads/{id}/chunks/{n}"
+   ]
+  },
+  {
+   "featureId": "F-SHR-01",
+   "module": "Sharing",
+   "name": "Share with people and groups",
+   "description": "Share with people and groups. Takes item, person or group, right; gives share.",
+   "role": "Member",
+   "permissions": [
+    "Share item"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "Item, person or group, right"
+   ],
+   "outputs": [
+    "Share"
+   ],
+   "businessRules": [
+    "Rights cannot exceed the sharer's own",
+    "removal takes effect at once"
+   ],
+   "errors": [
+    "Person unknown",
+    "sharing disabled"
+   ],
+   "acceptanceCriteria": "The recipient gets exactly the chosen permission.",
+   "priority": "P0",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.09"
+   ],
+   "flowIds": [
+    "FL-SHR-01"
+   ],
+   "screenIds": [
+    "WEB-SHARE-001",
+    "WEB-SHARE-002",
+    "AND-FILES-002",
+    "AND-SHARE-002",
+    "IOS-FILES-002",
+    "IOS-SHARE-002",
+    "TAB-SHARE-001",
+    "IPAD-SHARE-001"
+   ],
+   "endpoints": [
+    "DELETE /shares/{id}",
+    "GET /sharees",
+    "GET /shares",
+    "PATCH /shares/{id}",
+    "POST /files/batch",
+    "POST /shares"
+   ]
+  },
+  {
+   "featureId": "F-SHR-02",
+   "module": "Sharing",
+   "name": "Public links",
+   "description": "Public links. Takes item, expiry, password; gives link.",
+   "role": "Member",
+   "permissions": [
+    "Share item"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios"
+   ],
+   "dependencies": [
+    "F-SHR-01"
+   ],
+   "inputs": [
+    "Item, expiry, password"
+   ],
+   "outputs": [
+    "Link"
+   ],
+   "businessRules": [
+    "Server policy decides which fields are required",
+    "turning off ends the link at once"
+   ],
+   "errors": [
+    "Policy not met"
+   ],
+   "acceptanceCriteria": "Expiry and password policy from the server are enforced in the form.",
+   "priority": "P0",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.08"
+   ],
+   "flowIds": [
+    "FL-SHR-01"
+   ],
+   "screenIds": [
+    "WEB-SHARE-001",
+    "AND-SHARE-002",
+    "IOS-SHARE-002",
+    "TAB-SHARE-001",
+    "IPAD-SHARE-001"
+   ],
+   "endpoints": [
+    "DELETE /shares/{id}",
+    "GET /sharees",
+    "GET /shares",
+    "PATCH /shares/{id}",
+    "POST /shares"
+   ]
+  },
+  {
+   "featureId": "F-SHR-03",
+   "module": "Sharing",
+   "name": "Public link page",
+   "description": "Public link page. Takes link, password; gives shared item.",
+   "role": "Guest",
+   "permissions": [
+    "Share item"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-SHR-02"
+   ],
+   "inputs": [
+    "Link, password"
+   ],
+   "outputs": [
+    "Shared item"
+   ],
+   "businessRules": [
+    "The password is sent in a request body and unlocks for a short time",
+    "attempts are limited"
+   ],
+   "errors": [
+    "Expired",
+    "wrong password",
+    "removed"
+   ],
+   "acceptanceCriteria": "A guest sees only the shared item and no account navigation.",
+   "priority": "P1",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M03.08"
+   ],
+   "flowIds": [
+    "FL-SHR-01"
+   ],
+   "screenIds": [
+    "WEB-SHARE-003"
+   ],
+   "endpoints": [
+    "GET /public/{token}",
+    "POST /public/{token}/unlock"
+   ]
+  },
+  {
+   "featureId": "F-SYN-01",
+   "module": "Sync",
+   "name": "Two-way folder sync",
+   "description": "Two-way folder sync. Takes folder pair; gives equal content on both sides.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "windows",
+    "linux"
+   ],
+   "dependencies": [
+    "F-AUTH-04"
+   ],
+   "inputs": [
+    "Folder pair"
+   ],
+   "outputs": [
+    "Equal content on both sides"
+   ],
+   "businessRules": [
+    "Changes are written to the journal first",
+    "deletions go to Trash"
+   ],
+   "errors": [
+    "Locked file",
+    "no space",
+    "network lost"
+   ],
+   "acceptanceCriteria": "A change on Windows reaches the server and a Linux client without data loss.",
+   "priority": "P0",
+   "milestone": "M04",
+   "currentStatus": "CONTRACT",
+   "origin": "APPROVED",
+   "tasks": [
+    "M04.02",
+    "M04.03",
+    "M04.04",
+    "M04.05",
+    "M04.06"
+   ],
+   "flowIds": [
+    "FL-SYN-01",
+    "FL-SYN-02"
+   ],
+   "screenIds": [
+    "WIN-MAIN-001",
+    "WIN-MAIN-002",
+    "WIN-SYNC-001",
+    "LNX-MAIN-001",
+    "LNX-MAIN-002",
+    "LNX-SYNC-001",
+    "LNX-PERM-001"
+   ],
+   "endpoints": [
+    "GET /files"
+   ]
+  },
+  {
+   "featureId": "F-SYN-02",
+   "module": "Sync",
+   "name": "Choose what to sync",
+   "description": "Choose what to sync. Takes ticked folders; gives local copy of those folders.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "windows",
+    "linux"
+   ],
+   "dependencies": [
+    "F-SYN-01"
+   ],
+   "inputs": [
+    "Ticked folders"
+   ],
+   "outputs": [
+    "Local copy of those folders"
+   ],
+   "businessRules": [
+    "Unticking removes only the local copy"
+   ],
+   "errors": [
+    "Not enough disk"
+   ],
+   "acceptanceCriteria": "Unticking a folder removes the local copy only after confirmation.",
+   "priority": "P0",
+   "milestone": "M04",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M04.07"
+   ],
+   "flowIds": [
+    "FL-SYN-01"
+   ],
+   "screenIds": [
+    "WIN-SETUP-002",
+    "WIN-SYNC-003",
+    "LNX-SETUP-002",
+    "LNX-SYNC-003"
+   ],
+   "endpoints": [
+    "GET /files"
+   ]
+  },
+  {
+   "featureId": "F-SYN-03",
+   "module": "Sync",
+   "name": "Conflict detection and recovery",
+   "description": "Conflict detection and recovery. Takes two versions, decision; gives one agreed version or both.",
+   "role": "Member",
+   "permissions": [
+    "Edit item",
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-SYN-01"
+   ],
+   "inputs": [
+    "Two versions, decision"
+   ],
+   "outputs": [
+    "One agreed version or both"
+   ],
+   "businessRules": [
+    "Nothing is chosen in advance",
+    "the other version stays in history",
+    "the device name is shown"
+   ],
+   "errors": [
+    "Changed again: compare again"
+   ],
+   "acceptanceCriteria": "Both versions always survive until the person chooses.",
+   "priority": "P0",
+   "milestone": "M04",
+   "currentStatus": "CONTRACT",
+   "origin": "APPROVED",
+   "tasks": [
+    "M04.09"
+   ],
+   "flowIds": [
+    "FL-SYN-03",
+    "FL-MOB-03"
+   ],
+   "screenIds": [
+    "WEB-FILES-012",
+    "WEB-FILES-013",
+    "WEB-FILES-014",
+    "WIN-SYNC-002",
+    "WIN-SYNC-004",
+    "WIN-SYNC-005",
+    "LNX-SYNC-002",
+    "LNX-SYNC-004",
+    "LNX-SYNC-005",
+    "AND-SYNC-001",
+    "AND-SYNC-002",
+    "AND-SYNC-003",
+    "IOS-SYNC-001",
+    "IOS-SYNC-002",
+    "IOS-SYNC-003",
+    "TAB-SYNC-001",
+    "TAB-SYNC-002",
+    "TAB-SYNC-003",
+    "IPAD-SYNC-001",
+    "IPAD-SYNC-002",
+    "IPAD-SYNC-003"
+   ],
+   "endpoints": [
+    "GET /conflicts/{id}",
+    "GET /files",
+    "POST /conflicts/{id}/resolve"
+   ]
+  },
+  {
+   "featureId": "F-SYN-04",
+   "module": "Sync",
+   "name": "Offline queue and retry",
+   "description": "Offline queue and retry. Takes queued changes; gives applied changes.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "windows",
+    "linux"
+   ],
+   "dependencies": [
+    "F-SYN-01"
+   ],
+   "inputs": [
+    "Queued changes"
+   ],
+   "outputs": [
+    "Applied changes"
+   ],
+   "businessRules": [
+    "Order is kept per file",
+    "waits grow after failures"
+   ],
+   "errors": [
+    "Refused by the server: shown to the person"
+   ],
+   "acceptanceCriteria": "Queued changes survive a restart.",
+   "priority": "P0",
+   "milestone": "M04",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M04.08"
+   ],
+   "flowIds": [
+    "FL-SYN-02"
+   ],
+   "screenIds": [
+    "WIN-SYNC-001",
+    "LNX-SYNC-001"
+   ],
+   "endpoints": []
+  },
+  {
+   "featureId": "F-SYN-05",
+   "module": "Sync",
+   "name": "Tray, notifications and autostart",
+   "description": "Tray, notifications and autostart. Takes sign-in to the computer; gives running sync, tray icon.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "windows",
+    "linux"
+   ],
+   "dependencies": [
+    "F-SYN-01"
+   ],
+   "inputs": [
+    "Sign-in to the computer"
+   ],
+   "outputs": [
+    "Running sync, tray icon"
+   ],
+   "businessRules": [
+    "Can be paused or quit",
+    "never needs administrator rights"
+   ],
+   "errors": [
+    "No tray on this desktop: notification instead"
+   ],
+   "acceptanceCriteria": "Sync state is readable from the tray in words, not colour alone.",
+   "priority": "P1",
+   "milestone": "M04",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M04.01",
+    "M04.10",
+    "M04.11"
+   ],
+   "flowIds": [
+    "FL-SYN-02"
+   ],
+   "screenIds": [
+    "WIN-TRAY-001",
+    "WIN-NOTIF-001",
+    "WIN-SETTINGS-001",
+    "LNX-TRAY-001",
+    "LNX-NOTIF-001",
+    "LNX-SETTINGS-001"
+   ],
+   "endpoints": []
+  },
+  {
+   "featureId": "F-SYN-06",
+   "module": "Sync",
+   "name": "File manager integration",
+   "description": "File manager integration. Takes right click on a synced item; gives share, link, versions.",
+   "role": "Member",
+   "permissions": [
+    "Share item"
+   ],
+   "platforms": [
+    "windows",
+    "linux"
+   ],
+   "dependencies": [
+    "F-SYN-01"
+   ],
+   "inputs": [
+    "Right click on a synced item"
+   ],
+   "outputs": [
+    "Share, link, versions"
+   ],
+   "businessRules": [
+    "Only inside the synced folder"
+   ],
+   "errors": [
+    "Extension not installed"
+   ],
+   "acceptanceCriteria": "Status and share actions appear in the system file manager where supported.",
+   "priority": "P1",
+   "milestone": "M04",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M04.12",
+    "M04.13"
+   ],
+   "flowIds": [
+    "FL-SHR-01"
+   ],
+   "screenIds": [
+    "WIN-SHELL-001",
+    "LNX-SHELL-001"
+   ],
+   "endpoints": [
+    "POST /shares"
+   ]
+  },
+  {
+   "featureId": "F-SYN-07",
+   "module": "Sync",
+   "name": "Online-only files",
+   "description": "Online-only files. Takes opening an online-only file; gives downloaded file.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "windows"
+   ],
+   "dependencies": [
+    "F-SYN-01"
+   ],
+   "inputs": [
+    "Opening an online-only file"
+   ],
+   "outputs": [
+    "Downloaded file"
+   ],
+   "businessRules": [
+    "Windows first",
+    "not offered on Linux until proven"
+   ],
+   "errors": [
+    "Offline: cannot open"
+   ],
+   "acceptanceCriteria": "Feasibility gate: ships only if opening an online-only file is reliable.",
+   "priority": "P2",
+   "milestone": "M04",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M04.14"
+   ],
+   "flowIds": [
+    "FL-SYN-01"
+   ],
+   "screenIds": [
+    "WIN-SYNC-003"
+   ],
+   "endpoints": [
+    "GET /files"
+   ]
+  },
+  {
+   "featureId": "F-SYN-08",
+   "module": "Sync",
+   "name": "Install, update and uninstall",
+   "description": "Install, update and uninstall. Takes package; gives installed, updated or removed app.",
+   "role": "Member",
+   "permissions": [
+    "Local user",
+    "Member"
+   ],
+   "platforms": [
+    "windows",
+    "linux"
+   ],
+   "dependencies": [],
+   "inputs": [
+    "Package"
+   ],
+   "outputs": [
+    "Installed, updated or removed app"
+   ],
+   "businessRules": [
+    "Signature checked first",
+    "removal keeps synced files unless ticked"
+   ],
+   "errors": [
+    "Signature wrong",
+    "update fails: old version stays"
+   ],
+   "acceptanceCriteria": "Uninstall never deletes synced files without a separate choice.",
+   "priority": "P0",
+   "milestone": "M04",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M04.15"
+   ],
+   "flowIds": [
+    "FL-SYN-01",
+    "FL-SYN-04"
+   ],
+   "screenIds": [
+    "WIN-INSTALL-001",
+    "WIN-UPDATE-001",
+    "LNX-INSTALL-001",
+    "LNX-PERM-001",
+    "LNX-UPDATE-001"
+   ],
+   "endpoints": []
+  },
+  {
+   "featureId": "F-MOB-01",
+   "module": "Mobile",
+   "name": "Offline files",
+   "description": "Offline files. Takes file marked offline; gives local copy.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-04"
+   ],
+   "inputs": [
+    "File marked offline"
+   ],
+   "outputs": [
+    "Local copy"
+   ],
+   "businessRules": [
+    "Encrypted by the device",
+    "removed at sign-out after a warning"
+   ],
+   "errors": [
+    "No space"
+   ],
+   "acceptanceCriteria": "Files kept offline open without a network.",
+   "priority": "P0",
+   "milestone": "M05",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M05.01",
+    "M05.03",
+    "M05.07"
+   ],
+   "flowIds": [
+    "FL-MOB-03"
+   ],
+   "screenIds": [
+    "AND-FILES-002",
+    "AND-FILES-003",
+    "AND-PROFILE-002",
+    "IOS-FILES-002",
+    "IOS-FILES-004",
+    "IOS-PROFILE-002"
+   ],
+   "endpoints": [
+    "GET /files",
+    "POST /auth/logout",
+    "POST /files/batch",
+    "POST /shares"
+   ]
+  },
+  {
+   "featureId": "F-MOB-02",
+   "module": "Mobile",
+   "name": "Camera backup",
+   "description": "Camera backup. Takes albums, folder, network rule; gives uploaded photos.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "android",
+    "ios"
+   ],
+   "dependencies": [
+    "F-DRV-03"
+   ],
+   "inputs": [
+    "Albums, folder, network rule"
+   ],
+   "outputs": [
+    "Uploaded photos"
+   ],
+   "businessRules": [
+    "Never deletes from the server or the device",
+    "originals, not reduced copies"
+   ],
+   "errors": [
+    "Paused by system",
+    "no space",
+    "access refused"
+   ],
+   "acceptanceCriteria": "Backup obeys Wi-Fi and charging choices and says when the system paused it.",
+   "priority": "P1",
+   "milestone": "M05",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M05.06"
+   ],
+   "flowIds": [
+    "FL-MOB-02"
+   ],
+   "screenIds": [
+    "AND-PERM-001",
+    "AND-BACKUP-001",
+    "AND-BACKUP-002",
+    "AND-SETTINGS-001",
+    "IOS-PERM-001",
+    "IOS-BACKUP-001",
+    "IOS-BACKUP-002",
+    "IOS-SETTINGS-001"
+   ],
+   "endpoints": [
+    "GET /preferences",
+    "POST /uploads",
+    "PUT /preferences"
+   ]
+  },
+  {
+   "featureId": "F-MOB-03",
+   "module": "Mobile",
+   "name": "System share sheet",
+   "description": "System share sheet. Takes item from another app; gives saved file.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "android",
+    "ios"
+   ],
+   "dependencies": [
+    "F-DRV-03"
+   ],
+   "inputs": [
+    "Item from another app"
+   ],
+   "outputs": [
+    "Saved file"
+   ],
+   "businessRules": [
+    "Account and folder are shown before saving"
+   ],
+   "errors": [
+    "Signed out"
+   ],
+   "acceptanceCriteria": "A file shared into the app lands in the chosen folder.",
+   "priority": "P1",
+   "milestone": "M05",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M05.09"
+   ],
+   "flowIds": [
+    "FL-MOB-04"
+   ],
+   "screenIds": [
+    "AND-SHARE-001",
+    "IOS-SHARE-001"
+   ],
+   "endpoints": [
+    "POST /uploads"
+   ]
+  },
+  {
+   "featureId": "F-MOB-04",
+   "module": "Mobile",
+   "name": "System files provider",
+   "description": "System files provider. Takes request from the system files app; gives files and folders.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "android",
+    "ios"
+   ],
+   "dependencies": [
+    "F-MOB-01"
+   ],
+   "inputs": [
+    "Request from the system Files app"
+   ],
+   "outputs": [
+    "Files and folders"
+   ],
+   "businessRules": [
+    "Respects the app lock"
+   ],
+   "errors": [
+    "Signed out",
+    "offline"
+   ],
+   "acceptanceCriteria": "Cloud files can be opened from other apps.",
+   "priority": "P2",
+   "milestone": "M05",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M05.12",
+    "M05.13"
+   ],
+   "flowIds": [
+    "FL-MOB-04"
+   ],
+   "screenIds": [
+    "AND-SHARE-001",
+    "IOS-FILES-003"
+   ],
+   "endpoints": [
+    "GET /files",
+    "POST /uploads"
+   ]
+  },
+  {
+   "featureId": "F-MOB-05",
+   "module": "Mobile",
+   "name": "Background transfer status",
+   "description": "Background transfer status. Takes transfers; gives progress and reason for waiting.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "android",
+    "ios"
+   ],
+   "dependencies": [
+    "F-DRV-03"
+   ],
+   "inputs": [
+    "Transfers"
+   ],
+   "outputs": [
+    "Progress and reason for waiting"
+   ],
+   "businessRules": [
+    "The system decides when background work runs"
+   ],
+   "errors": [
+    "Stopped by the system: resumes later"
+   ],
+   "acceptanceCriteria": "A paused transfer names the system rule that paused it.",
+   "priority": "P0",
+   "milestone": "M05",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M05.08"
+   ],
+   "flowIds": [
+    "FL-MOB-02"
+   ],
+   "screenIds": [
+    "AND-TRANSFER-001",
+    "IOS-TRANSFER-001"
+   ],
+   "endpoints": [
+    "POST /uploads"
+   ]
+  },
+  {
+   "featureId": "F-MOB-06",
+   "module": "Mobile",
+   "name": "Push notifications",
+   "description": "Push notifications. Takes event; gives notification.",
+   "role": "Member",
+   "permissions": [
+    "None"
+   ],
+   "platforms": [
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-NTF-01"
+   ],
+   "inputs": [
+    "Event"
+   ],
+   "outputs": [
+    "Notification"
+   ],
+   "businessRules": [
+    "No file names in the push message",
+    "the app fetches the text"
+   ],
+   "errors": [
+    "Permission refused"
+   ],
+   "acceptanceCriteria": "Permission is requested in context, and refusal leaves the app usable.",
+   "priority": "P1",
+   "milestone": "M05",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M05.11",
+    "M07.11"
+   ],
+   "flowIds": [
+    "FL-MOB-01"
+   ],
+   "screenIds": [
+    "AND-PERM-001",
+    "AND-NOTIF-001",
+    "IOS-PERM-001",
+    "IOS-NOTIF-001"
+   ],
+   "endpoints": [
+    "GET /notifications"
+   ]
+  },
+  {
+   "featureId": "F-MOB-07",
+   "module": "Mobile",
+   "name": "Adaptive tablet layouts",
+   "description": "Adaptive tablet layouts. Takes window size; gives one, two or three panes.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "Window size"
+   ],
+   "outputs": [
+    "One, two or three panes"
+   ],
+   "businessRules": [
+    "Folder, selection and scroll survive rotation"
+   ],
+   "errors": [
+    "None beyond the screens shown"
+   ],
+   "acceptanceCriteria": "Two or three panes by width, never a stretched phone layout.",
+   "priority": "P0",
+   "milestone": "M05",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M05.02",
+    "M05.04"
+   ],
+   "flowIds": [
+    "FL-DRV-01"
+   ],
+   "screenIds": [
+    "TAB-DASHBOARD-001",
+    "TAB-FILES-001",
+    "TAB-FILES-002",
+    "TAB-FILES-003",
+    "TAB-SHARE-001",
+    "TAB-SYNC-001",
+    "TAB-SYNC-002",
+    "TAB-SYNC-003",
+    "TAB-PHOTOS-001",
+    "TAB-TALK-001",
+    "TAB-AI-001",
+    "TAB-AI-002",
+    "TAB-SETTINGS-001",
+    "IPAD-FILES-001",
+    "IPAD-FILES-002",
+    "IPAD-FILES-003",
+    "IPAD-SHARE-001",
+    "IPAD-SYNC-001",
+    "IPAD-SYNC-002",
+    "IPAD-SYNC-003",
+    "IPAD-PHOTOS-001",
+    "IPAD-TALK-001",
+    "IPAD-NOTES-001",
+    "IPAD-MULTI-001",
+    "IPAD-SETTINGS-001"
+   ],
+   "endpoints": [
+    "DELETE /shares/{id}",
+    "GET /activity",
+    "GET /ai/proposals/{id}",
+    "GET /conflicts/{id}",
+    "GET /files",
+    "GET /files/content",
+    "GET /files/details",
+    "GET /notes",
+    "GET /photos/timeline",
+    "GET /preferences",
+    "GET /shares",
+    "GET /talk/rooms",
+    "GET /talk/rooms/{id}/messages",
+    "PATCH /shares/{id}",
+    "POST /ai/chat",
+    "POST /ai/proposals/{id}/undo",
+    "POST /conflicts/{id}/resolve",
+    "POST /shares",
+    "PUT /notes/{id}",
+    "PUT /preferences"
+   ]
+  },
+  {
+   "featureId": "F-NTF-01",
+   "module": "Core",
+   "name": "Notification centre",
+   "description": "Notification centre. Takes events; gives list, read state.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Events"
+   ],
+   "outputs": [
+    "List, read state"
+   ],
+   "businessRules": [
+    "Types can be switched off one by one"
+   ],
+   "errors": [
+    "Upstream unavailable"
+   ],
+   "acceptanceCriteria": "Each item opens the exact place it refers to.",
+   "priority": "P1",
+   "milestone": "M03",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M07.11"
+   ],
+   "flowIds": [
+    "FL-DRV-01"
+   ],
+   "screenIds": [
+    "WEB-NOTIF-001",
+    "WEB-SETTINGS-004",
+    "WIN-NOTIF-001",
+    "LNX-NOTIF-001",
+    "AND-NOTIF-001",
+    "IOS-NOTIF-001"
+   ],
+   "endpoints": [
+    "DELETE /notifications/{id}",
+    "GET /notifications",
+    "GET /preferences",
+    "PUT /preferences"
+   ]
+  },
+  {
+   "featureId": "F-ACT-01",
+   "module": "Core",
+   "name": "Activity history",
+   "description": "Activity history. Takes filters; gives events by day.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Filters"
+   ],
+   "outputs": [
+    "Events by day"
+   ],
+   "businessRules": [
+    "Shows only items the person can open"
+   ],
+   "errors": [
+    "Activity app missing"
+   ],
+   "acceptanceCriteria": "Entries are filterable by type and person.",
+   "priority": "P2",
+   "milestone": "M06",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M06.10"
+   ],
+   "flowIds": [
+    "FL-PRD-01"
+   ],
+   "screenIds": [
+    "WEB-ACT-001"
+   ],
+   "endpoints": [
+    "GET /activity"
+   ]
+  },
+  {
+   "featureId": "F-HOME-01",
+   "module": "Core",
+   "name": "Home",
+   "description": "Home. Takes none; gives what needs attention, recent files, storage.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "None"
+   ],
+   "outputs": [
+    "What needs attention, recent files, storage"
+   ],
+   "businessRules": [
+    "Problems come first"
+   ],
+   "errors": [
+    "A part fails: the rest still shows"
+   ],
+   "acceptanceCriteria": "Shows only live data; a failed card says so.",
+   "priority": "P1",
+   "milestone": "M01",
+   "currentStatus": "IMPLEMENTED",
+   "origin": "APPROVED",
+   "tasks": [],
+   "flowIds": [
+    "FL-DRV-01"
+   ],
+   "screenIds": [
+    "WEB-DASH-001",
+    "AND-HOME-001",
+    "IOS-HOME-001",
+    "TAB-DASHBOARD-001"
+   ],
+   "endpoints": [
+    "GET /activity",
+    "GET /auth/session",
+    "GET /files"
+   ]
+  },
+  {
+   "featureId": "F-SET-01",
+   "module": "Core",
+   "name": "Appearance, language and density",
+   "description": "Appearance, language and density. Takes theme, density, language; gives saved preferences.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "windows",
+    "linux",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [],
+   "inputs": [
+    "Theme, density, language"
+   ],
+   "outputs": [
+    "Saved preferences"
+   ],
+   "businessRules": [
+    "Follows the system until changed"
+   ],
+   "errors": [
+    "Not saved: old value stays"
+   ],
+   "acceptanceCriteria": "Theme follows the system by default.",
+   "priority": "P1",
+   "milestone": "M01",
+   "currentStatus": "IMPLEMENTED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M01.06",
+    "M01.07",
+    "M02.10"
+   ],
+   "flowIds": [
+    "FL-SET-01"
+   ],
+   "screenIds": [
+    "WEB-SETTINGS-002",
+    "WIN-SETTINGS-001",
+    "LNX-SETTINGS-001",
+    "AND-SETTINGS-001",
+    "IOS-SETTINGS-001",
+    "TAB-SETTINGS-001",
+    "IPAD-SETTINGS-001"
+   ],
+   "endpoints": [
+    "GET /preferences",
+    "PUT /preferences"
+   ]
+  },
+  {
+   "featureId": "F-SET-02",
+   "module": "Core",
+   "name": "Account and profile",
+   "description": "Account and profile. Takes none; gives name, server, storage.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "None"
+   ],
+   "outputs": [
+    "Name, server, storage"
+   ],
+   "businessRules": [
+    "Name and picture are changed upstream"
+   ],
+   "errors": [
+    "Session expired"
+   ],
+   "acceptanceCriteria": "Fields owned by the server are read-only and say so.",
+   "priority": "P1",
+   "milestone": "M01",
+   "currentStatus": "PARTIAL",
+   "origin": "APPROVED",
+   "tasks": [],
+   "flowIds": [
+    "FL-SET-01"
+   ],
+   "screenIds": [
+    "WEB-SETTINGS-001",
+    "AND-PROFILE-001",
+    "AND-PROFILE-002",
+    "IOS-PROFILE-001",
+    "IOS-PROFILE-002"
+   ],
+   "endpoints": [
+    "GET /auth/session",
+    "POST /auth/logout"
+   ]
+  },
+  {
+   "featureId": "F-RDM-01",
+   "module": "Core",
+   "name": "Release status page",
+   "description": "Release status page. Takes none; gives released and planned parts.",
+   "role": "Anyone",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [],
+   "inputs": [
+    "None"
+   ],
+   "outputs": [
+    "Released and planned parts"
+   ],
+   "businessRules": [
+    "Only finished work is called available"
+   ],
+   "errors": [
+    "None"
+   ],
+   "acceptanceCriteria": "Unreleased modules are never shown as working.",
+   "priority": "P3",
+   "milestone": "M01",
+   "currentStatus": "IMPLEMENTED",
+   "origin": "APPROVED",
+   "tasks": [],
+   "flowIds": [
+    "FL-SET-01"
+   ],
+   "screenIds": [
+    "WEB-ABOUT-001"
+   ],
+   "endpoints": [
+    "GET /roadmap"
+   ]
+  },
+  {
+   "featureId": "F-OFC-01",
+   "module": "Office",
+   "name": "Edit documents together",
+   "description": "Edit documents together. Takes document; gives edited document.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "Document"
+   ],
+   "outputs": [
+    "Edited document"
+   ],
+   "businessRules": [
+    "Editing needs an Office server",
+    "each save makes a version"
+   ],
+   "errors": [
+    "Office not installed",
+    "connection lost: read-only"
+   ],
+   "acceptanceCriteria": "Shown only when the server has an office backend.",
+   "priority": "P1",
+   "milestone": "M06",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M06.01"
+   ],
+   "flowIds": [
+    "FL-PRD-01"
+   ],
+   "screenIds": [
+    "WEB-OFFICE-001"
+   ],
+   "endpoints": [
+    "POST /office/session"
+   ]
+  },
+  {
+   "featureId": "F-CAL-01",
+   "module": "Calendar",
+   "name": "Calendar and events",
+   "description": "Calendar and events. Takes event; gives saved event, invitations.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Event"
+   ],
+   "outputs": [
+    "Saved event, invitations"
+   ],
+   "businessRules": [
+    "Times show the person's zone",
+    "invitations are sent only on confirmation"
+   ],
+   "errors": [
+    "Changed meanwhile"
+   ],
+   "acceptanceCriteria": "An event round-trips through CalDAV without losing fields.",
+   "priority": "P1",
+   "milestone": "M06",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M06.02"
+   ],
+   "flowIds": [
+    "FL-PRD-01"
+   ],
+   "screenIds": [
+    "WEB-CAL-001",
+    "WEB-CAL-002"
+   ],
+   "endpoints": [
+    "GET /calendars",
+    "GET /events",
+    "PUT /events/{id}"
+   ]
+  },
+  {
+   "featureId": "F-CON-01",
+   "module": "Contacts",
+   "name": "Contacts",
+   "description": "Contacts. Takes contact; gives saved contact.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Contact"
+   ],
+   "outputs": [
+    "Saved contact"
+   ],
+   "businessRules": [
+    "Unknown fields from other clients are kept"
+   ],
+   "errors": [
+    "Changed meanwhile"
+   ],
+   "acceptanceCriteria": "Edits round-trip through CardDAV.",
+   "priority": "P2",
+   "milestone": "M06",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M06.03"
+   ],
+   "flowIds": [
+    "FL-PRD-01"
+   ],
+   "screenIds": [
+    "WEB-CONTACTS-001"
+   ],
+   "endpoints": [
+    "GET /contacts",
+    "PUT /contacts/{id}"
+   ]
+  },
+  {
+   "featureId": "F-MAIL-01",
+   "module": "Mail",
+   "name": "Mail",
+   "description": "Mail. Takes message; gives sent or filed message.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Message"
+   ],
+   "outputs": [
+    "Sent or filed message"
+   ],
+   "businessRules": [
+    "Remote images are blocked",
+    "sending can be undone for 10 seconds"
+   ],
+   "errors": [
+    "Not sent: kept as draft"
+   ],
+   "acceptanceCriteria": "Remote images stay blocked until allowed.",
+   "priority": "P2",
+   "milestone": "M06",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M06.04"
+   ],
+   "flowIds": [
+    "FL-PRD-01"
+   ],
+   "screenIds": [
+    "WEB-MAIL-001"
+   ],
+   "endpoints": [
+    "GET /mail/messages",
+    "POST /mail/send"
+   ]
+  },
+  {
+   "featureId": "F-NOTE-01",
+   "module": "Notes",
+   "name": "Notes",
+   "description": "Notes. Takes text; gives saved note.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-01"
+   ],
+   "inputs": [
+    "Text"
+   ],
+   "outputs": [
+    "Saved note"
+   ],
+   "businessRules": [
+    "Plain Markdown files",
+    "saves while typing"
+   ],
+   "errors": [
+    "Changed meanwhile: both kept"
+   ],
+   "acceptanceCriteria": "Notes stay plain Markdown files.",
+   "priority": "P2",
+   "milestone": "M06",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M06.05"
+   ],
+   "flowIds": [
+    "FL-PRD-01"
+   ],
+   "screenIds": [
+    "WEB-NOTES-001",
+    "IPAD-NOTES-001"
+   ],
+   "endpoints": [
+    "GET /notes",
+    "PUT /notes/{id}"
+   ]
+  },
+  {
+   "featureId": "F-TASK-01",
+   "module": "Tasks",
+   "name": "Tasks",
+   "description": "Tasks. Takes task, date, person; gives saved task.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-CAL-01"
+   ],
+   "inputs": [
+    "Task, date, person"
+   ],
+   "outputs": [
+    "Saved task"
+   ],
+   "businessRules": [
+    "Same data as other CalDAV clients"
+   ],
+   "errors": [
+    "Changed meanwhile"
+   ],
+   "acceptanceCriteria": "Due dates sync through CalDAV.",
+   "priority": "P2",
+   "milestone": "M06",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M06.06"
+   ],
+   "flowIds": [
+    "FL-PRD-01"
+   ],
+   "screenIds": [
+    "WEB-TASKS-001"
+   ],
+   "endpoints": [
+    "GET /tasks",
+    "PUT /tasks/{id}"
+   ]
+  },
+  {
+   "featureId": "F-BRD-01",
+   "module": "Boards",
+   "name": "Boards",
+   "description": "Boards. Takes card, list; gives moved card.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Card, list"
+   ],
+   "outputs": [
+    "Moved card"
+   ],
+   "businessRules": [
+    "Cards can be moved without dragging"
+   ],
+   "errors": [
+    "Board changed: reload"
+   ],
+   "acceptanceCriteria": "Cards move by drag and by keyboard.",
+   "priority": "P2",
+   "milestone": "M06",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M06.09"
+   ],
+   "flowIds": [
+    "FL-PRD-01"
+   ],
+   "screenIds": [
+    "WEB-BOARDS-001"
+   ],
+   "endpoints": [
+    "GET /boards/{id}",
+    "PATCH /cards/{id}"
+   ]
+  },
+  {
+   "featureId": "F-PHO-01",
+   "module": "Photos",
+   "name": "Photo timeline",
+   "description": "Photo timeline. Takes scroll, filter; gives photos by day.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-10"
+   ],
+   "inputs": [
+    "Scroll, filter"
+   ],
+   "outputs": [
+    "Photos by day"
+   ],
+   "businessRules": [
+    "Places only if photos contain them"
+   ],
+   "errors": [
+    "No preview yet"
+   ],
+   "acceptanceCriteria": "Ten thousand photos scroll without loading all previews.",
+   "priority": "P1",
+   "milestone": "M06",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M06.07"
+   ],
+   "flowIds": [
+    "FL-PRD-01"
+   ],
+   "screenIds": [
+    "WEB-PHOTOS-001",
+    "AND-PHOTOS-001",
+    "IOS-PHOTOS-001",
+    "TAB-PHOTOS-001",
+    "IPAD-PHOTOS-001"
+   ],
+   "endpoints": [
+    "GET /files/preview",
+    "GET /photos/timeline"
+   ]
+  },
+  {
+   "featureId": "F-MED-01",
+   "module": "Photos",
+   "name": "Music and video player",
+   "description": "Music and video player. Takes audio or video; gives playback.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-DRV-10"
+   ],
+   "inputs": [
+    "Audio or video"
+   ],
+   "outputs": [
+    "Playback"
+   ],
+   "businessRules": [
+    "Streams with seeking",
+    "captions when a file exists"
+   ],
+   "errors": [
+    "Format not supported: download"
+   ],
+   "acceptanceCriteria": "Playback seeks without downloading the whole file.",
+   "priority": "P3",
+   "milestone": "M06",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M06.08"
+   ],
+   "flowIds": [
+    "FL-PRD-01"
+   ],
+   "screenIds": [
+    "WEB-MEDIA-001"
+   ],
+   "endpoints": [
+    "GET /files/content"
+   ]
+  },
+  {
+   "featureId": "F-TLK-01",
+   "module": "Talk",
+   "name": "Messages and groups",
+   "description": "Messages and groups. Takes message, attachment; gives delivered message.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-AUTH-01"
+   ],
+   "inputs": [
+    "Message, attachment"
+   ],
+   "outputs": [
+    "Delivered message"
+   ],
+   "businessRules": [
+    "Order comes from the server",
+    "unsent messages stay with a retry"
+   ],
+   "errors": [
+    "Not a member",
+    "offline"
+   ],
+   "acceptanceCriteria": "A message that failed to send stays visible with a retry.",
+   "priority": "P1",
+   "milestone": "M07",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M07.01",
+    "M07.02",
+    "M07.03"
+   ],
+   "flowIds": [
+    "FL-TLK-01"
+   ],
+   "screenIds": [
+    "WEB-TALK-001",
+    "AND-TALK-001",
+    "AND-TALK-002",
+    "IOS-TALK-001",
+    "IOS-TALK-002",
+    "TAB-TALK-001",
+    "IPAD-TALK-001"
+   ],
+   "endpoints": [
+    "GET /talk/rooms",
+    "GET /talk/rooms/{id}/messages",
+    "POST /talk/rooms/{id}/messages"
+   ]
+  },
+  {
+   "featureId": "F-TLK-02",
+   "module": "Talk",
+   "name": "Voice and video calls",
+   "description": "Voice and video calls. Takes call; gives audio and video.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-TLK-01"
+   ],
+   "inputs": [
+    "Call"
+   ],
+   "outputs": [
+    "Audio and video"
+   ],
+   "businessRules": [
+    "Camera and microphone start only after consent"
+   ],
+   "errors": [
+    "No microphone",
+    "connection lost: rejoin"
+   ],
+   "acceptanceCriteria": "A dropped call reconnects or says why it ended.",
+   "priority": "P1",
+   "milestone": "M07",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M07.04",
+    "M07.05",
+    "M07.07",
+    "M07.08",
+    "M07.09",
+    "M07.12"
+   ],
+   "flowIds": [
+    "FL-TLK-01"
+   ],
+   "screenIds": [
+    "WEB-TALK-002",
+    "WEB-TALK-005",
+    "WEB-TALK-006"
+   ],
+   "endpoints": [
+    "DELETE /talk/rooms/{id}/recording",
+    "POST /talk/rooms/{id}/call",
+    "POST /talk/rooms/{id}/recording",
+    "WS /talk/signaling"
+   ]
+  },
+  {
+   "featureId": "F-TLK-03",
+   "module": "Talk",
+   "name": "Screen sharing",
+   "description": "Screen sharing. Takes window or screen; gives shared picture.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-TLK-02"
+   ],
+   "inputs": [
+    "Window or screen"
+   ],
+   "outputs": [
+    "Shared picture"
+   ],
+   "businessRules": [
+    "A visible sign shows that sharing is on"
+   ],
+   "errors": [
+    "Permission refused"
+   ],
+   "acceptanceCriteria": "The presenter always sees that they are sharing.",
+   "priority": "P2",
+   "milestone": "M07",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M07.06"
+   ],
+   "flowIds": [
+    "FL-TLK-01"
+   ],
+   "screenIds": [
+    "WEB-TALK-002"
+   ],
+   "endpoints": [
+    "POST /talk/rooms/{id}/call",
+    "WS /talk/signaling"
+   ]
+  },
+  {
+   "featureId": "F-TLK-04",
+   "module": "Talk",
+   "name": "Schedule meetings",
+   "description": "Schedule meetings. Takes title, time, people; gives meeting and invitations.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-CAL-01"
+   ],
+   "inputs": [
+    "Title, time, people"
+   ],
+   "outputs": [
+    "Meeting and invitations"
+   ],
+   "businessRules": [
+    "Guests wait until admitted"
+   ],
+   "errors": [
+    "Calendar missing: link only"
+   ],
+   "acceptanceCriteria": "The invitation carries a working join link.",
+   "priority": "P2",
+   "milestone": "M07",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M07.10"
+   ],
+   "flowIds": [
+    "FL-TLK-01"
+   ],
+   "screenIds": [
+    "WEB-TALK-003"
+   ],
+   "endpoints": [
+    "POST /talk/meetings"
+   ]
+  },
+  {
+   "featureId": "F-AI-01",
+   "module": "Assistant",
+   "name": "Ask about my files, with sources",
+   "description": "Ask about my files, with sources. Takes question, chosen sources; gives answer with citations.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-DRV-07"
+   ],
+   "inputs": [
+    "Question, chosen sources"
+   ],
+   "outputs": [
+    "Answer with citations"
+   ],
+   "businessRules": [
+    "Only files the person can open now",
+    "no source, no claim"
+   ],
+   "errors": [
+    "Nothing found",
+    "model down"
+   ],
+   "acceptanceCriteria": "Every factual claim links to a passage the person can open.",
+   "priority": "P1",
+   "milestone": "M08",
+   "currentStatus": "CONTRACT",
+   "origin": "APPROVED",
+   "tasks": [
+    "M08.05",
+    "M08.06",
+    "M08.07",
+    "M08.08",
+    "M08.09"
+   ],
+   "flowIds": [
+    "FL-AI-01"
+   ],
+   "screenIds": [
+    "WEB-AI-001",
+    "AND-AI-001",
+    "IOS-AI-001",
+    "TAB-AI-001",
+    "IPAD-MULTI-001"
+   ],
+   "endpoints": [
+    "DELETE /ai/conversations/{id}",
+    "DELETE /ai/memories/{id}",
+    "GET /ai/citations/{id}",
+    "GET /ai/conversations",
+    "GET /ai/memories",
+    "POST /ai/chat",
+    "POST /ai/proposals/{id}/decision"
+   ]
+  },
+  {
+   "featureId": "F-AI-02",
+   "module": "Assistant",
+   "name": "Approve actions before they run",
+   "description": "Approve actions before they run. Takes proposed changes, decision; gives applied changes, audit entry.",
+   "role": "Member",
+   "permissions": [
+    "Edit affected items"
+   ],
+   "platforms": [
+    "web",
+    "android",
+    "ios",
+    "tablet"
+   ],
+   "dependencies": [
+    "F-AI-01"
+   ],
+   "inputs": [
+    "Proposed changes, decision"
+   ],
+   "outputs": [
+    "Applied changes, audit entry"
+   ],
+   "businessRules": [
+    "Exact paths shown",
+    "valid for 15 minutes and once",
+    "files changed since are skipped",
+    "undo for 30 days if unchanged"
+   ],
+   "errors": [
+    "Partly done: list per item"
+   ],
+   "acceptanceCriteria": "No change, share or send happens without a recorded approval.",
+   "priority": "P0",
+   "milestone": "M08",
+   "currentStatus": "CONTRACT",
+   "origin": "APPROVED",
+   "tasks": [
+    "M08.11",
+    "M08.13",
+    "M08.16"
+   ],
+   "flowIds": [
+    "FL-AI-02"
+   ],
+   "screenIds": [
+    "WEB-AI-002",
+    "WEB-AI-006",
+    "AND-AI-001",
+    "AND-AI-002",
+    "IOS-AI-001",
+    "IOS-AI-002",
+    "TAB-AI-001",
+    "TAB-AI-002"
+   ],
+   "endpoints": [
+    "GET /ai/proposals/{id}",
+    "POST /ai/chat",
+    "POST /ai/proposals/{id}/decision",
+    "POST /ai/proposals/{id}/undo"
+   ]
+  },
+  {
+   "featureId": "F-AI-03",
+   "module": "Assistant",
+   "name": "Choose sources and consent",
+   "description": "Choose sources and consent. Takes source, permission; gives indexed or removed source.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AI-01"
+   ],
+   "inputs": [
+    "Source, permission"
+   ],
+   "outputs": [
+    "Indexed or removed source"
+   ],
+   "businessRules": [
+    "External use is a second, separate permission per source",
+    "removal deletes the index"
+   ],
+   "errors": [
+    "Cannot read source"
+   ],
+   "acceptanceCriteria": "Nothing is indexed before the person selects it.",
+   "priority": "P0",
+   "milestone": "M08",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M08.04",
+    "M08.06"
+   ],
+   "flowIds": [
+    "FL-AI-01"
+   ],
+   "screenIds": [
+    "WEB-AI-003"
+   ],
+   "endpoints": [
+    "GET /ai/sources",
+    "PUT /ai/sources"
+   ]
+  },
+  {
+   "featureId": "F-AI-04",
+   "module": "Assistant",
+   "name": "Model providers, usage and cost",
+   "description": "Model providers, usage and cost. Takes provider, limits; gives working model, usage.",
+   "role": "Admin",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-08"
+   ],
+   "inputs": [
+    "Provider, limits"
+   ],
+   "outputs": [
+    "Working model, usage"
+   ],
+   "businessRules": [
+    "External providers are off by default",
+    "no switch from local to external without a decision"
+   ],
+   "errors": [
+    "Key wrong",
+    "limit reached"
+   ],
+   "acceptanceCriteria": "External providers are off until an admin enables them.",
+   "priority": "P1",
+   "milestone": "M08",
+   "currentStatus": "CONTRACT",
+   "origin": "APPROVED",
+   "tasks": [
+    "M08.01",
+    "M08.02",
+    "M08.03",
+    "M08.14"
+   ],
+   "flowIds": [
+    "FL-AI-01"
+   ],
+   "screenIds": [
+    "WEB-AI-004"
+   ],
+   "endpoints": [
+    "GET /ai/capabilities",
+    "GET /ai/usage",
+    "PUT /ai/providers"
+   ]
+  },
+  {
+   "featureId": "F-AI-05",
+   "module": "Assistant",
+   "name": "Memory the person controls",
+   "description": "Memory the person controls. Takes preference; gives remembered item.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AI-01"
+   ],
+   "inputs": [
+    "Preference"
+   ],
+   "outputs": [
+    "Remembered item"
+   ],
+   "businessRules": [
+    "Visible, editable, can be switched off"
+   ],
+   "errors": [
+    "Memory off"
+   ],
+   "acceptanceCriteria": "Each remembered item can be read and deleted.",
+   "priority": "P2",
+   "milestone": "M08",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M08.15"
+   ],
+   "flowIds": [
+    "FL-AI-01"
+   ],
+   "screenIds": [
+    "WEB-AI-001"
+   ],
+   "endpoints": [
+    "DELETE /ai/conversations/{id}",
+    "DELETE /ai/memories/{id}",
+    "GET /ai/citations/{id}",
+    "GET /ai/conversations",
+    "GET /ai/memories",
+    "POST /ai/chat"
+   ]
+  },
+  {
+   "featureId": "F-AI-06",
+   "module": "Assistant",
+   "name": "Extract fields from documents",
+   "description": "Extract fields from documents. Takes document; gives fields with certainty.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AI-01"
+   ],
+   "inputs": [
+    "Document"
+   ],
+   "outputs": [
+    "Fields with certainty"
+   ],
+   "businessRules": [
+    "Uncertain fields must be checked before export"
+   ],
+   "errors": [
+    "Unreadable scan"
+   ],
+   "acceptanceCriteria": "Each value shows where it was read.",
+   "priority": "P2",
+   "milestone": "M08",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M08.10"
+   ],
+   "flowIds": [
+    "FL-AI-01"
+   ],
+   "screenIds": [
+    "WEB-AI-005"
+   ],
+   "endpoints": [
+    "POST /ai/extractions"
+   ]
+  },
+  {
+   "featureId": "F-AI-07",
+   "module": "Assistant",
+   "name": "Meeting transcripts and summaries",
+   "description": "Meeting transcripts and summaries. Takes recording everyone agreed to; gives summary with times.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-TLK-02",
+    "F-AI-02"
+   ],
+   "inputs": [
+    "Recording everyone agreed to"
+   ],
+   "outputs": [
+    "Summary with times"
+   ],
+   "businessRules": [
+    "No recording until each person agrees",
+    "the organiser can delete it"
+   ],
+   "errors": [
+    "Someone refuses: no recording"
+   ],
+   "acceptanceCriteria": "Recording starts only after everyone in the call is told, and tasks are created only after approval.",
+   "priority": "P2",
+   "milestone": "M08",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M08.12"
+   ],
+   "flowIds": [
+    "FL-TLK-01"
+   ],
+   "screenIds": [
+    "WEB-TALK-004",
+    "WEB-TALK-005",
+    "WEB-TALK-006"
+   ],
+   "endpoints": [
+    "DELETE /talk/rooms/{id}/recording",
+    "GET /talk/meetings/{id}/summary",
+    "POST /ai/proposals/{id}/decision",
+    "POST /talk/rooms/{id}/recording",
+    "WS /talk/signaling"
+   ]
+  },
+  {
+   "featureId": "F-AI-08",
+   "module": "Assistant",
+   "name": "Restricted tool connections (MCP)",
+   "description": "Restricted tool connections (MCP). Takes tool server, allowed tools; gives usable tools.",
+   "role": "Admin",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AI-02",
+    "F-APP-02"
+   ],
+   "inputs": [
+    "Tool server, allowed tools"
+   ],
+   "outputs": [
+    "Usable tools"
+   ],
+   "businessRules": [
+    "Each tool is allowed separately",
+    "writes still need approval"
+   ],
+   "errors": [
+    "Tool changed: allowed again first"
+   ],
+   "acceptanceCriteria": "A tool is unavailable until an admin allows it, and each write still needs approval.",
+   "priority": "P2",
+   "milestone": "M09",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M08.13",
+    "M09.10"
+   ],
+   "flowIds": [
+    "FL-AI-01"
+   ],
+   "screenIds": [
+    "WEB-AI-004"
+   ],
+   "endpoints": [
+    "GET /ai/capabilities",
+    "GET /ai/usage",
+    "PUT /ai/providers"
+   ]
+  },
+  {
+   "featureId": "F-APP-01",
+   "module": "Apps",
+   "name": "App catalogue",
+   "description": "App catalogue. Takes app; gives enabled or disabled app.",
+   "role": "Admin",
+   "permissions": [
+    "Admin"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-08"
+   ],
+   "inputs": [
+    "App"
+   ],
+   "outputs": [
+    "Enabled or disabled app"
+   ],
+   "businessRules": [
+    "Only compatible, signed versions"
+   ],
+   "errors": [
+    "Incompatible",
+    "signature wrong"
+   ],
+   "acceptanceCriteria": "Unsigned or incompatible apps cannot be enabled.",
+   "priority": "P2",
+   "milestone": "M09",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M09.01",
+    "M09.04",
+    "M09.05"
+   ],
+   "flowIds": [
+    "FL-APP-01"
+   ],
+   "screenIds": [
+    "WEB-APPS-001"
+   ],
+   "endpoints": [
+    "GET /apps"
+   ]
+  },
+  {
+   "featureId": "F-APP-02",
+   "module": "Apps",
+   "name": "Permission review",
+   "description": "Permission review. Takes permission list, groups; gives granted rights.",
+   "role": "Admin",
+   "permissions": [
+    "Admin"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-APP-01"
+   ],
+   "inputs": [
+    "Permission list, groups"
+   ],
+   "outputs": [
+    "Granted rights"
+   ],
+   "businessRules": [
+    "New permissions in an update need consent again"
+   ],
+   "errors": [
+    "Refused: not enabled"
+   ],
+   "acceptanceCriteria": "A new permission in an update needs a new approval.",
+   "priority": "P0",
+   "milestone": "M09",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M09.02",
+    "M09.03",
+    "M09.11",
+    "M09.12"
+   ],
+   "flowIds": [
+    "FL-APP-01"
+   ],
+   "screenIds": [
+    "WEB-APPS-002"
+   ],
+   "endpoints": [
+    "POST /apps/{id}/enable"
+   ]
+  },
+  {
+   "featureId": "F-FLW-01",
+   "module": "Automation",
+   "name": "Automations",
+   "description": "Automations. Takes automation; gives runs with results.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-DRV-05"
+   ],
+   "inputs": [
+    "Automation"
+   ],
+   "outputs": [
+    "Runs with results"
+   ],
+   "businessRules": [
+    "Pauses after 3 failures in a row"
+   ],
+   "errors": [
+    "Target missing",
+    "permission ended"
+   ],
+   "acceptanceCriteria": "Each run records its trigger, result and error.",
+   "priority": "P2",
+   "milestone": "M09",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M09.07",
+    "M09.08",
+    "M09.09"
+   ],
+   "flowIds": [
+    "FL-FLW-01"
+   ],
+   "screenIds": [
+    "WEB-FLOW-001"
+   ],
+   "endpoints": [
+    "GET /automations"
+   ]
+  },
+  {
+   "featureId": "F-FLW-02",
+   "module": "Automation",
+   "name": "Automation editor",
+   "description": "Automation editor. Takes trigger, condition, action; gives saved automation.",
+   "role": "Member",
+   "permissions": [
+    "Member"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-FLW-01"
+   ],
+   "inputs": [
+    "Trigger, condition, action"
+   ],
+   "outputs": [
+    "Saved automation"
+   ],
+   "businessRules": [
+    "A test run changes nothing"
+   ],
+   "errors": [
+    "Step incomplete"
+   ],
+   "acceptanceCriteria": "A test run changes nothing.",
+   "priority": "P2",
+   "milestone": "M09",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M09.08"
+   ],
+   "flowIds": [
+    "FL-FLW-01"
+   ],
+   "screenIds": [
+    "WEB-FLOW-002"
+   ],
+   "endpoints": [
+    "POST /automations/{id}/test",
+    "PUT /automations/{id}"
+   ]
+  },
+  {
+   "featureId": "F-ADM-01",
+   "module": "Administration",
+   "name": "Server overview and health",
+   "description": "Server overview and health. Takes none; gives state of each service.",
+   "role": "Admin",
+   "permissions": [
+    "Admin"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-08"
+   ],
+   "inputs": [
+    "None"
+   ],
+   "outputs": [
+    "State of each service"
+   ],
+   "businessRules": [
+    "Problems first, with the action"
+   ],
+   "errors": [
+    "Agent unreachable"
+   ],
+   "acceptanceCriteria": "A failing service is named first, with its last good time.",
+   "priority": "P1",
+   "milestone": "M10",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M10.09",
+    "M10.13",
+    "M10.14"
+   ],
+   "flowIds": [
+    "FL-ADM-03"
+   ],
+   "screenIds": [
+    "ADMIN-OVERVIEW-001"
+   ],
+   "endpoints": [
+    "GET /admin/health",
+    "GET /admin/metrics"
+   ]
+  },
+  {
+   "featureId": "F-ADM-02",
+   "module": "Administration",
+   "name": "People, groups and quotas",
+   "description": "People, groups and quotas. Takes person, group, limit; gives saved account.",
+   "role": "Admin",
+   "permissions": [
+    "Admin"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-08"
+   ],
+   "inputs": [
+    "Person, group, limit"
+   ],
+   "outputs": [
+    "Saved account"
+   ],
+   "businessRules": [
+    "Removing a person asks who receives the files"
+   ],
+   "errors": [
+    "Name taken",
+    "last administrator"
+   ],
+   "acceptanceCriteria": "Removing a person asks what happens to their files.",
+   "priority": "P0",
+   "milestone": "M10",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M10.06",
+    "M10.07"
+   ],
+   "flowIds": [
+    "FL-ADM-02"
+   ],
+   "screenIds": [
+    "ADMIN-USERS-001",
+    "ADMIN-USERS-002"
+   ],
+   "endpoints": [
+    "GET /admin/roles",
+    "GET /admin/users",
+    "POST /admin/users",
+    "PUT /admin/users/{id}",
+    "PUT /workspaces/{id}/members"
+   ]
+  },
+  {
+   "featureId": "F-ADM-03",
+   "module": "Administration",
+   "name": "Storage and NAS mounts",
+   "description": "Storage and NAS mounts. Takes address, access; gives mounted storage.",
+   "role": "Admin",
+   "permissions": [
+    "Owner"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-ADM-01"
+   ],
+   "inputs": [
+    "Address, access"
+   ],
+   "outputs": [
+    "Mounted storage"
+   ],
+   "businessRules": [
+    "Read, write and rename are tested before saving"
+   ],
+   "errors": [
+    "Offline",
+    "no permission"
+   ],
+   "acceptanceCriteria": "A mount is tested before it is saved.",
+   "priority": "P1",
+   "milestone": "M10",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M10.08"
+   ],
+   "flowIds": [
+    "FL-ADM-01"
+   ],
+   "screenIds": [
+    "ADMIN-STORAGE-001"
+   ],
+   "endpoints": [
+    "GET /admin/storage",
+    "POST /admin/mounts/test"
+   ]
+  },
+  {
+   "featureId": "F-ADM-04",
+   "module": "Administration",
+   "name": "Backup and restore",
+   "description": "Backup and restore. Takes backup or restore choice; gives backup, restored copy.",
+   "role": "Admin",
+   "permissions": [
+    "Admin"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-ADM-01"
+   ],
+   "inputs": [
+    "Backup or restore choice"
+   ],
+   "outputs": [
+    "Backup",
+    "restored copy"
+   ],
+   "businessRules": [
+    "A restore is checked in a copy before it can replace the live server",
+    "an incomplete backup is never called good"
+   ],
+   "errors": [
+    "Target full",
+    "check failed"
+   ],
+   "acceptanceCriteria": "A restore is verified in a copy before it replaces live data.",
+   "priority": "P0",
+   "milestone": "M10",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M10.10"
+   ],
+   "flowIds": [
+    "FL-ADM-03"
+   ],
+   "screenIds": [
+    "ADMIN-BACKUP-001"
+   ],
+   "endpoints": [
+    "GET /admin/backups",
+    "POST /admin/backups",
+    "POST /admin/restores"
+   ]
+  },
+  {
+   "featureId": "F-ADM-05",
+   "module": "Administration",
+   "name": "Updates and rollback",
+   "description": "Updates and rollback. Takes version; gives updated server.",
+   "role": "Admin",
+   "permissions": [
+    "Admin"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-ADM-04"
+   ],
+   "inputs": [
+    "Version"
+   ],
+   "outputs": [
+    "Updated server"
+   ],
+   "businessRules": [
+    "Needs a complete backup from today",
+    "returns by itself if the check fails"
+   ],
+   "errors": [
+    "Update failed: old version back"
+   ],
+   "acceptanceCriteria": "No update starts without a backup from the last 24 hours.",
+   "priority": "P0",
+   "milestone": "M10",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M10.11",
+    "M10.12"
+   ],
+   "flowIds": [
+    "FL-ADM-03"
+   ],
+   "screenIds": [
+    "ADMIN-UPDATES-001"
+   ],
+   "endpoints": [
+    "GET /admin/updates",
+    "POST /admin/rollback",
+    "POST /admin/updates"
+   ]
+  },
+  {
+   "featureId": "F-ADM-06",
+   "module": "Administration",
+   "name": "Audit log",
+   "description": "Audit log. Takes filters; gives events.",
+   "role": "Admin",
+   "permissions": [
+    "Admin"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-AUTH-08"
+   ],
+   "inputs": [
+    "Filters"
+   ],
+   "outputs": [
+    "Events"
+   ],
+   "businessRules": [
+    "Cannot be edited",
+    "holds no secrets or file content"
+   ],
+   "errors": [
+    "None beyond access rights"
+   ],
+   "acceptanceCriteria": "Entries cannot be edited, and secrets are never recorded.",
+   "priority": "P0",
+   "milestone": "M02",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M02.10"
+   ],
+   "flowIds": [
+    "FL-ADM-02"
+   ],
+   "screenIds": [
+    "ADMIN-AUDIT-001"
+   ],
+   "endpoints": [
+    "GET /admin/audit"
+   ]
+  },
+  {
+   "featureId": "F-ADM-07",
+   "module": "Administration",
+   "name": "Guided server setup",
+   "description": "Guided server setup. Takes setup code, answers; gives working server.",
+   "role": "Owner",
+   "permissions": [
+    "Owner"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [],
+   "inputs": [
+    "Setup code, answers"
+   ],
+   "outputs": [
+    "Working server"
+   ],
+   "businessRules": [
+    "The code works once",
+    "setup closes for good afterwards"
+   ],
+   "errors": [
+    "Code wrong",
+    "domain not reachable"
+   ],
+   "acceptanceCriteria": "Setup stops at the first failed check and says how to fix it.",
+   "priority": "P1",
+   "milestone": "M10",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M10.02",
+    "M10.03",
+    "M10.04",
+    "M10.05"
+   ],
+   "flowIds": [
+    "FL-ADM-01"
+   ],
+   "screenIds": [
+    "ADMIN-SETUP-001",
+    "ADMIN-SETUP-002"
+   ],
+   "endpoints": [
+    "GET /setup/checks",
+    "POST /setup/code",
+    "POST /setup/{step}"
+   ]
+  }
+ ]
+}

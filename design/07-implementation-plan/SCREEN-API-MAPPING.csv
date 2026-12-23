@@ -1,0 +1,337 @@
+screen_id,screen,endpoint,kind,status,permission,request,response,upstream_or_store,evidence
+WEB-ONBOARD-001,Welcome,GET /health,HTTP,implemented,none,none,status of API and store,local,implemented
+WEB-CONNECT-001,Connect a server,POST /servers/discover,HTTP,implemented,none,"url, allowPrivateLan","origin, product, version, maintenance, modules, latency","status.php, OCS capabilities",implemented
+WEB-CONNECT-002,Server check,POST /servers/discover,HTTP,implemented,none,"url, allowPrivateLan","origin, product, version, maintenance, modules, latency","status.php, OCS capabilities",implemented
+WEB-AUTH-001,Choose how to sign in,POST /auth/login-flow/start,HTTP,implemented,none,"server URL, or flow id","login URL, then session cookie",Login Flow v2,implemented
+WEB-AUTH-001,Choose how to sign in,POST /auth/credentials,HTTP,implemented,none,"server URL, username, app password",session cookie,"OCS user, WebDAV probe",implemented
+WEB-AUTH-002,Waiting for approval,POST /auth/login-flow/poll,HTTP,implemented,none,"server URL, or flow id","login URL, then session cookie",Login Flow v2,implemented
+WEB-AUTH-003,Session ended,GET /auth/session,HTTP,implemented,session,none,"user, server, quota, expiry",cloud_sessions,implemented
+WEB-AUTH-004,Account switcher,GET /accounts,HTTP,proposed,session,account id,accounts of this person; new session scope,accounts (new table),own design
+WEB-AUTH-004,Account switcher,POST /accounts/{id}/activate,HTTP,proposed,session,account id,accounts of this person; new session scope,accounts (new table),own design
+WEB-AUTH-004,Account switcher,GET /workspaces,HTTP,proposed,member; admin to change members,"workspace id, members and roles",workspaces; new scope,"workspaces, memberships (new tables)",own design
+WEB-AUTH-004,Account switcher,POST /workspaces/{id}/activate,HTTP,proposed,member; admin to change members,"workspace id, members and roles",workspaces; new scope,"workspaces, memberships (new tables)",own design
+WEB-DASH-001,Home,GET /auth/session,HTTP,implemented,session,none,"user, server, quota, expiry",cloud_sessions,implemented
+WEB-DASH-001,Home,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+WEB-DASH-001,Home,GET /activity,HTTP,proposed,session,cursor,events,activity API v2,OBSERVED
+WEB-FILES-001,"Files, list",GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+WEB-FILES-002,"Files, grid",GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+WEB-FILES-002,"Files, grid",GET /files/preview,HTTP,proposed,file.read,"path, size",image,core/preview,OBSERVED
+WEB-FILES-003,File details,GET /files/details,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+WEB-FILES-004,Upload queue,POST /uploads,HTTP,proposed,file.write,"path, size, checksum, chunk","upload id, received chunks, final ETag",uploads DAV,OBSERVED
+WEB-FILES-004,Upload queue,PUT /uploads/{id}/chunks/{n},HTTP,proposed,file.write,"path, size, checksum, chunk","upload id, received chunks, final ETag",uploads DAV,OBSERVED
+WEB-FILES-004,Upload queue,POST /uploads/{id}/complete,HTTP,proposed,file.write,"path, size, checksum, chunk","upload id, received chunks, final ETag",uploads DAV,OBSERVED
+WEB-FILES-005,Search results,GET /search,HTTP,proposed,session,"query, type, owner, date, folder",results the person can open,unified search,DOCUMENTED
+WEB-FILES-006,Selection and bulk actions,POST /files/batch,HTTP,proposed,file.write,"operation, paths, conflict rule",result per item,"WebDAV MOVE, COPY, DELETE, MKCOL",OBSERVED
+WEB-FILES-007,Move or copy,POST /files/batch,HTTP,proposed,file.write,"operation, paths, conflict rule",result per item,"WebDAV MOVE, COPY, DELETE, MKCOL",OBSERVED
+WEB-FILES-008,Version history,GET /files/{id}/versions,HTTP,proposed,file.read or file.write,version id,versions; restored version,versions DAV,OBSERVED
+WEB-FILES-008,Version history,POST /files/{id}/versions/{v}/restore,HTTP,proposed,file.read or file.write,version id,versions; restored version,versions DAV,OBSERVED
+WEB-FILES-009,Preview,GET /files/content,HTTP,proposed,file.read,"path, Range",stream,WebDAV GET,OBSERVED
+WEB-FILES-010,Favourites and tags,GET /files?filter=favourites,HTTP,proposed,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+WEB-FILES-010,Favourites and tags,PUT /files/{id}/tags,HTTP,proposed,file.write,tag ids,tags,systemtags DAV,OBSERVED
+WEB-FILES-011,Trash,GET /trash,HTTP,proposed,file.write,item id,items; restored path,trashbin DAV,OBSERVED
+WEB-FILES-011,Trash,POST /trash/{id}/restore,HTTP,proposed,file.write,item id,items; restored path,trashbin DAV,OBSERVED
+WEB-FILES-011,Trash,DELETE /trash/{id},HTTP,proposed,file.write,item id,items; restored path,trashbin DAV,OBSERVED
+WEB-FILES-012,Resolve a conflict,GET /conflicts/{id},HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+WEB-FILES-012,Resolve a conflict,POST /conflicts/{id}/resolve,HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+WEB-FILES-013,Version chosen,GET /conflicts/{id},HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+WEB-FILES-013,Version chosen,POST /conflicts/{id}/resolve,HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+WEB-FILES-014,Conflict resolved,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+WEB-FILES-015,Empty the trash,DELETE /trash/{id},HTTP,proposed,file.write,item id,items; restored path,trashbin DAV,OBSERVED
+WEB-SHARE-001,Share,GET /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+WEB-SHARE-001,Share,POST /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+WEB-SHARE-001,Share,PATCH /shares/{id},HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+WEB-SHARE-001,Share,DELETE /shares/{id},HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+WEB-SHARE-001,Share,GET /sharees,HTTP,proposed,session,query,people and groups,sharees API,OBSERVED
+WEB-SHARE-002,Shared items,GET /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+WEB-SHARE-003,Public link page,GET /public/{token},HTTP,proposed,link token,token,"item name, size, rights, whether a password is needed",public share,DOCUMENTED
+WEB-SHARE-003,Public link page,POST /public/{token}/unlock,HTTP,proposed,link token,password in the body,short-lived cookie for this link,public share,DOCUMENTED
+WEB-NOTIF-001,Notifications,GET /notifications,HTTP,proposed,session,id,notifications,notifications OCS,OBSERVED
+WEB-NOTIF-001,Notifications,DELETE /notifications/{id},HTTP,proposed,session,id,notifications,notifications OCS,OBSERVED
+WEB-ACT-001,Activity,GET /activity,HTTP,proposed,session,cursor,events,activity API v2,OBSERVED
+WEB-PHOTOS-001,Photo timeline,GET /photos/timeline,HTTP,proposed,file.read,cursor,photos by day,"WebDAV search, core/preview",DOCUMENTED
+WEB-PHOTOS-001,Photo timeline,GET /files/preview,HTTP,proposed,file.read,"path, size",image,core/preview,OBSERVED
+WEB-MEDIA-001,Player,GET /files/content,HTTP,proposed,file.read,"path, Range",stream,WebDAV GET,OBSERVED
+WEB-OFFICE-001,Document editor,POST /office/session,HTTP,proposed,file.write,file id,"editor URL, short-lived token",WOPI or ONLYOFFICE,DOCUMENTED
+WEB-CAL-001,"Calendar, week",GET /calendars,HTTP,proposed,session,none,calendars,CalDAV,DOCUMENTED
+WEB-CAL-001,"Calendar, week",GET /events,HTTP,proposed,calendar.write,range or event,events with ETag,CalDAV,DOCUMENTED
+WEB-CAL-002,Edit event,PUT /events/{id},HTTP,proposed,calendar.write,range or event,events with ETag,CalDAV,DOCUMENTED
+WEB-CONTACTS-001,Contacts,GET /contacts,HTTP,proposed,session,contact,contacts with ETag,CardDAV,DOCUMENTED
+WEB-CONTACTS-001,Contacts,PUT /contacts/{id},HTTP,proposed,session,contact,contacts with ETag,CardDAV,DOCUMENTED
+WEB-MAIL-001,Mail,GET /mail/messages,HTTP,proposed,session,"folder, message",messages; send receipt,Mail app or IMAP and SMTP,UNVERIFIED
+WEB-MAIL-001,Mail,POST /mail/send,HTTP,proposed,session,"folder, message",messages; send receipt,Mail app or IMAP and SMTP,UNVERIFIED
+WEB-NOTES-001,Notes,GET /notes,HTTP,proposed,session,note,notes with ETag,Notes app API,UNVERIFIED
+WEB-NOTES-001,Notes,PUT /notes/{id},HTTP,proposed,session,note,notes with ETag,Notes app API,UNVERIFIED
+WEB-TASKS-001,Tasks,GET /tasks,HTTP,proposed,session,task,tasks,CalDAV VTODO,DOCUMENTED
+WEB-TASKS-001,Tasks,PUT /tasks/{id},HTTP,proposed,session,task,tasks,CalDAV VTODO,DOCUMENTED
+WEB-BOARDS-001,Boards,GET /boards/{id},HTTP,proposed,session,board id,lists and cards,Deck app API,UNVERIFIED
+WEB-BOARDS-001,Boards,PATCH /cards/{id},HTTP,proposed,board.write,"list, position, fields",card,Deck app API,UNVERIFIED
+WEB-TALK-001,Conversations,GET /talk/rooms,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+WEB-TALK-001,Conversations,GET /talk/rooms/{id}/messages,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+WEB-TALK-001,Conversations,POST /talk/rooms/{id}/messages,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+WEB-TALK-002,Call,POST /talk/rooms/{id}/call,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+WEB-TALK-002,Call,WS /talk/signaling,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+WEB-TALK-003,Schedule a meeting,POST /talk/meetings,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+WEB-TALK-004,Meeting summary,GET /talk/meetings/{id}/summary,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+WEB-TALK-004,Meeting summary,POST /ai/proposals/{id}/decision,HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+WEB-TALK-005,Ask to record,POST /talk/rooms/{id}/recording,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+WEB-TALK-006,Call being recorded,DELETE /talk/rooms/{id}/recording,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+WEB-TALK-006,Call being recorded,WS /talk/signaling,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+WEB-AI-001,Assistant,POST /ai/chat,HTTP,proposed,ai.use,"question, source ids",streamed answer with citation ids,AI gateway,own design
+WEB-AI-001,Assistant,GET /ai/conversations,HTTP,proposed,ai.use,conversation id,own conversations; kept 90 days,ai_conversations (new table),own design
+WEB-AI-001,Assistant,DELETE /ai/conversations/{id},HTTP,proposed,ai.use,conversation id,own conversations; kept 90 days,ai_conversations (new table),own design
+WEB-AI-001,Assistant,GET /ai/memories,HTTP,proposed,ai.use,item id,own remembered items,ai_memories (new table),own design
+WEB-AI-001,Assistant,DELETE /ai/memories/{id},HTTP,proposed,ai.use,item id,own remembered items,ai_memories (new table),own design
+WEB-AI-001,Assistant,GET /ai/citations/{id},HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+WEB-AI-002,Approve an action,GET /ai/proposals/{id},HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+WEB-AI-002,Approve an action,POST /ai/proposals/{id}/decision,HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+WEB-AI-003,Sources and consent,GET /ai/sources,HTTP,proposed,ai.use,"paths, consent",sources and index state,ai_sources (new table),own design
+WEB-AI-003,Sources and consent,PUT /ai/sources,HTTP,proposed,ai.use,"paths, consent",sources and index state,ai_sources (new table),own design
+WEB-AI-004,Models and usage,GET /ai/capabilities,HTTP,implemented,none,none,enabled: false until M08,local,implemented
+WEB-AI-004,Models and usage,PUT /ai/providers,HTTP,proposed,admin,"kind, model, limits, secret",provider without the secret,AI gateway,own design
+WEB-AI-004,Models and usage,GET /ai/usage,HTTP,proposed,admin,range,tokens and cost,AI gateway,own design
+WEB-AI-005,Extracted fields,POST /ai/extractions,HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+WEB-AI-006,Result of an action,GET /ai/proposals/{id},HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+WEB-AI-006,Result of an action,POST /ai/proposals/{id}/undo,HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+WEB-APPS-001,App catalogue,GET /apps,HTTP,proposed,admin,"app id, accepted permissions","apps, state, compatibility",app registry,own design
+WEB-APPS-002,Review app permissions,POST /apps/{id}/enable,HTTP,proposed,admin,"app id, accepted permissions","apps, state, compatibility",app registry,own design
+WEB-FLOW-001,Automations,GET /automations,HTTP,proposed,automation.manage,definition,"automation, test result",automations (new table),own design
+WEB-FLOW-002,Automation editor,PUT /automations/{id},HTTP,proposed,automation.manage,definition,"automation, test result",automations (new table),own design
+WEB-FLOW-002,Automation editor,POST /automations/{id}/test,HTTP,proposed,automation.manage,definition,"automation, test result",automations (new table),own design
+WEB-SETTINGS-001,Account,GET /auth/session,HTTP,implemented,session,none,"user, server, quota, expiry",cloud_sessions,implemented
+WEB-SETTINGS-001,Account,POST /auth/logout,HTTP,implemented,session,none,whether the upstream password was revoked,DELETE core/apppassword,implemented
+WEB-SETTINGS-002,Appearance,GET /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
+WEB-SETTINGS-002,Appearance,PUT /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
+WEB-SETTINGS-003,Security and devices,GET /devices,HTTP,proposed,session,device id,devices; revoked or pending,"devices (new table); DELETE core/apppassword, signed in with that device's password",OBSERVED
+WEB-SETTINGS-003,Security and devices,DELETE /devices/{id},HTTP,proposed,session,device id,devices; revoked or pending,"devices (new table); DELETE core/apppassword, signed in with that device's password",OBSERVED
+WEB-SETTINGS-004,Notification settings,GET /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
+WEB-SETTINGS-004,Notification settings,PUT /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
+WEB-DIAG-001,Connection diagnostics,GET /diagnostics,HTTP,implemented,none; events need a session,none,"security flags; this person's recent checks, secrets removed",diagnostic_events,implemented
+WEB-DIAG-001,Connection diagnostics,GET /health,HTTP,implemented,none,none,status of API and store,local,implemented
+WEB-ABOUT-001,Release status,GET /roadmap,HTTP,implemented,none,none,milestones,local,implemented
+ADMIN-SETUP-001,Set up a server,GET /setup/checks,HTTP,proposed,one-time setup token,step values,check results,host agent,own design
+ADMIN-SETUP-001,Set up a server,POST /setup/{step},HTTP,proposed,one-time setup token,step values,check results,host agent,own design
+ADMIN-SETUP-002,Enter the setup code,POST /setup/code,HTTP,proposed,"none, rate limited",setup code,one-time setup token,host agent,own design
+ADMIN-OVERVIEW-001,Server overview,GET /admin/health,HTTP,proposed,admin,action parameters,state and job id,"host agent, worker",own design
+ADMIN-OVERVIEW-001,Server overview,GET /admin/metrics,HTTP,proposed,admin,none,"CPU, memory, disk",serverinfo,OBSERVED
+ADMIN-USERS-001,People,GET /admin/users,HTTP,proposed,admin,"account, groups, quota",accounts,provisioning_api,OBSERVED
+ADMIN-USERS-001,People,POST /admin/users,HTTP,proposed,admin,"account, groups, quota",accounts,provisioning_api,OBSERVED
+ADMIN-USERS-002,Edit person and role,PUT /admin/users/{id},HTTP,proposed,admin,"account, groups, quota",accounts,provisioning_api,OBSERVED
+ADMIN-USERS-002,Edit person and role,GET /admin/roles,HTTP,proposed,admin,action parameters,state and job id,"host agent, worker",own design
+ADMIN-USERS-002,Edit person and role,PUT /workspaces/{id}/members,HTTP,proposed,member; admin to change members,"workspace id, members and roles",workspaces; new scope,"workspaces, memberships (new tables)",own design
+ADMIN-STORAGE-001,Storage and mounts,GET /admin/storage,HTTP,proposed,admin,action parameters,state and job id,"host agent, worker",own design
+ADMIN-STORAGE-001,Storage and mounts,POST /admin/mounts/test,HTTP,proposed,admin,action parameters,state and job id,"host agent, worker",own design
+ADMIN-BACKUP-001,Backup and restore,GET /admin/backups,HTTP,proposed,admin,action parameters,state and job id,"host agent, worker",own design
+ADMIN-BACKUP-001,Backup and restore,POST /admin/backups,HTTP,proposed,admin,action parameters,state and job id,"host agent, worker",own design
+ADMIN-BACKUP-001,Backup and restore,POST /admin/restores,HTTP,proposed,admin,action parameters,state and job id,"host agent, worker",own design
+ADMIN-UPDATES-001,Updates and rollback,GET /admin/updates,HTTP,proposed,admin,action parameters,state and job id,"host agent, worker",own design
+ADMIN-UPDATES-001,Updates and rollback,POST /admin/updates,HTTP,proposed,admin,action parameters,state and job id,"host agent, worker",own design
+ADMIN-UPDATES-001,Updates and rollback,POST /admin/rollback,HTTP,proposed,admin,action parameters,state and job id,"host agent, worker",own design
+ADMIN-AUDIT-001,Audit log,GET /admin/audit,HTTP,proposed,admin,"filters, cursor",audit events,audit_events (new table),own design
+WIN-INSTALL-001,Install,none (local),local or system,platform,device,,,,
+WIN-SETUP-001,Connect and sign in,POST /servers/discover,HTTP,implemented,none,"url, allowPrivateLan","origin, product, version, maintenance, modules, latency","status.php, OCS capabilities",implemented
+WIN-SETUP-001,Connect and sign in,POST /devices/login-flow/start,HTTP,proposed,none,"server URL and device name, or flow id","login URL; then device token, and for desktop its own app password once","Login Flow v2, devices (new table)",OBSERVED
+WIN-SETUP-001,Connect and sign in,POST /devices/login-flow/poll,HTTP,proposed,none,"server URL and device name, or flow id","login URL; then device token, and for desktop its own app password once","Login Flow v2, devices (new table)",OBSERVED
+WIN-SETUP-002,Choose folders,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+WIN-SETUP-002,Choose folders,IPC sync.plan,local or system,platform,device,,,,
+WIN-MAIN-001,Main window,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+WIN-MAIN-001,Main window,IPC sync.status,local or system,platform,device,,,,
+WIN-MAIN-002,Compact window,IPC sync.status,local or system,platform,device,,,,
+WIN-MAIN-003,Second window,GET /files/content,HTTP,proposed,file.read,"path, Range",stream,WebDAV GET,OBSERVED
+WIN-SYNC-001,Sync activity,IPC sync.activity,local or system,platform,device,,,,
+WIN-SYNC-002,Resolve a conflict,IPC sync.resolve,local or system,platform,device,,,,
+WIN-SYNC-003,Choose what to sync,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+WIN-SYNC-003,Choose what to sync,IPC sync.select,local or system,platform,device,,,,
+WIN-SYNC-004,Version chosen,IPC sync.resolve,local or system,platform,device,,,,
+WIN-SYNC-005,Conflict resolved,IPC sync.status,local or system,platform,device,,,,
+WIN-TRAY-001,Tray panel,IPC sync.status,local or system,platform,device,,,,
+WIN-SHELL-001,Explorer menu and save dialog,IPC shell.status,local or system,platform,device,,,,
+WIN-SHELL-001,Explorer menu and save dialog,POST /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+WIN-NOTIF-001,System notifications,IPC notify,local or system,platform,device,,,,
+WIN-SETTINGS-001,Desktop settings,IPC settings.get,local or system,platform,device,,,,
+WIN-SETTINGS-001,Desktop settings,IPC settings.set,local or system,platform,device,,,,
+WIN-ACCOUNT-001,Accounts and this device,GET /auth/session,HTTP,implemented,session,none,"user, server, quota, expiry",cloud_sessions,implemented
+WIN-ACCOUNT-001,Accounts and this device,POST /auth/logout,HTTP,implemented,session,none,whether the upstream password was revoked,DELETE core/apppassword,implemented
+WIN-ACCOUNT-001,Accounts and this device,DELETE /devices/{id},HTTP,proposed,session,device id,devices; revoked or pending,"devices (new table); DELETE core/apppassword, signed in with that device's password",OBSERVED
+WIN-ACCOUNT-001,Accounts and this device,Credential Manager,local or system,platform,device,,,,
+WIN-UPDATE-001,Update and uninstall,IPC update.check,local or system,platform,device,,,,
+LNX-INSTALL-001,Install and package choice,none (local),local or system,platform,device,,,,
+LNX-SETUP-001,Connect and sign in,POST /servers/discover,HTTP,implemented,none,"url, allowPrivateLan","origin, product, version, maintenance, modules, latency","status.php, OCS capabilities",implemented
+LNX-SETUP-001,Connect and sign in,POST /devices/login-flow/start,HTTP,proposed,none,"server URL and device name, or flow id","login URL; then device token, and for desktop its own app password once","Login Flow v2, devices (new table)",OBSERVED
+LNX-SETUP-001,Connect and sign in,POST /devices/login-flow/poll,HTTP,proposed,none,"server URL and device name, or flow id","login URL; then device token, and for desktop its own app password once","Login Flow v2, devices (new table)",OBSERVED
+LNX-SETUP-002,Choose folders,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+LNX-SETUP-002,Choose folders,IPC sync.plan,local or system,platform,device,,,,
+LNX-MAIN-001,"Main window, GNOME",GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+LNX-MAIN-001,"Main window, GNOME",IPC sync.status,local or system,platform,device,,,,
+LNX-MAIN-002,"Main window, KDE Plasma",GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+LNX-MAIN-002,"Main window, KDE Plasma",IPC sync.status,local or system,platform,device,,,,
+LNX-SYNC-001,Sync activity,IPC sync.activity,local or system,platform,device,,,,
+LNX-SYNC-002,Resolve a conflict,IPC sync.resolve,local or system,platform,device,,,,
+LNX-SYNC-003,Choose what to sync,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+LNX-SYNC-003,Choose what to sync,IPC sync.select,local or system,platform,device,,,,
+LNX-SYNC-004,Version chosen,IPC sync.resolve,local or system,platform,device,,,,
+LNX-SYNC-005,Conflict resolved,IPC sync.status,local or system,platform,device,,,,
+LNX-TRAY-001,Status menu and fallback,IPC sync.status,local or system,platform,device,,,,
+LNX-SHELL-001,File manager integration,IPC shell.status,local or system,platform,device,,,,
+LNX-PERM-001,Sandbox folder access,portal FileChooser,local or system,platform,device,,,,
+LNX-PERM-001,Sandbox folder access,portal Background,local or system,platform,device,,,,
+LNX-NOTIF-001,System notifications,IPC notify,local or system,platform,device,,,,
+LNX-SETTINGS-001,Desktop settings,IPC settings.get,local or system,platform,device,,,,
+LNX-SETTINGS-001,Desktop settings,IPC settings.set,local or system,platform,device,,,,
+LNX-ACCOUNT-001,Accounts and this device,GET /auth/session,HTTP,implemented,session,none,"user, server, quota, expiry",cloud_sessions,implemented
+LNX-ACCOUNT-001,Accounts and this device,POST /auth/logout,HTTP,implemented,session,none,whether the upstream password was revoked,DELETE core/apppassword,implemented
+LNX-ACCOUNT-001,Accounts and this device,DELETE /devices/{id},HTTP,proposed,session,device id,devices; revoked or pending,"devices (new table); DELETE core/apppassword, signed in with that device's password",OBSERVED
+LNX-ACCOUNT-001,Accounts and this device,Secret Service,local or system,platform,device,,,,
+LNX-UPDATE-001,Update and uninstall,IPC update.check,local or system,platform,device,,,,
+AND-SPLASH-001,Launch,none (local),local or system,platform,device,,,,
+AND-ONBOARD-001,Welcome,none (local),local or system,platform,device,,,,
+AND-AUTH-001,Connect a server,POST /servers/discover,HTTP,implemented,none,"url, allowPrivateLan","origin, product, version, maintenance, modules, latency","status.php, OCS capabilities",implemented
+AND-AUTH-001,Connect a server,POST /devices/login-flow/poll,HTTP,proposed,none,"server URL and device name, or flow id","login URL; then device token, and for desktop its own app password once","Login Flow v2, devices (new table)",OBSERVED
+AND-AUTH-001,Connect a server,POST /devices/login-flow/start,HTTP,proposed,none,"server URL and device name, or flow id","login URL; then device token, and for desktop its own app password once","Login Flow v2, devices (new table)",OBSERVED
+AND-AUTH-002,Unlock,BiometricPrompt,local or system,platform,device,,,,
+AND-AUTH-003,Choose a lock,BiometricPrompt,local or system,platform,device,,,,
+AND-PERM-001,Permission in context,system permission,local or system,platform,device,,,,
+AND-HOME-001,Home,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+AND-HOME-001,Home,GET /activity,HTTP,proposed,session,cursor,events,activity API v2,OBSERVED
+AND-FILES-001,Files,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+AND-FILES-002,File actions,POST /files/batch,HTTP,proposed,file.write,"operation, paths, conflict rule",result per item,"WebDAV MOVE, COPY, DELETE, MKCOL",OBSERVED
+AND-FILES-002,File actions,POST /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+AND-FILES-003,Offline files,local cache,local or system,platform,device,,,,
+AND-FILES-003,Offline files,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+AND-FILES-004,Preview and details,GET /files/content,HTTP,proposed,file.read,"path, Range",stream,WebDAV GET,OBSERVED
+AND-FILES-004,Preview and details,GET /files/details,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+AND-FILES-004,Preview and details,system viewer intents,local or system,platform,device,,,,
+AND-FILES-005,Trash,GET /trash,HTTP,proposed,file.write,item id,items; restored path,trashbin DAV,OBSERVED
+AND-FILES-005,Trash,POST /trash/{id}/restore,HTTP,proposed,file.write,item id,items; restored path,trashbin DAV,OBSERVED
+AND-FILES-006,Empty the trash,DELETE /trash/{id},HTTP,proposed,file.write,item id,items; restored path,trashbin DAV,OBSERVED
+AND-SYNC-001,Resolve a conflict,GET /conflicts/{id},HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+AND-SYNC-001,Resolve a conflict,POST /conflicts/{id}/resolve,HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+AND-SYNC-002,Version chosen,GET /conflicts/{id},HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+AND-SYNC-002,Version chosen,POST /conflicts/{id}/resolve,HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+AND-SYNC-003,Conflict resolved,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+AND-UPLOAD-001,Add to this folder,POST /uploads,HTTP,proposed,file.write,"path, size, checksum, chunk","upload id, received chunks, final ETag",uploads DAV,OBSERVED
+AND-SEARCH-001,Search,GET /search,HTTP,proposed,session,"query, type, owner, date, folder",results the person can open,unified search,DOCUMENTED
+AND-BACKUP-001,Camera backup,POST /uploads,HTTP,proposed,file.write,"path, size, checksum, chunk","upload id, received chunks, final ETag",uploads DAV,OBSERVED
+AND-BACKUP-001,Camera backup,WorkManager,local or system,platform,device,,,,
+AND-BACKUP-002,Set up camera backup,system permission,local or system,platform,device,,,,
+AND-TRANSFER-001,Transfers and battery limits,WorkManager,local or system,platform,device,,,,
+AND-TRANSFER-001,Transfers and battery limits,POST /uploads,HTTP,proposed,file.write,"path, size, checksum, chunk","upload id, received chunks, final ETag",uploads DAV,OBSERVED
+AND-SHARE-001,Save from another app,POST /uploads,HTTP,proposed,file.write,"path, size, checksum, chunk","upload id, received chunks, final ETag",uploads DAV,OBSERVED
+AND-SHARE-002,Share with people or a link,GET /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+AND-SHARE-002,Share with people or a link,POST /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+AND-SHARE-002,Share with people or a link,PATCH /shares/{id},HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+AND-SHARE-002,Share with people or a link,DELETE /shares/{id},HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+AND-SHARE-002,Share with people or a link,GET /sharees,HTTP,proposed,session,query,people and groups,sharees API,OBSERVED
+AND-PHOTOS-001,Photos,GET /photos/timeline,HTTP,proposed,file.read,cursor,photos by day,"WebDAV search, core/preview",DOCUMENTED
+AND-TALK-001,Conversations,GET /talk/rooms,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+AND-TALK-002,Conversation,GET /talk/rooms/{id}/messages,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+AND-TALK-002,Conversation,POST /talk/rooms/{id}/messages,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+AND-AI-001,Assistant,POST /ai/chat,HTTP,proposed,ai.use,"question, source ids",streamed answer with citation ids,AI gateway,own design
+AND-AI-001,Assistant,POST /ai/proposals/{id}/decision,HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+AND-AI-002,Result of an action,GET /ai/proposals/{id},HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+AND-AI-002,Result of an action,POST /ai/proposals/{id}/undo,HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+AND-NOTIF-001,Notifications,FCM or UnifiedPush,local or system,platform,device,,,,
+AND-NOTIF-001,Notifications,GET /notifications,HTTP,proposed,session,id,notifications,notifications OCS,OBSERVED
+AND-SETTINGS-001,Settings,GET /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
+AND-SETTINGS-001,Settings,PUT /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
+AND-PROFILE-001,Account,GET /auth/session,HTTP,implemented,session,none,"user, server, quota, expiry",cloud_sessions,implemented
+AND-PROFILE-001,Account,POST /auth/logout,HTTP,implemented,session,none,whether the upstream password was revoked,DELETE core/apppassword,implemented
+AND-PROFILE-002,Sign out,POST /auth/logout,HTTP,implemented,session,none,whether the upstream password was revoked,DELETE core/apppassword,implemented
+IOS-ONBOARD-001,Welcome,none (local),local or system,platform,device,,,,
+IOS-AUTH-001,Connect a server,POST /servers/discover,HTTP,implemented,none,"url, allowPrivateLan","origin, product, version, maintenance, modules, latency","status.php, OCS capabilities",implemented
+IOS-AUTH-001,Connect a server,POST /devices/login-flow/poll,HTTP,proposed,none,"server URL and device name, or flow id","login URL; then device token, and for desktop its own app password once","Login Flow v2, devices (new table)",OBSERVED
+IOS-AUTH-001,Connect a server,ASWebAuthenticationSession,local or system,platform,device,,,,
+IOS-AUTH-002,Unlock with Face ID,LocalAuthentication,local or system,platform,device,,,,
+IOS-AUTH-003,Choose a lock,LocalAuthentication,local or system,platform,device,,,,
+IOS-PERM-001,Permission in context,system permission,local or system,platform,device,,,,
+IOS-HOME-001,Home,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+IOS-HOME-001,Home,GET /activity,HTTP,proposed,session,cursor,events,activity API v2,OBSERVED
+IOS-FILES-001,Files,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+IOS-FILES-002,File actions,POST /files/batch,HTTP,proposed,file.write,"operation, paths, conflict rule",result per item,"WebDAV MOVE, COPY, DELETE, MKCOL",OBSERVED
+IOS-FILES-002,File actions,POST /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+IOS-FILES-003,In the Files app,FileProvider,local or system,platform,device,,,,
+IOS-FILES-003,In the Files app,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+IOS-FILES-004,Offline files,local cache,local or system,platform,device,,,,
+IOS-FILES-004,Offline files,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+IOS-FILES-005,Preview and details,GET /files/content,HTTP,proposed,file.read,"path, Range",stream,WebDAV GET,OBSERVED
+IOS-FILES-005,Preview and details,GET /files/details,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+IOS-FILES-005,Preview and details,QuickLook,local or system,platform,device,,,,
+IOS-FILES-006,Trash,GET /trash,HTTP,proposed,file.write,item id,items; restored path,trashbin DAV,OBSERVED
+IOS-FILES-006,Trash,POST /trash/{id}/restore,HTTP,proposed,file.write,item id,items; restored path,trashbin DAV,OBSERVED
+IOS-FILES-007,Empty the trash,DELETE /trash/{id},HTTP,proposed,file.write,item id,items; restored path,trashbin DAV,OBSERVED
+IOS-SYNC-001,Resolve a conflict,GET /conflicts/{id},HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+IOS-SYNC-001,Resolve a conflict,POST /conflicts/{id}/resolve,HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+IOS-SYNC-002,Version chosen,GET /conflicts/{id},HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+IOS-SYNC-002,Version chosen,POST /conflicts/{id}/resolve,HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+IOS-SYNC-003,Conflict resolved,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+IOS-UPLOAD-001,Add to this folder,POST /uploads,HTTP,proposed,file.write,"path, size, checksum, chunk","upload id, received chunks, final ETag",uploads DAV,OBSERVED
+IOS-UPLOAD-001,Add to this folder,PHPicker,local or system,platform,device,,,,
+IOS-SEARCH-001,Search,GET /search,HTTP,proposed,session,"query, type, owner, date, folder",results the person can open,unified search,DOCUMENTED
+IOS-BACKUP-001,Camera backup,POST /uploads,HTTP,proposed,file.write,"path, size, checksum, chunk","upload id, received chunks, final ETag",uploads DAV,OBSERVED
+IOS-BACKUP-001,Camera backup,BGProcessingTask,local or system,platform,device,,,,
+IOS-BACKUP-002,Set up camera backup,system permission,local or system,platform,device,,,,
+IOS-TRANSFER-001,Transfers,background URLSession,local or system,platform,device,,,,
+IOS-SHARE-001,Share sheet,POST /uploads,HTTP,proposed,file.write,"path, size, checksum, chunk","upload id, received chunks, final ETag",uploads DAV,OBSERVED
+IOS-SHARE-002,Share with people or a link,GET /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+IOS-SHARE-002,Share with people or a link,POST /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+IOS-SHARE-002,Share with people or a link,PATCH /shares/{id},HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+IOS-SHARE-002,Share with people or a link,DELETE /shares/{id},HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+IOS-SHARE-002,Share with people or a link,GET /sharees,HTTP,proposed,session,query,people and groups,sharees API,OBSERVED
+IOS-PHOTOS-001,Photos,GET /photos/timeline,HTTP,proposed,file.read,cursor,photos by day,"WebDAV search, core/preview",DOCUMENTED
+IOS-TALK-001,Conversations,GET /talk/rooms,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+IOS-TALK-002,Conversation,GET /talk/rooms/{id}/messages,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+IOS-TALK-002,Conversation,POST /talk/rooms/{id}/messages,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+IOS-AI-001,Assistant,POST /ai/chat,HTTP,proposed,ai.use,"question, source ids",streamed answer with citation ids,AI gateway,own design
+IOS-AI-001,Assistant,POST /ai/proposals/{id}/decision,HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+IOS-AI-002,Result of an action,GET /ai/proposals/{id},HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+IOS-AI-002,Result of an action,POST /ai/proposals/{id}/undo,HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+IOS-NOTIF-001,Notifications,APNs,local or system,platform,device,,,,
+IOS-NOTIF-001,Notifications,GET /notifications,HTTP,proposed,session,id,notifications,notifications OCS,OBSERVED
+IOS-SETTINGS-001,Settings,GET /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
+IOS-SETTINGS-001,Settings,PUT /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
+IOS-PROFILE-001,Account,GET /auth/session,HTTP,implemented,session,none,"user, server, quota, expiry",cloud_sessions,implemented
+IOS-PROFILE-001,Account,POST /auth/logout,HTTP,implemented,session,none,whether the upstream password was revoked,DELETE core/apppassword,implemented
+IOS-PROFILE-002,Sign out,POST /auth/logout,HTTP,implemented,session,none,whether the upstream password was revoked,DELETE core/apppassword,implemented
+TAB-DASHBOARD-001,"Home, landscape",GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+TAB-DASHBOARD-001,"Home, landscape",GET /activity,HTTP,proposed,session,cursor,events,activity API v2,OBSERVED
+TAB-FILES-001,"Files, three panes",GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+TAB-FILES-001,"Files, three panes",GET /files/details,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+TAB-FILES-002,"Files, portrait",GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+TAB-FILES-003,Preview,GET /files/content,HTTP,proposed,file.read,"path, Range",stream,WebDAV GET,OBSERVED
+TAB-SHARE-001,Share,GET /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+TAB-SHARE-001,Share,POST /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+TAB-SHARE-001,Share,PATCH /shares/{id},HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+TAB-SHARE-001,Share,DELETE /shares/{id},HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+TAB-SYNC-001,Resolve a conflict,GET /conflicts/{id},HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+TAB-SYNC-001,Resolve a conflict,POST /conflicts/{id}/resolve,HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+TAB-SYNC-002,Version chosen,GET /conflicts/{id},HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+TAB-SYNC-002,Version chosen,POST /conflicts/{id}/resolve,HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+TAB-SYNC-003,Conflict resolved,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+TAB-PHOTOS-001,Photos,GET /photos/timeline,HTTP,proposed,file.read,cursor,photos by day,"WebDAV search, core/preview",DOCUMENTED
+TAB-TALK-001,"Talk, two panes",GET /talk/rooms,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+TAB-TALK-001,"Talk, two panes",GET /talk/rooms/{id}/messages,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+TAB-AI-001,Assistant beside a file,POST /ai/chat,HTTP,proposed,ai.use,"question, source ids",streamed answer with citation ids,AI gateway,own design
+TAB-AI-002,Result of an action,GET /ai/proposals/{id},HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+TAB-AI-002,Result of an action,POST /ai/proposals/{id}/undo,HTTP,proposed,ai.use,"id, decision or document","citation, proposal or fields",AI gateway,own design
+TAB-SETTINGS-001,Settings,GET /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
+TAB-SETTINGS-001,Settings,PUT /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
+IPAD-FILES-001,"Files, landscape",GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+IPAD-FILES-001,"Files, landscape",GET /files/details,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+IPAD-FILES-002,"Files, portrait",GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+IPAD-FILES-003,Preview,GET /files/content,HTTP,proposed,file.read,"path, Range",stream,WebDAV GET,OBSERVED
+IPAD-SHARE-001,Share,GET /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+IPAD-SHARE-001,Share,POST /shares,HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+IPAD-SHARE-001,Share,PATCH /shares/{id},HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+IPAD-SHARE-001,Share,DELETE /shares/{id},HTTP,proposed,share.manage,"path, target, rights, expiry, password; share id to change or stop",share,files_sharing OCS,DOCUMENTED
+IPAD-SYNC-001,Resolve a conflict,GET /conflicts/{id},HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+IPAD-SYNC-001,Resolve a conflict,POST /conflicts/{id}/resolve,HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+IPAD-SYNC-002,Version chosen,GET /conflicts/{id},HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+IPAD-SYNC-002,Version chosen,POST /conflicts/{id}/resolve,HTTP,proposed,file.write,decision,both versions with device name; result,"conflicts (new table), reported by the device",own design
+IPAD-SYNC-003,Conflict resolved,GET /files,HTTP,implemented,file.read,"path, filter, cursor",items with ETag and permissions,WebDAV PROPFIND,implemented for path
+IPAD-PHOTOS-001,Photos,GET /photos/timeline,HTTP,proposed,file.read,cursor,photos by day,"WebDAV search, core/preview",DOCUMENTED
+IPAD-TALK-001,"Talk, two panes",GET /talk/rooms,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+IPAD-TALK-001,"Talk, two panes",GET /talk/rooms/{id}/messages,HTTP,proposed,room member,"room, message, call action","messages, call tickets, signals",Talk app API and signaling,UNVERIFIED
+IPAD-NOTES-001,Notes with keyboard,GET /notes,HTTP,proposed,session,note,notes with ETag,Notes app API,UNVERIFIED
+IPAD-NOTES-001,Notes with keyboard,PUT /notes/{id},HTTP,proposed,session,note,notes with ETag,Notes app API,UNVERIFIED
+IPAD-MULTI-001,Split View,POST /ai/chat,HTTP,proposed,ai.use,"question, source ids",streamed answer with citation ids,AI gateway,own design
+IPAD-SETTINGS-001,Settings,GET /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
+IPAD-SETTINGS-001,Settings,PUT /preferences,HTTP,implemented,session,"theme, density, later language",saved preferences,user_preferences,implemented
