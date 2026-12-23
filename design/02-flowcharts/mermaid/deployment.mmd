@@ -1,0 +1,26 @@
+flowchart LR
+  subgraph g0["NAS, Docker Compose"]
+    w["web"]
+    a["api"]
+    ha["host agent, M10"]
+    wk["worker, M08"]
+    pg[("postgres volume")]
+    nc["nextcloud"]
+    bk[("backup target<br/>other disk or S3")]
+  end
+  br(["Browser and apps"])
+  cf["Cloudflare Tunnel<br/>option A"]
+  vp["VPN<br/>option B"]
+  rp["Reverse proxy, HTTPS<br/>option C: ports 80, 443"]
+  br --> cf
+  br --> vp
+  br --> rp
+  cf --> w
+  vp --> w
+  rp --> w
+  w --> a
+  a --> pg
+  a --> nc
+  a --> ha
+  a -->|"jobs"| wk
+  ha -->|"backup"| bk

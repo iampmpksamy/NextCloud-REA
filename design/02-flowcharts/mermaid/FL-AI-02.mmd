@@ -1,0 +1,12 @@
+flowchart LR
+  E(["Assistant proposes a change"]) --> P{"Allowed? Edit affected items. Proposal valid"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Review exact changes"]
+  S0 --> S1["approve"]
+  S1 --> S2["run"]
+  S2 --> S3["result recorded"]
+  S3 --> K{"Worked?"}
+  K -->|"Yes"| O(["Only approved changes applied, audit entry written"])
+  S1 -->|"Other route"| A["Untick items; reject"]
+  K -->|"No"| F["Items changed since proposal: rebuild it. Partial failure: list and offer undo"]
+  F -.-> S0

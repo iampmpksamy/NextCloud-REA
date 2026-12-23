@@ -1,0 +1,13 @@
+flowchart LR
+  E(["Setup address"]) --> P{"Allowed? Owner. Fresh install"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Checks"]
+  S0 --> S1["domain and HTTPS"]
+  S1 --> S2["storage"]
+  S2 --> S3["admin account"]
+  S3 --> S4["finish"]
+  S4 --> K{"Worked?"}
+  K -->|"Yes"| O(["Working server"])
+  S1 -->|"Other route"| A["Tunnel or VPN instead of open port"]
+  K -->|"No"| F["Check failed: explain, retry that step; setup resumes where it stopped"]
+  F -.-> S0

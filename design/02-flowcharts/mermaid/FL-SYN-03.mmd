@@ -1,0 +1,11 @@
+flowchart LR
+  E(["Conflict notification"]) --> P{"Allowed? Edit item. Both sides changed"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Compare"]
+  S0 --> S1["keep mine, theirs or both"]
+  S1 --> S2["apply"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["One agreed version, other kept in history"])
+  S1 -->|"Other route"| A["Decide later: both copies stay"]
+  K -->|"No"| F["Item changed again: refresh the comparison"]
+  F -.-> S0

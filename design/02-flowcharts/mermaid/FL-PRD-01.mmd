@@ -1,0 +1,11 @@
+flowchart LR
+  E(["Navigation"]) --> P{"Allowed? Member. Module enabled on server"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Open module"]
+  S0 --> S1["edit"]
+  S1 --> S2["saved to server"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["Change stored upstream"])
+  S1 -->|"Other route"| A["Read-only when permission is lower"]
+  K -->|"No"| F["Module missing: entry hidden, direct link explains. Save failed: keep draft, retry"]
+  F -.-> S0

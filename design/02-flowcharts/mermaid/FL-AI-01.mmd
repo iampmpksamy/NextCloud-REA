@@ -1,0 +1,12 @@
+flowchart LR
+  E(["Assistant"]) --> P{"Allowed? Member. Sources chosen"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Ask"]
+  S0 --> S1["retrieve permitted passages"]
+  S1 --> S2["answer with citations"]
+  S2 --> S3["open source"]
+  S3 --> K{"Worked?"}
+  K -->|"Yes"| O(["Answer the person can verify"])
+  S1 -->|"Other route"| A["Limit to a folder; save as note"]
+  K -->|"No"| F["No source found: say so, do not guess. Provider down: offer another allowed model"]
+  F -.-> S0

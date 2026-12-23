@@ -1,0 +1,12 @@
+flowchart LR
+  E(["Keep offline on an item"]) --> P{"Allowed? Member. File readable"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Download"]
+  S0 --> S1["open offline"]
+  S1 --> S2["edits queue"]
+  S2 --> S3["sync on return"]
+  S3 --> K{"Worked?"}
+  K -->|"Yes"| O(["File usable without network"])
+  S1 -->|"Other route"| A["Remove offline copy"]
+  K -->|"No"| F["Changed on both sides: FL-SYN-03"]
+  F -.-> S0

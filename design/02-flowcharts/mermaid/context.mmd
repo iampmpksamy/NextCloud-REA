@@ -1,0 +1,16 @@
+flowchart LR
+  p(["Member"])
+  a(["Administrator"])
+  g(["Guest with a link"])
+  s["6DAiNAS Cloud"]
+  n["Nextcloud-compatible server<br/>owner of files"]
+  ps["Push services<br/>APNs, FCM, UnifiedPush"]
+  ai["External model providers<br/>off by default"]
+  of["Office backend<br/>Collabora or ONLYOFFICE"]
+  p --> s
+  a --> s
+  g --> s
+  s -->|"OCS, DAV"| n
+  s -->|"no file names"| ps
+  s -->|"after consent"| ai
+  s -->|"WOPI"| of

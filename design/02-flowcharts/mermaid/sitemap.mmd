@@ -1,0 +1,17 @@
+flowchart LR
+  r(["Signed in"])
+  d["Drive, everyone<br/>/files /shared /favourites /photos /trash"]
+  w["Work, if installed<br/>/talk /mail /calendar /contacts /notes /tasks /boards"]
+  a["Assist<br/>/assistant /automations"]
+  s["Settings, everyone<br/>/settings /diagnostics /roadmap"]
+  m["Administration, admins<br/>/admin /apps /setup"]
+  g["Public link, guests<br/>/s/{token}"]
+  n["Deep links<br/>/files/details, /talk/{room}, /automations/{id}"]
+  r --> d
+  r --> w
+  r --> a
+  r --> s
+  r --> m
+  d --> n
+  w --> n
+  a --> n

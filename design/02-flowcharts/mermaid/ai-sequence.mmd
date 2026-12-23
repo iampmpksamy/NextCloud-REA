@@ -1,0 +1,17 @@
+sequenceDiagram
+  participant P as Person
+  participant A as AI gateway
+  participant R as Retriever
+  participant M as Local model
+  participant U as Their server
+  P->>A: question
+  A->>R: search as this person
+  R->>U: check access now
+  R->>A: permitted passages
+  A->>M: question and passages as data
+  M->>A: answer, citation ids, proposed action
+  Note over A: drop claims without a source
+  A->>P: answer and exact changes
+  P->>A: approve
+  A->>U: apply, only what was approved
+  Note over A: write audit entry

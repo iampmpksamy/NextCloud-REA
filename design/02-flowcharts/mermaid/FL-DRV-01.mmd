@@ -1,0 +1,11 @@
+flowchart LR
+  E(["Files"]) --> P{"Allowed? Member. Signed in"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Browse or search"]
+  S0 --> S1["open"]
+  S1 --> S2["preview"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["File is open"])
+  S1 -->|"Other route"| A["Filter by type, owner, date; open details"]
+  K -->|"No"| F["404: file moved, offer parent folder. 403: ask owner. Offline: cached list marked as saved copy"]
+  F -.-> S0

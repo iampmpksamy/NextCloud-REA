@@ -1,0 +1,11 @@
+flowchart LR
+  E(["First launch on Windows or Linux"]) --> P{"Allowed? Member. Signed in"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Choose local folder and cloud folders"]
+  S0 --> S1["review size"]
+  S1 --> S2["start"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["Sync running, tray icon shown"])
+  S1 -->|"Other route"| A["Existing files in folder: merge after review"]
+  K -->|"No"| F["Not enough disk: reduce selection. Folder not writable: choose another"]
+  F -.-> S0

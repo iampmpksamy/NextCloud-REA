@@ -1,0 +1,13 @@
+flowchart LR
+  E(["Administration, People"]) --> P{"Allowed? Admin. Signed in as admin"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Add or edit"]
+  S0 --> S1["role"]
+  S1 --> S2["quota"]
+  S2 --> S3["save"]
+  S3 --> S4["audit entry"]
+  S4 --> K{"Worked?"}
+  K -->|"Yes"| O(["Access changed"])
+  S1 -->|"Other route"| A["Group change"]
+  K -->|"No"| F["Last admin cannot be removed. Limit reached: say which"]
+  F -.-> S0

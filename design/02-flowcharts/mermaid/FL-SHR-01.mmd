@@ -1,0 +1,11 @@
+flowchart LR
+  E(["Share on an item"]) --> P{"Allowed? Share item. Sharing enabled"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Pick people or link"]
+  S0 --> S1["set permission and expiry"]
+  S1 --> S2["share"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["Recipient has the chosen access"])
+  S1 -->|"Other route"| A["Copy link; password; stop sharing"]
+  K -->|"No"| F["Policy requires password or expiry: field becomes required. Unknown person: offer link"]
+  F -.-> S0

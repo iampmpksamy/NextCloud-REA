@@ -1,0 +1,11 @@
+flowchart LR
+  E(["Any request answered with 401"]) --> P{"Allowed? Member. Had a session"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Dialog over the current page"]
+  S0 --> S1["sign in"]
+  S1 --> S2["same place restored"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["Work continues where it stopped"])
+  S1 -->|"Other route"| A["Switch account; sign out"]
+  K -->|"No"| F["Device was revoked: say so, clear local tokens, start at sign in"]
+  F -.-> S0

@@ -1,0 +1,10 @@
+flowchart LR
+  E(["Account menu"]) --> P{"Allowed? Member. Signed in"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Choose account"]
+  S0 --> S1["workspace reloads with that scope"]
+  S1 --> K{"Worked?"}
+  K -->|"Yes"| O(["New active account, caches kept apart"])
+  S1 -->|"Other route"| A["Add account starts FL-CONN-01"]
+  K -->|"No"| F["Target account expired: FL-AUTH-02 for it only"]
+  F -.-> S0

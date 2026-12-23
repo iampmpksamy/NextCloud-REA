@@ -1,0 +1,20 @@
+sequenceDiagram
+  participant P as Person
+  participant W as App
+  participant A as 6DAiNAS API
+  participant D as PostgreSQL
+  participant U as Their server
+  P->>W: Continue to sign in
+  W->>A: POST /auth/login-flow/start
+  A->>U: POST /index.php/login/v2
+  U->>A: login URL, poll endpoint, poll token
+  A->>D: save pending flow
+  A->>W: flow id and login URL only
+  W->>P: open the server's page
+  P->>U: sign in, second factor, Grant access
+  W->>A: POST /auth/login-flow/poll
+  A->>U: poll with token
+  U->>A: app password
+  Note over A: encrypt secret, AES-256-GCM
+  A->>D: create session, delete pending flow
+  A->>W: HttpOnly session cookie

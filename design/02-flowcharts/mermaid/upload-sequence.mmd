@@ -1,0 +1,14 @@
+sequenceDiagram
+  participant P as App
+  participant A as 6DAiNAS API
+  participant U as Their server
+  P->>A: POST /uploads
+  A->>U: MKCOL uploads folder
+  P->>A: PUT chunk n
+  A->>U: stream chunk n
+  Note over P: connection lost, retry with backoff
+  P->>A: GET which chunks exist
+  A->>P: 1 to n
+  P->>A: POST complete, checksum
+  A->>U: MOVE to target, If-Match
+  U->>P: 201, or 412 and ask

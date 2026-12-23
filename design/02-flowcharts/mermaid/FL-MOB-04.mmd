@@ -1,0 +1,11 @@
+flowchart LR
+  E(["System share sheet or Files"]) --> P{"Allowed? Member. Signed in"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Pick folder"]
+  S0 --> S1["upload"]
+  S1 --> S2["done"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["File in chosen folder"])
+  S1 -->|"Other route"| A["New folder"]
+  K -->|"No"| F["App locked: unlock first. Signed out: keep file, sign in, continue"]
+  F -.-> S0

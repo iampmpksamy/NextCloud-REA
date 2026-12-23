@@ -1,0 +1,20 @@
+flowchart LR
+  g["SessionGuard<br/>cookie check"]
+  d["DiscoveryService<br/>status and capabilities"]
+  a["AuthService<br/>login flow v2, app password"]
+  f["FilesService<br/>list and details"]
+  p["Preferences, System"]
+  np["nextcloud-provider package<br/>WebDAV and OCS client"]
+  m["MetadataStoreService"]
+  db[("PostgreSQL")]
+  up["Upstream server"]
+  g --> a
+  g --> f
+  g --> p
+  d --> np
+  a --> np
+  f --> np
+  a --> m
+  p --> m
+  np --> up
+  m --> db

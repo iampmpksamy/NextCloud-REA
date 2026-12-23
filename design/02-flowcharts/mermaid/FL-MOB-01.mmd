@@ -1,0 +1,12 @@
+flowchart LR
+  E(["App icon"]) --> P{"Allowed? None. Installed"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Connect"]
+  S0 --> S1["sign in"]
+  S1 --> S2["choose lock"]
+  S2 --> S3["optional permissions in context"]
+  S3 --> K{"Worked?"}
+  K -->|"Yes"| O(["Home"])
+  S1 -->|"Other route"| A["Skip lock and notifications"]
+  K -->|"No"| F["Permission refused: feature explains and links to system settings"]
+  F -.-> S0

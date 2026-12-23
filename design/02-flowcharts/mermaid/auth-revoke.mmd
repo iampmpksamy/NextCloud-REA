@@ -1,0 +1,14 @@
+sequenceDiagram
+  participant P as Person
+  participant W as App
+  participant A as 6DAiNAS API
+  participant D as PostgreSQL
+  participant U as Their server
+  P->>W: Sign out
+  W->>A: POST /auth/logout
+  A->>D: mark session revoked
+  A->>U: DELETE app password
+  U->>A: revoked, or unreachable
+  Note over A: if unreachable: queue and say so (M02)
+  A->>W: clear cookie
+  W->>P: Welcome page

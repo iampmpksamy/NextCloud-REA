@@ -1,0 +1,11 @@
+flowchart LR
+  E(["Row menu, selection bar, keyboard"]) --> P{"Allowed? Edit item. Item exists"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Select"]
+  S0 --> S1["move, copy, rename or tag"]
+  S1 --> S2["toast with Undo"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["Items updated"])
+  S1 -->|"Other route"| A["Bulk action"]
+  K -->|"No"| F["Locked or changed since loaded: show current state, do nothing. Partial failure: list the items"]
+  F -.-> S0

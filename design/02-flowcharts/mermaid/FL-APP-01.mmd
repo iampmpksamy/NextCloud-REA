@@ -1,0 +1,10 @@
+flowchart LR
+  E(["Apps"]) --> P{"Allowed? Admin. Signed package"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Review publisher and permissions"]
+  S0 --> S1["enable"]
+  S1 --> K{"Worked?"}
+  K -->|"Yes"| O(["App on with listed permissions"])
+  S1 -->|"Other route"| A["Limit to groups; disable"]
+  K -->|"No"| F["Signature or version mismatch: cannot enable"]
+  F -.-> S0

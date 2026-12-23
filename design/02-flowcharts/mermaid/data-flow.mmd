@@ -1,0 +1,16 @@
+flowchart LR
+  c["App"]
+  a["API"]
+  f[("Files, shares, versions")]
+  m[("Sessions, preferences, diagnostics")]
+  x[("Chunks and vectors<br/>M08, only chosen sources")]
+  l["Local model<br/>M08"]
+  q[("Offline cache<br/>device only")]
+  au[("Audit entries<br/>M02, no secrets")]
+  c -->|"requests"| a
+  a -->|"stream, not stored"| f
+  a -->|"metadata"| m
+  a -->|"after consent"| x
+  x -->|"permitted passages"| l
+  c -->|"kept files"| q
+  m -->|"actions"| au

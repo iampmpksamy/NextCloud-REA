@@ -1,0 +1,13 @@
+flowchart LR
+  E(["Upload button, drop, or share sheet"]) --> P{"Allowed? Create in folder. Space available"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Choose"]
+  S0 --> S1["queue"]
+  S1 --> S2["chunks sent"]
+  S2 --> S3["verify"]
+  S3 --> S4["row appears"]
+  S4 --> K{"Worked?"}
+  K -->|"Yes"| O(["File stored, checksum matched"])
+  S1 -->|"Other route"| A["Pause and resume; upload a folder"]
+  K -->|"No"| F["Name clash: replace, keep both or skip. No space: name the shortfall. Network: retry with backoff, then manual"]
+  F -.-> S0

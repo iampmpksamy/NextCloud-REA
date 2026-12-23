@@ -1,0 +1,11 @@
+flowchart LR
+  E(["First launch, or Add account"]) --> P{"Allowed? None. None"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Enter address"]
+  S0 --> S1["check TLS, status and modules"]
+  S1 --> S2["continue to sign in"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["Verified server origin"])
+  S1 -->|"Other route"| A["LAN address: person allows it and policy permits"]
+  K -->|"No"| F["Bad address, TLS failure, maintenance, not a supported server: stay on the form with the reason; retry or edit"]
+  F -.-> S0

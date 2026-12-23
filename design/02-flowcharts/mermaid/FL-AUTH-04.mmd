@@ -1,0 +1,12 @@
+flowchart LR
+  E(["Settings, Security"]) --> P{"Allowed? Member. Signed in"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Choose device"]
+  S0 --> S1["confirm"]
+  S1 --> S2["unsent edits named first"]
+  S2 --> S3["token revoked upstream"]
+  S3 --> K{"Worked?"}
+  K -->|"Yes"| O(["Device can no longer connect"])
+  S1 -->|"Other route"| A["Sign out everywhere else"]
+  K -->|"No"| F["Upstream unreachable: end local session, queue revocation, say it is pending"]
+  F -.-> S0

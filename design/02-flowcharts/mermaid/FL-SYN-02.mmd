@@ -1,0 +1,13 @@
+flowchart LR
+  E(["File change locally or on server"]) --> P{"Allowed? Member. Sync set up"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Detect"]
+  S0 --> S1["journal"]
+  S1 --> S2["compare"]
+  S2 --> S3["transfer"]
+  S3 --> S4["mark synced"]
+  S4 --> K{"Worked?"}
+  K -->|"Yes"| O(["Both sides equal"])
+  S1 -->|"Other route"| A["Paused by person, metered network or battery saver"]
+  K -->|"No"| F["Offline: queue. Server error: backoff. Locked file: retry when released. Invalid name: ask to rename"]
+  F -.-> S0

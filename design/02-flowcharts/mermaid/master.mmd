@@ -1,0 +1,36 @@
+flowchart LR
+  s(["First launch"])
+  o["Welcome<br/>WEB-ONBOARD-001"]
+  c["Connect a server<br/>WEB-CONNECT-001"]
+  k{"Supported and healthy?"}
+  er["Say what is wrong<br/>edit or retry"]
+  su["Set up a server<br/>ADMIN-SETUP-001"]
+  au["Sign in<br/>WEB-AUTH-001, 002"]
+  se{"Session valid?"}
+  ex["Session ended<br/>WEB-AUTH-003"]
+  h["Home<br/>WEB-DASH-001"]
+  dr["Drive<br/>files, share, trash, versions"]
+  wk["Work<br/>mail, calendar, notes, tasks"]
+  tk["Talk<br/>messages and calls"]
+  ai["Assistant<br/>asks before changes"]
+  ap["Apps and automations"]
+  st["Settings and devices"]
+  ro{"Administrator?"}
+  ad["Administration<br/>people, storage, backup"]
+  s --> o
+  o --> c
+  o -->|"no server yet"| su
+  c --> k
+  k -->|"No"| er
+  k -->|"Yes"| au
+  au --> se
+  se -->|"Yes"| h
+  se -->|"No"| ex
+  h --> dr
+  h -->|"if installed"| wk
+  h -->|"if installed"| tk
+  h --> ai
+  h --> st
+  ai --> ap
+  st --> ro
+  ro -->|"Yes"| ad

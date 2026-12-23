@@ -1,0 +1,22 @@
+flowchart LR
+  subgraph g0["Modules"]
+    id["Identity<br/>accounts, devices, roles"]
+    dr["Drive<br/>files, shares, versions, trash"]
+    pr["Productivity<br/>DAV, mail, boards"]
+    tk["Talk<br/>rooms, signalling proxy"]
+    ai["AI gateway<br/>retrieval, proposals"]
+    ax["Apps and automation"]
+    ad["Administration"]
+  end
+  gw["Guards<br/>session, role, rate limit"]
+  pv["Provider interface"]
+  ev["Audit and events"]
+  gw --> id
+  gw --> dr
+  gw --> pr
+  gw --> tk
+  gw --> ai
+  gw --> ax
+  gw --> ad
+  dr -->|"upstream calls, all"| pv
+  ax -->|"audit entries, all"| ev

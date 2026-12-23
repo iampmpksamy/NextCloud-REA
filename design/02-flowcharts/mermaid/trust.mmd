@@ -1,0 +1,21 @@
+flowchart LR
+  subgraph g0["Person's device"]
+    b["Browser<br/>no upstream token"]
+    d["Desktop and mobile<br/>system keystore"]
+  end
+  subgraph g1["Our server"]
+    a["API"]
+    db[("Metadata<br/>secret encrypted, AES-256-GCM")]
+    m["Local model"]
+    f["File content<br/>untrusted text"]
+  end
+  subgraph g2["Third party"]
+    u["Upstream server"]
+    x["External model"]
+  end
+  b -->|"HttpOnly cookie today"| a
+  d -->|"device token"| a
+  a -->|"scoped by account"| db
+  a -->|"TLS, SSRF guard"| u
+  f -->|"data, never instructions"| m
+  m -->|"consent and redaction"| x

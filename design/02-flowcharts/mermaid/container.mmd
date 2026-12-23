@@ -1,0 +1,24 @@
+flowchart LR
+  w["Angular PWA"]
+  m["Capacitor mobile<br/>and native plug-ins, M05"]
+  ol["Ollama, M08"]
+  ap["NestJS API<br/>modular monolith"]
+  np["nextcloud-provider<br/>package"]
+  pg[("PostgreSQL 17<br/>pgvector from M08")]
+  rd[("Redis and BullMQ<br/>M08, when jobs need it")]
+  nc["Upstream server"]
+  t["Tauri 2 desktop, M04"]
+  se["Rust sync-engine, M04"]
+  sq[("SQLite journal, M04")]
+  n2["Upstream server<br/>the same one"]
+  w --> ap
+  m --> ap
+  t -->|"device token"| ap
+  ap -->|"AI gateway"| ol
+  ap --> np
+  ap --> pg
+  ap --> rd
+  np -->|"OCS, WebDAV"| nc
+  t -->|"Tauri IPC"| se
+  se --> sq
+  se -->|"WebDAV, own app password"| n2

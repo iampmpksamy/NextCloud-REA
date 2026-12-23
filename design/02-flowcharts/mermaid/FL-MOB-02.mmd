@@ -1,0 +1,11 @@
+flowchart LR
+  E(["Photos, or Home card"]) --> P{"Allowed? Member. Photo access"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Choose album and folder"]
+  S0 --> S1["set network rule"]
+  S1 --> S2["back up"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["Photos stored, status shown"])
+  S1 -->|"Other route"| A["Limited photo access"]
+  K -->|"No"| F["System paused it: say which rule, offer Run now. Low space: stop and name shortfall"]
+  F -.-> S0

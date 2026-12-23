@@ -1,0 +1,11 @@
+flowchart LR
+  E(["Trash, or Versions in details"]) --> P{"Allowed? Edit item. Within retention"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Pick item or version"]
+  S0 --> S1["restore"]
+  S1 --> S2["open location"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["File is back, nothing overwritten"])
+  S1 -->|"Other route"| A["Restore somewhere else"]
+  K -->|"No"| F["Original folder gone: ask for a folder. Permanent delete needs a typed confirmation"]
+  F -.-> S0

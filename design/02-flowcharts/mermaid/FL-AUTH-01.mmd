@@ -1,0 +1,12 @@
+flowchart LR
+  E(["Continue after server check"]) --> P{"Allowed? None. Verified server"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Open server page"]
+  S0 --> S1["approve there"]
+  S1 --> S2["app polls"]
+  S2 --> S3["session starts"]
+  S3 --> K{"Worked?"}
+  K -->|"Yes"| O(["Session cookie on web, system keystore entry on native"])
+  S1 -->|"Other route"| A["Copy link or scan QR on another device; use an app password"]
+  K -->|"No"| F["Popup blocked: show link. Request expired: start again. Denied: return to methods. Cancel: polling stops"]
+  F -.-> S0

@@ -1,0 +1,12 @@
+flowchart LR
+  E(["Update notice or system settings"]) --> P{"Allowed? Local user. Installed"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Download"]
+  S0 --> S1["verify signature"]
+  S1 --> S2["install after sync pauses"]
+  S2 --> S3["restart"]
+  S3 --> K{"Worked?"}
+  K -->|"Yes"| O(["Current version, or removed with files kept"])
+  S1 -->|"Other route"| A["Later; uninstall"]
+  K -->|"No"| F["Bad signature: stop and discard. Install fails: previous version stays"]
+  F -.-> S0

@@ -1,0 +1,13 @@
+flowchart LR
+  E(["Talk, or notification"]) --> P{"Allowed? Member. Talk enabled"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Open conversation"]
+  S0 --> S1["send"]
+  S1 --> S2["start call"]
+  S2 --> S3["share screen"]
+  S3 --> S4["end"]
+  S4 --> K{"Worked?"}
+  K -->|"Yes"| O(["Message delivered, call ended"])
+  S1 -->|"Other route"| A["Schedule for later; join from link"]
+  K -->|"No"| F["Send failed: keep with retry. Call dropped: reconnect 30 s, then rejoin. No microphone: join listening"]
+  F -.-> S0

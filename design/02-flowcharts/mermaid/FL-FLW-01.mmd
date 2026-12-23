@@ -1,0 +1,11 @@
+flowchart LR
+  E(["Automations"]) --> P{"Allowed? Member. Permission on target"}
+  P -->|"No"| X["Explain who can help, or sign in"]
+  P -->|"Yes"| S0["Choose trigger, condition, action"]
+  S0 --> S1["test"]
+  S1 --> S2["turn on"]
+  S2 --> K{"Worked?"}
+  K -->|"Yes"| O(["Automation active, runs logged"])
+  S1 -->|"Other route"| A["Start from template"]
+  K -->|"No"| F["Run failed: retry, then pause after 5 failures and notify"]
+  F -.-> S0

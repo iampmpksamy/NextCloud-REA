@@ -1,0 +1,15 @@
+sequenceDiagram
+  participant F as Local folder
+  participant W as Watcher
+  participant E as Sync engine
+  participant J as SQLite journal
+  participant U as Their server
+  F->>W: file changed
+  W->>E: settled for 2 s
+  E->>J: write intent
+  E->>U: PROPFIND, compare ETag
+  U->>E: ETag same as last sync
+  E->>U: upload chunks, If-Match
+  U->>E: new ETag
+  E->>J: mark synced
+  Note over E: if ETag differs: keep both, ask
