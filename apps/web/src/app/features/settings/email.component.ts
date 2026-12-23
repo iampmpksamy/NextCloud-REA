@@ -45,6 +45,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
             </div>
             <div class="buttons">
               <button type="submit" class="btn btn-primary" [disabled]="busy()">Send a code</button>
+              <button type="button" class="btn btn-secondary" (click)="code = ''; sentTo.set('your new address')">I have a code</button>
             </div>
           </form>
         }

@@ -158,6 +158,26 @@ describe('Protecting an account in the browser', () => {
     await button('Use a passkey').click();
     await heading('New recovery codes').waitFor();
     expect(await page.getByText(recoveryCodes[1]!).count()).toBe(0);
+    await button('Cancel').click();
+    await page.getByText('9 recovery codes left.').waitFor(); // The old ones stay
+    await button('New recovery codes').click();
+    await field('I have saved the codes').check();
+    await button('Use these codes').click();
+    await page.getByText('10 recovery codes left.').waitFor();
+
+    // Leaving the page takes the question and the action back
+    await query(`UPDATE sessions SET confirmed_at = NOW() - INTERVAL '11 minutes'`);
+    await button('Turn off').click();
+    await button('Turn it off').click();
+    await heading('Confirm it is you').waitFor();
+    await page.evaluate(() => {
+      history.pushState(null, '', '/settings/devices');
+      dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await heading('Security and devices').waitFor();
+    expect(await heading('Confirm it is you').count()).toBe(0);
+    expect((await query('SELECT 1 FROM second_factors')).rowCount).toBe(1);
+    await query('UPDATE sessions SET confirmed_at = NOW()');
   });
 
   it('sets up mail, but uses it only after a test message arrived', async () => {

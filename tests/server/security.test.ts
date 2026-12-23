@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { serverKeyId } from '../../apps/api/src/common/server-key';
@@ -77,8 +78,18 @@ describe('Second factor', () => {
     await second(server, await ticketFor(server, 'tom'), ` ${first!.toLowerCase().replace('-', ' ')} `).expect(200);
     await second(server, await ticketFor(server, 'tom'), first!).expect(403);
     expect((await call(tom, 'get', '/account/security').expect(200)).body).toMatchObject({ secondFactor: true, recoveryCodesLeft: 9 });
-    const fresh = (await call(tom, 'post', '/account/recovery-codes').expect(201)).body.recoveryCodes as string[];
+    const next = (await call(tom, 'post', '/account/recovery-codes').expect(201)).body as { ticket: string; recoveryCodes: string[] };
+    const fresh = next.recoveryCodes;
     expect(new Set(fresh).size).toBe(10);
+    // Until they are saved, the old ones work and the new ones do not
+    await second(server, await ticketFor(server, 'tom'), fresh[1]!).expect(403);
+    await second(server, await ticketFor(server, 'tom'), setup.recoveryCodes[2]!).expect(200);
+    const lena = await server.signIn('lena');
+    await turnOn(lena);
+    await call(lena, 'post', '/account/recovery-codes/finish', { ticket: next.ticket }).expect(409);
+    await call(tom, 'post', '/account/recovery-codes/finish', { ticket: next.ticket }).expect(204);
+    await call(tom, 'post', '/account/recovery-codes/finish', { ticket: next.ticket }).expect(409);
+    await call(lena, 'delete', '/account/second-factor').expect(204);
     await second(server, await ticketFor(server, 'tom'), setup.recoveryCodes[1]!).expect(403);
     await second(server, await ticketFor(server, 'tom'), fresh[0]!).expect(200);
   });
@@ -91,15 +102,24 @@ describe('Second factor', () => {
     const wrong = right === '000000' ? '000001' : '000000';
     for (let i = 0; i < 10; i += 1) await second(server, await ticketFor(server, 'tom'), wrong).expect(403);
     expect((await second(server, await ticketFor(server, 'tom'), code(setup.secret)).expect(429)).body.code).toBe('TOO_MANY_CODES');
-    await server.storage.pool.query(`UPDATE second_factors SET failing_since = NOW() - INTERVAL '61 minutes'`);
-    await second(server, await ticketFor(server, 'tom'), wrong).expect(403); // Counts from one again
+    const lock = async () =>
+      Number((await server.storage.pool.query('SELECT ROUND(EXTRACT(EPOCH FROM locked_until - NOW()) / 3600) AS hours FROM second_factors')).rows[0].hours);
+    expect(await lock()).toBe(1);
+    const pass = () => server.storage.pool.query('UPDATE second_factors SET locked_until = NOW()');
+    // Every lock without a right code in between lasts longer
+    await pass();
+    for (let i = 0; i < 10; i += 1) await second(server, await ticketFor(server, 'tom'), wrong).expect(403);
+    expect(await lock()).toBe(2);
+    await pass();
+    await second(server, await ticketFor(server, 'tom'), wrong).expect(403);
     await second(server, await ticketFor(server, 'tom'), code(setup.secret)).expect(200);
   });
 
   it('keeps the old app until the new one is proved, and checks who finishes', async () => {
     const lena = await server.signIn('lena');
     const next = (await call(tom, 'post', '/account/second-factor').expect(201)).body;
-    await call(tom, 'post', '/account/second-factor/finish', { ticket: next.ticket, code: 'nonsense' }).expect(403);
+    await call(tom, 'post', '/account/second-factor/finish', { ticket: next.ticket, code: 'ääääää' }).expect(403);
+    await call(tom, 'post', '/account/second-factor/finish', { ticket: next.ticket, code: `${code(next.secret)}7` }).expect(403);
     await call(lena, 'post', '/account/second-factor/finish', { ticket: next.ticket, code: code(next.secret) }).expect(409);
     await nextStep(server);
     await second(server, await ticketFor(server, 'tom'), code(setup.secret)).expect(200);
@@ -126,6 +146,11 @@ describe('Second factor', () => {
       ['post', '/account/second-factor'],
       ['post', '/account/second-factor/finish'],
       ['post', '/account/recovery-codes'],
+      ['post', '/account/recovery-codes/finish'],
+      ['post', '/account/password'],
+      ['post', '/devices/login/AAAA-AAAA/approve'],
+      ['post', `/workspaces/${crypto.randomUUID()}/members`],
+      ['put', `/workspaces/${crypto.randomUUID()}/members/${crypto.randomUUID()}`],
       ['post', '/account/passkeys/start'],
       ['post', '/account/passkeys'],
       ['delete', `/account/passkeys/${crypto.randomUUID()}`],
@@ -306,6 +331,7 @@ describe('Mail and forgotten passwords', () => {
   const linkIn = (text: string) => /https:\/\/cloud\.example\.com\/sign-in\/new-password#(\S+)/.exec(text)![1]!;
   const forgot = (account: string) => server.http().post('/api/v1/auth/password-reset').send({ account });
   const complete = (token: string, pw: string) => server.http().post('/api/v1/auth/password-reset/complete').send({ token, password: pw });
+  const minutesLater = (m: number) => server.storage.pool.query(`UPDATE tickets SET expires_at = expires_at - make_interval(mins => $1)`, [m]);
   const setEmail = async (p: Person, email: string) => {
     await call(p, 'post', '/account/email', { email }).expect(202);
     await call(p, 'post', '/account/email/confirm', { code: codeIn(lastTo(email)) }).expect(204);
@@ -416,16 +442,24 @@ describe('Mail and forgotten passwords', () => {
     const hers = await turnOn(tom);
     const { ticket, options } = (await call(tom, 'post', '/account/passkeys/start').expect(200)).body;
     await call(tom, 'post', '/account/passkeys', { ticket, name: 'Phone', answer: new Authenticator(ORIGIN).register(options.challenge) }).expect(204);
+    await minutesLater(6); // The test before asked for a link too
     await forgot('tom.NEW@example.com').expect(202);
     await settled();
     const old = linkIn(lastTo('tom.new@example.com'));
+    // A stranger who asks at once gets no second message, and the first link stays valid
+    const count = mail.mails.length;
+    await forgot('tom').expect(202);
+    await settled();
+    expect(mail.mails).toHaveLength(count);
+    await minutesLater(6);
     await forgot('tom').expect(202);
     await settled();
     const token = linkIn(lastTo('tom.new@example.com'));
-    await complete(old, 'a password by mail').expect(403); // Only the newest link works
+    expect(token).not.toBe(old);
     await complete(token, 'short').expect(400);
     const tries = await Promise.all([complete(token, 'a password by mail'), complete(token, 'a password by mail')]);
     expect(tries.map((r) => r.status).sort()).toEqual([204, 403]);
+    await complete(old, 'yet another password').expect(403); // Used one, ended all
     await call(tom, 'get', '/account').expect(401);
     expect((await server.storage.pool.query('SELECT 1 FROM passkeys')).rows).toEqual([]);
     await password(server, 'tom').expect(401);
@@ -435,6 +469,75 @@ describe('Mail and forgotten passwords', () => {
     await second(server, first.secondFactor.ticket, code(hers.secret)).expect(200);
     await settled();
     expect(lastTo('tom.new@example.com')).toContain('Password changed');
+  });
+
+  it('sends few links, and answers before it looks at the account', async () => {
+    const count = mail.mails.length;
+    for (let i = 0; i < 5; i += 1) {
+      await forgot('tom').expect(202);
+      await settled();
+      await minutesLater(6);
+    }
+    expect(mail.mails.length - count).toBe(3);
+    await server.storage.pool.query(`DELETE FROM tickets`);
+    const busy = await server.storage.pool.connect();
+    try {
+      await busy.query('BEGIN');
+      await busy.query(`SELECT 1 FROM users WHERE username = 'tom' FOR UPDATE`);
+      await forgot('tom').timeout(3000).expect(202); // The account is held, the answer comes anyway
+      await busy.query(`UPDATE users SET email = 'tom.latest@example.com' WHERE username = 'tom'`);
+      await busy.query('COMMIT');
+    } finally {
+      busy.release();
+    }
+    await settled();
+    expect(mail.mails.at(-1)!.to).toBe('tom.latest@example.com'); // Not to the address from before
+    await server.storage.pool.query(`UPDATE users SET email = 'tom.new@example.com' WHERE username = 'tom'`);
+    await server.storage.pool.query(`DELETE FROM tickets`);
+  });
+
+  it('leaves an intruder no mail address to come back with', async () => {
+    const eve = await server.signIn('eve');
+    const backAgain = async () => {
+      const count = mail.mails.filter((m) => m.to === 'intruder@example.com' && m.text.includes('new-password#')).length;
+      await forgot('eve').expect(202);
+      await forgot('intruder@example.com').expect(202);
+      await settled();
+      return mail.mails.filter((m) => m.to === 'intruder@example.com' && m.text.includes('new-password#')).length - count;
+    };
+    await setEmail(eve, 'intruder@example.com');
+    expect(await backAgain()).toBe(1); // The danger is real
+
+    await call(eve, 'post', '/account/password', { current: PASSWORD, next: 'eve has a new one', removeEmail: true }).expect(204);
+    expect(await backAgain()).toBe(0);
+
+    await setEmail(eve, 'intruder@example.com');
+    await call(admin, 'patch', `/admin/users/${eve.id}`, { password: 'set by the admin' }).expect(200);
+    await settled();
+    expect(lastTo('intruder@example.com')).toContain('An administrator set a new password');
+    expect(await backAgain()).toBe(0);
+
+    await setEmail(await server.signIn('eve', 'set by the admin'), 'intruder@example.com');
+    expect(await resetAccount(server.storage.pool, 'eve')).toMatchObject({ removedEmail: 'intruder@example.com' });
+    expect(await backAgain()).toBe(0);
+  });
+
+  it('gives up on a mail server that answers a byte now and then', async () => {
+    const drip = net.createServer((socket) => {
+      const timer = setInterval(() => socket.write('2'), 50);
+      socket.on('error', () => undefined).on('close', () => clearInterval(timer));
+    });
+    await new Promise<void>((resolve) => drip.listen(0, '127.0.0.1', resolve));
+    const other = await start({ allowedPrivateHosts: ['localhost'] });
+    try {
+      other.app.get(MailService).longestDelivery = 400;
+      const boss = await other.signIn('admin');
+      await call(boss, 'put', '/admin/mail', settings({ port: (drip.address() as net.AddressInfo).port, encryption: 'starttls' })).expect(200);
+      await call(boss, 'post', '/admin/mail/test', { to: 'admin@example.com' }).timeout(4000).expect(502);
+    } finally {
+      await other.close();
+      drip.close();
+    }
   });
 
   it('gives a disabled person no way back, and links end after 30 minutes', async () => {
@@ -452,6 +555,110 @@ describe('Mail and forgotten passwords', () => {
     await forgot('tom').expect(202);
     await settled();
     expect(mail.mails).toHaveLength(count);
+  });
+});
+
+describe('Sessions that should not be enough', () => {
+  let server: TestServer;
+  let admin: Person;
+  beforeAll(async () => {
+    server = await start({ rateLimitEnabled: false });
+    admin = await server.signIn('admin');
+  });
+  afterAll(() => server.close());
+
+  it('refuses risky actions from an app, even right after it was connected', async () => {
+    const login = (await server.http().post('/api/v1/devices/login').send({ kind: 'linux', name: 'laptop' }).expect(201)).body;
+    await call(admin, 'post', `/devices/login/${login.userCode}/approve`).expect(204);
+    const { deviceToken } = (await server.http().post('/api/v1/devices/login/poll').send({ pollToken: login.pollToken }).expect(200)).body;
+    const app = (method: Method, url: string) => server.http()[method](`/api/v1${url}`).set('Authorization', `Bearer ${deviceToken}`);
+    await app('get', '/account').expect(200);
+    for (const [method, url] of [
+      ['post', '/auth/confirm'], ['post', '/account/password'], ['post', '/account/second-factor'], ['delete', '/account/second-factor'],
+      ['post', '/account/recovery-codes'], ['post', '/account/passkeys/start'], ['post', '/account/email'], ['post', '/admin/users'],
+      ['patch', `/admin/users/${admin.id}`], ['put', '/admin/mail'], ['post', '/devices/login/AAAA-AAAA/approve']
+    ] as Array<[Method, string]>) {
+      const res = await app(method, url).send({}).expect(403);
+      expect(res.body.code, url).toBe('BROWSER_ONLY');
+    }
+  });
+
+  /** The session ends while the requests are already running. */
+  const endDuring = async (p: Person, requests: () => Array<PromiseLike<{ status: number }>>, change: string) => {
+    const other = await server.storage.pool.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [p.id]);
+      const late = requests().map((r) => r.then((res) => res.status));
+      await expect
+        .poll(async () => Number((await server.storage.pool.query(`SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rows[0].n), { timeout: 5000 })
+        .toBe(late.length);
+      await other.query(change, [p.id]);
+      await other.query('COMMIT');
+      return await Promise.all(late);
+    } finally {
+      other.release();
+    }
+  };
+
+  it('finishes no change to an account after its session ended', async () => {
+    const tom = await server.signIn('tom');
+    const first = await turnOn(tom);
+    const codes = (await call(tom, 'post', '/account/recovery-codes').expect(201)).body;
+    const next = (await call(tom, 'post', '/account/second-factor').expect(201)).body;
+    const statuses = await endDuring(
+      tom,
+      () => [
+        call(tom, 'post', '/account/second-factor/finish', { ticket: next.ticket, code: code(next.secret) }),
+        call(tom, 'delete', '/account/second-factor'),
+        call(tom, 'post', '/account/recovery-codes/finish', { ticket: codes.ticket }),
+        call(tom, 'delete', `/account/passkeys/${crypto.randomUUID()}`),
+        call(tom, 'post', '/account/email', { email: null }),
+        call(tom, 'post', '/account/password', { current: PASSWORD, next: 'too late to change' })
+      ],
+      'DELETE FROM sessions WHERE user_id = $1'
+    );
+    expect(statuses).toEqual([401, 401, 401, 401, 401, 401]);
+    await second(server, await ticketFor(server, 'tom'), first.recoveryCodes[0]!).expect(200);
+  });
+
+  it('finishes no administrator action after the role was taken away', async () => {
+    const tom = await server.storage.pool.query(`SELECT id FROM users WHERE username = 'tom'`);
+    const space = (await call(admin, 'post', '/workspaces', { name: 'Studio', kind: 'business' }).expect(201)).body;
+    await call(admin, 'patch', `/admin/users/${tom.rows[0].id}`, { role: 'admin' }).expect(200);
+    const statuses = await endDuring(
+      admin,
+      () => [
+        call(admin, 'post', '/admin/users', { username: 'mole', displayName: 'Mole', password: PASSWORD, role: 'admin' }),
+        call(admin, 'patch', `/admin/users/${tom.rows[0].id}`, { password: 'taken over by me' }),
+        call(admin, 'patch', `/admin/workspaces/${space.id}`, { owner: 'eve' }),
+        call(admin, 'put', '/admin/mail', { host: '8.8.8.8', port: 465, encryption: 'tls', username: null, sender: 'a@example.com' })
+      ],
+      `UPDATE users SET role = 'member' WHERE id = $1`
+    );
+    expect(statuses).toEqual([403, 403, 403, 403]);
+    expect((await server.storage.pool.query(`SELECT 1 FROM users WHERE username = 'mole'`)).rows).toEqual([]);
+  });
+
+  it('limits guessing, for a session from any address too', async () => {
+    const strict = await start({ rateLimitEnabled: true, trustProxyHops: 1 });
+    try {
+      const p = await strict.signIn('eve');
+      const statuses: number[] = [];
+      for (let i = 0; i < 11; i += 1) {
+        statuses.push((await call(p, 'post', '/auth/confirm', { password: 'a guess' }).set('X-Forwarded-For', `203.0.113.${i}`)).status);
+      }
+      expect(statuses).toEqual([...Array(10).fill(403), 429]);
+      const many = async (url: string, n: number) => {
+        const answers: number[] = [];
+        for (let i = 0; i <= n; i += 1) answers.push((await strict.http().post(`/api/v1${url}`).send({ account: 'tom', ticket: 'x', code: '1' })).status);
+        return answers.indexOf(429);
+      };
+      expect(await many('/auth/second-factor', 20)).toBe(20);
+      expect(await many('/auth/password-reset', 10)).toBe(10);
+    } finally {
+      await strict.close();
+    }
   });
 });
 
@@ -499,10 +706,27 @@ describe('Rescue on the server machine', () => {
       await fs.writeFile(file, key);
       await (await startServer({ storage })).close();
 
+      // Another problem than a lost key must not remove anything
+      await expect(forgetServerKey(storage.pool, path.dirname(storage.dataDir))).rejects.toThrow('does not belong');
+      await fs.rm(file);
+      await fs.mkdir(file);
+      await expect(forgetServerKey(storage.pool, storage.dataDir)).rejects.toThrow('EISDIR');
+      await fs.rmdir(file);
+      expect((await storage.pool.query('SELECT 1 FROM second_factors')).rows).toHaveLength(1);
+      await fs.writeFile(file, key);
+
+      // Given up while the server still runs with the old key in memory
+      const running = await startServer({ storage, config: { webOrigin: ORIGIN } });
+      const [reset] = [await resetAccount(storage.pool, 'admin')];
+      const boss = await running.signIn('admin', reset.password);
+      await turnOn(boss);
       await fs.rm(file);
       expect(await forgetServerKey(storage.pool, storage.dataDir)).toEqual({ secondFactors: 1 });
+      const setup = (await call(boss, 'post', '/account/second-factor').expect(201)).body;
+      await call(boss, 'post', '/account/second-factor/finish', { ticket: setup.ticket, code: code(setup.secret) }).expect(503);
+      await running.close();
       const after = await startServer({ storage });
-      await after.signIn('admin');
+      await after.signIn('admin', reset.password);
       await after.close();
       const { rows } = await storage.pool.query(`SELECT value FROM settings WHERE key = 'server_key_id'`);
       expect(rows[0].value).toBe(serverKeyId(Buffer.from((await fs.readFile(file, 'utf8')).trim(), 'hex')));

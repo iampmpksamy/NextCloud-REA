@@ -101,6 +101,11 @@ export class SessionsService {
     await tx.query('DELETE FROM tickets WHERE user_id = $1', [userId]);
   }
 
+  /** After a new password: whoever guessed codes with the old one cannot go on. */
+  async unlockCodes(tx: Queryable, userId: string): Promise<void> {
+    await tx.query('UPDATE second_factors SET failures = 0, failing_since = NULL, locks = 0, locked_until = NULL WHERE user_id = $1', [userId]);
+  }
+
   /**
    * For changes to the account: holds the person, then makes sure that the session was not ended while
    * the request was running. Otherwise a stranger could still finish a change after being thrown out.
@@ -118,6 +123,13 @@ export class SessionsService {
       [userId, passwordHash ?? null]
     );
     return Boolean(rowCount);
+  }
+
+  /** The same for administrators, who may have lost that role a moment ago. */
+  async holdAdmin(tx: Queryable, session: ActiveSession): Promise<void> {
+    await this.hold(tx, session);
+    const { rowCount } = await tx.query(`SELECT 1 FROM users WHERE id = $1 AND role = 'admin' AND disabled_at IS NULL`, [session.userId]);
+    if (!rowCount) fail(HttpStatus.FORBIDDEN, 'ADMIN_ONLY', 'Only administrators can do this.');
   }
 
   async cleanUp(): Promise<void> {

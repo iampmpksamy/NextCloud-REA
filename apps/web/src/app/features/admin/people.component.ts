@@ -63,7 +63,7 @@ const GB = 1000 ** 3;
           <div class="form-field">
             <label for="person-password">{{ e.user ? 'New password (leave empty to keep it)' : 'First password' }}</label>
             <input id="person-password" name="password" type="password" class="form-input" autocomplete="new-password" minlength="10" [(ngModel)]="password" [required]="!e.user" aria-describedby="person-password-hint" />
-            <span class="field-hint" id="person-password-hint">At least 10 characters. The person can change it in Settings.</span>
+            <span class="field-hint" id="person-password-hint">At least 10 characters. {{ e.user ? 'Also removes passkeys and the mail address, in case a stranger added them.' : 'The person can change it in Settings.' }}</span>
           </div>
           <div class="form-field">
             <label for="person-role">Role</label>

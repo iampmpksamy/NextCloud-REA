@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   CodeOnlySchema,
   type AccountSecurity,
+  type NewRecoveryCodes,
   type Passkey,
   type PasskeyRequest,
   type SecondFactorSetup
@@ -50,8 +51,15 @@ export class SecurityController {
 
   @Post('recovery-codes')
   @UseGuards(RecentSignInGuard)
-  recoveryCodes(@Req() req: AuthenticatedRequest): Promise<{ recoveryCodes: string[] }> {
-    return this.security.replaceRecoveryCodes(req.auth!);
+  recoveryCodes(@Req() req: AuthenticatedRequest): Promise<NewRecoveryCodes> {
+    return this.security.startRecoveryCodes(req.auth!);
+  }
+
+  @Post('recovery-codes/finish')
+  @HttpCode(204)
+  @UseGuards(RecentSignInGuard)
+  async finishRecoveryCodes(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<void> {
+    await this.security.finishRecoveryCodes(req.auth!, body);
   }
 
   @Get('passkeys')

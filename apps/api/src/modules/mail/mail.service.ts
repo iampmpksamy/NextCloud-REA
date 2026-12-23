@@ -9,6 +9,7 @@ import { conflict, fail } from '../../common/errors';
 import { ServerKey } from '../../common/server-key';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database, type Queryable } from '../../database/database.service';
+import { type ActiveSession, SessionsService } from '../auth/sessions.service';
 import { TicketsService } from '../auth/tickets.service';
 import { AuditService } from '../system/audit.service';
 
@@ -39,10 +40,23 @@ function explain(err: unknown): string {
   return 'The mail server did not answer. Check its name and port.';
 }
 
+async function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('This took too long.')), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Password links and notices. Always encrypted on the way to the mail server. */
 @Injectable()
 export class MailService {
   private readonly logger = new Logger('Mail');
+  longestDelivery = 60_000;
   private readonly running = new Set<Promise<void>>();
 
   constructor(
@@ -50,6 +64,7 @@ export class MailService {
     @Inject(Database) private readonly db: Database,
     @Inject(ServerKey) private readonly key: ServerKey,
     @Inject(TicketsService) private readonly tickets: TicketsService,
+    @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(AuditService) private readonly audit: AuditService
   ) {}
 
@@ -79,10 +94,12 @@ export class MailService {
     return { ...rest, hasPassword: password !== null };
   }
 
-  async save(adminId: string, body: unknown): Promise<MailSettings | null> {
+  async save(admin: ActiveSession, body: unknown): Promise<MailSettings | null> {
     const { password, ...input } = MailSettingsSchema.parse(body);
     await this.checkHost(input.host).catch((err: unknown) => fail(HttpStatus.BAD_REQUEST, 'MAIL_SERVER_REFUSED', explain(err)));
     await this.db.tx(async (tx) => {
+      await this.sessions.holdAdmin(tx, admin);
+      await this.key.assertCurrent(tx);
       const old = await this.load(tx, true);
       const sameServer =
         old?.host === input.host && old.port === input.port && old.encryption === input.encryption && old.username === input.username;
@@ -97,7 +114,7 @@ export class MailService {
       };
       if (old && versionOf(old) === versionOf(next)) next.verified = old.verified;
       await this.store(tx, next);
-      await this.audit.record(adminId, 'mail.changed', `${input.host}:${input.port}`, tx);
+      await this.audit.record(admin.userId, 'mail.changed', `${input.host}:${input.port}`, tx);
     });
     return this.settings();
   }
@@ -119,8 +136,10 @@ export class MailService {
     );
   }
 
-  async confirmTest(adminId: string, code: string): Promise<MailSettings | null> {
+  async confirmTest(admin: ActiveSession, code: string): Promise<MailSettings | null> {
+    const adminId = admin.userId;
     await this.db.tx(async (tx) => {
+      await this.sessions.holdAdmin(tx, admin);
       const settings = await this.load(tx, true);
       const ticket = await this.tickets.take(tx, 'mail_test', this.key.mac(`mail-test:${adminId}`, cleanCode(code)));
       if (!settings || ticket?.data !== versionOf(settings)) {
@@ -153,8 +172,8 @@ export class MailService {
   }
 
   /** Before the server stops, and in tests. */
-  async settled(): Promise<void> {
-    await Promise.all(this.running);
+  async settled(withinMs = 10_000): Promise<void> {
+    await within(withinMs, Promise.all(this.running)).catch(() => this.logger.warn('A message was still on its way.'));
   }
 
   /** Tells people about changes to their account, in case it was not them. */
@@ -163,6 +182,14 @@ export class MailService {
       if (!(await this.isReady())) return;
       const [r] = await this.db.query('SELECT email FROM users WHERE id = $1', [userId]);
       if (r?.['email']) await this.sendNotice(String(r['email']), subject, text);
+    });
+  }
+
+  /** For an address that no longer belongs to the account. */
+  tellAddress(to: string | null, subject: string, text: string): void {
+    if (!to) return;
+    this.inBackground(async () => {
+      if (await this.isReady()) await this.sendNotice(to, subject, text);
     });
   }
 
@@ -193,13 +220,15 @@ export class MailService {
       disableUrlAccess: true
     });
     try {
-      await transport.sendMail({
+      const message = transport.sendMail({
         from: { name: '6DAiNAS Cloud', address: s.sender },
         to: { name: '', address: to },
         subject: `6DAiNAS Cloud: ${subject}`,
         text: `${text}\n`,
         headers: { 'Auto-Submitted': 'auto-generated' }
       });
+      // A server that sends a byte now and then would otherwise hold this for ever.
+      await within(this.longestDelivery, message);
     } finally {
       transport.close();
     }

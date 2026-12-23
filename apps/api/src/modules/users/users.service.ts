@@ -87,12 +87,14 @@ export class UsersService {
   }
 
   async changePassword(session: ActiveSession, body: unknown): Promise<void> {
-    const { current, next, removePasskeys } = ChangePasswordSchema.parse(body);
+    const { current, next, removePasskeys, removeEmail } = ChangePasswordSchema.parse(body);
     const { userId, username } = session;
     const wrong = () => fail(HttpStatus.FORBIDDEN, 'WRONG_PASSWORD', 'The current password is not right.');
     const person = (await this.checkPassword(username, current)) ?? wrong();
     const hash = await hashPassword(next);
-    await this.db.tx(async (tx) => {
+    const email = await this.db.tx(async (tx) => {
+      await this.sessions.hold(tx, session);
+      const { rows } = await tx.query('SELECT email FROM users WHERE id = $1', [userId]);
       const { rowCount } = await tx.query('UPDATE users SET password_hash = $2 WHERE id = $1 AND password_hash = $3', [
         userId,
         hash,
@@ -100,10 +102,13 @@ export class UsersService {
       ]);
       if (!rowCount) wrong(); // Changed by somebody else a moment ago
       if (removePasskeys) await tx.query('DELETE FROM passkeys WHERE user_id = $1', [userId]);
+      if (removeEmail) await tx.query('UPDATE users SET email = NULL WHERE id = $1', [userId]);
       await this.sessions.endOthers(tx, userId, session.sessionId);
+      await this.sessions.unlockCodes(tx, userId);
       await this.audit.record(userId, 'account.password_changed', undefined, tx);
+      return rows[0]!['email'] as string | null;
     });
-    this.mail.tell(userId, 'Password changed', 'Your password was changed in Settings.');
+    this.mail.tellAddress(email, 'Password changed', 'Your password was changed in Settings.');
   }
 
   async preferences(userId: string): Promise<UserPreferences> {
@@ -135,25 +140,27 @@ export class UsersService {
     }));
   }
 
-  async create(adminId: string, body: unknown): Promise<UserSummary> {
+  async create(admin: ActiveSession, body: unknown): Promise<UserSummary> {
     const { password, ...user } = CreateUserSchema.parse(body);
     const passwordHash = await hashPassword(password);
     const id = await this.db.tx(async (tx) => {
+      await this.sessions.holdAdmin(tx, admin);
       const created = await this.insert(tx, { ...user, passwordHash });
-      await this.audit.record(adminId, 'user.created', user.username, tx);
+      await this.audit.record(admin.userId, 'user.created', user.username, tx);
       return created;
     });
     return this.summary(id);
   }
 
-  async update(adminId: string, id: string, body: unknown): Promise<UserSummary> {
+  async update(admin: ActiveSession, id: string, body: unknown): Promise<UserSummary> {
     const change = UpdateUserSchema.parse(body);
     if (!UUID.test(id)) notFound('This person does not exist.');
     const passwordHash = change.password === undefined ? null : await hashPassword(change.password);
-    await this.db.tx(async (tx) => {
+    const email = await this.db.tx(async (tx) => {
       // All administrators are locked, so two of them cannot remove each other at the same moment.
       // NO KEY: whoever saves a file holds a space and refers to a person; a full lock could block both forever.
       const admins = await tx.query(`SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL ORDER BY id FOR NO KEY UPDATE`);
+      await this.sessions.holdAdmin(tx, admin);
       const { rows } = await tx.query('SELECT * FROM users WHERE id = $1 FOR NO KEY UPDATE', [id]);
       const user = (rows[0] as Row | undefined) ?? notFound('This person does not exist.');
       const losesAdmin = change.role === 'member' || change.disabled === true;
@@ -170,13 +177,24 @@ export class UsersService {
       if (change.quotaBytes !== undefined) {
         await tx.query('UPDATE spaces SET quota_bytes = $2 WHERE person_id = $1', [id, change.quotaBytes]);
       }
-      // A stranger who had the account may have added one.
-      if (passwordHash) await tx.query('DELETE FROM passkeys WHERE user_id = $1', [id]);
+      if (passwordHash) {
+        // A stranger who had the account may have added a passkey, or a mail address to come back with.
+        await tx.query('DELETE FROM passkeys WHERE user_id = $1', [id]);
+        await tx.query('UPDATE users SET email = NULL WHERE id = $1', [id]);
+        await this.sessions.unlockCodes(tx, id);
+      }
       if (change.disabled || passwordHash) await this.sessions.endOthers(tx, id, null);
       // Names of the changed fields only, never a password.
-      await this.audit.record(adminId, 'user.changed', `${String(user['username'])}: ${Object.keys(change).join(', ')}`, tx);
+      await this.audit.record(admin.userId, 'user.changed', `${String(user['username'])}: ${Object.keys(change).join(', ')}`, tx);
+      return user['email'] as string | null;
     });
-    if (passwordHash) this.mail.tell(id, 'New password', 'An administrator set a new password for your account.');
+    if (passwordHash) {
+      this.mail.tellAddress(
+        email,
+        'New password',
+        'An administrator set a new password for your account. Passkeys and this mail address were removed from it. You can add them again in Settings.'
+      );
+    }
     return this.summary(id);
   }
 }

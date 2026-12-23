@@ -20,6 +20,7 @@ import type {
   MailSettings,
   MailSettingsInput,
   NewPassword,
+  NewRecoveryCodes,
   Passkey,
   PasskeyRequest,
   PasskeySignIn,
@@ -220,8 +221,11 @@ export class DainasCloudClient {
   stopSecondFactor(): Promise<void> {
     return this.request('/account/second-factor', 'DELETE');
   }
-  async newRecoveryCodes(): Promise<string[]> {
-    return (await this.request<{ recoveryCodes: string[] }>('/account/recovery-codes', 'POST')).recoveryCodes;
+  startRecoveryCodes(): Promise<NewRecoveryCodes> {
+    return this.request('/account/recovery-codes', 'POST');
+  }
+  finishRecoveryCodes(ticket: string): Promise<void> {
+    return this.request('/account/recovery-codes/finish', 'POST', { ticket });
   }
   async listPasskeys(): Promise<Passkey[]> {
     return (await this.request<{ items: Passkey[] }>('/account/passkeys')).items;

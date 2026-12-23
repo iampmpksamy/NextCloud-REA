@@ -1,7 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import type { AccountSecurity, SecondFactorSetup } from '@dainas/shared-types';
+import type { AccountSecurity, NewRecoveryCodes, SecondFactorSetup } from '@dainas/shared-types';
+import { CloudApiError } from '@dainas/cloud-sdk';
 import qrcode from 'qrcode-generator';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { DialogComponent } from '../files/dialog.component';
@@ -51,9 +52,12 @@ import { RecoveryCodesComponent } from './recovery-codes.component';
       } @else if (newCodes(); as codes) {
         <section class="surface-card stack narrow">
           <h2>New recovery codes</h2>
-          <p>The old ones no longer work.</p>
-          <app-recovery-codes [codes]="codes" [(saved)]="saved" />
-          <div><button type="button" class="btn btn-primary" [disabled]="!saved()" (click)="newCodes.set(null); saved.set(false)">Done</button></div>
+          <p>The old ones work until you press "Use these codes".</p>
+          <app-recovery-codes [codes]="codes.recoveryCodes" [(saved)]="saved" />
+          <div class="buttons">
+            <button type="button" class="btn btn-primary" [disabled]="!saved() || busy()" (click)="useCodes()">Use these codes</button>
+            <button type="button" class="btn btn-secondary" (click)="leaveSetup()">Cancel</button>
+          </div>
         </section>
       } @else if (status(); as s) {
         <section class="surface-card stack narrow">
@@ -95,7 +99,7 @@ export class SecondFactorComponent {
   private readonly state = inject(CloudStateService);
   readonly status = signal<AccountSecurity | null>(null);
   readonly setup = signal<SecondFactorSetup | null>(null);
-  readonly newCodes = signal<string[] | null>(null);
+  readonly newCodes = signal<NewRecoveryCodes | null>(null);
   readonly saved = signal(false);
   readonly asking = signal(false);
   readonly busy = signal(false);
@@ -131,14 +135,22 @@ export class SecondFactorComponent {
     });
   }
 
-  leaveSetup(): void {
+  leaveSetup(): Promise<void> {
     this.setup.set(null);
-    this.message.set(null);
+    this.newCodes.set(null);
+    // An answer may have been lost on the way: show what is really on
+    return this.run(() => this.load());
   }
 
   finish(): Promise<void> {
     return this.run(async () => {
-      await this.state.client.finishSecondFactor({ ticket: this.setup()!.ticket, code: this.code });
+      await this.state.client.finishSecondFactor({ ticket: this.setup()!.ticket, code: this.code }).catch(async (err: unknown) => {
+        if (!(err instanceof CloudApiError && err.code === 'EXPIRED')) throw err;
+        // Too late, or done already by a first try whose answer was lost
+        this.setup.set(null);
+        await this.load();
+        throw err;
+      });
       this.setup.set(null);
       this.saved.set(false);
       await this.load();
@@ -148,10 +160,18 @@ export class SecondFactorComponent {
 
   makeCodes(): Promise<void> {
     return this.run(async () => {
-      const codes = await this.state.client.newRecoveryCodes();
+      const codes = await this.state.client.startRecoveryCodes();
       this.saved.set(false);
       this.newCodes.set(codes);
+    });
+  }
+
+  useCodes(): Promise<void> {
+    return this.run(async () => {
+      await this.state.client.finishRecoveryCodes(this.newCodes()!.ticket);
+      this.newCodes.set(null);
       await this.load();
+      this.message.set({ tone: 'success', text: 'The new recovery codes are in use. The old ones no longer work.' });
     });
   }
 

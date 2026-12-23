@@ -31,6 +31,9 @@ import { CloudStateService } from '../../core/cloud-state.service';
             <span class="field-hint" id="new-password-hint">At least 10 characters.</span>
           </div>
           <label class="check"><input type="checkbox" name="remove-passkeys" [(ngModel)]="removePasskeys" /> Also remove my passkeys, in case a stranger added one</label>
+          @if (hasEmail()) {
+            <label class="check"><input type="checkbox" name="remove-email" [(ngModel)]="removeEmail" /> Also remove the mail address {{ email() }}, if it is not yours</label>
+          }
         @if (error()) {
           <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div>
         }
@@ -47,13 +50,21 @@ export class AccountSettingsComponent {
   current = '';
   next = '';
   removePasskeys = false;
+  removeEmail = false;
   readonly email = signal('');
+  readonly hasEmail = signal(false);
   readonly busy = signal(false);
   readonly done = signal(false);
   readonly error = signal<string | null>(null);
 
   constructor() {
-    void this.state.client.getSecurity().then((s) => this.email.set(s.email ?? 'None'), () => undefined);
+    void this.loadEmail();
+  }
+
+  private async loadEmail(): Promise<void> {
+    const security = await this.state.client.getSecurity().catch(() => null);
+    this.email.set(security ? (security.email ?? 'None') : '');
+    this.hasEmail.set(Boolean(security?.email));
   }
 
   async change(): Promise<void> {
@@ -61,8 +72,11 @@ export class AccountSettingsComponent {
     this.error.set(null);
     this.done.set(false);
     try {
-      await this.state.client.changePassword({ current: this.current, next: this.next, removePasskeys: this.removePasskeys });
+      await this.state.client.changePassword({ current: this.current, next: this.next, removePasskeys: this.removePasskeys, removeEmail: this.removeEmail });
       this.done.set(true);
+      this.removePasskeys = false;
+      this.removeEmail = false;
+      await this.loadEmail();
       this.next = '';
     } catch (err) {
       this.error.set(this.state.errorText(err));

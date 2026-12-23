@@ -38,15 +38,17 @@ export class CloudStateService {
     };
     this.client.onAccountChanged = () => this.accountChanged.set(true);
     this.client.onConfirmNeeded = (ways) =>
-      new Promise((resolve) =>
-        this.confirming.set({
+      new Promise((resolve) => {
+        const question = {
           ...ways,
-          done: (ok) => {
-            this.confirming.set(null);
+          done: (ok: boolean) => {
+            // A late answer must not take away the next question
+            if (this.confirming() === question) this.confirming.set(null);
             resolve(ok);
           }
-        })
-      );
+        };
+        this.confirming.set(question);
+      });
     window.addEventListener('online', () => this.isOffline.set(false));
     window.addEventListener('offline', () => this.isOffline.set(true));
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyTheme());

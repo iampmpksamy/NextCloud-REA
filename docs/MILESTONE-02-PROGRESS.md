@@ -40,12 +40,13 @@ API: `GET /spaces`; `POST /workspaces`; `GET`, `PATCH`, `DELETE /workspaces/{id}
 | Topic | Behaviour |
 |---|---|
 | Server key | File `server-key` in the data folder, made at the first start, readable by the server only. Encrypts authenticator secrets and the mail password. Missing, damaged or wrong: the server does not start and makes no new one |
-| Second factor | Six digits from an authenticator app, or one of ten recovery codes. Each code works once. Ten wrong codes in an hour lock codes for that hour; passkeys still work. A new app replaces the old one only at the end |
+| Second factor | Six digits from an authenticator app, or one of ten recovery codes. Each code works once. Ten wrong codes in an hour lock codes for an hour, then two, four, up to a day, and the person gets a mail. Passkeys still work, and a new password ends the lock. A new app replaces the old one only at the end |
 | Passkeys | Always with fingerprint, face or PIN, so they stand for both factors. They need HTTPS and a server name; a bare IP address is not enough |
-| Risky actions | Need a sign-in or confirmation of the last 10 minutes, in a browser: second factor, passkeys, mail address, mail server, people, limits and owners of workspaces |
+| Risky actions | Need a sign-in or confirmation of the last 10 minutes, in a browser: password, second factor, passkeys, mail address, connecting a device, members of workspaces, mail server, people, limits and owners of workspaces |
 | Outgoing mail | Only encrypted, only to a checked address. Counts as ready after somebody entered the code from a test message. The stored password goes to no other server. Hosts in the own network must be named in `ALLOWED_PRIVATE_HOSTS` |
-| Forgotten password | Same answer for every name. The link works once, for 30 minutes. It ends every session and removes passkeys; the second factor stays |
+| Forgotten password | Same answer for every name. The link works once, for 30 minutes. It ends every session and removes passkeys; the second factor stays. At most one message in 5 minutes and 3 valid links, so strangers cannot get in the way |
 | Mail address | Counts after a code was entered; the old address gets a notice |
+| New password by an administrator | Removes passkeys and the mail address too, because a stranger may have added them. The old address gets a notice |
 | Notices | Password, second factor turned on or off, new passkey, mail address |
 
 The only administrator is locked out. On the server machine:
@@ -54,9 +55,9 @@ The only administrator is locked out. On the server machine:
 docker compose exec api node apps/api/dist/maintenance.js reset-account <username>
 ```
 
-It prints a new password, turns second factor and passkeys off, enables the account, signs it out everywhere and writes to the audit log. If the file `server-key` is lost for good, `new-server-key` in the same command removes what cannot be read any more.
+It prints a new password, turns second factor and passkeys off, removes the mail address and shows it, enables the account, signs it out everywhere and writes to the audit log. If the file `server-key` is lost for good, `new-server-key` in the same command removes what cannot be read any more. Stop the API first.
 
-Different from the design: a mail address and the test message are confirmed with a code to type, not with a link, because mail programs open links by themselves. The password form stays on the account page. The sender has a fixed name.
+Different from the design: a mail address and the test message are confirmed with a code to type, not with a link, because mail programs open links by themselves. The password form stays on the account page. The sender has a fixed name. Changing the password, connecting a device and adding members need a recent sign-in as well; the review showed why.
 
 Not there yet: an administrator cannot turn off the second factor of somebody else in the browser. This comes with package 9; until then the reset command does it.
 
@@ -98,14 +99,31 @@ The same reviewer checked the fixes above and the new code. No P0 or P1. No rout
 
 These last fixes were checked by tests and by us, not by the reviewer again. Two have no test of their own: the waiting question after signing out, and late answers in the move dialog.
 
+## Third review: protecting accounts
+
+Another independent reviewer read packages 7 and 8. No P0. 1 P1, 6 P2, 9 P3, all changed:
+
+| Class | Finding | Fix |
+|---|---|---|
+| P1 | An intruder who added an own mail address could come back after every rescue with "Forgotten password" | The reset command and a new password by an administrator remove the address; the own password form offers it; the security page shows it |
+| P2 | Connecting a device and adding members needed no recent sign-in | They do now |
+| P2 | Changing the password did not ask for the second factor | Needs a recent sign-in, and a browser |
+| P2 | Administrator actions already running finished after the role was taken away | Checked again in the same transaction |
+| P2 | Strangers could block or replace the password link of somebody | Earlier links stay valid; the answer never changes |
+| P2 | New recovery codes replaced the old ones before anybody had saved them | Two steps; leaving the page takes a question back |
+| P2 | A key given up while the server was running could lock people out later | The server notices and protects nothing with the old key |
+| P3 | Endless slow guessing; odd characters gave error 500; link to an old address; a stuck question; lost answers; no way back to a code field; guessing with a stolen session; every read error counted as a lost key; very slow mail servers | Fixed |
+
+The gaps in the tests that the reviewer named are closed. These fixes were checked by tests and by us, not by the reviewer again. Without a test of their own: a late answer in the confirm dialog, and the pages after a lost answer.
+
 ## Evidence, 23 December 2026, Linux, Node 22, PostgreSQL 17
 
 | Check | Result |
 |---|---|
 | Build, type check, lint | PASS |
-| Unit, security, server, browser, Rust | PASS: 15, 8, 94, 18, 4 tests |
+| Unit, security, server, browser, Rust | PASS: 15, 8, 101, 18, 4 tests |
 | Real containers: 9 kills of the server, 1 of the database in the middle of 80 saves, removal and new start | PASS, 20 checks, among them the reset command. Every stored file compared with its checksum |
-| Protections and fixes switched off one by one | A test failed in 45 of 46 cases. The other one is covered twice: uploads of a removed member are deleted, and refused as well |
+| Protections and fixes switched off one by one | A test failed in 54 of 55 cases. The other one is covered twice: uploads of a removed member are deleted, and refused as well |
 
 Open from the review: folder, trash and people lists are not split into pages, and one very large change is one page of the change feed (P3, planned for M03).
 

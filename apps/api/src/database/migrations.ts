@@ -74,7 +74,10 @@ CREATE TABLE second_factors (
   -- Time step of the last accepted code. No code works twice.
   last_step BIGINT NOT NULL,
   failures INTEGER NOT NULL DEFAULT 0,
-  failing_since TIMESTAMPTZ
+  failing_since TIMESTAMPTZ,
+  -- Each lock without a right code in between lasts longer
+  locks INTEGER NOT NULL DEFAULT 0,
+  locked_until TIMESTAMPTZ
 );
 CREATE TABLE recovery_codes (
   user_id UUID NOT NULL REFERENCES second_factors ON DELETE CASCADE,
@@ -99,7 +102,7 @@ CREATE INDEX passkeys_user ON passkeys (user_id);
 CREATE TABLE tickets (
   token_hash TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN
-    ('second_factor', 'second_factor_setup', 'passkey', 'passkey_setup', 'password_reset', 'email', 'mail_test')),
+    ('second_factor', 'second_factor_setup', 'recovery_codes', 'passkey', 'passkey_setup', 'password_reset', 'email', 'mail_test')),
   user_id UUID REFERENCES users ON DELETE CASCADE,
   data TEXT NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL

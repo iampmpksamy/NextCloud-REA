@@ -91,6 +91,13 @@ const UNUSED_AFTER_DAYS = 21;
               </div>
               <a routerLink="/settings/security/passkeys" class="btn btn-secondary btn-sm" aria-label="Manage passkeys">Manage</a>
             </div>
+            <div class="row">
+              <div>
+                <h2>Mail address</h2>
+                <p class="page-subtitle">{{ s.email ? s.email + ' can replace a forgotten password. Not yours? Remove it at once.' : 'None. You cannot replace a forgotten password yourself.' }}</p>
+              </div>
+              <a routerLink="/settings/account/mail" class="btn btn-secondary btn-sm" aria-label="Manage mail address">Manage</a>
+            </div>
           }
           <div class="row">
             <div>

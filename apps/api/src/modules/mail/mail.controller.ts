@@ -19,7 +19,7 @@ export class MailController {
   @Put()
   @UseGuards(RecentSignInGuard)
   async save(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<{ settings: MailSettings | null }> {
-    return { settings: await this.mail.save(req.auth!.userId, body) };
+    return { settings: await this.mail.save(req.auth!, body) };
   }
 
   @Post('test')
@@ -35,6 +35,6 @@ export class MailController {
   @UseGuards(RecentSignInGuard)
   @RateLimit({ max: 10, windowSeconds: 300 })
   async confirm(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<{ settings: MailSettings | null }> {
-    return { settings: await this.mail.confirmTest(req.auth!.userId, CodeOnlySchema.parse(body).code) };
+    return { settings: await this.mail.confirmTest(req.auth!, CodeOnlySchema.parse(body).code) };
   }
 }

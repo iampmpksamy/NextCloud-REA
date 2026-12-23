@@ -66,7 +66,8 @@ export const ChangePasswordSchema = z.object({
   current: z.string().min(1).max(200),
   next: PasswordSchema,
   /** For somebody who suspects that a stranger was in the account. */
-  removePasskeys: z.boolean().default(false)
+  removePasskeys: z.boolean().default(false),
+  removeEmail: z.boolean().default(false)
 });
 export type ChangePassword = z.input<typeof ChangePasswordSchema>;
 
@@ -78,6 +79,12 @@ const PasskeyAnswerSchema = z.looseObject({ id: z.string().min(1).max(2000) });
 /** Six digits from the authenticator app, or a recovery code. */
 export const SecondFactorSchema = z.object({ ticket: TicketSchema, code: CodeSchema });
 export type SecondFactor = z.infer<typeof SecondFactorSchema>;
+export const TicketOnlySchema = z.object({ ticket: TicketSchema });
+/** Shown once. The old codes work until `finish`. */
+export interface NewRecoveryCodes {
+  ticket: string;
+  recoveryCodes: string[];
+}
 export const PasskeySignInSchema = z.object({ ticket: TicketSchema, answer: PasskeyAnswerSchema });
 export interface PasskeySignIn {
   ticket: string;

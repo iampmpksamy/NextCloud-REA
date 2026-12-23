@@ -16,6 +16,7 @@ import {
 } from '@dainas/shared-types';
 import { conflict, fail, notFound } from '../../common/errors';
 import { Database, type Queryable } from '../../database/database.service';
+import { type ActiveSession, SessionsService } from '../auth/sessions.service';
 import { AuditService } from '../system/audit.service';
 
 type Row = Record<string, unknown>;
@@ -48,6 +49,7 @@ export async function rowsOf(q: Queryable | Database, sql: string, params: unkno
 export class SpacesService {
   constructor(
     @Inject(Database) private readonly db: Database,
+    @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(AuditService) private readonly audit: AuditService
   ) {}
 
@@ -327,9 +329,11 @@ export class SpacesService {
   }
 
   /** Naming an owner gives that person all files of the workspace. It is written to the audit log. */
-  async adminUpdate(adminId: string, id: string, body: unknown): Promise<void> {
+  async adminUpdate(admin: ActiveSession, id: string, body: unknown): Promise<void> {
+    const adminId = admin.userId;
     const change = AdminUpdateWorkspaceSchema.parse(body);
     await this.db.tx(async (tx) => {
+      await this.sessions.holdAdmin(tx, admin);
       const { rows } = UUID.test(id)
         ? await tx.query(`SELECT name FROM spaces WHERE id = $1 AND kind <> 'personal' FOR UPDATE`, [id])
         : { rows: [] };

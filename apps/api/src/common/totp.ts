@@ -27,8 +27,9 @@ export const stepAt = (ms: number) => Math.floor(ms / 1000 / STEP_SECONDS);
 
 /** The time step this code belongs to. One step early or late is accepted, because clocks differ. */
 export function matchingStep(secret: Buffer, code: string, now = Date.now()): number | undefined {
+  if (!/^\d{6}$/.test(code)) return undefined;
   const current = stepAt(now);
   return [current, current - 1, current + 1].find((step) =>
-    crypto.timingSafeEqual(Buffer.from(codeAt(secret, step)), Buffer.from(code.padEnd(6).slice(0, 6)))
+    crypto.timingSafeEqual(Buffer.from(codeAt(secret, step)), Buffer.from(code))
   );
 }

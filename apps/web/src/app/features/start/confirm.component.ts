@@ -1,5 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { NavigationStart, Router } from '@angular/router';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { answerWithPasskey } from '../../core/passkeys';
@@ -33,7 +35,7 @@ import { DialogComponent } from '../files/dialog.component';
             <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div>
           }
           <div class="dialog-actions">
-            <button type="button" class="btn btn-secondary" (click)="c.done(false)">Cancel</button>
+            <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="c.done(false)">Cancel</button>
             <button type="submit" class="btn btn-primary" [disabled]="busy()">Confirm</button>
           </div>
         </form>
@@ -47,6 +49,15 @@ export class ConfirmComponent {
   readonly error = signal<string | null>(null);
   password = '';
   code = '';
+
+  constructor() {
+    // The action belongs to the page that is being left, so it must not run any more
+    inject(Router)
+      .events.pipe(takeUntilDestroyed())
+      .subscribe((e) => {
+        if (e instanceof NavigationStart) this.state.confirming()?.done(false);
+      });
+  }
 
   async confirm(withPasskey = false): Promise<void> {
     const question = this.state.confirming();

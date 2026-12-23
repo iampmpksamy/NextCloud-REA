@@ -29,7 +29,7 @@ import { MailService } from '../mail/mail.service';
 import { AuditService } from '../system/audit.service';
 import { UsersService } from '../users/users.service';
 import { AccountService } from './account.service';
-import { type AuthenticatedRequest, SessionGuard } from './session.guard';
+import { type AuthenticatedRequest, RecentSignInGuard, SessionGuard } from './session.guard';
 import { type CodeCheck, refuseCode, SecurityService } from './security.service';
 import { type ActiveSession, SessionsService } from './sessions.service';
 import { TicketsService } from './tickets.service';
@@ -355,7 +355,7 @@ export class AuthController {
   @Post('auth/confirm')
   @HttpCode(204)
   @UseGuards(SessionGuard)
-  @RateLimit({ max: 10, windowSeconds: 300 })
+  @RateLimit({ max: 10, windowSeconds: 300, perSession: true })
   async confirm(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<void> {
     if (req.auth!.kind !== 'web') fail(HttpStatus.FORBIDDEN, 'BROWSER_ONLY', 'Do this in the browser.');
     await this.auth.confirm(req.auth!, body);
@@ -364,7 +364,7 @@ export class AuthController {
   @Post('auth/password-reset')
   @HttpCode(202)
   @BeforeSignIn()
-  @RateLimit({ max: 10, windowSeconds: 3600, sharedBy: { fields: ['account'], max: 3 } })
+  @RateLimit({ max: 10, windowSeconds: 3600 })
   async forgotten(@Body() body: unknown): Promise<void> {
     await this.account.requestReset(body);
   }
@@ -423,10 +423,9 @@ export class DevicesController {
 
   @Post('login/:code/approve')
   @HttpCode(204)
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, RecentSignInGuard)
   @RateLimit({ max: 20, windowSeconds: 60 })
   async approve(@Req() req: AuthenticatedRequest, @Param('code') code: string): Promise<void> {
-    if (req.auth!.kind !== 'web') fail(HttpStatus.FORBIDDEN, 'BROWSER_ONLY', 'Approve devices in the browser.');
     await this.auth.approveDeviceLogin(req.auth!, code);
   }
 

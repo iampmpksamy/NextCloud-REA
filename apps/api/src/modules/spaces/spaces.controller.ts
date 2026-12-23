@@ -47,12 +47,14 @@ export class SpacesController {
 
   /** Limited, because the answer tells whether a username exists. */
   @Post('workspaces/:id/members')
+  @UseGuards(RecentSignInGuard)
   @RateLimit({ max: 30, windowSeconds: 60 })
   addMember(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<Workspace> {
     return this.spaces.addMember(req.auth!.userId, id, body);
   }
 
   @Put('workspaces/:id/members/:userId')
+  @UseGuards(RecentSignInGuard)
   changeMember(
     @Req() req: AuthenticatedRequest,
     @Param('id', IdPipe) id: string,
@@ -85,6 +87,6 @@ export class AdminSpacesController {
   @HttpCode(204)
   @UseGuards(RecentSignInGuard)
   update(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<void> {
-    return this.spaces.adminUpdate(req.auth!.userId, id, body);
+    return this.spaces.adminUpdate(req.auth!, id, body);
   }
 }

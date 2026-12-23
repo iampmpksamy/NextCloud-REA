@@ -32,7 +32,8 @@ export class AccountController {
   /** Signs out every other browser and device. */
   @Post('password')
   @HttpCode(204)
-  @RateLimit({ max: 10, windowSeconds: 300 })
+  @UseGuards(RecentSignInGuard)
+  @RateLimit({ max: 10, windowSeconds: 300, perSession: true })
   async password(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<void> {
     await this.users.changePassword(req.auth!, body);
   }
@@ -63,13 +64,13 @@ export class AdminController {
   @Post('users')
   @UseGuards(RecentSignInGuard)
   create(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<UserSummary> {
-    return this.users.create(req.auth!.userId, body);
+    return this.users.create(req.auth!, body);
   }
 
   @Patch('users/:id')
   @UseGuards(RecentSignInGuard)
   update(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<UserSummary> {
-    return this.users.update(req.auth!.userId, id, body);
+    return this.users.update(req.auth!, id, body);
   }
 
   @Get('audit')

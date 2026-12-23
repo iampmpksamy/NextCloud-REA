@@ -10,6 +10,8 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { APP_CONFIG, type AppConfig } from '../config';
+import { hashToken } from './crypto.util';
+import { readSessionCredential } from './session-credential';
 
 export interface RateLimitRule {
   /** Requests allowed per window and client address. */
@@ -17,6 +19,8 @@ export interface RateLimitRule {
   windowSeconds: number;
   /** Body fields that identify the target. Adds a second limit that other addresses share. */
   sharedBy?: { fields: string[]; max: number };
+  /** The same limit for one session, from whatever address. For guessing a password with a stolen session. */
+  perSession?: boolean;
 }
 
 const RULE = 'dainas:rate-limit';
@@ -57,6 +61,8 @@ export class RateLimitGuard implements CanActivate {
 
     const route = own ? `${context.getClass().name}.${context.getHandler().name}` : 'write';
     let wait = this.hit(`${route}|ip`, clientKey(req.ip), rule.max, rule.windowSeconds);
+    const credential = rule.perSession && wait === 0 ? readSessionCredential(req, this.config) : undefined;
+    if (credential) wait = this.hit(`${route}|session`, hashToken(credential.token), rule.max, rule.windowSeconds);
     // Refused requests do not count against the target: one address could lock somebody out with them.
     if (rule.sharedBy && wait === 0) {
       const body = (req.body ?? {}) as Record<string, unknown>;

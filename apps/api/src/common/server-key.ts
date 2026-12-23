@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../config';
+import type { Queryable } from '../database/database.service';
+import { fail } from './errors';
 import { syncDirectory } from './sync-directory';
 
 export const SERVER_KEY_FILE = 'server-key';
@@ -13,6 +15,8 @@ const VERSION = 'v1';
 export const serverKeyId = (key: Buffer) =>
   crypto.createHash('sha256').update('dainas-server-key-id').update(key).digest('hex').slice(0, 16);
 
+export class DamagedKeyError extends Error {}
+
 /** Undefined if there is no key. A damaged one is an error, never replaced silently. */
 export async function readServerKey(dataDir: string): Promise<Buffer | undefined> {
   const file = path.join(dataDir, SERVER_KEY_FILE);
@@ -21,7 +25,7 @@ export async function readServerKey(dataDir: string): Promise<Buffer | undefined
     throw err;
   });
   if (text === undefined) return undefined;
-  if (!/^[0-9a-f]{64}\s*$/.test(text)) throw new Error(`FATAL: ${file} is damaged. Put the right file back.`);
+  if (!/^[0-9a-f]{64}\s*$/.test(text)) throw new DamagedKeyError(`FATAL: ${file} is damaged. Put the right file back.`);
   return Buffer.from(text.trim(), 'hex');
 }
 
@@ -33,6 +37,7 @@ export async function readServerKey(dataDir: string): Promise<Buffer | undefined
 export class ServerKey {
   private sealKey: Buffer | null = null;
   private macKey: Buffer | null = null;
+  private id = '';
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
@@ -52,9 +57,18 @@ export class ServerKey {
       await syncDirectory(this.config.dataDir);
     }
     if (!databaseKeyId) await saveKeyId(serverKeyId(key));
+    this.id = serverKeyId(key);
     const derive = (use: string) => Buffer.from(crypto.hkdfSync('sha256', key, '', `dainas:${use}`, 32));
     this.sealKey = derive('seal');
     this.macKey = derive('mac');
+  }
+
+  /** Before something new is protected: the key may have been given up while this process was running. */
+  async assertCurrent(tx: Queryable): Promise<void> {
+    const { rows } = await tx.query('SELECT value FROM settings WHERE key = $1 FOR SHARE', [SERVER_KEY_SETTING]);
+    if (rows[0]?.['value'] !== this.id) {
+      fail(HttpStatus.SERVICE_UNAVAILABLE, 'RESTART_NEEDED', 'The server key was replaced. The server has to be started again first.');
+    }
   }
 
   private ready(key: Buffer | null): Buffer {

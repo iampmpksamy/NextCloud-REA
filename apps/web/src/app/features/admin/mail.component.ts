@@ -70,6 +70,9 @@ import { CloudStateService } from '../../core/cloud-state.service';
               </div>
               <button type="submit" class="btn btn-secondary" [disabled]="busy()">Send a test</button>
             </form>
+            @if (!sent() && !s.verified) {
+              <div><button type="button" class="btn btn-secondary btn-sm" (click)="code = ''; sent.set(true)">I have a code</button></div>
+            }
             @if (sent()) {
               <form class="fields" (ngSubmit)="confirm()">
                 <div class="form-field grow">

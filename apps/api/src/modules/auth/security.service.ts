@@ -13,7 +13,9 @@ import {
   AddPasskeySchema,
   PasskeySignInSchema,
   SecondFactorSchema,
+  TicketOnlySchema,
   type AccountSecurity,
+  type NewRecoveryCodes,
   type Passkey,
   type PasskeyRequest,
   type SecondFactorSetup
@@ -32,7 +34,7 @@ import { TicketsService } from './tickets.service';
 const PRODUCT = '6DAiNAS Cloud';
 const RECOVERY_CODES = 10;
 const MAX_PASSKEYS = 20;
-/** Wrong codes per hour. More would make guessing worthwhile for somebody who has the password. */
+/** Wrong codes in an hour before codes are locked: first for an hour, then twice as long each time, up to a day. */
 const MAX_FAILURES = 10;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -45,7 +47,7 @@ export interface UsedPasskey {
 
 export function refuseCode(check: Exclude<CodeCheck, 'ok'>): never {
   if (check === 'locked') {
-    fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_CODES', 'Too many wrong codes. Try again in an hour, or use a passkey.');
+    fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_CODES', 'Too many wrong codes. Codes are locked for some hours. A passkey still works, and so does a new password by mail or from an administrator, which ends the lock.');
   }
   fail(HttpStatus.FORBIDDEN, 'WRONG_CODE', 'This code is not right, or it was used already. Wait for the next one.');
 }
@@ -103,7 +105,8 @@ export class SecurityService {
    */
   async useCode(tx: Queryable, userId: string, typed: string): Promise<CodeCheck> {
     const { rows } = await tx.query(
-      `SELECT *, failures >= ${MAX_FAILURES} AND failing_since > NOW() - INTERVAL '1 hour' AS locked
+      `SELECT *, COALESCE(locked_until > NOW(), FALSE) AS locked,
+         CASE WHEN failing_since > NOW() - INTERVAL '1 hour' THEN failures ELSE 0 END AS recent
        FROM second_factors WHERE user_id = $1 FOR UPDATE`,
       [userId]
     );
@@ -124,16 +127,24 @@ export class SecurityService {
       if (ok) await this.audit.record(userId, 'account.recovery_code_used', undefined, tx);
     }
     if (ok) {
-      await tx.query('UPDATE second_factors SET last_step = $2, failures = 0, failing_since = NULL WHERE user_id = $1', [userId, step]);
+      await tx.query('UPDATE second_factors SET last_step = $2, failures = 0, locks = 0, failing_since = NULL WHERE user_id = $1', [userId, step]);
       return 'ok';
     }
-    await tx.query(
-      `UPDATE second_factors SET
-         failures = CASE WHEN failing_since > NOW() - INTERVAL '1 hour' THEN failures + 1 ELSE 1 END,
-         failing_since = CASE WHEN failing_since > NOW() - INTERVAL '1 hour' THEN failing_since ELSE NOW() END
-       WHERE user_id = $1`,
-      [userId]
-    );
+    if (Number(factor['recent']) + 1 < MAX_FAILURES) {
+      await tx.query(
+        `UPDATE second_factors SET failures = $2::int + 1, failing_since = CASE WHEN $2::int = 0 THEN NOW() ELSE failing_since END
+         WHERE user_id = $1`,
+        [userId, factor['recent']]
+      );
+    } else {
+      await tx.query(
+        `UPDATE second_factors SET failures = 0, failing_since = NULL, locks = locks + 1,
+           locked_until = NOW() + make_interval(hours => LEAST(24, POWER(2, LEAST(locks, 5)))::int)
+         WHERE user_id = $1`,
+        [userId]
+      );
+      this.mail.tell(userId, 'Many wrong codes', 'Somebody entered your right password, but ten wrong codes. Codes are locked for some hours.');
+    }
     await this.audit.record(userId, 'second_factor.failed', undefined, tx);
     return 'wrong';
   }
@@ -179,6 +190,7 @@ export class SecurityService {
     const input = SecondFactorSchema.parse(body);
     await this.db.tx(async (tx) => {
       await this.sessions.hold(tx, session);
+      await this.key.assertCurrent(tx);
       const ticket = await this.tickets.peek(tx, 'second_factor_setup', input.ticket);
       if (!ticket || ticket.userId !== userId) conflict('EXPIRED', 'This took too long. Start again.');
       const setup = JSON.parse(this.key.open(`second-factor-setup:${userId}`, ticket.data)) as {
@@ -191,7 +203,8 @@ export class SecurityService {
       await this.tickets.take(tx, 'second_factor_setup', input.ticket);
       await tx.query(
         `INSERT INTO second_factors (user_id, secret, last_step) VALUES ($1, $2, $3)
-         ON CONFLICT (user_id) DO UPDATE SET secret = EXCLUDED.secret, last_step = EXCLUDED.last_step, failures = 0, failing_since = NULL`,
+         ON CONFLICT (user_id) DO UPDATE SET secret = EXCLUDED.secret, last_step = EXCLUDED.last_step,
+           failures = 0, locks = 0, failing_since = NULL, locked_until = NULL`,
         [userId, this.key.seal(`second-factor:${userId}`, setup.secret), step]
       );
       await this.saveRecoveryCodes(tx, userId, setup.recoveryCodes);
@@ -211,16 +224,29 @@ export class SecurityService {
     if (changed) this.mail.tell(userId, 'Second factor turned off', 'Your password alone now opens your account.');
   }
 
-  async replaceRecoveryCodes(session: ActiveSession): Promise<{ recoveryCodes: string[] }> {
-    const { userId } = session;
+  /** The old codes keep working until the person has saved the new ones. */
+  async startRecoveryCodes({ userId }: ActiveSession): Promise<NewRecoveryCodes> {
     const recoveryCodes = this.newRecoveryCodes();
+    const ticket = await this.db.tx(async (tx) => {
+      if (!(await this.hasSecondFactor(tx, userId))) conflict('NO_SECOND_FACTOR', 'Turn on the second factor first.');
+      await this.tickets.drop(tx, 'recovery_codes', userId);
+      return this.tickets.issue(tx, 'recovery_codes', userId, this.key.seal(`recovery-codes:${userId}`, JSON.stringify(recoveryCodes)));
+    });
+    return { ticket, recoveryCodes };
+  }
+
+  async finishRecoveryCodes(session: ActiveSession, body: unknown): Promise<void> {
+    const { userId } = session;
+    const input = TicketOnlySchema.parse(body);
     await this.db.tx(async (tx) => {
       await this.sessions.hold(tx, session);
-      if (!(await this.hasSecondFactor(tx, userId))) conflict('NO_SECOND_FACTOR', 'Turn on the second factor first.');
-      await this.saveRecoveryCodes(tx, userId, recoveryCodes);
+      const ticket = await this.tickets.take(tx, 'recovery_codes', input.ticket);
+      if (!ticket || ticket.userId !== userId || !(await this.hasSecondFactor(tx, userId))) {
+        conflict('EXPIRED', 'This took too long. Start again.');
+      }
+      await this.saveRecoveryCodes(tx, userId, JSON.parse(this.key.open(`recovery-codes:${userId}`, ticket.data)) as string[]);
       await this.audit.record(userId, 'account.recovery_codes_new', undefined, tx);
     });
-    return { recoveryCodes };
   }
 
   // ── Passkeys. Each one asks for a fingerprint, a face or a PIN, so it stands for both factors. ──
