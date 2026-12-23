@@ -45,7 +45,7 @@ describe('Database migrations on PostgreSQL', () => {
     await db.query(`INSERT INTO pending_login_flows VALUES ('f', 's', 'l', 'p', 'plain-token', false, NOW())`);
     await db.query(`INSERT INTO user_preferences (user_scope_key, theme) VALUES ('k', 'dark')`);
 
-    expect(await migrateUp(db)).toEqual([1, 2]);
+    expect(await migrateUp(db)).toEqual([1, 2, 3]);
     const rows = await db.query(`SELECT session_hash, encrypted_secret FROM cloud_sessions ORDER BY revoked_at NULLS FIRST`);
     expect(rows.rows).toEqual([
       { session_hash: hashSessionToken('sid_live'), encrypted_secret: 'iv.tag.data' },
@@ -66,23 +66,23 @@ describe('Database migrations on PostgreSQL', () => {
       ).rows;
     await migrateUp(db);
     const before = await shape();
-    expect(await migrateDown(db, 1)).toEqual([2]);
+    expect(await migrateDown(db, 1)).toEqual([3, 2]);
     await insertOld('sid_again', 'basic', false); // The v0.1.0 code works again
-    expect(await migrateUp(db)).toEqual([2]);
+    expect(await migrateUp(db)).toEqual([2, 3]);
     expect(await shape()).toEqual(before);
-    expect(await migrateDown(db, 0)).toEqual([2, 1]);
+    expect(await migrateDown(db, 0)).toEqual([3, 2, 1]);
   });
 
   it('rolls a failing migration back completely', async () => {
-    const broken = [...MIGRATIONS, { id: 3, name: 'broken', up: 'CREATE TABLE half (id INT); SELECT * FROM nowhere;', down: '' }];
+    const broken = [...MIGRATIONS, { id: 4, name: 'broken', up: 'CREATE TABLE half (id INT); SELECT * FROM nowhere;', down: '' }];
     await expect(migrateUp(db, broken)).rejects.toThrow(/nowhere/);
     expect((await db.query(`SELECT to_regclass('half') AS t`)).rows).toEqual([{ t: null }]);
-    expect((await db.query('SELECT id FROM schema_migrations ORDER BY id')).rows).toEqual([{ id: 1 }, { id: 2 }]);
+    expect((await db.query('SELECT id FROM schema_migrations ORDER BY id')).rows).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
   });
 
   it('refuses a database from a newer version, and survives parallel starts', async () => {
     const results = await Promise.all([migrateUp(db), migrateUp(db), migrateUp(db)]);
-    expect(results.flat().sort()).toEqual([1, 2]);
+    expect(results.flat().sort()).toEqual([1, 2, 3]);
     await db.query(`INSERT INTO schema_migrations (id, name) VALUES (99, 'future')`);
     await expect(migrateUp(db)).rejects.toThrow(/newer/);
   });
@@ -92,6 +92,11 @@ describe('Database migrations on PostgreSQL', () => {
     await store.onModuleInit();
     try {
       const session = {
+        id: crypto.randomUUID(),
+        deviceKind: 'web' as const,
+        deviceName: 'Firefox on Linux',
+        browserHash: hashSessionToken('brw_token'),
+        lastSeenAt: new Date().toISOString(),
         sessionHash: hashSessionToken('sid_token'),
         serverUrl: 'https://c.example',
         serverProductName: 'Nextcloud',
@@ -109,12 +114,27 @@ describe('Database migrations on PostgreSQL', () => {
         expiresAt: new Date(Date.now() + 3_600_000).toISOString()
       };
       await store.saveSession(session);
-      expect((await store.getSession('sid_token'))?.userId).toBe('u');
-      expect(await store.getSession(session.sessionHash)).toBeUndefined(); // A leaked hash is no session
+      expect((await store.getSession('sid_token', 'cookie'))?.userId).toBe('u');
+      expect(await store.getSession(session.sessionHash, 'cookie')).toBeUndefined(); // A leaked hash is no session
+      expect(await store.getSession('sid_token', 'bearer')).toBeUndefined();
       expect(await store.claimPendingRevocations()).toEqual([]);
 
+      // Switching account: only from the same browser, and the old token stops working
+      expect(await store.rotateSessionToken(session.id, hashSessionToken('other browser'), 'sid_new')).toBeUndefined();
+      expect((await store.rotateSessionToken(session.id, session.browserHash, 'sid_new'))?.id).toBe(session.id);
+      expect(await store.getSession('sid_token', 'cookie')).toBeUndefined();
+      await store.rotateSessionToken(session.id, session.browserHash, 'sid_token');
+      expect(await store.listBrowserSessions(session.browserHash)).toHaveLength(1);
+      expect(await store.listAccountSessions({ serverUrl: 'https://c.example', userId: 'somebody else' })).toEqual([]);
+
+      // Use is recorded at most every five minutes
+      await db.query(`UPDATE cloud_sessions SET last_seen_at = NOW() - INTERVAL '1 hour'`);
+      await store.getSession('sid_token', 'cookie');
+      const seen = await db.query(`SELECT last_seen_at > NOW() - INTERVAL '1 minute' AS recent FROM cloud_sessions`);
+      expect(seen.rows).toEqual([{ recent: true }]);
+
       await store.endSession(session.sessionHash);
-      expect(await store.getSession('sid_token')).toBeUndefined();
+      expect(await store.getSession('sid_token', 'cookie')).toBeUndefined();
       expect(await store.claimPendingRevocations()).toEqual([]);
       await db.query(`UPDATE cloud_sessions SET next_revocation_at = NOW()`);
       const claimed = await Promise.all([store.claimPendingRevocations(), store.claimPendingRevocations()]);

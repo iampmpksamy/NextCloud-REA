@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import {
+  BadRequestException,
   Body,
   Controller,
+  NotFoundException,
   Get,
   Inject,
   Injectable,
@@ -18,16 +20,26 @@ import { ProviderNetworkError } from '@dainas/nextcloud-provider';
 import {
   CredentialsAuthRequestSchema,
   LoginFlowPollRequestSchema,
+  DeviceLoginStartRequestSchema,
   LoginFlowStartRequestSchema,
+  type AccountSummary,
+  type DeviceKind,
+  type DeviceLoginPollResponse,
+  type DeviceSummary,
   type LoginFlowPollResponse,
+  type LoginFlowStartRequest,
   type LoginFlowStartResponse,
+  type RevocationResult,
   type SessionStatusResponse,
   type SessionSummary
 } from '@dainas/shared-types';
 import { csrfTokenFor, decryptSecret, deriveKey, encryptSecret } from '../../common/crypto.util';
 import { BeforeSignIn } from '../../common/csrf.guard';
+import { describeBrowser } from '../../common/device-name';
 import { RateLimit } from '../../common/rate-limit.guard';
+import { readCookie, readSessionCredential } from '../../common/session-credential';
 import {
+  DEVICE_LIFETIME_MS,
   hashSessionToken,
   MetadataStoreService,
   type PendingRevocation,
@@ -53,6 +65,7 @@ function toSessionSummary(rec: StoredSessionRecord): SessionSummary {
     quotaUsedBytes: rec.quotaUsedBytes,
     quotaTotalBytes: rec.quotaTotalBytes,
     authMethod: rec.authMethod,
+    allowPrivateLan: rec.allowPrivateLan,
     capabilities: rec.capabilities,
     createdAt: rec.createdAt,
     expiresAt: rec.expiresAt
@@ -62,6 +75,9 @@ function toSessionSummary(rec: StoredSessionRecord): SessionSummary {
 export function buildUserScopeKey(session: Pick<StoredSessionRecord, 'serverUrl' | 'userId'>): string {
   return `${session.serverUrl}::${session.userId}`;
 }
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const newSessionToken = () => `sid_${crypto.randomBytes(32).toString('hex')}`;
 
 /** About 34 hours with the store's doubling delay. */
 const MAX_REVOCATION_ATTEMPTS = 11;
@@ -83,8 +99,19 @@ export class AuthService {
     return decryptSecret(session.encryptedSecret, this.encryptionKey);
   }
 
-  async startLoginFlow(rawBody: unknown): Promise<LoginFlowStartResponse> {
-    const parsed = LoginFlowStartRequestSchema.parse(rawBody);
+  startLoginFlow(rawBody: unknown): Promise<LoginFlowStartResponse> {
+    return this.beginFlow(LoginFlowStartRequestSchema.parse(rawBody));
+  }
+
+  startDeviceLogin(rawBody: unknown): Promise<LoginFlowStartResponse> {
+    const parsed = DeviceLoginStartRequestSchema.parse(rawBody);
+    return this.beginFlow(parsed, { deviceKind: parsed.deviceKind, deviceName: parsed.deviceName });
+  }
+
+  private async beginFlow(
+    parsed: LoginFlowStartRequest,
+    device: { deviceKind?: DeviceKind; deviceName?: string } = {}
+  ): Promise<LoginFlowStartResponse> {
     const policy = toProviderPolicy(this.config, parsed.allowPrivateLan);
     const discovery = await this.provider.discoverServer(parsed.serverUrl, policy);
     const started = await this.provider.startLoginFlow(discovery.normalizedUrl, policy);
@@ -99,7 +126,8 @@ export class AuthService {
       pollEndpoint: started.pollEndpoint,
       encryptedPollToken: encryptSecret(started.pollToken, this.encryptionKey),
       allowPrivateLan: policy.allowPrivateLan,
-      expiresAt
+      expiresAt,
+      ...device
     });
 
     return {
@@ -110,12 +138,14 @@ export class AuthService {
     };
   }
 
-  async pollLoginFlow(rawBody: unknown, res: Response): Promise<LoginFlowPollResponse> {
+  /** Null while the person has not approved yet. */
+  private async completeFlow(rawBody: unknown, forDevice: boolean) {
     const parsed = LoginFlowPollRequestSchema.parse(rawBody);
     const flow = await this.store.getPendingLoginFlow(parsed.flowId);
-    if (!flow || new Date(flow.expiresAt).getTime() <= Date.now()) {
+    if (!flow || Boolean(flow.deviceKind) !== forDevice) return 'expired' as const;
+    if (new Date(flow.expiresAt).getTime() <= Date.now()) {
       await this.store.deletePendingLoginFlow(parsed.flowId);
-      return { status: 'expired' };
+      return 'expired' as const;
     }
 
     const policy = toProviderPolicy(this.config, flow.allowPrivateLan);
@@ -124,9 +154,7 @@ export class AuthService {
       decryptSecret(flow.encryptedPollToken, this.encryptionKey),
       policy
     );
-    if (!poll.completed || !poll.loginName || !poll.appPassword) {
-      return { status: 'pending' };
-    }
+    if (!poll.completed || !poll.loginName || !poll.appPassword) return 'pending' as const;
 
     await this.store.deletePendingLoginFlow(parsed.flowId);
 
@@ -157,7 +185,7 @@ export class AuthService {
       policy
     );
 
-    const { token, sessionRecord } = this.buildSession(
+    const built = this.buildSession(
       discovery.normalizedUrl,
       discovery.status.productName,
       discovery.status.versionString,
@@ -165,30 +193,100 @@ export class AuthService {
       poll.appPassword,
       policy.allowPrivateLan
     );
-    await this.store.saveSession(sessionRecord);
-    this.setSessionCookie(res, token);
+    return { ...built, flow, appPassword: poll.appPassword, latencyMs: discovery.latencyMs };
+  }
 
-    await this.store.recordDiagnostic(buildUserScopeKey(sessionRecord), {
-      id: `diag_${crypto.randomUUID().slice(0, 12)}`,
-      eventType: 'auth_login_flow_v2',
-      targetOrigin: discovery.normalizedUrl,
-      statusCode: 200,
-      latencyMs: discovery.latencyMs,
-      ok: true,
-      summary: 'Authenticated session established via Nextcloud Login Flow v2',
-      createdAt: new Date().toISOString()
-    });
-
-    const preferences = await this.store.getPreferences(buildUserScopeKey(sessionRecord));
+  async pollLoginFlow(rawBody: unknown, req: Request, res: Response): Promise<LoginFlowPollResponse> {
+    const done = await this.completeFlow(rawBody, false);
+    if (typeof done === 'string') return { status: done };
+    const status = await this.openBrowserSession(done, req, res, done.latencyMs);
     return {
       status: 'authenticated',
-      session: toSessionSummary(sessionRecord),
-      csrfToken: csrfTokenFor(token, this.encryptionKey),
-      preferences
+      session: status.session,
+      csrfToken: status.csrfToken,
+      preferences: status.preferences
     };
   }
 
-  async signInWithCredentials(rawBody: unknown, res: Response): Promise<SessionStatusResponse> {
+  async pollDeviceLogin(rawBody: unknown): Promise<DeviceLoginPollResponse> {
+    const done = await this.completeFlow(rawBody, true);
+    if (typeof done === 'string') return { status: done };
+    const { sessionRecord, flow } = done;
+    const token = `dev_${crypto.randomBytes(32).toString('hex')}`;
+    sessionRecord.sessionHash = hashSessionToken(token);
+    sessionRecord.deviceKind = flow.deviceKind!;
+    sessionRecord.deviceName = flow.deviceName!;
+    sessionRecord.expiresAt = new Date(Date.now() + DEVICE_LIFETIME_MS).toISOString();
+    await this.store.saveSession(sessionRecord);
+    await this.recordSignIn(sessionRecord, `Device signed in: ${sessionRecord.deviceName}`, done.latencyMs);
+    const syncsDirectly = ['windows', 'linux', 'macos'].includes(sessionRecord.deviceKind);
+    return {
+      status: 'authenticated',
+      session: toSessionSummary(sessionRecord),
+      deviceToken: token,
+      ...(syncsDirectly
+        ? {
+            upstream: {
+              serverUrl: sessionRecord.serverUrl,
+              loginName: sessionRecord.loginName,
+              appPassword: done.appPassword
+            }
+          }
+        : {})
+    };
+  }
+
+  /** Saves the session, sets the cookies and replaces an older session of the same account in this browser. */
+  private async openBrowserSession(
+    { token, sessionRecord }: { token: string; sessionRecord: StoredSessionRecord },
+    req: Request,
+    res: Response,
+    latencyMs: number
+  ): Promise<SessionStatusResponse> {
+    const known = readCookie(req, this.browserCookieName);
+    const browserToken = known && /^brw_[0-9a-f]{64}$/.test(known) ? known : `brw_${crypto.randomBytes(32).toString('hex')}`;
+    sessionRecord.browserHash = hashSessionToken(browserToken);
+    sessionRecord.deviceName = describeBrowser(req.headers['user-agent']);
+
+    const older = (await this.store.listBrowserSessions(sessionRecord.browserHash)).filter(
+      ({ session }) => buildUserScopeKey(session) === buildUserScopeKey(sessionRecord)
+    );
+    await this.store.saveSession(sessionRecord);
+    for (const { session, live } of older) {
+      await this.store.detachFromBrowser(session.sessionHash);
+      if (!live) continue;
+      await this.store.endSession(session.sessionHash); // The cleanup job revokes its app password.
+    }
+
+    this.setSessionCookie(res, token);
+    this.setBrowserCookie(res, browserToken);
+    await this.recordSignIn(sessionRecord, `Signed in with ${sessionRecord.deviceName}`, latencyMs);
+    return this.describeSession(sessionRecord, token);
+  }
+
+  private async describeSession(session: StoredSessionRecord, cookieToken?: string): Promise<SessionStatusResponse> {
+    return {
+      authenticated: true,
+      session: toSessionSummary(session),
+      ...(cookieToken ? { csrfToken: csrfTokenFor(cookieToken, this.encryptionKey) } : {}),
+      preferences: await this.store.getPreferences(buildUserScopeKey(session))
+    };
+  }
+
+  private recordSignIn(session: StoredSessionRecord, summary: string, latencyMs: number): Promise<void> {
+    return this.store.recordDiagnostic(buildUserScopeKey(session), {
+      id: `diag_${crypto.randomUUID().slice(0, 12)}`,
+      eventType: session.authMethod === 'login_flow_v2' ? 'auth_login_flow_v2' : 'auth_credentials',
+      targetOrigin: session.serverUrl,
+      statusCode: 200,
+      latencyMs,
+      ok: true,
+      summary,
+      createdAt: new Date().toISOString()
+    });
+  }
+
+  async signInWithCredentials(rawBody: unknown, req: Request, res: Response): Promise<SessionStatusResponse> {
     const parsed = CredentialsAuthRequestSchema.parse(rawBody);
     const policy = toProviderPolicy(this.config, parsed.allowPrivateLan);
     const discovery = await this.provider.discoverServer(parsed.serverUrl, policy);
@@ -200,7 +298,7 @@ export class AuthService {
       policy
     );
 
-    const { token, sessionRecord } = this.buildSession(
+    const built = this.buildSession(
       discovery.normalizedUrl,
       discovery.status.productName,
       discovery.status.versionString,
@@ -208,65 +306,128 @@ export class AuthService {
       parsed.secret,
       policy.allowPrivateLan
     );
-    await this.store.saveSession(sessionRecord);
-    this.setSessionCookie(res, token);
-
-    await this.store.recordDiagnostic(buildUserScopeKey(sessionRecord), {
-      id: `diag_${crypto.randomUUID().slice(0, 12)}`,
-      eventType: 'auth_credentials',
-      targetOrigin: discovery.normalizedUrl,
-      statusCode: 200,
-      latencyMs: discovery.latencyMs,
-      ok: true,
-      summary: 'Authenticated session established via app password',
-      createdAt: new Date().toISOString()
-    });
-
-    const preferences = await this.store.getPreferences(buildUserScopeKey(sessionRecord));
-    return {
-      authenticated: true,
-      session: toSessionSummary(sessionRecord),
-      csrfToken: csrfTokenFor(token, this.encryptionKey),
-      preferences
-    };
+    return this.openBrowserSession(built, req, res, discovery.latencyMs);
   }
 
   async getSessionStatus(req: Request): Promise<SessionStatusResponse> {
-    const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
-    const sid = cookies[this.config.sessionCookieName];
-    if (!sid) {
-      return { authenticated: false };
-    }
-    const session = await this.store.getSession(sid);
+    const credential = readSessionCredential(req, this.config);
+    if (!credential) return { authenticated: false };
+    const cookieToken = credential.source === 'cookie' ? credential.token : undefined;
+    const session = await this.store.getSession(credential.token, credential.source);
     if (!session) {
-      return { authenticated: false };
+      // The cookie is still sent, so the page still needs its token, for example to switch account.
+      return {
+        authenticated: false,
+        ...(cookieToken ? { csrfToken: csrfTokenFor(cookieToken, this.encryptionKey) } : {})
+      };
     }
-    const preferences = await this.store.getPreferences(buildUserScopeKey(session));
-    return {
-      authenticated: true,
-      session: toSessionSummary(session),
-      csrfToken: csrfTokenFor(sid, this.encryptionKey),
-      preferences
-    };
+    return this.describeSession(session, cookieToken);
+  }
+
+  private browserHash(req: Request): string | null {
+    const token = readCookie(req, this.browserCookieName);
+    return token ? hashSessionToken(token) : null;
+  }
+
+  async listAccounts(req: Request): Promise<AccountSummary[]> {
+    const browserHash = this.browserHash(req);
+    if (!browserHash) return [];
+    const activeToken = readCookie(req, this.config.sessionCookieName);
+    const activeHash = activeToken ? hashSessionToken(activeToken) : null;
+    return (await this.store.listBrowserSessions(browserHash))
+      .map(({ session, live }): AccountSummary => ({
+        id: session.id,
+        displayName: session.displayName,
+        loginName: session.loginName,
+        serverUrl: session.serverUrl,
+        current: live && session.sessionHash === activeHash,
+        state: live ? 'ready' : 'sign_in_again'
+      }))
+      .sort((a, b) => a.serverUrl.localeCompare(b.serverUrl) || a.loginName.localeCompare(b.loginName));
+  }
+
+  async activateAccount(id: string, req: Request, res: Response): Promise<SessionStatusResponse> {
+    const browserHash = this.browserHash(req);
+    const token = newSessionToken();
+    const session =
+      browserHash && UUID.test(id) ? await this.store.rotateSessionToken(id, browserHash, token) : undefined;
+    if (!session) {
+      throw new NotFoundException({
+        code: 'ACCOUNT_NOT_AVAILABLE',
+        message: 'This account is not signed in on this browser. Sign in again.'
+      });
+    }
+    this.setSessionCookie(res, token);
+    return this.describeSession(session, token);
+  }
+
+  async listDevices(current: StoredSessionRecord): Promise<DeviceSummary[]> {
+    return (await this.store.listAccountSessions(current))
+      .filter(({ live, revocationPending }) => live || revocationPending)
+      .map(({ session, live }): DeviceSummary => ({
+        id: session.id,
+        kind: session.deviceKind,
+        name: session.deviceName,
+        current: session.id === current.id,
+        authMethod: session.authMethod,
+        createdAt: session.createdAt,
+        lastSeenAt: session.lastSeenAt,
+        state: live ? 'active' : 'revoking'
+      }));
+  }
+
+  /** Ends one device of this account, or every other one. */
+  async revokeDevices(current: StoredSessionRecord, id?: string): Promise<RevocationResult> {
+    if (id === current.id) {
+      throw new BadRequestException({ code: 'CURRENT_DEVICE', message: 'Use Sign out to end this session.' });
+    }
+    const targets = (await this.store.listAccountSessions(current)).filter(
+      ({ session, live }) => live && (id === undefined ? session.id !== current.id : session.id === id)
+    );
+    if (id !== undefined && targets.length === 0) {
+      throw new NotFoundException({ code: 'DEVICE_NOT_FOUND', message: 'This device is not signed in.' });
+    }
+    // Access ends everywhere first; asking the server can take a while.
+    for (const { session } of targets) await this.store.endSession(session.sessionHash);
+    const result: RevocationResult = { revoked: 0, pending: 0 };
+    await Promise.all(
+      targets.map(async ({ session }) => {
+        if ((await this.finishUpstream(session)).retryable) result.pending += 1;
+        else result.revoked += 1;
+      })
+    );
+    return result;
+  }
+
+  /** Revokes the app password of an ended session and erases it, unless the server must be asked again. */
+  private async finishUpstream(session: StoredSessionRecord) {
+    const result = (await this.isSecretInUse(session))
+      ? {
+          revokedUpstream: false,
+          retryable: false,
+          reason: 'Signed out here. The app password stays valid, because another session of yours uses it.'
+        }
+      : await this.revokeUpstream(session);
+    if (!result.retryable) await this.store.eraseSessionSecret(session.sessionHash);
+    return result;
   }
 
   async logout(req: Request, res: Response): Promise<{ loggedOut: boolean; revokedUpstream: boolean; message: string }> {
-    const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
-    const sid = cookies[this.config.sessionCookieName];
+    const credential = readSessionCredential(req, this.config);
     let revokedUpstream = false;
     let message = 'Session terminated.';
 
-    const session = sid ? await this.store.getSession(sid) : undefined;
+    const session = credential && (await this.store.getSession(credential.token, credential.source));
     if (session) {
       // Local access ends first, so a slow or unreachable server cannot keep the session alive.
       await this.store.endSession(session.sessionHash);
-      const result = await this.revokeUpstream(session);
+      await this.store.detachFromBrowser(session.sessionHash);
+      const result = await this.finishUpstream(session);
       revokedUpstream = result.revokedUpstream;
       if (result.retryable) {
         message =
           'Signed out here. Your server could not be reached to revoke the app password; this will be retried automatically.';
       } else {
-        await this.store.eraseSessionSecret(session.sessionHash);
         message = revokedUpstream
           ? 'Session terminated and upstream Nextcloud App Password revoked.'
           : (result.reason ?? message);
@@ -281,6 +442,19 @@ export class AuthService {
     });
 
     return { loggedOut: true, revokedUpstream, message };
+  }
+
+  /** The same app password may have been typed on two browsers. Revoking it would end both. */
+  private async isSecretInUse(ended: StoredSessionRecord): Promise<boolean> {
+    const others = (await this.store.listAccountSessions(ended)).filter(
+      ({ session, live }) => live && session.id !== ended.id
+    );
+    try {
+      const secret = this.decryptSessionSecret(ended);
+      return others.some(({ session }) => this.decryptSessionSecret(session) === secret);
+    } catch {
+      return false;
+    }
   }
 
   private async revokeUpstream(
@@ -314,10 +488,11 @@ export class AuthService {
 
   /** Second and later attempts for sessions that ended or ran out while the server was unreachable. */
   async finishRevocation({ session, attempts }: PendingRevocation): Promise<void> {
-    const result = await this.revokeUpstream(session);
-    const givingUp = result.retryable && attempts >= MAX_REVOCATION_ATTEMPTS;
-    if (result.retryable && !givingUp) return;
-    await this.store.eraseSessionSecret(session.sessionHash);
+    const result = await this.finishUpstream(session);
+    if (result.retryable) {
+      if (attempts < MAX_REVOCATION_ATTEMPTS) return;
+      await this.store.eraseSessionSecret(session.sessionHash);
+    }
     await this.store.recordDiagnostic(buildUserScopeKey(session), {
       id: `diag_${crypto.randomUUID().slice(0, 12)}`,
       eventType: 'session_revocation',
@@ -341,9 +516,14 @@ export class AuthService {
     allowPrivateLan: boolean
   ): { token: string; sessionRecord: StoredSessionRecord } {
     const now = Date.now();
-    const token = `sid_${crypto.randomBytes(32).toString('hex')}`;
+    const token = newSessionToken();
     const sessionRecord: StoredSessionRecord = {
+      id: crypto.randomUUID(),
       sessionHash: hashSessionToken(token),
+      deviceKind: 'web',
+      deviceName: 'Browser',
+      browserHash: null,
+      lastSeenAt: new Date(now).toISOString(),
       serverUrl,
       serverProductName,
       serverVersion,
@@ -361,6 +541,21 @@ export class AuthService {
       expiresAt: new Date(now + 12 * 60 * 60_000).toISOString()
     };
     return { token, sessionRecord };
+  }
+
+  private get browserCookieName(): string {
+    return `${this.config.sessionCookieName}_browser`;
+  }
+
+  /** Remembers which accounts belong to this browser, a little longer than the sessions themselves. */
+  private setBrowserCookie(res: Response, browserToken: string): void {
+    res.cookie(this.browserCookieName, browserToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: this.config.sessionCookieSecure,
+      path: '/',
+      maxAge: 30 * 24 * 60 * 60 * 1000
+    });
   }
 
   private setSessionCookie(res: Response, token: string): void {
@@ -430,9 +625,10 @@ export class AuthController {
   @ApiOperation({ summary: 'Poll Login Flow v2 completion and issue HTTP-only session cookie' })
   pollLoginFlow(
     @Body() body: unknown,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response
   ): Promise<LoginFlowPollResponse> {
-    return this.authService.pollLoginFlow(body, res);
+    return this.authService.pollLoginFlow(body, req, res);
   }
 
   @Post('credentials')
@@ -445,9 +641,10 @@ export class AuthController {
   @ApiOperation({ summary: 'Authenticate with a Nextcloud app password' })
   signInWithCredentials(
     @Body() body: unknown,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response
   ): Promise<SessionStatusResponse> {
-    return this.authService.signInWithCredentials(body, res);
+    return this.authService.signInWithCredentials(body, req, res);
   }
 
   @Get('session')

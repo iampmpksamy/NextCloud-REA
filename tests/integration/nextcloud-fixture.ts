@@ -443,7 +443,7 @@ export async function startNextcloudFixtureServer(): Promise<NextcloudFixtureHan
     ) {
       const entry = flows.get(loginToken);
       if (entry) {
-        dynamicAppPasswords.set(appPassword, loginName);
+        dynamicAppPasswords.set(appPassword, USER_CREDENTIALS[loginName]?.userId ?? loginName);
         entry.creds = { server: overrideServerUrl ?? baseUrl, loginName, appPassword };
       }
     },

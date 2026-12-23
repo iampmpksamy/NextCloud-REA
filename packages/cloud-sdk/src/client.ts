@@ -1,13 +1,16 @@
 import {
+  type AccountSummary,
   type AiCapabilityStatus,
   type CloudFileItem,
   type CredentialsAuthRequest,
+  type DeviceSummary,
   type DiagnosticsResponse,
   type FileListingResponse,
   type LoginFlowPollResponse,
   type LoginFlowStartRequest,
   type LoginFlowStartResponse,
   type PublicConfig,
+  type RevocationResult,
   type RoadmapMilestoneItem,
   type ServerDiscoverRequest,
   type ServerDiscoverResponse,
@@ -33,12 +36,17 @@ export class DainasCloudClient {
   constructor(private readonly baseUrl = '/api/v1') {}
 
   private csrfToken: string | undefined;
+  /** Called when the server no longer accepts the session that this page was using. */
+  onSessionEnded: (() => void) | undefined;
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     try {
       return await this.send<T>(path, init);
     } catch (err) {
       // Another tab signed in again, so the token changed. Fetch the new one and try once more.
+      if (err instanceof CloudApiError && err.statusCode === 401 && !path.startsWith('/auth/')) {
+        this.onSessionEnded?.();
+      }
       if (!(err instanceof CloudApiError) || err.code !== 'CSRF_INVALID') throw err;
       await this.getSession();
       return this.send<T>(path, init);
@@ -136,6 +144,28 @@ export class DainasCloudClient {
 
   logout(): Promise<{ loggedOut: boolean; revokedUpstream: boolean; message: string }> {
     return this.request('/auth/logout', { method: 'POST' });
+  }
+
+  async listAccounts(): Promise<AccountSummary[]> {
+    return (await this.request<{ items: AccountSummary[] }>('/accounts')).items;
+  }
+
+  async activateAccount(id: string): Promise<SessionStatusResponse> {
+    return this.remember(
+      await this.request<SessionStatusResponse>(`/accounts/${encodeURIComponent(id)}/activate`, { method: 'POST' })
+    );
+  }
+
+  async listDevices(): Promise<DeviceSummary[]> {
+    return (await this.request<{ items: DeviceSummary[] }>('/devices')).items;
+  }
+
+  revokeDevice(id: string): Promise<RevocationResult> {
+    return this.request(`/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  revokeOtherDevices(): Promise<RevocationResult> {
+    return this.request('/devices/revoke-others', { method: 'POST' });
   }
 
   listFiles(folderPath = '/'): Promise<FileListingResponse> {

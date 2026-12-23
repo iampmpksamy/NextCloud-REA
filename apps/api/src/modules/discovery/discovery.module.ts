@@ -9,6 +9,7 @@ import {
 } from '@dainas/shared-types';
 import { BeforeSignIn } from '../../common/csrf.guard';
 import { RateLimit } from '../../common/rate-limit.guard';
+import { readSessionCredential } from '../../common/session-credential';
 import { MetadataStoreService } from '../../database/metadata-store.service';
 import {
   API_RUNTIME_CONFIG,
@@ -102,10 +103,9 @@ export class DiscoveryService {
 
   private async resolveOptionalScopeKey(req?: Request): Promise<string | null> {
     if (!req) return null;
-    const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
-    const sid = cookies[this.config.sessionCookieName];
-    if (!sid) return null;
-    const session = await this.store.getSession(sid);
+    const credential = readSessionCredential(req, this.config);
+    if (!credential) return null;
+    const session = await this.store.getSession(credential.token, credential.source);
     return session ? buildUserScopeKey(session) : null;
   }
 }

@@ -5,6 +5,7 @@ import { NextcloudProvider } from '@dainas/nextcloud-provider';
 import { CsrfGuard } from './common/csrf.guard';
 import { RateLimitGuard } from './common/rate-limit.guard';
 import { MetadataStoreService } from './database/metadata-store.service';
+import { AccountsController, DevicesController } from './modules/accounts/accounts.module';
 import { AuthController, AuthService, SessionCleanupService } from './modules/auth/auth.module';
 import { SessionGuard } from './modules/auth/session.guard';
 import { DiscoveryController, DiscoveryService } from './modules/discovery/discovery.module';
@@ -36,6 +37,8 @@ export class AppModule {
         SystemController,
         DiscoveryController,
         AuthController,
+        AccountsController,
+        DevicesController,
         FilesController,
         PreferencesController
       ],

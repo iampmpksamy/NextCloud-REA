@@ -11,6 +11,7 @@ import { Pool, type QueryResult, type QueryResultRow } from 'pg';
 import {
   redactString,
   type AuthMethod,
+  type DeviceKind,
   type DiagnosticEvent,
   type ServerCapabilitiesSummary,
   type UserPreferences
@@ -23,8 +24,17 @@ export function hashSessionToken(token: string): string {
   return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
+/** How a request presented its token. Cookies open browser sessions, bearer tokens open devices. */
+export type CredentialSource = 'cookie' | 'bearer';
+
 export interface StoredSessionRecord {
+  id: string;
   sessionHash: string;
+  deviceKind: DeviceKind;
+  deviceName: string;
+  /** Groups the accounts signed in on one browser. Null for devices and after signing out. */
+  browserHash: string | null;
+  lastSeenAt: string;
   serverUrl: string;
   serverProductName: string;
   serverVersion: string;
@@ -58,6 +68,16 @@ interface MemorySession {
 
 /** Ended sessions are kept this long without their secret, for diagnostics. */
 const ENDED_SESSION_RETENTION_DAYS = 30;
+const TOUCH_INTERVAL_MS = 5 * 60_000;
+/** A device stays signed in while it is used at least this often. */
+export const DEVICE_LIFETIME_MS = 90 * 24 * 60 * 60_000;
+
+/** Last-used account data plus whether its secret still waits for upstream revocation. */
+export interface ListedSession {
+  session: StoredSessionRecord;
+  live: boolean;
+  revocationPending: boolean;
+}
 
 export interface PendingLoginFlowRecord {
   flowId: string;
@@ -67,6 +87,9 @@ export interface PendingLoginFlowRecord {
   encryptedPollToken: string;
   allowPrivateLan: boolean;
   expiresAt: string;
+  /** Set when a desktop or mobile app is signing in instead of a browser. */
+  deviceKind?: DeviceKind;
+  deviceName?: string;
 }
 
 
@@ -277,8 +300,8 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
 
   async savePendingLoginFlow(flow: PendingLoginFlowRecord): Promise<void> {
     const res = await this.runPgQuery(
-      `INSERT INTO pending_login_flows (flow_id, server_url, login_url, poll_endpoint, encrypted_poll_token, allow_private_lan, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      `INSERT INTO pending_login_flows (flow_id, server_url, login_url, poll_endpoint, encrypted_poll_token, allow_private_lan, expires_at, device_kind, device_name)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         flow.flowId,
         flow.serverUrl,
@@ -286,7 +309,9 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
         flow.pollEndpoint,
         flow.encryptedPollToken,
         flow.allowPrivateLan,
-        flow.expiresAt
+        flow.expiresAt,
+        flow.deviceKind ?? null,
+        flow.deviceName ?? null
       ]
     );
     if (res !== null) {
@@ -297,7 +322,7 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
 
   async getPendingLoginFlow(flowId: string): Promise<PendingLoginFlowRecord | undefined> {
     const res = await this.runPgQuery(
-      `SELECT flow_id, server_url, login_url, poll_endpoint, encrypted_poll_token, allow_private_lan, expires_at
+      `SELECT flow_id, server_url, login_url, poll_endpoint, encrypted_poll_token, allow_private_lan, expires_at, device_kind, device_name
        FROM pending_login_flows WHERE flow_id = $1`,
       [flowId]
     );
@@ -311,7 +336,9 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
         pollEndpoint: String(row['poll_endpoint']),
         encryptedPollToken: String(row['encrypted_poll_token']),
         allowPrivateLan: Boolean(row['allow_private_lan']),
-        expiresAt: new Date(String(row['expires_at'])).toISOString()
+        expiresAt: new Date(String(row['expires_at'])).toISOString(),
+        deviceKind: (row['device_kind'] as DeviceKind | null) ?? undefined,
+        deviceName: (row['device_name'] as string | null) ?? undefined
       };
     }
     return this.memFlows.get(flowId);
@@ -330,8 +357,9 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
       `INSERT INTO cloud_sessions (
         session_hash, server_url, server_product_name, server_version, user_id, login_name,
         display_name, email, quota_used_bytes, quota_total_bytes, auth_method, encrypted_secret,
-        capabilities_json, allow_private_lan, created_at, expires_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        capabilities_json, allow_private_lan, created_at, expires_at,
+        id, device_kind, device_name, browser_hash, last_seen_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
       [
         session.sessionHash,
         session.serverUrl,
@@ -348,7 +376,12 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
         session.capabilities ? JSON.stringify(session.capabilities) : null,
         session.allowPrivateLan,
         session.createdAt,
-        session.expiresAt
+        session.expiresAt,
+        session.id,
+        session.deviceKind,
+        session.deviceName,
+        session.browserHash,
+        session.lastSeenAt
       ]
     );
     if (res !== null) {
@@ -362,26 +395,115 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async getSession(token: string): Promise<StoredSessionRecord | undefined> {
+  async getSession(token: string, source: CredentialSource): Promise<StoredSessionRecord | undefined> {
     const sessionHash = hashSessionToken(token);
     const res = await this.runPgQuery(
       `SELECT * FROM cloud_sessions WHERE session_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()`,
       [sessionHash]
     );
+    let session: StoredSessionRecord | undefined;
     if (res !== null) {
-      const row = res.rows[0];
-      return row ? this.toSessionRecord(row) : undefined;
+      session = res.rows[0] && this.toSessionRecord(res.rows[0]);
+    } else {
+      const mem = this.memSessions.get(sessionHash);
+      session = mem && this.isLive(mem) ? mem.record : undefined;
     }
-    const mem = this.memSessions.get(sessionHash);
-    if (!mem || mem.record.revokedAt || new Date(mem.record.expiresAt).getTime() <= Date.now()) {
-      return undefined;
+    if (!session || (session.deviceKind === 'web') !== (source === 'cookie')) return undefined;
+    if (Date.now() - new Date(session.lastSeenAt).getTime() > TOUCH_INTERVAL_MS) await this.touch(session);
+    return session;
+  }
+
+  /** Records use, and keeps a device that is in use signed in. Browser sessions have a fixed end. */
+  private async touch(session: StoredSessionRecord): Promise<void> {
+    const now = Date.now();
+    session.lastSeenAt = new Date(now).toISOString();
+    if (session.deviceKind !== 'web') session.expiresAt = new Date(now + DEVICE_LIFETIME_MS).toISOString();
+    await this.runPgQuery(
+      `UPDATE cloud_sessions SET last_seen_at = $2, expires_at = $3 WHERE session_hash = $1 AND revoked_at IS NULL`,
+      [session.sessionHash, session.lastSeenAt, session.expiresAt]
+    );
+  }
+
+  private isLive(mem: MemorySession): boolean {
+    return !mem.record.revokedAt && new Date(mem.record.expiresAt).getTime() > Date.now();
+  }
+
+  private async listSessions(where: string, params: string[], inMemory: (r: StoredSessionRecord) => boolean) {
+    const res = await this.runPgQuery(
+      `SELECT *, (revoked_at IS NULL AND expires_at > NOW()) AS live FROM cloud_sessions
+       WHERE ${where} ORDER BY last_seen_at DESC LIMIT 200`,
+      params
+    );
+    if (res !== null) {
+      return res.rows.map((row): ListedSession => {
+        const live = Boolean(row['live']);
+        return { session: this.toSessionRecord(row), live, revocationPending: !live && row['encrypted_secret'] !== null };
+      });
     }
+    return [...this.memSessions.values()]
+      .filter((m) => inMemory(m.record))
+      .map((m): ListedSession => {
+        const live = this.isLive(m);
+        return { session: m.record, live, revocationPending: !live && !m.secretErased };
+      })
+      .sort((a, b) => b.session.lastSeenAt.localeCompare(a.session.lastSeenAt));
+  }
+
+  /** Every browser and device of one account. */
+  listAccountSessions(account: Pick<StoredSessionRecord, 'serverUrl' | 'userId'>): Promise<ListedSession[]> {
+    return this.listSessions(
+      'server_url = $1 AND user_id = $2',
+      [account.serverUrl, account.userId],
+      (r) => r.serverUrl === account.serverUrl && r.userId === account.userId
+    );
+  }
+
+  /** Every account signed in on one browser, including those whose session ran out. */
+  listBrowserSessions(browserHash: string): Promise<ListedSession[]> {
+    return this.listSessions('browser_hash = $1', [browserHash], (r) => r.browserHash === browserHash);
+  }
+
+  /** Gives a live session of this browser a new token. Returns nothing if it is not one of them. */
+  async rotateSessionToken(
+    id: string,
+    browserHash: string,
+    newToken: string
+  ): Promise<StoredSessionRecord | undefined> {
+    const newHash = hashSessionToken(newToken);
+    const res = await this.runPgQuery(
+      `UPDATE cloud_sessions SET session_hash = $3, last_seen_at = NOW()
+       WHERE id = $1 AND browser_hash = $2 AND revoked_at IS NULL AND expires_at > NOW() RETURNING *`,
+      [id, browserHash, newHash]
+    );
+    if (res !== null) return res.rows[0] && this.toSessionRecord(res.rows[0]);
+    const mem = [...this.memSessions.values()].find(
+      (m) => m.record.id === id && m.record.browserHash === browserHash && this.isLive(m)
+    );
+    if (!mem) return undefined;
+    this.memSessions.delete(mem.record.sessionHash);
+    mem.record.sessionHash = newHash;
+    mem.record.lastSeenAt = new Date().toISOString();
+    this.memSessions.set(newHash, mem);
     return mem.record;
+  }
+
+  /** Takes a session off the account menu of its browser. */
+  async detachFromBrowser(sessionHash: string): Promise<void> {
+    const res = await this.runPgQuery(`UPDATE cloud_sessions SET browser_hash = NULL WHERE session_hash = $1`, [
+      sessionHash
+    ]);
+    const mem = res === null ? this.memSessions.get(sessionHash) : undefined;
+    if (mem) mem.record.browserHash = null;
   }
 
   private toSessionRecord(row: Record<string, unknown>): StoredSessionRecord {
     return {
+      id: String(row['id']),
       sessionHash: String(row['session_hash']),
+      deviceKind: row['device_kind'] as DeviceKind,
+      deviceName: String(row['device_name']),
+      browserHash: row['browser_hash'] ? String(row['browser_hash']) : null,
+      lastSeenAt: new Date(String(row['last_seen_at'])).toISOString(),
       serverUrl: String(row['server_url']),
       serverProductName: String(row['server_product_name']),
       serverVersion: String(row['server_version']),
@@ -489,7 +611,10 @@ export class MetadataStoreService implements OnModuleInit, OnModuleDestroy {
       if (new Date(flow.expiresAt).getTime() <= now) this.memFlows.delete(id);
     }
     for (const [hash, mem] of this.memSessions) {
-      if (mem.secretErased) this.memSessions.delete(hash);
+      const ended = new Date(mem.record.revokedAt ?? 0).getTime();
+      if (mem.secretErased && ended < now - ENDED_SESSION_RETENTION_DAYS * 86_400_000) {
+        this.memSessions.delete(hash);
+      }
     }
   }
 

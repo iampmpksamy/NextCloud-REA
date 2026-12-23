@@ -138,5 +138,38 @@ ALTER TABLE cloud_sessions DROP COLUMN revocation_attempts;
 ALTER TABLE cloud_sessions ALTER COLUMN encrypted_secret SET NOT NULL;
 ALTER TABLE cloud_sessions RENAME COLUMN session_hash TO session_id;
 `
+  },
+  {
+    id: 3,
+    name: 'accounts_and_devices',
+    // A signed-in browser and a signed-in device are the same record: one token, one app password.
+    up: `
+ALTER TABLE cloud_sessions ADD COLUMN id UUID NOT NULL DEFAULT gen_random_uuid() UNIQUE;
+ALTER TABLE cloud_sessions ADD COLUMN device_kind TEXT NOT NULL DEFAULT 'web';
+ALTER TABLE cloud_sessions ADD COLUMN device_name TEXT NOT NULL DEFAULT 'Browser';
+ALTER TABLE cloud_sessions ADD COLUMN browser_hash TEXT;
+ALTER TABLE cloud_sessions ADD COLUMN last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+UPDATE cloud_sessions SET last_seen_at = created_at;
+ALTER TABLE cloud_sessions ADD CONSTRAINT chk_cloud_sessions_device_kind CHECK (device_kind IN ('web', 'windows', 'linux', 'macos', 'android', 'ios'));
+CREATE INDEX idx_cloud_sessions_account ON cloud_sessions (server_url, user_id);
+CREATE INDEX idx_cloud_sessions_browser ON cloud_sessions (browser_hash) WHERE browser_hash IS NOT NULL;
+ALTER TABLE pending_login_flows ADD COLUMN device_kind TEXT;
+ALTER TABLE pending_login_flows ADD COLUMN device_name TEXT;
+`,
+    // The older version knows no devices. They are ended here, so it still revokes their app passwords.
+    down: `
+UPDATE cloud_sessions SET revoked_at = COALESCE(revoked_at, NOW()) WHERE device_kind <> 'web';
+DELETE FROM pending_login_flows WHERE device_kind IS NOT NULL;
+ALTER TABLE pending_login_flows DROP COLUMN device_name;
+ALTER TABLE pending_login_flows DROP COLUMN device_kind;
+DROP INDEX idx_cloud_sessions_browser;
+DROP INDEX idx_cloud_sessions_account;
+ALTER TABLE cloud_sessions DROP CONSTRAINT chk_cloud_sessions_device_kind;
+ALTER TABLE cloud_sessions DROP COLUMN last_seen_at;
+ALTER TABLE cloud_sessions DROP COLUMN browser_hash;
+ALTER TABLE cloud_sessions DROP COLUMN device_name;
+ALTER TABLE cloud_sessions DROP COLUMN device_kind;
+ALTER TABLE cloud_sessions DROP COLUMN id;
+`
   }
 ];

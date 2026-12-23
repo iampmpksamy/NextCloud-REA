@@ -6,6 +6,7 @@ import {
   UnauthorizedException
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { readSessionCredential } from '../../common/session-credential';
 import {
   MetadataStoreService,
   type StoredSessionRecord
@@ -25,16 +26,15 @@ export class SessionGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
-    const sid = cookies[this.config.sessionCookieName];
-    if (!sid) {
+    const credential = readSessionCredential(req, this.config);
+    if (!credential) {
       throw new UnauthorizedException({
         code: 'SESSION_REQUIRED',
         message: 'Authentication required. Connect to a Nextcloud server first.'
       });
     }
 
-    const session = await this.store.getSession(sid);
+    const session = await this.store.getSession(credential.token, credential.source);
     if (!session) {
       throw new UnauthorizedException({
         code: 'SESSION_EXPIRED',

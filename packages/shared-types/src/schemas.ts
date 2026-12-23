@@ -77,6 +77,9 @@ export type CredentialsAuthRequest = z.infer<typeof CredentialsAuthRequestSchema
 export const AuthMethodSchema = z.enum(['login_flow_v2', 'app_password']);
 export type AuthMethod = z.infer<typeof AuthMethodSchema>;
 
+export const DeviceKindSchema = z.enum(['web', 'windows', 'linux', 'macos', 'android', 'ios']);
+export type DeviceKind = z.infer<typeof DeviceKindSchema>;
+
 export const SessionSummarySchema = z.object({
   serverUrl: z.string().url(),
   serverProductName: z.string(),
@@ -88,6 +91,7 @@ export const SessionSummarySchema = z.object({
   quotaUsedBytes: z.number().nonnegative().nullable().optional(),
   quotaTotalBytes: z.number().nonnegative().nullable().optional(),
   authMethod: AuthMethodSchema,
+  allowPrivateLan: z.boolean(),
   capabilities: ServerCapabilitiesSummarySchema.optional(),
   createdAt: z.string(),
   expiresAt: z.string()
@@ -117,6 +121,51 @@ export const LoginFlowPollResponseSchema = z.object({
   preferences: UserPreferencesSchema.optional()
 });
 export type LoginFlowPollResponse = z.infer<typeof LoginFlowPollResponseSchema>;
+
+export const AccountSummarySchema = z.object({
+  id: z.string(),
+  displayName: z.string(),
+  loginName: z.string(),
+  serverUrl: z.string(),
+  current: z.boolean(),
+  state: z.enum(['ready', 'sign_in_again'])
+});
+export type AccountSummary = z.infer<typeof AccountSummarySchema>;
+
+export const DeviceSummarySchema = z.object({
+  id: z.string(),
+  kind: DeviceKindSchema,
+  name: z.string(),
+  current: z.boolean(),
+  authMethod: AuthMethodSchema,
+  createdAt: z.string(),
+  lastSeenAt: z.string(),
+  /** "revoking": access has ended here, the server has not confirmed yet. */
+  state: z.enum(['active', 'revoking'])
+});
+export type DeviceSummary = z.infer<typeof DeviceSummarySchema>;
+
+export const DeviceLoginStartRequestSchema = LoginFlowStartRequestSchema.extend({
+  deviceKind: DeviceKindSchema.exclude(['web']),
+  deviceName: z.string().trim().min(1).max(80)
+});
+export type DeviceLoginStartRequest = z.infer<typeof DeviceLoginStartRequestSchema>;
+
+export const DeviceLoginPollResponseSchema = z.object({
+  status: z.enum(['pending', 'authenticated', 'expired']),
+  session: SessionSummarySchema.optional(),
+  /** Shown once. Send as "Authorization: Bearer", keep only in the system keystore. */
+  deviceToken: z.string().optional(),
+  /** Desktop only, for direct sync (ADR-014). Shown once. */
+  upstream: z.object({ serverUrl: z.string(), loginName: z.string(), appPassword: z.string() }).optional()
+});
+export type DeviceLoginPollResponse = z.infer<typeof DeviceLoginPollResponseSchema>;
+
+export const RevocationResultSchema = z.object({
+  revoked: z.number().int().nonnegative(),
+  pending: z.number().int().nonnegative()
+});
+export type RevocationResult = z.infer<typeof RevocationResultSchema>;
 
 export const CloudFileItemSchema = z.object({
   id: z.string(),
