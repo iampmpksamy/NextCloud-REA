@@ -17,6 +17,7 @@ import {
 import { conflict, fail, notFound } from '../../common/errors';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database, type Queryable } from '../../database/database.service';
+import { type Access, rowsOf, SpacesService, USED_BY_SPACE, UUID } from '../spaces/spaces.service';
 import { BlobStore } from './blob-store';
 import { mimeTypeOf } from './mime';
 
@@ -26,19 +27,12 @@ const TRASH_LIFETIME = "INTERVAL '30 days'";
 const MAX_OPEN_UPLOADS = 200;
 /** Arbitrary constant: uploads reserve their space one after the other. */
 const SPACE_LOCK = 620_114_003;
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 type Row = Record<string, unknown>;
 
 const ITEM = `n.id, n.parent_id, n.name, n.kind, n.version_id, n.created_at, n.modified_at, n.revision,
   n.trashed_at, n.purged_at, v.size, v.mime_type, v.blob_hash`;
 const FROM = 'FROM nodes n LEFT JOIN versions v ON v.id = n.version_id';
-
-/** Rows from the pool or from an open transaction. */
-async function rowsOf(q: Queryable | Database, sql: string, params: unknown[]): Promise<Row[]> {
-  const res: unknown = await (q as Queryable).query(sql, params);
-  return Array.isArray(res) ? (res as Row[]) : (res as { rows: Row[] }).rows;
-}
 
 const iso = (value: unknown) => (value as Date).toISOString();
 const nameKey = (name: string) => name.toLowerCase();
@@ -80,47 +74,61 @@ export class FilesService {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(BlobStore) private readonly blobs: BlobStore,
+    @Inject(SpacesService) private readonly spaces: SpacesService,
     @Inject(APP_CONFIG) private readonly config: AppConfig
   ) {}
 
   // ── Reading ──
 
-  /** The item and its folders from the top down, or 404 if any of them is in the trash or not this person's. */
-  private async pathTo(q: Queryable | Database, userId: string, id: string): Promise<Row[]> {
+  /** The item and its folders from the top down, or 404 if any of them is in the trash or in another space. */
+  private async pathTo(q: Queryable | Database, spaceId: string, id: string): Promise<Row[]> {
     if (!UUID.test(id)) notFound();
     const sql = `
       WITH RECURSIVE up AS (
-        SELECT id, parent_id, 0 AS depth FROM nodes WHERE id = $1 AND owner_id = $2
+        SELECT id, parent_id, 0 AS depth FROM nodes WHERE id = $1 AND space_id = $2
         UNION ALL
         SELECT p.id, p.parent_id, up.depth + 1 FROM nodes p JOIN up ON p.id = up.parent_id
       )
       SELECT ${ITEM} FROM up JOIN nodes n ON n.id = up.id LEFT JOIN versions v ON v.id = n.version_id
       ORDER BY up.depth DESC`;
-    const rows = await rowsOf(q, sql, [id, userId]);
+    const rows = await rowsOf(q, sql, [id, spaceId]);
     if (!rows.length || rows.some((r) => r['trashed_at'] || r['purged_at'])) notFound();
     return rows;
   }
 
-  private async folderPath(q: Queryable | Database, userId: string, id: string | null): Promise<Row[]> {
+  private async folderPath(q: Queryable | Database, spaceId: string, id: string | null): Promise<Row[]> {
     if (id === null) return [];
-    const rows = await this.pathTo(q, userId, id);
+    const rows = await this.pathTo(q, spaceId, id);
     if (rows.at(-1)!['kind'] !== 'folder') fail(HttpStatus.BAD_REQUEST, 'NOT_A_FOLDER', 'This is not a folder.');
     return rows;
   }
 
-  async list(userId: string, folderId: string | null): Promise<FolderListing> {
-    const path = await this.folderPath(this.db, userId, folderId);
+  /** A folder knows its space; for the top folder it has to be named. */
+  private async spaceFor(userId: string, spaceId: string | null, folderId: string | null): Promise<string> {
+    if (folderId === null) return (await this.spaces.enter(this.db, userId, spaceId)).spaceId;
+    const own = await this.spaces.ofNode(userId, folderId);
+    if (spaceId !== null && spaceId !== own) notFound();
+    return own;
+  }
+
+  async list(userId: string, spaceId: string | null, folderId: string | null): Promise<FolderListing> {
+    const space = await this.spaces.enter(this.db, userId, await this.spaceFor(userId, spaceId, folderId));
+    const path = await this.folderPath(this.db, space.spaceId, folderId);
     const rows = await this.db.query(
       `SELECT ${ITEM} ${FROM}
-       WHERE n.owner_id = $1 AND n.parent_id IS NOT DISTINCT FROM $2 AND n.trashed_at IS NULL AND n.purged_at IS NULL
+       WHERE n.space_id = $1 AND n.parent_id IS NOT DISTINCT FROM $2 AND n.trashed_at IS NULL AND n.purged_at IS NULL
        ORDER BY n.kind = 'file', n.name_key`,
-      [userId, folderId]
+      [space.spaceId, folderId]
     );
-    return { path: path.map((r) => ({ id: String(r['id']), name: String(r['name']) })), items: rows.map(toItem) };
+    return {
+      space: { id: space.spaceId, kind: space.kind, name: space.name, role: space.role },
+      path: path.map((r) => ({ id: String(r['id']), name: String(r['name']) })),
+      items: rows.map(toItem)
+    };
   }
 
   async get(userId: string, id: string): Promise<FileItem> {
-    return toItem((await this.pathTo(this.db, userId, id)).at(-1)!);
+    return toItem((await this.pathTo(this.db, await this.spaces.ofNode(userId, id), id)).at(-1)!);
   }
 
   async openContent(
@@ -132,35 +140,22 @@ export class FilesService {
     return { item, read: (start, end) => this.blobs.open(item.sha256!, item.size, start, end) };
   }
 
-  async usedBytes(q: Queryable | Database, userId: string): Promise<number> {
-    const rows = await rowsOf(
-      q,
-      'SELECT COALESCE(SUM(v.size), 0) AS used FROM versions v JOIN nodes n ON n.id = v.node_id WHERE n.owner_id = $1',
-      [userId]
-    );
-    return Number(rows[0]!['used']);
-  }
-
   // ── Changing ──
 
-  /**
-   * Every change takes the person's row first. Changes of one person therefore happen one after the
-   * other, revisions have no gaps, and a sync client can never miss one that was committed late.
-   */
-  private change<T>(userId: string, work: (tx: Queryable, revision: string) => Promise<T>): Promise<T> {
-    return this.db.tx(async (tx) => {
-      const { rows } = await tx.query('UPDATE users SET revision = revision + 1 WHERE id = $1 RETURNING revision', [
-        userId
-      ]);
-      return work(tx, String(rows[0]!['revision']));
-    });
+  /** One change in one space. Access is checked again under its lock. */
+  private change<T>(
+    userId: string,
+    spaceId: string,
+    work: (tx: Queryable, space: Access & { revision: string }) => Promise<T>
+  ): Promise<T> {
+    return this.db.tx(async (tx) => work(tx, await this.spaces.lock(tx, userId, spaceId)));
   }
 
-  private async childNamed(tx: Queryable, userId: string, parentId: string | null, name: string): Promise<Row | null> {
+  private async childNamed(tx: Queryable, spaceId: string, parentId: string | null, name: string): Promise<Row | null> {
     const { rows } = await tx.query(
-      `SELECT ${ITEM} ${FROM} WHERE n.owner_id = $1 AND n.parent_id IS NOT DISTINCT FROM $2 AND n.name_key = $3
+      `SELECT ${ITEM} ${FROM} WHERE n.space_id = $1 AND n.parent_id IS NOT DISTINCT FROM $2 AND n.name_key = $3
          AND n.trashed_at IS NULL AND n.purged_at IS NULL`,
-      [userId, parentId, nameKey(name)]
+      [spaceId, parentId, nameKey(name)]
     );
     return (rows[0] as Row | undefined) ?? null;
   }
@@ -173,68 +168,142 @@ export class FilesService {
     return toItem((await tx.query(`SELECT ${ITEM} ${FROM} WHERE n.id = $1`, [id])).rows[0] as Row);
   }
 
-  createFolder(userId: string, body: unknown): Promise<FileItem> {
-    const { parentId, name } = CreateFolderSchema.parse(body);
-    return this.change(userId, async (tx, revision) => {
-      await this.folderPath(tx, userId, parentId);
-      const taken = await this.childNamed(tx, userId, parentId, name);
+  async createFolder(userId: string, body: unknown): Promise<FileItem> {
+    const { spaceId, parentId, name } = CreateFolderSchema.parse(body);
+    return this.change(userId, await this.spaceFor(userId, spaceId ?? null, parentId), async (tx, space) => {
+      await this.folderPath(tx, space.spaceId, parentId);
+      const taken = await this.childNamed(tx, space.spaceId, parentId, name);
       if (taken) this.nameTaken(taken);
       const { rows } = await tx.query(
-        `INSERT INTO nodes (owner_id, parent_id, name, name_key, kind, revision) VALUES ($1, $2, $3, $4, 'folder', $5)
+        `INSERT INTO nodes (space_id, parent_id, name, name_key, kind, revision) VALUES ($1, $2, $3, $4, 'folder', $5)
          RETURNING id`,
-        [userId, parentId, name, nameKey(name), revision]
+        [space.spaceId, parentId, name, nameKey(name), space.revision]
       );
       return this.load(tx, String(rows[0]!['id']));
     });
   }
 
   /** Renames, moves, or both. */
-  update(userId: string, id: string, body: unknown): Promise<FileItem> {
+  async update(userId: string, id: string, body: unknown): Promise<FileItem> {
     const wanted = UpdateNodeSchema.parse(body);
-    return this.change(userId, async (tx, revision) => {
-      const node = (await this.pathTo(tx, userId, id)).at(-1)!;
+    const from = await this.spaces.ofNode(userId, id);
+    const to =
+      wanted.parentId === undefined || (wanted.parentId === null && wanted.spaceId === undefined)
+        ? from
+        : await this.spaceFor(userId, wanted.spaceId ?? null, wanted.parentId);
+    if (from !== to) return this.moveToSpace(userId, id, from, to, wanted.parentId ?? null, wanted.name);
+    return this.change(userId, from, async (tx, space) => {
+      const node = (await this.pathTo(tx, from, id)).at(-1)!;
       const name = wanted.name ?? String(node['name']);
       const parentId = wanted.parentId === undefined ? (node['parent_id'] as string | null) : wanted.parentId;
-      const target = await this.folderPath(tx, userId, parentId);
+      const target = await this.folderPath(tx, from, parentId);
       if (target.some((r) => r['id'] === node['id'])) {
         fail(HttpStatus.BAD_REQUEST, 'MOVE_INTO_ITSELF', 'A folder cannot be moved into itself.');
       }
-      const taken = await this.childNamed(tx, userId, parentId, name);
+      const taken = await this.childNamed(tx, from, parentId, name);
       if (taken && taken['id'] !== node['id']) this.nameTaken(taken);
       await tx.query('UPDATE nodes SET name = $2, name_key = $3, parent_id = $4, revision = $5 WHERE id = $1', [
         id,
         name,
         nameKey(name),
         parentId,
-        revision
+        space.revision
       ]);
       return this.load(tx, id);
     });
   }
 
+  /**
+   * Into another space, with everything inside and all versions. The items get new IDs there and
+   * leave a trace of deletion here, so that the devices of both spaces learn about it.
+   */
+  private moveToSpace(
+    userId: string,
+    id: string,
+    from: string,
+    to: string,
+    parentId: string | null,
+    newName?: string
+  ): Promise<FileItem> {
+    return this.db.tx(async (tx) => {
+      // Always in the same order, so that two moves in opposite directions cannot block each other.
+      const locked = new Map<string, Access & { revision: string }>();
+      for (const spaceId of [from, to].sort()) locked.set(spaceId, await this.spaces.lock(tx, userId, spaceId));
+      const [source, target] = [locked.get(from)!, locked.get(to)!];
+      this.spaces.mustManage(source); // For the others the files are gone
+
+      const node = (await this.pathTo(tx, from, id)).at(-1)!;
+      const name = newName ?? String(node['name']);
+      await this.folderPath(tx, to, parentId);
+      const taken = await this.childNamed(tx, to, parentId, name);
+      if (taken) this.nameTaken(taken);
+
+      const { rows } = await tx.query(
+        `WITH RECURSIVE down AS (
+           SELECT id FROM nodes WHERE id = $1
+           UNION SELECT c.id FROM nodes c JOIN down ON c.parent_id = down.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
+         ) SELECT id, gen_random_uuid() AS new_id FROM down`,
+        [id]
+      );
+      const pairs = [rows.map((r) => r['id'] as string), rows.map((r) => r['new_id'] as string)];
+      const size = await tx.query('SELECT COALESCE(SUM(size), 0) AS bytes FROM versions WHERE node_id = ANY($1::uuid[])', [pairs[0]]);
+      await this.checkSpace(tx, to, Number(size.rows[0]!['bytes']) + (await this.openBytes(tx, to)));
+
+      // Parents and children in one statement, because they refer to each other
+      await tx.query(
+        `INSERT INTO nodes (id, space_id, parent_id, name, name_key, kind, version_id, revision, created_at, modified_at)
+         SELECT m.new_id, $3, COALESCE(p.new_id, $4), CASE WHEN n.id = $5 THEN $6 ELSE n.name END,
+           CASE WHEN n.id = $5 THEN $7 ELSE n.name_key END, n.kind, n.version_id, $8, n.created_at, n.modified_at
+         FROM unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) JOIN nodes n ON n.id = m.old_id
+           LEFT JOIN unnest($1::uuid[], $2::uuid[]) AS p(old_id, new_id) ON p.old_id = n.parent_id AND n.id <> $5`,
+        [...pairs, to, parentId, id, name, nameKey(name), target.revision]
+      );
+      await tx.query('UPDATE nodes SET purged_at = NOW(), version_id = NULL, revision = $2 WHERE id = ANY($1::uuid[])', [
+        pairs[0],
+        source.revision
+      ]);
+      await tx.query(
+        'UPDATE versions v SET node_id = m.new_id FROM unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) WHERE v.node_id = m.old_id',
+        pairs
+      );
+      return this.load(tx, pairs[1]![pairs[0]!.indexOf(id)]!);
+    });
+  }
+
   // ── Uploads ──
 
-  private async checkSpace(q: Queryable | Database, userId: string, bytes: number): Promise<void> {
-    const quota = (await rowsOf(q, 'SELECT quota_bytes FROM users WHERE id = $1', [userId]))[0]?.['quota_bytes'];
-    if (quota !== null && quota !== undefined) {
-      const left = Number(quota) - (await this.usedBytes(q, userId));
-      if (bytes > left) {
-        fail(HttpStatus.INSUFFICIENT_STORAGE, 'QUOTA_EXCEEDED', 'There is not enough space left in your account.', {
-          missingBytes: bytes - Math.max(0, left)
-        });
-      }
+  /** Announced by uploads that are not finished. */
+  private async openBytes(q: Queryable, spaceId: string): Promise<number> {
+    const { rows } = await q.query(
+      'SELECT COALESCE(SUM(size), 0) AS bytes FROM uploads WHERE space_id = $1 AND result IS NULL AND expires_at > NOW()',
+      [spaceId]
+    );
+    return Number(rows[0]!['bytes']);
+  }
+
+  private async checkSpace(q: Queryable, spaceId: string, bytes: number): Promise<void> {
+    const [r] = await rowsOf(q, `SELECT s.kind, s.quota_bytes, ${USED_BY_SPACE} AS used FROM spaces s WHERE s.id = $1`, [spaceId]);
+    if (!r || r['quota_bytes'] === null) return;
+    const left = Number(r['quota_bytes']) - Number(r['used']);
+    if (bytes > left) {
+      fail(
+        HttpStatus.INSUFFICIENT_STORAGE,
+        'QUOTA_EXCEEDED',
+        r['kind'] === 'personal' ? 'There is not enough space left in your account.' : 'There is not enough space left in this workspace.',
+        { missingBytes: bytes - Math.max(0, left) }
+      );
     }
   }
 
   /** The announced size counts from the start, so that open uploads cannot fill the disk unnoticed. */
   async startUpload(userId: string, body: unknown): Promise<UploadState> {
     const u = StartUploadSchema.parse(body);
-    await this.folderPath(this.db, userId, u.parentId);
+    const spaceId = await this.spaceFor(userId, u.spaceId ?? null, u.parentId);
+    await this.folderPath(this.db, spaceId, u.parentId);
     const id = await this.db.tx(async (tx) => {
       await tx.query('SELECT pg_advisory_xact_lock($1)', [SPACE_LOCK]);
       const { rows } = await tx.query(
-        `SELECT COUNT(*) FILTER (WHERE user_id = $1) AS mine, COALESCE(SUM(size) FILTER (WHERE user_id = $1), 0) AS my_bytes,
-           COALESCE(SUM(size), 0) AS all_bytes, (SELECT COALESCE(SUM(size), 0) FROM blobs) AS stored
+        `SELECT COUNT(*) FILTER (WHERE user_id = $1) AS mine, COALESCE(SUM(size), 0) AS all_bytes, (SELECT COALESCE(SUM(size), 0) FROM blobs) AS stored
          FROM uploads WHERE result IS NULL AND expires_at > NOW()`,
         [userId]
       );
@@ -242,7 +311,7 @@ export class FilesService {
       if (Number(open['mine']) >= MAX_OPEN_UPLOADS) {
         fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_UPLOADS', 'Finish or cancel some uploads first.');
       }
-      await this.checkSpace(tx, userId, u.size + Number(open['my_bytes']));
+      await this.checkSpace(tx, spaceId, u.size + (await this.openBytes(tx, spaceId)));
       if (Number(open['stored']) + Number(open['all_bytes']) + u.size > this.config.storageLimitBytes) {
         fail(
           HttpStatus.INSUFFICIENT_STORAGE,
@@ -255,9 +324,9 @@ export class FilesService {
         fail(HttpStatus.INSUFFICIENT_STORAGE, 'DISK_FULL', 'The server has not enough free disk space.');
       }
       const created = await tx.query(
-        `INSERT INTO uploads (user_id, parent_id, name, size, modified_at, replaces, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, NOW() + ${UPLOAD_LIFETIME}) RETURNING id`,
-        [userId, u.parentId, u.name, u.size, u.modifiedAt ?? null, u.replaces ?? null]
+        `INSERT INTO uploads (user_id, space_id, parent_id, name, size, modified_at, replaces, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW() + ${UPLOAD_LIFETIME}) RETURNING id`,
+        [userId, spaceId, u.parentId, u.name, u.size, u.modifiedAt ?? null, u.replaces ?? null]
       );
       const newId = String(created.rows[0]!['id']);
       await this.blobs.createPart(newId);
@@ -268,7 +337,11 @@ export class FilesService {
 
   private async findUpload(userId: string, id: string): Promise<Row> {
     const rows = UUID.test(id)
-      ? await this.db.query('SELECT * FROM uploads WHERE id = $1 AND user_id = $2 AND expires_at > NOW()', [id, userId])
+      ? await this.db.query(
+          `SELECT u.* FROM uploads u JOIN memberships m ON m.space_id = u.space_id AND m.user_id = u.user_id
+           WHERE u.id = $1 AND u.user_id = $2 AND u.expires_at > NOW()`,
+          [id, userId]
+        )
       : [];
     return rows[0] ?? notFound('This upload does not exist or has expired.');
   }
@@ -330,19 +403,19 @@ export class FilesService {
 
     // Noted outside the transaction: after a crash it says where the bytes went.
     await this.db.query('UPDATE uploads SET sealed_hash = $2 WHERE id = $1', [id, hash]);
-    return this.change(userId, async (tx, revision) => {
+    return this.change(userId, String(upload['space_id']), async (tx, { spaceId, revision }) => {
       const open = await tx.query('SELECT 1 FROM uploads WHERE id = $1 AND result IS NULL FOR UPDATE', [id]);
       if (!open.rowCount) notFound('This upload does not exist or has expired.');
-      await this.folderPath(tx, userId, parentId);
+      await this.folderPath(tx, spaceId, parentId);
 
-      const existing = await this.childNamed(tx, userId, parentId, name);
+      const existing = await this.childNamed(tx, spaceId, parentId, name);
       if (existing && (existing['kind'] !== 'file' || !replaces || existing['version_id'] !== replaces)) {
         if (existing['kind'] === 'file' && replaces) {
           conflict('VERSION_CONFLICT', 'The file changed on the server in the meantime.', { existing: toItem(existing) });
         }
         this.nameTaken(existing);
       }
-      await this.checkSpace(tx, userId, size);
+      await this.checkSpace(tx, spaceId, size);
 
       await this.lockHash(tx, hash);
       await tx.query('INSERT INTO blobs (hash, size) VALUES ($1, $2) ON CONFLICT DO NOTHING', [hash, size]);
@@ -360,9 +433,9 @@ export class FilesService {
       } else {
         // Also when the replaced file was deleted meanwhile: the new content must not get lost.
         const { rows } = await tx.query(
-          `INSERT INTO nodes (owner_id, parent_id, name, name_key, kind, version_id, revision, modified_at)
+          `INSERT INTO nodes (space_id, parent_id, name, name_key, kind, version_id, revision, modified_at)
            VALUES ($1, $2, $3, $4, 'file', $5, $6, $7) RETURNING id`,
-          [userId, parentId, name, nameKey(name), versionId, revision, modifiedAt]
+          [spaceId, parentId, name, nameKey(name), versionId, revision, modifiedAt]
         );
         nodeId = String(rows[0]!['id']);
       }
@@ -387,14 +460,15 @@ export class FilesService {
 
   // ── Trash ──
 
-  trash(userId: string, id: string): Promise<void> {
-    return this.change(userId, async (tx, revision) => {
-      await this.pathTo(tx, userId, id);
+  async trash(userId: string, id: string): Promise<void> {
+    return this.change(userId, await this.spaces.ofNode(userId, id), async (tx, { spaceId, revision }) => {
+      await this.pathTo(tx, spaceId, id);
       await tx.query('UPDATE nodes SET trashed_at = NOW(), revision = $2 WHERE id = $1', [id, revision]);
     });
   }
 
-  async listTrash(userId: string): Promise<TrashItem[]> {
+  async listTrash(userId: string, wantedSpace: string | null): Promise<TrashItem[]> {
+    const { spaceId } = await this.spaces.enter(this.db, userId, wantedSpace);
     const rows = await this.db.query(
       `SELECT ${ITEM}, (
          WITH RECURSIVE up AS (
@@ -402,8 +476,8 @@ export class FilesService {
            UNION ALL SELECT p.parent_id, p.name, up.depth + 1 FROM nodes p JOIN up ON p.id = up.parent_id
          ) SELECT string_agg(name, '/' ORDER BY depth DESC) FROM up
        ) AS location
-       ${FROM} WHERE n.owner_id = $1 AND n.trashed_at IS NOT NULL AND n.purged_at IS NULL ORDER BY n.trashed_at DESC`,
-      [userId]
+       ${FROM} WHERE n.space_id = $1 AND n.trashed_at IS NOT NULL AND n.purged_at IS NULL ORDER BY n.trashed_at DESC`,
+      [spaceId]
     );
     return rows.map((r) => ({
       ...toItem(r),
@@ -413,20 +487,20 @@ export class FilesService {
   }
 
   /** Back to its folder, or to the top folder if that is gone. A taken name gets a number. */
-  restore(userId: string, id: string): Promise<FileItem> {
-    return this.change(userId, async (tx, revision) => {
-      const node = await this.findTrashed(tx, userId, id);
+  async restore(userId: string, id: string): Promise<FileItem> {
+    return this.change(userId, await this.spaces.ofNode(userId, id), async (tx, { spaceId, revision }) => {
+      const node = await this.findTrashed(tx, spaceId, id);
       let parentId = node['parent_id'] as string | null;
       if (parentId !== null) {
         try {
-          await this.folderPath(tx, userId, parentId);
+          await this.folderPath(tx, spaceId, parentId);
         } catch {
           parentId = null;
         }
       }
       const original = String(node['name']);
       let name = original;
-      for (let n = 2; await this.childNamed(tx, userId, parentId, name); n += 1) {
+      for (let n = 2; await this.childNamed(tx, spaceId, parentId, name); n += 1) {
         name = numberedName(original, n, node['kind'] === 'file');
       }
       await tx.query(
@@ -446,29 +520,40 @@ export class FilesService {
     });
   }
 
-  private async findTrashed(tx: Queryable, userId: string, id: string): Promise<Row> {
+  private async findTrashed(tx: Queryable, spaceId: string, id: string): Promise<Row> {
     const { rows } = UUID.test(id)
       ? await tx.query(
-          'SELECT * FROM nodes WHERE id = $1 AND owner_id = $2 AND trashed_at IS NOT NULL AND purged_at IS NULL',
-          [id, userId]
+          'SELECT * FROM nodes WHERE id = $1 AND space_id = $2 AND trashed_at IS NOT NULL AND purged_at IS NULL',
+          [id, spaceId]
         )
       : { rows: [] };
     return (rows[0] as Row | undefined) ?? notFound('This item is not in the trash.');
   }
 
-  /** Deletes one trashed item for good, or all of them. Returns how many were removed. */
-  async purge(userId: string, id?: string): Promise<number> {
-    const { count, hashes } = await this.change(userId, async (tx, revision) => {
-      if (id !== undefined) await this.findTrashed(tx, userId, id);
-      const roots = await tx.query(
-        `SELECT id FROM nodes WHERE owner_id = $1 AND trashed_at IS NOT NULL AND purged_at IS NULL
-           AND ($2::uuid IS NULL OR id = $2)`,
-        [userId, id ?? null]
-      );
-      return { count: roots.rows.length, hashes: await this.purgeNodes(tx, roots.rows.map((r) => r['id']), revision) };
+  /** Deletes one trashed item for good, or all of a space. Returns how many were removed. */
+  async purge(userId: string, target: { id: string } | { space: string | null }): Promise<{ deleted: number; space: Access }> {
+    const wanted = 'id' in target ? await this.spaces.ofNode(userId, target.id) : (await this.spaces.enter(this.db, userId, target.space)).spaceId;
+    const id = 'id' in target ? target.id : null;
+    const done = await this.change(userId, wanted, async (tx, space) => {
+      this.spaces.mustManage(space);
+      if (id !== null) await this.findTrashed(tx, space.spaceId, id);
+      return { space, ...(await this.purgeTrashed(tx, space.spaceId, id, space.revision)) };
     });
-    await this.removeUnused(hashes);
-    return count;
+    await this.removeUnused(done.hashes);
+    return { deleted: done.count, space: done.space };
+  }
+
+  private async purgeTrashed(
+    tx: Queryable,
+    spaceId: string,
+    id: string | null,
+    revision: string
+  ): Promise<{ count: number; hashes: string[] }> {
+    const roots = await tx.query(
+      `SELECT id FROM nodes WHERE space_id = $1 AND trashed_at IS NOT NULL AND purged_at IS NULL AND ($2::uuid IS NULL OR id = $2)`,
+      [spaceId, id]
+    );
+    return { count: roots.rows.length, hashes: await this.purgeNodes(tx, roots.rows.map((r) => r['id'] as string), revision) };
   }
 
   private async purgeNodes(tx: Queryable, roots: string[], revision: string): Promise<string[]> {
@@ -507,11 +592,12 @@ export class FilesService {
    * Everything that changed after the given number, oldest first. A parent can come later than its
    * children, so clients collect until hasMore is false and apply the changes then.
    */
-  async changesSince(userId: string, since: number, limit = 500): Promise<SyncChanges> {
+  async changesSince(userId: string, wantedSpace: string | null, since: number, limit = 500): Promise<SyncChanges> {
+    const { spaceId } = await this.spaces.enter(this.db, userId, wantedSpace);
     const read = (extra: string, params: unknown[]) =>
       this.db.query(
-        `SELECT ${ITEM} ${FROM} WHERE n.owner_id = $1 AND n.revision > $2 ${extra} ORDER BY n.revision, n.id LIMIT $3`,
-        [userId, since, ...params]
+        `SELECT ${ITEM} ${FROM} WHERE n.space_id = $1 AND n.revision > $2 ${extra} ORDER BY n.revision, n.id LIMIT $3`,
+        [spaceId, since, ...params]
       );
     let rows = await read('', [limit + 1]);
     const hasMore = rows.length > limit;
@@ -543,12 +629,20 @@ export class FilesService {
     }
 
     const due = await this.db.query(
-      `SELECT owner_id, id FROM nodes WHERE trashed_at < NOW() - ${TRASH_LIFETIME} AND purged_at IS NULL LIMIT 1000`
+      `SELECT space_id, id FROM nodes WHERE trashed_at < NOW() - ${TRASH_LIFETIME} AND purged_at IS NULL LIMIT 1000`
     );
     for (const r of due) {
-      await this.purge(String(r['owner_id']), String(r['id'])).catch((err: unknown) => {
+      try {
+        const hashes = await this.db.tx(async (tx) => {
+          const { rows } = await tx.query('UPDATE spaces SET revision = revision + 1 WHERE id = $1 RETURNING revision', [r['space_id']]);
+          return rows[0]
+            ? (await this.purgeTrashed(tx, String(r['space_id']), String(r['id']), String(rows[0]['revision']))).hashes
+            : [];
+        });
+        await this.removeUnused(hashes);
+      } catch (err) {
         this.logger.warn(`Trash item skipped: ${err instanceof Error ? err.message : 'unknown error'}`);
-      });
+      }
     }
     const unused = await this.db.query(
       'SELECT hash FROM blobs b WHERE NOT EXISTS (SELECT 1 FROM versions v WHERE v.blob_hash = b.hash) LIMIT 1000'

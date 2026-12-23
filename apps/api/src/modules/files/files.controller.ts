@@ -31,6 +31,8 @@ function wholeNumber(value: unknown, name: string): number {
   return Number(value);
 }
 
+const optional = (value: unknown) => (value === undefined || value === '' ? null : String(value));
+
 /** First byte and last byte, both included. Null: send everything. */
 export function parseRange(header: string | undefined, size: number): { start: number; end: number } | null | 'invalid' {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header ?? '');
@@ -47,8 +49,12 @@ export class FilesController {
   constructor(@Inject(FilesService) private readonly files: FilesService) {}
 
   @Get()
-  list(@Req() req: AuthenticatedRequest, @Query('folder') folder?: string): Promise<FolderListing> {
-    return this.files.list(req.auth!.userId, folder ? String(folder) : null);
+  list(
+    @Req() req: AuthenticatedRequest,
+    @Query('folder') folder?: string,
+    @Query('space') space?: string
+  ): Promise<FolderListing> {
+    return this.files.list(req.auth!.userId, optional(space), optional(folder));
   }
 
   @Post('folders')
@@ -165,8 +171,8 @@ export class TrashController {
   ) {}
 
   @Get()
-  async list(@Req() req: AuthenticatedRequest): Promise<{ items: TrashItem[] }> {
-    return { items: await this.files.listTrash(req.auth!.userId) };
+  async list(@Req() req: AuthenticatedRequest, @Query('space') space?: string): Promise<{ items: TrashItem[] }> {
+    return { items: await this.files.listTrash(req.auth!.userId, optional(space)) };
   }
 
   @Post(':id/restore')
@@ -177,17 +183,21 @@ export class TrashController {
 
   @Delete(':id')
   async purge(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<{ deleted: number }> {
-    return this.run(req, id);
+    return this.run(req, { id });
   }
 
   @Delete()
-  async empty(@Req() req: AuthenticatedRequest): Promise<{ deleted: number }> {
-    return this.run(req);
+  async empty(@Req() req: AuthenticatedRequest, @Query('space') space?: string): Promise<{ deleted: number }> {
+    return this.run(req, { space: optional(space) });
   }
 
-  private async run(req: AuthenticatedRequest, id?: string): Promise<{ deleted: number }> {
-    const deleted = await this.files.purge(req.auth!.userId, id);
-    if (deleted) await this.audit.record(req.auth!.userId, 'files.deleted_for_good', `${deleted} from the trash`);
+  private async run(
+    req: AuthenticatedRequest,
+    target: { id: string } | { space: string | null }
+  ): Promise<{ deleted: number }> {
+    const { deleted, space } = await this.files.purge(req.auth!.userId, target);
+    const where = space.kind === 'personal' ? 'the trash' : `the trash of ${space.name}`;
+    if (deleted) await this.audit.record(req.auth!.userId, 'files.deleted_for_good', `${deleted} from ${where}`);
     return { deleted };
   }
 }
@@ -200,7 +210,11 @@ export class SyncController {
 
   /** Start with since=0, then pass the cursor of the last answer. */
   @Get('changes')
-  changes(@Req() req: AuthenticatedRequest, @Query('since') since = '0'): Promise<SyncChanges> {
-    return this.files.changesSince(req.auth!.userId, wholeNumber(since, 'since'));
+  changes(
+    @Req() req: AuthenticatedRequest,
+    @Query('since') since = '0',
+    @Query('space') space?: string
+  ): Promise<SyncChanges> {
+    return this.files.changesSince(req.auth!.userId, optional(space), wholeNumber(since, 'since'));
   }
 }

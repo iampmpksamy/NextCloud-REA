@@ -19,6 +19,8 @@ import { SessionsService } from './modules/auth/sessions.service';
 import { BlobStore } from './modules/files/blob-store';
 import { FilesController, SyncController, TrashController, UploadsController } from './modules/files/files.controller';
 import { FilesService } from './modules/files/files.service';
+import { AdminSpacesController, SpacesController } from './modules/spaces/spaces.controller';
+import { SpacesService } from './modules/spaces/spaces.service';
 import { AuditService } from './modules/system/audit.service';
 import { SystemController } from './modules/system/system.controller';
 import { AccountController, AdminController } from './modules/users/users.controller';
@@ -88,7 +90,9 @@ export class AppModule {
         FilesController,
         UploadsController,
         TrashController,
-        SyncController
+        SyncController,
+        SpacesController,
+        AdminSpacesController
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -98,6 +102,7 @@ export class AppModule {
         BlobStore,
         AuditService,
         SessionsService,
+        SpacesService,
         UsersService,
         AuthService,
         FilesService,

@@ -408,7 +408,7 @@ describe('Changes for sync clients', () => {
     known = new Map<string, SyncChange>();
     async pull(limit = 500): Promise<void> {
       for (;;) {
-        const page = await server.app.get(FilesService).changesSince(tom.id, this.cursor, limit);
+        const page = await server.app.get(FilesService).changesSince(tom.id, null, this.cursor, limit);
         for (const c of page.changes) {
           if (c.deleted) this.known.delete(c.id);
           else this.known.set(c.id, c);

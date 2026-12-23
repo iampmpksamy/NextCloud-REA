@@ -15,19 +15,16 @@ interface NavItem {
   link: string;
 }
 
-const MAIN_NAV: NavItem[] = [
-  { icon: 'home', label: 'Home', link: '/home' },
-  { icon: 'files', label: 'Files', link: '/files' },
-  { icon: 'trash', label: 'Trash', link: '/trash' }
-];
 const SETTINGS_NAV: NavItem[] = [
   { icon: 'user', label: 'Account', link: '/settings/account' },
   { icon: 'sun', label: 'Appearance', link: '/settings/appearance' },
   { icon: 'shield', label: 'Security and devices', link: '/settings/devices' },
+  { icon: 'users', label: 'Workspaces', link: '/settings/workspaces' },
   { icon: 'info', label: 'Release status', link: '/settings/release' }
 ];
 const ADMIN_NAV: NavItem[] = [
   { icon: 'users', label: 'People', link: '/admin/people' },
+  { icon: 'folder', label: 'Workspaces', link: '/admin/workspaces' },
   { icon: 'server', label: 'Server', link: '/admin/server' },
   { icon: 'log', label: 'Audit log', link: '/admin/audit' }
 ];
@@ -106,6 +103,13 @@ const ADMIN_NAV: NavItem[] = [
                   @if (menuError()) {
                     <p class="menu-error" role="alert">{{ menuError() }}</p>
                   }
+                  @for (s of state.spaces(); track s.id) {
+                    <a [routerLink]="state.linkTo(s.kind === 'personal' ? null : s.id)" [attr.aria-current]="s.id === state.space()?.id ? 'true' : null" (click)="accountMenuOpen.set(false)">
+                      <dainas-icon [name]="s.id === state.space()?.id ? 'check' : s.kind === 'personal' ? 'user' : 'users'" />
+                      <span class="space-name">{{ s.kind === 'personal' ? 'My files' : s.name }}</span>
+                    </a>
+                  }
+                  <hr />
                   <a routerLink="/settings/account" (click)="accountMenuOpen.set(false)">
                     <dainas-icon name="settings" /> Settings
                   </a>
@@ -136,10 +140,13 @@ const ADMIN_NAV: NavItem[] = [
           >
             <nav [attr.aria-label]="section().label">
               @if (section().label !== 'Workspace') {
-                <a routerLink="/files" (click)="closeMobileNav()">
+                <a [routerLink]="state.linkTo(state.workspaceId())" (click)="closeMobileNav()">
                   <dainas-icon name="arrowl" /> Back to files
                 </a>
                 <div class="nav-label">{{ section().label }}</div>
+              }
+              @if (section().label === 'Workspace' && state.workspaceId() && state.space(); as s) {
+                <div class="nav-label space-name">{{ s.name }}</div>
               }
               @for (item of section().items; track item.link) {
                 <a
@@ -154,11 +161,12 @@ const ADMIN_NAV: NavItem[] = [
             </nav>
 
             <div class="quota">
-              @if (user.quotaBytes !== null) {
-                <span>{{ bytes(user.usedBytes) }} of {{ bytes(user.quotaBytes) }} used</span>
-                <progress [value]="user.usedBytes" [max]="user.quotaBytes || 1" aria-label="Storage used"></progress>
+              @let s = state.space() ?? user;
+              @if (s.quotaBytes !== null) {
+                <span>{{ bytes(s.usedBytes) }} of {{ bytes(s.quotaBytes) }} used</span>
+                <progress [value]="s.usedBytes" [max]="s.quotaBytes || 1" aria-label="Storage used"></progress>
               } @else {
-                <span>{{ bytes(user.usedBytes) }} used</span>
+                <span>{{ bytes(s.usedBytes) }} used</span>
               }
             </div>
           </aside>
@@ -317,6 +325,12 @@ const ADMIN_NAV: NavItem[] = [
         background: var(--dainas-accent-tint);
         color: var(--dainas-accent);
         font-weight: 600;
+      }
+      .space-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       .quota {
         padding: 0 0.7rem;
@@ -523,7 +537,13 @@ export class AppComponent {
   readonly section = computed(() => {
     if (this.url().startsWith('/settings')) return { label: 'Settings', items: SETTINGS_NAV };
     if (this.url().startsWith('/admin')) return { label: 'Administration', items: ADMIN_NAV };
-    return { label: 'Workspace', items: MAIN_NAV };
+    const id = this.state.workspaceId();
+    const items: NavItem[] = [
+      { icon: 'home', label: 'Home', link: '/home' },
+      { icon: 'files', label: 'Files', link: this.state.linkTo(id) },
+      { icon: 'trash', label: 'Trash', link: this.state.linkTo(id, 'trash') }
+    ];
+    return { label: 'Workspace', items };
   });
 
   toggleMobileNav(): void {

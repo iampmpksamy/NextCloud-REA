@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { TrashItem } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
@@ -14,10 +14,12 @@ import { DialogComponent } from './dialog.component';
     <div class="page-stack">
       <div class="page-header">
         <div>
-          <h1>Trash</h1>
+          <h1>{{ space() ? 'Trash of ' + (state.space()?.name ?? 'the workspace') : 'Trash' }}</h1>
           <p class="page-subtitle">Items are deleted for good 30 days after they arrive here. Until then they use storage.</p>
         </div>
-        <button type="button" class="btn btn-secondary" [disabled]="!items().length" (click)="ask(null)">Empty trash</button>
+        @if (mayDelete()) {
+          <button type="button" class="btn btn-secondary" [disabled]="!items().length" (click)="ask(null)">Empty trash</button>
+        }
       </div>
       <div aria-live="polite">
         @if (message(); as m) {
@@ -33,7 +35,9 @@ import { DialogComponent } from './dialog.component';
               <small>From {{ item.from }} · deleted {{ when(item.trashedAt) }}</small>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Restore ' + item.name" (click)="restore(item)">Restore</button>
-            <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Delete ' + item.name + ' for good'" (click)="ask(item)">Delete</button>
+            @if (mayDelete()) {
+              <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Delete ' + item.name + ' for good'" (click)="ask(item)">Delete</button>
+            }
           </li>
         } @empty {
           <li class="none">{{ loaded() ? 'The trash is empty.' : 'Loading…' }}</li>
@@ -61,7 +65,10 @@ import { DialogComponent } from './dialog.component';
   `
 })
 export class TrashComponent {
-  private readonly state = inject(CloudStateService);
+  readonly state = inject(CloudStateService);
+  /** From the address; missing for the personal space. */
+  readonly space = input<string>();
+  readonly mayDelete = computed(() => this.state.space()?.role !== 'member');
   readonly items = signal<TrashItem[]>([]);
   readonly loaded = signal(false);
   readonly message = signal<{ tone: 'success' | 'error'; text: string } | null>(null);
@@ -70,12 +77,18 @@ export class TrashComponent {
   readonly when = formatWhen;
 
   constructor() {
-    void this.load();
+    effect(() => {
+      const space = this.space() ?? null;
+      untracked(() => {
+        this.state.workspaceId.set(space);
+        void this.load();
+      });
+    });
   }
 
   private async load(): Promise<void> {
     try {
-      this.items.set(await this.state.client.listTrash());
+      this.items.set(await this.state.client.listTrash(this.space() ?? null));
     } catch (err) {
       this.message.set({ tone: 'error', text: this.state.errorText(err) });
     } finally {
@@ -99,7 +112,7 @@ export class TrashComponent {
     const item = this.asking()?.item;
     this.asking.set(null);
     await this.run(async () => {
-      const { deleted } = item ? await this.state.client.deleteForGood(item.id) : await this.state.client.emptyTrash();
+      const { deleted } = item ? await this.state.client.deleteForGood(item.id) : await this.state.client.emptyTrash(this.space() ?? null);
       await this.state.refreshAccount();
       return deleted === 1 ? '1 item deleted for good.' : `${deleted} items deleted for good.`;
     });

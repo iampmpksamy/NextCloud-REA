@@ -1,0 +1,340 @@
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import {
+  AddMemberSchema,
+  AdminUpdateWorkspaceSchema,
+  ChangeMemberSchema,
+  CreateWorkspaceSchema,
+  UpdateWorkspaceSchema,
+  UsernameSchema,
+  type AdminWorkspace,
+  type Space,
+  type SpaceKind,
+  type SpaceRole,
+  type SyncScope,
+  type UserRole,
+  type Workspace
+} from '@dainas/shared-types';
+import { conflict, fail, notFound } from '../../common/errors';
+import { Database, type Queryable } from '../../database/database.service';
+import { AuditService } from '../system/audit.service';
+
+type Row = Record<string, unknown>;
+export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const GONE = 'This workspace does not exist, or you are no member of it.';
+/** Members start small, so that a workspace is no way around their own limit. Administrators can raise it. */
+const MEMBER_QUOTA_BYTES = 1000 ** 3;
+const MEMBER_MAX_OWNED = 3;
+
+/** Bytes of all versions in the space `s`, trash included. */
+export const USED_BY_SPACE = `(SELECT COALESCE(SUM(v.size), 0) FROM versions v JOIN nodes n ON n.id = v.node_id WHERE n.space_id = s.id)`;
+
+export interface Access {
+  spaceId: string;
+  kind: SpaceKind;
+  name: string;
+  role: SpaceRole;
+}
+
+const number = (value: unknown) => (value === null ? null : Number(value));
+
+/** Runs on the pool or in an open transaction. */
+export async function rowsOf(q: Queryable | Database, sql: string, params: unknown[] = []): Promise<Row[]> {
+  const res: unknown = await (q as Queryable).query(sql, params);
+  return Array.isArray(res) ? (res as Row[]) : (res as { rows: Row[] }).rows;
+}
+
+/** Decides who may enter which space. Nothing else gives access to files. */
+@Injectable()
+export class SpacesService {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(AuditService) private readonly audit: AuditService
+  ) {}
+
+  // ── Access ──
+
+  /** Null means the personal space. Somebody else's space answers like one that does not exist. */
+  async enter(q: Queryable | Database, userId: string, spaceId: string | null): Promise<Access> {
+    if (spaceId !== null && !UUID.test(spaceId)) notFound(GONE);
+    const [r] = await rowsOf(
+      q,
+      `SELECT s.id, s.kind, s.name, m.role FROM memberships m JOIN spaces s ON s.id = m.space_id
+       WHERE m.user_id = $1 AND ${spaceId === null ? 's.person_id = $1' : 's.id = $2'}`,
+      spaceId === null ? [userId] : [userId, spaceId]
+    );
+    if (!r) notFound(GONE);
+    return { spaceId: String(r['id']), kind: r['kind'] as SpaceKind, name: String(r['name']), role: r['role'] as SpaceRole };
+  }
+
+  /** The space of a file or folder, also of one in the trash. */
+  async ofNode(userId: string, nodeId: string): Promise<string> {
+    const [r] = UUID.test(nodeId)
+      ? await this.db.query(
+          `SELECT n.space_id FROM nodes n JOIN memberships m ON m.space_id = n.space_id AND m.user_id = $2 WHERE n.id = $1`,
+          [nodeId, userId]
+        )
+      : [];
+    return r ? String(r['space_id']) : notFound();
+  }
+
+  /** Deleting for good and taking files away cannot be undone by the others. */
+  mustManage(access: Access): void {
+    if (access.role === 'member') fail(HttpStatus.FORBIDDEN, 'MANAGERS_ONLY', 'Only owners and managers of this workspace can do this.');
+  }
+
+  /**
+   * Locks the space and counts the change. Changes in one space therefore happen one after the
+   * other, revisions have no gaps, and a sync client can never miss one that was committed late.
+   * Membership changes take the same lock: whoever is removed cannot finish anything afterwards.
+   */
+  async lock(tx: Queryable, userId: string, spaceId: string): Promise<Access & { revision: string }> {
+    const { rows } = await tx.query('UPDATE spaces SET revision = revision + 1 WHERE id = $1 RETURNING revision', [spaceId]);
+    if (!rows[0]) notFound(GONE);
+    return { ...(await this.enter(tx, userId, spaceId)), revision: String(rows[0]['revision']) };
+  }
+
+  async createPersonal(tx: Queryable, userId: string, quotaBytes: number | null): Promise<void> {
+    const { rows } = await tx.query(
+      `INSERT INTO spaces (kind, name, person_id, quota_bytes) VALUES ('personal', 'Files', $1, $2) RETURNING id`,
+      [userId, quotaBytes]
+    );
+    await tx.query(`INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, 'owner')`, [rows[0]!['id'], userId]);
+  }
+
+  // ── Workspaces ──
+
+  /** The personal space first. */
+  async list(userId: string): Promise<Space[]> {
+    const rows = await this.db.query(
+      `SELECT s.*, m.role, ${USED_BY_SPACE} AS used FROM memberships m JOIN spaces s ON s.id = m.space_id
+       WHERE m.user_id = $1 ORDER BY s.kind <> 'personal', LOWER(s.name), s.id`,
+      [userId]
+    );
+    return rows.map((r) => this.toSpace(r));
+  }
+
+  private toSpace(r: Row): Space {
+    return {
+      id: String(r['id']),
+      kind: r['kind'] as SpaceKind,
+      name: String(r['name']),
+      role: r['role'] as SpaceRole,
+      quotaBytes: number(r['quota_bytes']),
+      usedBytes: Number(r['used'])
+    };
+  }
+
+  async scopes(userId: string): Promise<SyncScope[]> {
+    const rows = await this.db.query(
+      `SELECT s.id, s.kind, s.name, s.revision, m.role FROM memberships m JOIN spaces s ON s.id = m.space_id
+       WHERE m.user_id = $1 ORDER BY s.kind <> 'personal', s.id`,
+      [userId]
+    );
+    return rows.map((r) => ({
+      spaceId: String(r['id']),
+      kind: r['kind'] as SpaceKind,
+      name: String(r['name']),
+      role: r['role'] as SpaceRole,
+      revision: Number(r['revision'])
+    }));
+  }
+
+  private async enterWorkspace(q: Queryable | Database, userId: string, id: string): Promise<Access> {
+    const access = await this.enter(q, userId, id);
+    if (access.kind === 'personal') notFound(GONE);
+    return access;
+  }
+
+  async get(userId: string, id: string): Promise<Workspace> {
+    const { spaceId, role } = await this.enterWorkspace(this.db, userId, id);
+    const [r] = await this.db.query(`SELECT s.*, ${USED_BY_SPACE} AS used FROM spaces s WHERE s.id = $1`, [spaceId]);
+    const members = await this.db.query(
+      `SELECT u.id, u.username, u.display_name, u.disabled_at, m.role, m.since FROM memberships m JOIN users u ON u.id = m.user_id
+       WHERE m.space_id = $1 ORDER BY ARRAY_POSITION(ARRAY['owner', 'manager', 'member'], m.role), LOWER(u.display_name)`,
+      [spaceId]
+    );
+    return {
+      ...this.toSpace({ ...(r ?? notFound(GONE)), role }),
+      members: members.map((m) => ({
+        userId: String(m['id']),
+        username: String(m['username']),
+        displayName: String(m['display_name']),
+        role: m['role'] as SpaceRole,
+        disabled: m['disabled_at'] !== null,
+        since: (m['since'] as Date).toISOString()
+      }))
+    };
+  }
+
+  async create(userId: string, serverRole: UserRole, body: unknown): Promise<Workspace> {
+    const { name, kind } = CreateWorkspaceSchema.parse(body);
+    const id = await this.db.tx(async (tx) => {
+      if (serverRole !== 'admin') {
+        await tx.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+        const { rows } = await tx.query(
+          `SELECT COUNT(*) AS n FROM memberships m JOIN spaces s ON s.id = m.space_id
+           WHERE m.user_id = $1 AND m.role = 'owner' AND s.kind <> 'personal'`,
+          [userId]
+        );
+        if (Number(rows[0]!['n']) >= MEMBER_MAX_OWNED) {
+          conflict('TOO_MANY_WORKSPACES', `You already own ${MEMBER_MAX_OWNED} workspaces. An administrator can create more.`);
+        }
+      }
+      const { rows } = await tx.query('INSERT INTO spaces (kind, name, quota_bytes) VALUES ($1, $2, $3) RETURNING id', [
+        kind,
+        name,
+        serverRole === 'admin' ? null : MEMBER_QUOTA_BYTES
+      ]);
+      const spaceId = String(rows[0]!['id']);
+      await tx.query(`INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, 'owner')`, [spaceId, userId]);
+      return spaceId;
+    });
+    await this.audit.record(userId, 'workspace.created', name);
+    return this.get(userId, id);
+  }
+
+  async rename(userId: string, id: string, body: unknown): Promise<Workspace> {
+    const { name } = UpdateWorkspaceSchema.parse(body);
+    const access = await this.enterWorkspace(this.db, userId, id);
+    this.mustOwn(access);
+    await this.db.query('UPDATE spaces SET name = $2 WHERE id = $1', [id, name]);
+    await this.audit.record(userId, 'workspace.changed', `${access.name}: renamed to ${name}`);
+    return this.get(userId, id);
+  }
+
+  private mustOwn(access: Access): void {
+    if (access.role !== 'owner') fail(HttpStatus.FORBIDDEN, 'OWNERS_ONLY', 'Only owners of this workspace can do this.');
+  }
+
+  async addMember(userId: string, id: string, body: unknown): Promise<Workspace> {
+    const input = AddMemberSchema.parse(body);
+    const { name } = await this.changeMembers(userId, id, async (tx, access) => {
+      this.mustManage(access);
+      if (input.role !== 'member') this.mustOwn(access);
+      const person = await this.findPerson(tx, input.username);
+      const { rowCount } = await tx.query(
+        'INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+        [id, person, input.role]
+      );
+      if (!rowCount) conflict('ALREADY_MEMBER', 'This person is already in the workspace.');
+    });
+    await this.audit.record(userId, 'workspace.member_added', `${name}: ${input.username}, ${input.role}`);
+    return this.get(userId, id);
+  }
+
+  private async findPerson(tx: Queryable, username: string): Promise<string> {
+    const { rows } = UsernameSchema.safeParse(username).success
+      ? await tx.query('SELECT id FROM users WHERE LOWER(username) = LOWER($1) AND disabled_at IS NULL', [username])
+      : { rows: [] };
+    return rows[0] ? String(rows[0]['id']) : notFound('Nobody on this server has this username.');
+  }
+
+  async changeMember(userId: string, id: string, memberId: string, body: unknown): Promise<Workspace> {
+    const { role } = ChangeMemberSchema.parse(body);
+    const { name, username } = await this.changeMembers(userId, id, async (tx, access) => {
+      this.mustOwn(access);
+      const before = await this.findMember(tx, id, memberId);
+      await tx.query('UPDATE memberships SET role = $3 WHERE space_id = $1 AND user_id = $2', [id, memberId, role]);
+      return before.username;
+    });
+    await this.audit.record(userId, 'workspace.member_changed', `${name}: ${username}, ${role}`);
+    return this.get(userId, id);
+  }
+
+  /** Removes somebody, or oneself. The files stay. */
+  async removeMember(userId: string, id: string, memberId: string): Promise<void> {
+    const { name, username } = await this.changeMembers(userId, id, async (tx, access) => {
+      const person = await this.findMember(tx, id, memberId);
+      if (memberId !== userId) {
+        this.mustManage(access);
+        if (person.role !== 'member') this.mustOwn(access);
+      }
+      await tx.query('DELETE FROM memberships WHERE space_id = $1 AND user_id = $2', [id, memberId]);
+      await tx.query('DELETE FROM uploads WHERE space_id = $1 AND user_id = $2', [id, memberId]);
+      return person.username;
+    });
+    await this.audit.record(userId, memberId === userId ? 'workspace.left' : 'workspace.member_removed', `${name}: ${username}`);
+  }
+
+  private async findMember(tx: Queryable, id: string, memberId: string): Promise<{ role: SpaceRole; username: string }> {
+    const { rows } = UUID.test(memberId)
+      ? await tx.query(
+          'SELECT m.role, u.username FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.space_id = $1 AND m.user_id = $2',
+          [id, memberId]
+        )
+      : { rows: [] };
+    return (rows[0] as { role: SpaceRole; username: string } | undefined) ?? notFound('This person is not in the workspace.');
+  }
+
+  /** Under the lock of the space, so that two owners cannot remove each other at the same moment. */
+  private changeMembers<T>(
+    userId: string,
+    id: string,
+    work: (tx: Queryable, access: Access) => Promise<T>
+  ): Promise<{ name: string; username: T }> {
+    return this.db.tx(async (tx) => {
+      if (UUID.test(id)) await tx.query('SELECT 1 FROM spaces WHERE id = $1 FOR UPDATE', [id]);
+      const access = await this.enterWorkspace(tx, userId, id);
+      const username = await work(tx, access);
+      const { rowCount } = await tx.query(`SELECT 1 FROM memberships WHERE space_id = $1 AND role = 'owner'`, [id]);
+      if (!rowCount) conflict('LAST_OWNER', 'A workspace needs an owner. Name another one first.');
+      return { name: access.name, username };
+    });
+  }
+
+  async remove(userId: string, id: string): Promise<void> {
+    const name = await this.db.tx(async (tx) => {
+      if (UUID.test(id)) await tx.query('SELECT 1 FROM spaces WHERE id = $1 FOR UPDATE', [id]);
+      const access = await this.enterWorkspace(tx, userId, id);
+      this.mustOwn(access);
+      const { rowCount } = await tx.query('SELECT 1 FROM nodes WHERE space_id = $1 AND purged_at IS NULL LIMIT 1', [id]);
+      if (rowCount) conflict('WORKSPACE_NOT_EMPTY', 'Delete the files first, and empty the trash of this workspace.');
+      await tx.query('DELETE FROM nodes WHERE space_id = $1', [id]); // Only traces of deleted items are left
+      await tx.query('DELETE FROM spaces WHERE id = $1', [id]);
+      return access.name;
+    });
+    await this.audit.record(userId, 'workspace.deleted', name);
+  }
+
+  // ── Administration: sees names and sizes, never files ──
+
+  async listAll(): Promise<AdminWorkspace[]> {
+    const rows = await this.db.query(
+      `SELECT s.*, ${USED_BY_SPACE} AS used, (SELECT COUNT(*) FROM memberships m WHERE m.space_id = s.id) AS members,
+         ARRAY(SELECT u.display_name FROM memberships m JOIN users u ON u.id = m.user_id
+               WHERE m.space_id = s.id AND m.role = 'owner' AND u.disabled_at IS NULL ORDER BY LOWER(u.display_name)) AS owners
+       FROM spaces s WHERE s.kind <> 'personal' ORDER BY LOWER(s.name), s.id`
+    );
+    return rows.map((r) => ({
+      id: String(r['id']),
+      kind: r['kind'] as SpaceKind,
+      name: String(r['name']),
+      quotaBytes: number(r['quota_bytes']),
+      usedBytes: Number(r['used']),
+      members: Number(r['members']),
+      owners: r['owners'] as string[]
+    }));
+  }
+
+  /** Naming an owner gives that person all files of the workspace. It is written to the audit log. */
+  async adminUpdate(adminId: string, id: string, body: unknown): Promise<void> {
+    const change = AdminUpdateWorkspaceSchema.parse(body);
+    const name = await this.db.tx(async (tx) => {
+      const { rows } = UUID.test(id)
+        ? await tx.query(`SELECT name FROM spaces WHERE id = $1 AND kind <> 'personal' FOR UPDATE`, [id])
+        : { rows: [] };
+      if (!rows[0]) notFound('This workspace does not exist.');
+      if (change.quotaBytes !== undefined) await tx.query('UPDATE spaces SET quota_bytes = $2 WHERE id = $1', [id, change.quotaBytes]);
+      if (change.owner !== undefined) {
+        await tx.query(
+          `INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, 'owner')
+           ON CONFLICT (space_id, user_id) DO UPDATE SET role = 'owner'`,
+          [id, await this.findPerson(tx, change.owner)]
+        );
+      }
+      return String(rows[0]['name']);
+    });
+    if (change.quotaBytes !== undefined) await this.audit.record(adminId, 'workspace.changed', `${name}: storage limit`);
+    if (change.owner !== undefined) await this.audit.record(adminId, 'workspace.owner_named', `${name}: ${change.owner}`);
+  }
+}

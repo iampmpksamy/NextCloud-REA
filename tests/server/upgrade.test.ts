@@ -36,7 +36,7 @@ describe('Upgrades', () => {
       for (const name of ['a', 'b "quoted" {"table":"users"}', 'ü😀\u2028']) {
         parentId = (await write('/files/folders', { parentId, name }).expect(201)).body.id as string;
       }
-      await pool.query(`UPDATE users SET quota_bytes = 9007199254740993 WHERE username = 'tom'`);
+      await pool.query(`UPDATE spaces SET quota_bytes = 9007199254740993`);
       await pool.query(`INSERT INTO audit_events (action, target) SELECT 'bulk', '\\ {"end":true} ' || n FROM generate_series(1, 4500) n`);
       const before = await content(pool);
 

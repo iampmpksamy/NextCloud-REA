@@ -11,11 +11,14 @@ import { hashPassword, verifyPassword } from '../../common/crypto.util';
 import { conflict, fail, notFound } from '../../common/errors';
 import { Database, type Queryable } from '../../database/database.service';
 import { SessionsService } from '../auth/sessions.service';
+import { SpacesService, USED_BY_SPACE } from '../spaces/spaces.service';
 import { AuditService } from '../system/audit.service';
 
 type Row = Record<string, unknown>;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const USED = `(SELECT COALESCE(SUM(v.size), 0) FROM versions v JOIN nodes n ON n.id = v.node_id WHERE n.owner_id = u.id)`;
+/** A person with the limit of the personal space. */
+const PERSON = `SELECT u.*, s.quota_bytes, ${USED_BY_SPACE} AS used`;
+const FROM_PERSON = 'FROM users u JOIN spaces s ON s.person_id = u.id';
 
 function toSummary(r: Row): UserSummary {
   return {
@@ -36,11 +39,12 @@ export class UsersService {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(SpacesService) private readonly spaces: SpacesService,
     @Inject(AuditService) private readonly audit: AuditService
   ) {}
 
   async summary(userId: string): Promise<UserSummary> {
-    const [r] = await this.db.query(`SELECT u.*, ${USED} AS used FROM users u WHERE u.id = $1`, [userId]);
+    const [r] = await this.db.query(`${PERSON} ${FROM_PERSON} WHERE u.id = $1`, [userId]);
     return r ? toSummary(r) : notFound('This person does not exist.');
   }
 
@@ -60,16 +64,19 @@ export class UsersService {
     return (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows).length > 0;
   }
 
+  /** The person and the space for their files. */
   async insert(
-    q: Queryable | Database,
+    tx: Queryable,
     user: { username: string; displayName: string; passwordHash: string; role: string; quotaBytes: number | null }
   ): Promise<string> {
     try {
-      const res: unknown = await (q as Queryable).query(
-        `INSERT INTO users (username, display_name, password_hash, role, quota_bytes) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [user.username, user.displayName, user.passwordHash, user.role, user.quotaBytes]
+      const { rows } = await tx.query(
+        'INSERT INTO users (username, display_name, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id',
+        [user.username, user.displayName, user.passwordHash, user.role]
       );
-      return String((Array.isArray(res) ? (res as Row[]) : (res as { rows: Row[] }).rows)[0]!['id']);
+      const id = String(rows[0]!['id']);
+      await this.spaces.createPersonal(tx, id, user.quotaBytes);
+      return id;
     } catch (err) {
       if ((err as { code?: string }).code === '23505') conflict('USERNAME_TAKEN', 'This username is already in use.');
       throw err;
@@ -111,8 +118,8 @@ export class UsersService {
 
   async list(): Promise<AdminUser[]> {
     const rows = await this.db.query(
-      `SELECT u.*, ${USED} AS used, (SELECT MAX(last_seen_at) FROM sessions s WHERE s.user_id = u.id) AS seen
-       FROM users u ORDER BY LOWER(u.username)`
+      `${PERSON}, (SELECT MAX(last_seen_at) FROM sessions x WHERE x.user_id = u.id) AS seen
+       ${FROM_PERSON} ORDER BY LOWER(u.username)`
     );
     return rows.map((r) => ({
       ...toSummary(r),
@@ -124,7 +131,8 @@ export class UsersService {
 
   async create(adminId: string, body: unknown): Promise<UserSummary> {
     const { password, ...user } = CreateUserSchema.parse(body);
-    const id = await this.insert(this.db, { ...user, passwordHash: await hashPassword(password) });
+    const passwordHash = await hashPassword(password);
+    const id = await this.db.tx((tx) => this.insert(tx, { ...user, passwordHash }));
     await this.audit.record(adminId, 'user.created', user.username);
     return this.summary(id);
   }
@@ -135,8 +143,9 @@ export class UsersService {
     const passwordHash = change.password === undefined ? null : await hashPassword(change.password);
     const username = await this.db.tx(async (tx) => {
       // All administrators are locked, so two of them cannot remove each other at the same moment.
-      const admins = await tx.query(`SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL ORDER BY id FOR UPDATE`);
-      const { rows } = await tx.query('SELECT * FROM users WHERE id = $1 FOR UPDATE', [id]);
+      // NO KEY: whoever saves a file holds a space and refers to a person; a full lock could block both forever.
+      const admins = await tx.query(`SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL ORDER BY id FOR NO KEY UPDATE`);
+      const { rows } = await tx.query('SELECT * FROM users WHERE id = $1 FOR NO KEY UPDATE', [id]);
       const user = (rows[0] as Row | undefined) ?? notFound('This person does not exist.');
       const losesAdmin = change.role === 'member' || change.disabled === true;
       if (losesAdmin && admins.rows.length === 1 && admins.rows[0]!['id'] === id) {
@@ -144,20 +153,14 @@ export class UsersService {
       }
       await tx.query(
         `UPDATE users SET display_name = COALESCE($2, display_name), role = COALESCE($3, role),
-           quota_bytes = CASE WHEN $4 THEN $5::bigint ELSE quota_bytes END,
-           disabled_at = CASE WHEN $6::boolean IS NULL THEN disabled_at WHEN $6 THEN COALESCE(disabled_at, NOW()) END,
-           password_hash = COALESCE($7, password_hash)
+           disabled_at = CASE WHEN $4::boolean IS NULL THEN disabled_at WHEN $4 THEN COALESCE(disabled_at, NOW()) END,
+           password_hash = COALESCE($5, password_hash)
          WHERE id = $1`,
-        [
-          id,
-          change.displayName ?? null,
-          change.role ?? null,
-          change.quotaBytes !== undefined,
-          change.quotaBytes ?? null,
-          change.disabled ?? null,
-          passwordHash
-        ]
+        [id, change.displayName ?? null, change.role ?? null, change.disabled ?? null, passwordHash]
       );
+      if (change.quotaBytes !== undefined) {
+        await tx.query('UPDATE spaces SET quota_bytes = $2 WHERE person_id = $1', [id, change.quotaBytes]);
+      }
       if (change.disabled || passwordHash) await this.sessions.endOthers(tx, id, null);
       return String(user['username']);
     });

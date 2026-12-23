@@ -17,6 +17,12 @@ export interface Question {
   answer: (choice: Choice) => void;
 }
 
+/** A folder, or the top folder of a space. No space: the personal one. */
+export interface Place {
+  spaceId: string | null;
+  folderId: string | null;
+}
+
 const PARALLEL_UPLOADS = 2;
 
 /** Uploads belong to the app, not to a page: they go on while the person looks at something else. */
@@ -28,7 +34,7 @@ export class TransfersService {
   readonly busy = computed(() => this.transfers().some((t) => t.state === 'sending' || t.state === 'waiting'));
   readonly question = signal<Question | null>(null);
   /** The folder that got a new file last. A new object each time, so that pages notice. */
-  readonly arrived = signal<{ folderId: string | null } | null>(null);
+  readonly arrived = signal<Place | null>(null);
 
   private questions: Promise<unknown> = Promise.resolve();
   private readonly queue: Array<() => Promise<void>> = [];
@@ -48,11 +54,11 @@ export class TransfersService {
     });
   }
 
-  add(files: File[], folderId: string | null): void {
+  add(files: File[], place: Place): void {
     for (const file of files) {
       const t: Transfer = { id: (this.counter += 1), name: file.name, size: file.size, sent: 0, state: 'waiting', abort: new AbortController() };
       this.transfers.update((all) => [...all, t]);
-      this.queue.push(() => this.send(file, t.id, t.abort.signal, folderId));
+      this.queue.push(() => this.send(file, t.id, t.abort.signal, place));
     }
     while (this.running < PARALLEL_UPLOADS && this.queue.length) void this.work();
   }
@@ -79,22 +85,23 @@ export class TransfersService {
     this.transfers.update((all) => all.map((t) => (t.id === id ? { ...t, ...change } : t)));
   }
 
-  private async send(file: File, id: number, signal: AbortSignal, parentId: string | null): Promise<void> {
+  private async send(file: File, id: number, signal: AbortSignal, place: Place): Promise<void> {
     if (signal.aborted) return this.set(id, { state: 'skipped' });
     this.set(id, { state: 'sending' });
     try {
       const done = await this.state.client.upload(file, {
-        parentId,
+        spaceId: place.spaceId,
+        parentId: place.folderId,
         signal,
         onProgress: (sent) => this.set(id, { sent }),
         onConflict: async (existing) => {
           const choice = await this.ask(existing);
           if (choice === 'skip') return null;
-          return choice === 'replace' ? { replaces: existing.versionId! } : { name: await this.freeName(file.name, parentId) };
+          return choice === 'replace' ? { replaces: existing.versionId! } : { name: await this.freeName(file.name, place) };
         }
       });
       this.set(id, { state: done ? 'done' : 'skipped' });
-      if (done) this.arrived.set({ folderId: parentId });
+      if (done) this.arrived.set({ ...place });
     } catch (err) {
       this.set(id, signal.aborted ? { state: 'skipped' } : { state: 'failed', message: this.state.errorText(err) });
     }
@@ -118,8 +125,8 @@ export class TransfersService {
     return answer;
   }
 
-  private async freeName(name: string, folderId: string | null): Promise<string> {
-    const taken = new Set((await this.state.client.listFolder(folderId)).items.map((i) => i.name.toLowerCase()));
+  private async freeName(name: string, place: Place): Promise<string> {
+    const taken = new Set((await this.state.client.listFolder(place.folderId, place.spaceId)).items.map((i) => i.name.toLowerCase()));
     const dot = name.lastIndexOf('.');
     const [stem, ending] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
     let n = 2;

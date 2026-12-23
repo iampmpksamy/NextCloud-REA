@@ -1,10 +1,14 @@
 import type {
+  AddMember,
+  AdminUpdateWorkspace,
   AdminUser,
+  AdminWorkspace,
   AuditEvent,
   ChangePassword,
   CompleteUpload,
   CreateFolder,
   CreateUser,
+  CreateWorkspace,
   DeviceKind,
   DeviceSummary,
   FileItem,
@@ -14,6 +18,8 @@ import type {
   ServerStatus,
   SessionStatus,
   SetupRequest,
+  Space,
+  SpaceRole,
   StartUpload,
   StructuredErrorResponse,
   TrashItem,
@@ -21,7 +27,8 @@ import type {
   UpdateUser,
   UploadState,
   UserPreferences,
-  UserSummary
+  UserSummary,
+  Workspace
 } from '@dainas/shared-types';
 
 import { Sha256 } from './sha256';
@@ -47,7 +54,11 @@ function isTemporary(err: unknown): boolean {
   return err.code === 'UPLOAD_BUSY' || err.code === 'INTERRUPTED' || err.statusCode === 429 || (err.statusCode >= 500 && err.statusCode !== 507);
 }
 
+const inSpace = (spaceId: string | null) => (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '');
+
 export interface UploadOptions {
+  /** Needed for the top folder of a workspace. */
+  spaceId?: string | null;
   parentId: string | null;
   name?: string;
   /** Version of the file that this upload replaces. */
@@ -176,8 +187,9 @@ export class DainasCloudClient {
   }
 
   // ── Files ──
-  listFolder(folderId: string | null): Promise<FolderListing> {
-    return this.request(folderId ? `/files?folder=${encodeURIComponent(folderId)}` : '/files');
+  /** Without a folder: the top folder of the space. Without a space: the personal one. */
+  listFolder(folderId: string | null, spaceId: string | null = null): Promise<FolderListing> {
+    return this.request(folderId ? `/files?folder=${encodeURIComponent(folderId)}` : `/files${inSpace(spaceId)}`);
   }
   createFolder(input: CreateFolder): Promise<FileItem> {
     return this.request('/files/folders', 'POST', input);
@@ -191,8 +203,8 @@ export class DainasCloudClient {
   downloadUrl(id: string): string {
     return `${this.baseUrl}/files/${encodeURIComponent(id)}/content`;
   }
-  async listTrash(): Promise<TrashItem[]> {
-    return (await this.request<{ items: TrashItem[] }>('/trash')).items;
+  async listTrash(spaceId: string | null = null): Promise<TrashItem[]> {
+    return (await this.request<{ items: TrashItem[] }>(`/trash${inSpace(spaceId)}`)).items;
   }
   restoreItem(id: string): Promise<FileItem> {
     return this.request(`/trash/${encodeURIComponent(id)}/restore`, 'POST');
@@ -200,8 +212,35 @@ export class DainasCloudClient {
   deleteForGood(id: string): Promise<{ deleted: number }> {
     return this.request(`/trash/${encodeURIComponent(id)}`, 'DELETE');
   }
-  emptyTrash(): Promise<{ deleted: number }> {
-    return this.request('/trash', 'DELETE');
+  emptyTrash(spaceId: string | null = null): Promise<{ deleted: number }> {
+    return this.request(`/trash${inSpace(spaceId)}`, 'DELETE');
+  }
+
+  // ── Workspaces ──
+  async listSpaces(): Promise<Space[]> {
+    return (await this.request<{ items: Space[] }>('/spaces')).items;
+  }
+  createWorkspace(input: CreateWorkspace): Promise<Workspace> {
+    return this.request('/workspaces', 'POST', input);
+  }
+  getWorkspace(id: string): Promise<Workspace> {
+    return this.request(`/workspaces/${encodeURIComponent(id)}`);
+  }
+  renameWorkspace(id: string, name: string): Promise<Workspace> {
+    return this.request(`/workspaces/${encodeURIComponent(id)}`, 'PATCH', { name });
+  }
+  deleteWorkspace(id: string): Promise<void> {
+    return this.request(`/workspaces/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  addMember(id: string, input: AddMember): Promise<Workspace> {
+    return this.request(`/workspaces/${encodeURIComponent(id)}/members`, 'POST', input);
+  }
+  changeMember(id: string, userId: string, role: SpaceRole): Promise<Workspace> {
+    return this.request(`/workspaces/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, 'PUT', { role });
+  }
+  /** Also for leaving. */
+  removeMember(id: string, userId: string): Promise<void> {
+    return this.request(`/workspaces/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, 'DELETE');
   }
 
   /**
@@ -211,6 +250,7 @@ export class DainasCloudClient {
   async upload(file: File, options: UploadOptions): Promise<FileItem | null> {
     const { signal, onProgress } = options;
     const start: StartUpload = {
+      ...(options.spaceId ? { spaceId: options.spaceId } : {}),
       parentId: options.parentId,
       name: options.name ?? file.name,
       size: file.size,
@@ -295,6 +335,12 @@ export class DainasCloudClient {
   }
   updateUser(id: string, change: UpdateUser): Promise<UserSummary> {
     return this.request(`/admin/users/${encodeURIComponent(id)}`, 'PATCH', change);
+  }
+  async listAllWorkspaces(): Promise<AdminWorkspace[]> {
+    return (await this.request<{ items: AdminWorkspace[] }>('/admin/workspaces')).items;
+  }
+  updateWorkspace(id: string, change: AdminUpdateWorkspace): Promise<void> {
+    return this.request(`/admin/workspaces/${encodeURIComponent(id)}`, 'PATCH', change);
   }
   async listAudit(before?: number): Promise<AuditEvent[]> {
     return (await this.request<{ items: AuditEvent[] }>(`/admin/audit${before ? `?before=${before}` : ''}`)).items;

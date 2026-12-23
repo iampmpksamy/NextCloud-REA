@@ -247,6 +247,101 @@ describe('6DAiNAS Cloud in the browser', () => {
     await link('notes.txt').waitFor(); // Same folder
   });
 
+  it('runs a workspace: people, files, moving between spaces, roles', async () => {
+    await openMenu('Settings');
+    await link('Workspaces').click();
+    await page.getByText('You are in no workspace yet.').waitFor();
+    await button('New workspace').click();
+    await page.getByLabel('Name', { exact: true }).fill('Studio North');
+    await button('Create workspace').click();
+    await page.getByRole('heading', { name: 'Studio North', level: 1 }).waitFor();
+    await button('Add person').click();
+    await page.getByLabel('Username').fill('nobody');
+    await button('Add').click();
+    await page.getByText('Nobody on this server has this username.').waitFor();
+    await page.getByLabel('Username').fill('tom');
+    await button('Add').click();
+    await page.getByText('tom is in the workspace now.').waitFor();
+    await page.getByLabel('Role of Meera Nair').selectOption('member');
+    await page.getByText('A workspace needs an owner.').waitFor();
+    expect(await page.getByLabel('Role of Meera Nair').inputValue()).toBe('owner');
+    await shot('workspace');
+
+    await page.getByRole('main').getByRole('link', { name: 'Files', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Folder path' }).getByRole('link', { name: 'Studio North' }).waitFor();
+    await page.getByLabel('Choose files to upload').setInputFiles(localFile('shared.txt', 'for the studio'));
+    await link('shared.txt').waitFor();
+    await button('New folder').click();
+    await page.getByLabel('Name', { exact: true }).fill('Plans');
+    await button('Create').click();
+    await link('Plans').waitFor();
+    await button('Clear').click();
+
+    // From the personal space into a folder of the workspace
+    await button(/Account menu/).click();
+    await shot('space-switcher');
+    await page.locator('#account-menu').getByText('My files', { exact: true }).click();
+    await link('Projects').waitFor();
+    expect(await link('shared.txt').count()).toBe(0);
+    await page.getByLabel('Choose files to upload').setInputFiles(localFile('handover.txt', 'please continue'));
+    await link('handover.txt').waitFor();
+    await button('Clear').click();
+    await button('Move handover.txt').click();
+    await button('Other spaces').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Studio North' }).click();
+    await page.getByText('Everybody in “Studio North” will be able to change it.').waitFor();
+    await page.getByRole('dialog').getByRole('button', { name: 'Plans' }).click();
+    await shot('move-to-workspace');
+    await button('Move here').click();
+    await link('handover.txt').waitFor({ state: 'detached' });
+
+    // Tom, as a member
+    const other = await browser.newContext();
+    const tom = await other.newPage();
+    tom.setDefaultTimeout(8000);
+    const toms = (name: string) => tom.getByRole('link', { name, exact: true });
+    await tom.goto(`${web.url}/files`);
+    await tom.getByLabel('Username').fill('tom');
+    await tom.getByLabel('Password').fill(PASSWORD);
+    await tom.getByRole('button', { name: 'Sign in' }).click();
+    await tom.getByText('This folder is empty.').waitFor();
+    await tom.getByRole('button', { name: /Account menu/ }).click();
+    await tom.locator('#account-menu').getByText('Studio North', { exact: true }).click();
+    await toms('Plans').click();
+    await toms('handover.txt').waitFor();
+    await tom.reload(); // The address alone leads to the same folder
+    await toms('handover.txt').waitFor();
+    await tom.getByRole('button', { name: 'Move handover.txt' }).click();
+    await tom.getByRole('button', { name: 'Up', exact: true }).click();
+    await tom.getByRole('dialog').getByRole('button', { name: 'Plans' }).waitFor();
+    expect(await tom.getByRole('button', { name: 'Other spaces' }).count()).toBe(0); // Members take nothing away
+    await tom.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await tom.getByRole('button', { name: 'Delete handover.txt' }).click();
+    await tom.getByText('is in the trash').waitFor();
+    await toms('Trash').click();
+    await tom.getByRole('button', { name: 'Restore handover.txt' }).waitFor();
+    expect(await tom.getByRole('button', { name: 'Empty trash' }).count()).toBe(0);
+
+    // Removed while the page is open
+    await page.goto(`${web.url}/settings/workspaces`);
+    await link('Manage Studio North').click();
+    await button('Remove Tom Okafor').click();
+    await button('Remove').click();
+    await page.getByText('Tom Okafor has no access any more.').waitFor();
+    await tom.getByRole('button', { name: 'Restore handover.txt' }).click();
+    await tom.getByText(/does not exist/).first().waitFor();
+    await other.close();
+
+    await openMenu('Administration');
+    await link('Workspaces').click();
+    await button('Edit Studio North').click();
+    await page.getByLabel('Storage limit in GB').fill('2');
+    await button('Save').click();
+    await page.getByText('of 2.0 GB').first().waitFor();
+    await shot('admin-workspaces');
+    await page.goto(`${web.url}/files`);
+  });
+
   it('goes on uploading while the person looks at other pages, and asks there about a taken name', async () => {
     await page.goto(`${web.url}/files`);
     await link('Projects').waitFor();
@@ -319,7 +414,7 @@ describe('6DAiNAS Cloud in the browser', () => {
 
   it('fits a phone, keeps the closed menu out of reach, and signs out', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const place of ['/home', '/files', '/trash', '/settings/devices', '/admin/people', '/settings/account']) {
+    for (const place of ['/home', '/files', '/trash', '/settings/devices', '/settings/workspaces', '/admin/people', '/admin/workspaces', '/settings/account']) {
       await page.goto(web.url + place);
       await page.getByRole('heading', { level: 1 }).waitFor({ state: 'attached' });
       await page.waitForLoadState('networkidle');

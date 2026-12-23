@@ -12,6 +12,15 @@ const TEXTS: Record<string, string> = {
   'user.changed': 'Changed a person',
   'device.connected': 'Connected a device',
   'device.revoked': 'Signed out a device',
+  'device.refused': 'Refused a device',
+  'workspace.created': 'Created a workspace',
+  'workspace.changed': 'Changed a workspace',
+  'workspace.deleted': 'Deleted a workspace',
+  'workspace.member_added': 'Added a member',
+  'workspace.member_changed': 'Changed the role of a member',
+  'workspace.member_removed': 'Removed a member',
+  'workspace.left': 'Left a workspace',
+  'workspace.owner_named': 'Named a workspace owner',
   'files.deleted_for_good': 'Deleted files for good'
 };
 const PAGE = 100;

@@ -5,7 +5,7 @@ import type { FileItem, FolderListing } from '@dainas/shared-types';
 import { DainasIconComponent, type IconName } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
-import { TransfersService } from '../../core/transfers.service';
+import { type Place, TransfersService } from '../../core/transfers.service';
 import { DialogComponent } from './dialog.component';
 
 @Component({
@@ -17,10 +17,10 @@ import { DialogComponent } from './dialog.component';
       <h1 class="sr-only">Files</h1>
       <div class="page-header">
         <nav class="crumbs" aria-label="Folder path">
-          <a routerLink="/files" [attr.aria-current]="path().length ? null : 'page'">Files</a>
+          <a [routerLink]="top()" [attr.aria-current]="path().length ? null : 'page'">{{ title() }}</a>
           @for (part of path(); track part.id; let last = $last) {
             <dainas-icon name="chevr" [size]="16" />
-            <a [routerLink]="['/files', part.id]" [attr.aria-current]="last ? 'page' : null">{{ part.name }}</a>
+            <a [routerLink]="[top(), part.id]" [attr.aria-current]="last ? 'page' : null">{{ part.name }}</a>
           }
         </nav>
         <div class="tools">
@@ -58,7 +58,7 @@ import { DialogComponent } from './dialog.component';
                 <td class="name">
                   <dainas-icon [name]="iconOf(item)" />
                   @if (item.kind === 'folder') {
-                    <a [routerLink]="['/files', item.id]">{{ item.name }}</a>
+                    <a [routerLink]="[top(), item.id]">{{ item.name }}</a>
                   } @else {
                     <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
                   }
@@ -84,21 +84,34 @@ import { DialogComponent } from './dialog.component';
     @if (dialog(); as d) {
       <app-dialog [heading]="d.kind === 'rename' ? 'Rename' : d.kind === 'move' ? 'Move “' + d.item!.name + '”' : 'New folder'" (closed)="dialog.set(null)">
         @if (d.kind === 'move') {
-          <p class="move-path">To: <strong>{{ moveTarget()?.path?.length ? '/' + pathText(moveTarget()!) : 'Files (top folder)' }}</strong></p>
+          @if (moveTarget(); as target) {
+          <p class="move-path">To: <strong>{{ pathText(target) }}</strong></p>
           <ul class="move-list">
-            @if (moveTarget()?.path?.length) {
-              <li><button type="button" (click)="browse(moveTarget()!.path.at(-2)?.id ?? null)"><dainas-icon name="arrowl" [size]="18" /> Up</button></li>
+            @if (target.path.length) {
+              <li><button type="button" (click)="browse(target.space.id, target.path.at(-2)?.id ?? null)"><dainas-icon name="arrowl" [size]="18" /> Up</button></li>
+            } @else if (canLeaveSpace()) {
+              <li><button type="button" (click)="moveTarget.set(null)"><dainas-icon name="arrowl" [size]="18" /> Other spaces</button></li>
             }
             @for (f of moveFolders(); track f.id) {
-              <li><button type="button" (click)="browse(f.id)"><dainas-icon name="folder" [size]="18" /> {{ f.name }}</button></li>
+              <li><button type="button" (click)="browse(target.space.id, f.id)"><dainas-icon name="folder" [size]="18" /> {{ f.name }}</button></li>
             } @empty {
               <li class="none">No folders inside.</li>
             }
           </ul>
+          @if (target.space.id !== listing()?.space?.id) {
+            <p>{{ listing()?.space?.kind === 'personal' ? 'Everybody in “' + target.space.name + '” will be able to change it.' : 'The other members of “' + title() + '” will no longer see it.' }}</p>
+          }
+          } @else {
+          <ul class="move-list">
+            @for (s of state.spaces(); track s.id) {
+              <li><button type="button" (click)="browse(s.id, null)"><dainas-icon [name]="s.kind === 'personal' ? 'user' : 'users'" [size]="18" /> {{ s.kind === 'personal' ? 'My files' : s.name }}</button></li>
+            }
+          </ul>
+          }
           @if (dialogError()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ dialogError() }}</span></div> }
           <div class="dialog-actions">
             <button type="button" class="btn btn-secondary" (click)="dialog.set(null)">Cancel</button>
-            <button type="button" class="btn btn-primary" [disabled]="sameFolder()" (click)="submitDialog()">Move here</button>
+            <button type="button" class="btn btn-primary" [disabled]="!moveTarget() || sameFolder()" (click)="submitDialog()">Move here</button>
           </div>
         } @else {
           <form (ngSubmit)="submitDialog()">
@@ -253,8 +266,11 @@ export class FilesComponent {
   readonly state = inject(CloudStateService);
   private readonly transfers = inject(TransfersService);
 
-  /** From the address; missing for the top folder. */
+  /** From the address; missing for the personal space and the top folder. */
+  readonly space = input<string>();
   readonly folder = input<string>();
+  readonly top = computed(() => this.state.linkTo(this.space() ?? null));
+  readonly title = computed(() => (this.space() ? (this.listing()?.space.name ?? this.state.space()?.name ?? 'Workspace') : 'Files'));
 
   readonly listing = signal<FolderListing | null>(null);
   readonly items = computed(() => this.listing()?.items ?? []);
@@ -269,7 +285,13 @@ export class FilesComponent {
   nameInput = '';
   readonly moveTarget = signal<FolderListing | null>(null);
   readonly moveFolders = computed(() => (this.moveTarget()?.items ?? []).filter((i) => i.kind === 'folder' && i.id !== this.dialog()?.item?.id));
-  readonly sameFolder = computed(() => (this.moveTarget()?.path.at(-1)?.id ?? null) === (this.dialog()?.item?.parentId ?? null));
+  readonly sameFolder = computed(
+    () =>
+      this.moveTarget()?.space.id === this.listing()?.space.id &&
+      (this.moveTarget()?.path.at(-1)?.id ?? null) === (this.dialog()?.item?.parentId ?? null)
+  );
+  /** Members cannot take files away from the others. */
+  readonly canLeaveSpace = computed(() => this.state.spaces().length > 1 && this.listing()?.space.role !== 'member');
 
   readonly bytes = formatBytes;
   readonly when = formatWhen;
@@ -277,7 +299,9 @@ export class FilesComponent {
   constructor() {
     effect(() => {
       this.folder();
+      const space = this.space() ?? null;
       untracked(() => {
+        this.state.workspaceId.set(space);
         this.listing.set(null);
         this.notice.set(null);
         void this.load();
@@ -286,7 +310,7 @@ export class FilesComponent {
     effect(() => {
       const arrived = this.transfers.arrived();
       untracked(() => {
-        if (arrived && arrived.folderId === this.folderId) void this.load();
+        if (arrived && arrived.folderId === this.folderId && arrived.spaceId === this.place.spaceId) void this.load();
       });
     });
   }
@@ -295,16 +319,21 @@ export class FilesComponent {
     return this.folder() ?? null;
   }
 
+  private get place(): Place {
+    return { spaceId: this.space() ?? null, folderId: this.folderId };
+  }
+
   async load(): Promise<void> {
-    const wanted = this.folderId;
+    const wanted = this.place;
+    const stillHere = () => wanted.folderId === this.folderId && wanted.spaceId === this.place.spaceId;
     this.loading.set(true);
     try {
-      const listing = await this.state.client.listFolder(wanted);
-      if (wanted !== this.folderId) return; // Another folder was opened meanwhile
+      const listing = await this.state.client.listFolder(wanted.folderId, wanted.spaceId);
+      if (!stillHere()) return; // Another folder was opened meanwhile
       this.listing.set(listing);
       this.error.set(null);
     } catch (err) {
-      if (wanted === this.folderId) this.error.set(this.state.errorText(err));
+      if (stillHere()) this.error.set(this.state.errorText(err));
     } finally {
       this.loading.set(false);
     }
@@ -323,7 +352,8 @@ export class FilesComponent {
   }
 
   pathText(listing: FolderListing): string {
-    return listing.path.map((p) => p.name).join('/');
+    const space = listing.space.kind === 'personal' ? 'My files' : listing.space.name;
+    return [space, ...listing.path.map((p) => p.name)].join(' / ');
   }
 
   // ── New folder, rename, move, delete ──
@@ -332,12 +362,12 @@ export class FilesComponent {
     this.nameInput = item?.name ?? '';
     this.dialogError.set(null);
     this.dialog.set({ kind, ...(item ? { item } : {}) });
-    if (kind === 'move') void this.browse(this.folderId);
+    if (kind === 'move') void this.browse(this.place.spaceId, this.folderId);
   }
 
-  async browse(id: string | null): Promise<void> {
+  async browse(spaceId: string | null, id: string | null): Promise<void> {
     try {
-      this.moveTarget.set(await this.state.client.listFolder(id));
+      this.moveTarget.set(await this.state.client.listFolder(id, spaceId));
     } catch (err) {
       this.dialogError.set(this.state.errorText(err));
     }
@@ -348,9 +378,16 @@ export class FilesComponent {
     if (!d) return;
     try {
       const client = this.state.client;
-      if (d.kind === 'new-folder') await client.createFolder({ parentId: this.folderId, name: this.nameInput });
+      if (d.kind === 'new-folder') {
+        const { spaceId, folderId } = this.place;
+        await client.createFolder({ ...(spaceId ? { spaceId } : {}), parentId: folderId, name: this.nameInput });
+      }
       else if (d.kind === 'rename') await client.updateItem(d.item!.id, { name: this.nameInput });
-      else await client.updateItem(d.item!.id, { parentId: this.moveTarget()?.path.at(-1)?.id ?? null });
+      else {
+        const target = this.moveTarget()!;
+        await client.updateItem(d.item!.id, { spaceId: target.space.id, parentId: target.path.at(-1)?.id ?? null });
+        if (target.space.id !== this.listing()?.space.id) void this.state.refreshAccount().catch(() => undefined);
+      }
       this.dialog.set(null);
       await this.load();
     } catch (err) {
@@ -371,7 +408,7 @@ export class FilesComponent {
   // ── Uploads ──
 
   onPicked(picker: HTMLInputElement): void {
-    this.transfers.add([...(picker.files ?? [])], this.folderId);
+    this.transfers.add([...(picker.files ?? [])], this.place);
     picker.value = '';
   }
 
@@ -389,7 +426,7 @@ export class FilesComponent {
     if (entries.some((e) => e.folder)) this.error.set('Whole folders cannot be uploaded yet. Create the folder here and upload its files.');
     this.transfers.add(
       entries.filter((e) => !e.folder && e.file).map((e) => e.file!),
-      this.folderId
+      this.place
     );
   }
 }

@@ -161,7 +161,8 @@ describe('Uploads under attack and after accidents', () => {
   it('allows a limited number of open uploads', async () => {
     const db = server.app.get(Database);
     await db.query(
-      `INSERT INTO uploads (user_id, name, size, expires_at) SELECT $1, 'x' || n, 0, NOW() + INTERVAL '1 day' FROM generate_series(1, 200) n`,
+      `INSERT INTO uploads (user_id, space_id, name, size, expires_at)
+       SELECT $1, s.id, 'x' || n, 0, NOW() + INTERVAL '1 day' FROM spaces s, generate_series(1, 200) n WHERE s.person_id = $1`,
       [lena.id]
     );
     expect((await start(lena, 'one-more.txt', 1).expect(429)).body.code).toBe('TOO_MANY_UPLOADS');

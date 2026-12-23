@@ -19,13 +19,34 @@ CREATE TABLE users (
   display_name TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
   password_hash TEXT NOT NULL,
-  quota_bytes BIGINT CHECK (quota_bytes >= 0),
-  -- Grows with every change to this person's files. Sync clients ask for everything after a number.
-  revision BIGINT NOT NULL DEFAULT 0,
   disabled_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX users_username ON users (LOWER(username));
+
+-- Every file belongs to a space: the personal one of somebody, or a workspace.
+CREATE TABLE spaces (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind TEXT NOT NULL CHECK (kind IN ('personal', 'business', 'family')),
+  name TEXT NOT NULL,
+  -- Set for personal spaces only
+  person_id UUID UNIQUE REFERENCES users,
+  quota_bytes BIGINT CHECK (quota_bytes >= 0),
+  -- Grows with every change to the files. Sync clients ask for everything after a number.
+  revision BIGINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK ((kind = 'personal') = (person_id IS NOT NULL))
+);
+
+-- The only thing that gives access to files. People have one for their personal space too.
+CREATE TABLE memberships (
+  space_id UUID NOT NULL REFERENCES spaces ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('owner', 'manager', 'member')),
+  since TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (space_id, user_id)
+);
+CREATE INDEX memberships_user ON memberships (user_id);
 
 CREATE TABLE sessions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -72,7 +93,7 @@ CREATE TABLE blobs (
 
 CREATE TABLE nodes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  owner_id UUID NOT NULL REFERENCES users,
+  space_id UUID NOT NULL REFERENCES spaces,
   parent_id UUID REFERENCES nodes,
   name TEXT NOT NULL,
   -- Lower case, because Windows and macOS clients cannot keep "A.txt" beside "a.txt".
@@ -89,10 +110,10 @@ CREATE TABLE nodes (
   CHECK (kind = 'folder' OR version_id IS NOT NULL OR purged_at IS NOT NULL),
   CHECK (kind = 'file' OR version_id IS NULL)
 );
-CREATE UNIQUE INDEX nodes_name ON nodes (owner_id, COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'), name_key)
+CREATE UNIQUE INDEX nodes_name ON nodes (space_id, COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'), name_key)
   WHERE trashed_at IS NULL AND purged_at IS NULL;
 CREATE INDEX nodes_parent ON nodes (parent_id);
-CREATE INDEX nodes_revision ON nodes (owner_id, revision);
+CREATE INDEX nodes_revision ON nodes (space_id, revision);
 
 CREATE TABLE versions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -110,6 +131,7 @@ ALTER TABLE nodes ADD CONSTRAINT nodes_version FOREIGN KEY (version_id) REFERENC
 CREATE TABLE uploads (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  space_id UUID NOT NULL REFERENCES spaces ON DELETE CASCADE,
   parent_id UUID,
   name TEXT NOT NULL,
   size BIGINT NOT NULL,
@@ -125,7 +147,7 @@ CREATE INDEX uploads_user ON uploads (user_id);
 `,
     down: `
 ALTER TABLE nodes DROP CONSTRAINT nodes_version;
-DROP TABLE uploads, versions, nodes, blobs, audit_events, preferences, device_logins, sessions, users, settings;
+DROP TABLE uploads, versions, nodes, blobs, memberships, spaces, audit_events, preferences, device_logins, sessions, users, settings;
 `
   }
 ];

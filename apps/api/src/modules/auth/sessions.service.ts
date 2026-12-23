@@ -88,7 +88,7 @@ export class SessionsService {
    * Whoever creates a session locks the person's row too, so none can slip in at the same moment.
    */
   async endOthers(tx: Queryable, userId: string, keep: string | null): Promise<void> {
-    await tx.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    await tx.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
     await tx.query('DELETE FROM sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2', [userId, keep]);
     await tx.query('DELETE FROM device_logins WHERE approved_by = $1', [userId]);
   }

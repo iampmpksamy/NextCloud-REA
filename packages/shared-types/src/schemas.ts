@@ -129,6 +129,68 @@ export interface DeviceLoginPolled {
   user?: UserSummary;
 }
 
+const IdSchema = z.uuid();
+
+// ── Spaces ──
+export const SpaceRoleSchema = z.enum(['owner', 'manager', 'member']);
+/** Owners decide everything, managers also invite members and delete for good, members work with the files. */
+export type SpaceRole = z.infer<typeof SpaceRoleSchema>;
+export const WorkspaceKindSchema = z.enum(['business', 'family']);
+export type SpaceKind = 'personal' | z.infer<typeof WorkspaceKindSchema>;
+
+/** Where files live: the personal space of somebody, or a workspace. */
+export interface Space {
+  id: string;
+  kind: SpaceKind;
+  name: string;
+  /** Of the person who asks. */
+  role: SpaceRole;
+  /** Null: no limit. */
+  quotaBytes: number | null;
+  usedBytes: number;
+}
+export interface WorkspaceMember {
+  userId: string;
+  username: string;
+  displayName: string;
+  role: SpaceRole;
+  disabled: boolean;
+  since: string;
+}
+export interface Workspace extends Space {
+  members: WorkspaceMember[];
+}
+export interface AdminWorkspace {
+  id: string;
+  kind: SpaceKind;
+  name: string;
+  quotaBytes: number | null;
+  usedBytes: number;
+  members: number;
+  /** Names of the enabled owners. Empty: nobody can manage it. */
+  owners: string[];
+}
+export const CreateWorkspaceSchema = z.object({ name: line(100), kind: WorkspaceKindSchema });
+export type CreateWorkspace = z.infer<typeof CreateWorkspaceSchema>;
+export const UpdateWorkspaceSchema = z.object({ name: line(100) });
+export const AddMemberSchema = z.object({ username: z.string().trim().min(1).max(64), role: SpaceRoleSchema.default('member') });
+export type AddMember = z.input<typeof AddMemberSchema>;
+export const ChangeMemberSchema = z.object({ role: SpaceRoleSchema });
+export const AdminUpdateWorkspaceSchema = z
+  .object({ quotaBytes: QuotaSchema, owner: z.string().trim().min(1).max(64) })
+  .partial()
+  .refine((v) => v.quotaBytes !== undefined || v.owner !== undefined, 'Nothing to change.');
+export type AdminUpdateWorkspace = z.infer<typeof AdminUpdateWorkspaceSchema>;
+
+/** One entry per space whose changes a device may read. */
+export interface SyncScope {
+  spaceId: string;
+  kind: SpaceKind;
+  name: string;
+  role: SpaceRole;
+  revision: number;
+}
+
 // ── Files ──
 export const FileNameSchema = z
   .string()
@@ -137,20 +199,28 @@ export const FileNameSchema = z
   .refine((s) => s !== '.' && s !== '..', 'This name is reserved.')
   // eslint-disable-next-line no-control-regex
   .refine((s) => !/[/\\\u0000-\u001f\u007f]/.test(s), 'Names cannot contain / \\ or control characters.');
-const IdSchema = z.uuid();
 /** Null is the top folder. */
 const ParentSchema = IdSchema.nullable();
+/** Matters for the top folder only; any other folder knows its space. Missing: the personal one. */
+const SpaceIdSchema = IdSchema.optional();
 
-export const CreateFolderSchema = z.object({ parentId: ParentSchema, name: FileNameSchema });
+export const CreateFolderSchema = z.object({ spaceId: SpaceIdSchema, parentId: ParentSchema, name: FileNameSchema });
 export type CreateFolder = z.input<typeof CreateFolderSchema>;
 
 export const UpdateNodeSchema = z
-  .object({ name: FileNameSchema, parentId: ParentSchema })
+  .object({
+    name: FileNameSchema,
+    parentId: ParentSchema,
+    /** With parentId null: the top folder of this space. The item gets a new ID in another space. */
+    spaceId: IdSchema
+  })
   .partial()
+  .refine((v) => v.spaceId === undefined || v.parentId !== undefined, 'Send parentId together with spaceId.')
   .refine((v) => v.name !== undefined || v.parentId !== undefined, 'Nothing to change.');
 export type UpdateNode = z.input<typeof UpdateNodeSchema>;
 
 export const StartUploadSchema = z.object({
+  spaceId: SpaceIdSchema,
   parentId: ParentSchema,
   name: FileNameSchema,
   size: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
@@ -194,6 +264,7 @@ export interface FileItem {
   modifiedAt: string;
 }
 export interface FolderListing {
+  space: Pick<Space, 'id' | 'kind' | 'name' | 'role'>;
   /** From the top folder down to this one, which is last. Empty for the top folder. */
   path: Array<{ id: string; name: string }>;
   items: FileItem[];

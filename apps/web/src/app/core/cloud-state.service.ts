@@ -1,6 +1,6 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { CloudApiError, DainasCloudClient } from '@dainas/cloud-sdk';
-import type { DensityMode, SessionStatus, ThemeMode, UserSummary } from '@dainas/shared-types';
+import type { DensityMode, SessionStatus, Space, ThemeMode, UserSummary } from '@dainas/shared-types';
 
 const THEME_STORAGE_KEY = 'dainas_theme';
 
@@ -14,6 +14,14 @@ export class CloudStateService {
   /** Somebody else signed in in another tab. Nothing on this page may be used any more. */
   readonly accountChanged = signal(false);
   readonly user = signal<UserSummary | null>(null);
+  /** The personal space and all workspaces of this person. */
+  readonly spaces = signal<Space[]>([]);
+  /** The workspace whose files were open last. Null: the personal space. */
+  readonly workspaceId = signal<string | null>(null);
+  readonly space = computed(() => {
+    const id = this.workspaceId();
+    return this.spaces().find((s) => (id ? s.id === id : s.kind === 'personal')) ?? null;
+  });
   readonly isAuthenticated = computed(() => this.user() !== null);
   readonly isAdmin = computed(() => this.user()?.role === 'admin');
 
@@ -56,6 +64,7 @@ export class CloudStateService {
       return;
     }
     this.user.set(status.user);
+    void this.refreshSpaces().catch(() => undefined);
     this.sessionEnded.set(false);
     if (status.preferences) {
       this.density.set(status.preferences.density);
@@ -63,13 +72,26 @@ export class CloudStateService {
     }
   }
 
+  /** After anything that changes how much is stored. */
   async refreshAccount(): Promise<void> {
-    this.user.set(await this.client.getAccount());
+    const [user] = await Promise.all([this.client.getAccount(), this.refreshSpaces()]);
+    this.user.set(user);
+  }
+
+  async refreshSpaces(): Promise<void> {
+    this.spaces.set(await this.client.listSpaces());
+  }
+
+  /** Address of the files or the trash of a space. */
+  linkTo(spaceId: string | null, page: 'files' | 'trash' = 'files'): string {
+    return spaceId ? `/w/${spaceId}/${page}` : `/${page}`;
   }
 
   async logout(): Promise<void> {
     await this.client.logout();
     this.user.set(null);
+    this.spaces.set([]);
+    this.workspaceId.set(null);
     this.sessionEnded.set(false);
   }
 
