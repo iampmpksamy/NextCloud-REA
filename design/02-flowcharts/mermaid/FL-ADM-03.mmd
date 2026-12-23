@@ -1,12 +1,13 @@
 flowchart LR
   E(["Administration"]) --> P{"Allowed? Admin. Backup target set"}
   P -->|"No"| X["Explain who can help, or sign in"]
-  P -->|"Yes"| S0["Backup with writing stopped"]
+  P -->|"Yes"| S0["Backup while people work"]
   S0 --> S1["check it"]
-  S1 --> S2["update"]
-  S2 --> S3["health check"]
-  S3 --> S4["done"]
-  S4 --> K{"Worked?"}
+  S1 --> S2["stop writing for a last short backup"]
+  S2 --> S3["update"]
+  S3 --> S4["health check"]
+  S4 --> S5["done"]
+  S5 --> K{"Worked?"}
   K -->|"Yes"| O(["Healthy server on a known version"])
   S1 -->|"Other route"| A["Schedule; restore to a copy"]
   K -->|"No"| F["Health check fails: roll back to backup. Backup incomplete: update blocked"]

@@ -1,32 +1,33 @@
 feature_id,feature,milestone,status,web,windows,linux,android,ios,android-tablet,ipad
 F-CONN-01,Enter the server address in an app,M04,PLANNED,not planned,WIN-SETUP-001,LNX-SETUP-001,AND-SPLASH-001 AND-ONBOARD-001 AND-AUTH-001,IOS-ONBOARD-001 IOS-AUTH-001,"phone screens, adaptive","phone screens, adaptive"
-F-CONN-02,Guard for requests the server makes,M02,PARTIAL,"no screen, system behaviour",not planned,not planned,not planned,not planned,not planned,not planned
+F-CONN-02,Guard for requests the server makes,M02,PARTIAL,"no screen, system behaviour",opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
 F-CONN-03,Server check before sign-in,M04,PLANNED,not planned,WIN-SETUP-001,LNX-SETUP-001,AND-AUTH-001,IOS-AUTH-001,"phone screens, adaptive","phone screens, adaptive"
-F-CONN-04,Several servers and accounts,M02,PARTIAL,WEB-AUTH-004,WIN-ACCOUNT-001,LNX-ACCOUNT-001,AND-PROFILE-001,IOS-PROFILE-001,"phone screens, adaptive","phone screens, adaptive"
-F-CONN-05,Connection check,M01,PARTIAL,WEB-DIAG-001,not planned,not planned,not planned,not planned,not planned,not planned
-F-AUTH-01,Sign in with username and password,M02,PROTOTYPE,WEB-AUTH-001,WIN-SETUP-001,LNX-SETUP-001,AND-AUTH-001,IOS-AUTH-001,not planned,not planned
+F-CONN-04,Several servers and accounts,M02,PARTIAL,WEB-AUTH-004,WIN-ACCOUNT-001,LNX-ACCOUNT-001,AND-PROFILE-001 AND-PROFILE-003,IOS-PROFILE-001 IOS-PROFILE-003,TAB-PROFILE-001,IPAD-PROFILE-001
+F-CONN-05,Connection check,M02,PARTIAL,WEB-DIAG-001,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-AUTH-01,Sign in with username and password,M02,PROTOTYPE,WEB-AUTH-001 WEB-AUTH-008,WIN-SETUP-001,LNX-SETUP-001,AND-AUTH-001,IOS-AUTH-001,opens in web,opens in web
 F-AUTH-02,Connect an app with a code,M02,PROTOTYPE,WEB-LINK-001,WIN-SETUP-001 WIN-SETUP-003,LNX-SETUP-001 LNX-SETUP-003,AND-AUTH-001 AND-AUTH-004,IOS-AUTH-001 IOS-AUTH-004,"phone screens, adaptive","phone screens, adaptive"
-F-AUTH-03,"Session list, expiry and sign-out",M02,IMPLEMENTED,WEB-AUTH-003 WEB-SETTINGS-001 WEB-SETTINGS-003,WIN-ACCOUNT-001,LNX-ACCOUNT-001,AND-SETTINGS-001 AND-PROFILE-002,IOS-SETTINGS-001 IOS-PROFILE-002,"phone screens, adaptive","phone screens, adaptive"
-F-AUTH-04,Devices: see and revoke,M02,IMPLEMENTED,WEB-SETTINGS-003,WIN-ACCOUNT-001,LNX-ACCOUNT-001,AND-SETTINGS-001,IOS-SETTINGS-001,"phone screens, adaptive","phone screens, adaptive"
-F-AUTH-05,Second factor and passkeys,M02,PLANNED,WEB-AUTH-005 WEB-SETTINGS-005 WEB-SETTINGS-007,WIN-SETUP-001,LNX-SETUP-001,AND-AUTH-001,IOS-AUTH-001,not planned,not planned
-F-AUTH-06,Forgotten password,M02,PARTIAL,WEB-AUTH-001 WEB-AUTH-006 WEB-AUTH-007 ADMIN-MAIL-001,not planned,not planned,not planned,not planned,not planned,not planned
-F-AUTH-07,Personal and business workspaces,M02,PLANNED,WEB-AUTH-004 WEB-WORK-001 WEB-WORK-002,WIN-ACCOUNT-001,LNX-ACCOUNT-001,AND-PROFILE-001 AND-WORK-001,IOS-PROFILE-001 IOS-WORK-001,"phone screens, adaptive","phone screens, adaptive"
-F-AUTH-08,Role-based access,M02,PROTOTYPE,WEB-WORK-001 ADMIN-USERS-002,not planned,not planned,not planned,not planned,not planned,not planned
+F-AUTH-03,"Session list, expiry and sign-out",M02,IMPLEMENTED,WEB-AUTH-003 WEB-SETTINGS-001 WEB-SETTINGS-003,WIN-ACCOUNT-001,LNX-ACCOUNT-001,AND-SETTINGS-001 AND-PROFILE-002,IOS-SETTINGS-001 IOS-PROFILE-002,TAB-PROFILE-001,IPAD-PROFILE-001
+F-AUTH-04,Devices: see and revoke,M02,IMPLEMENTED,WEB-SETTINGS-003 WEB-SETTINGS-009,WIN-ACCOUNT-001,LNX-ACCOUNT-001,AND-SETTINGS-001,IOS-SETTINGS-001,"phone screens, adaptive","phone screens, adaptive"
+F-AUTH-05,Second factor and passkeys,M02,PLANNED,WEB-AUTH-005 WEB-AUTH-008 WEB-SETTINGS-005 WEB-SETTINGS-007,WIN-SETUP-001,LNX-SETUP-001,AND-AUTH-001,IOS-AUTH-001,opens in web,opens in web
+F-AUTH-06,Forgotten password,M02,PARTIAL,WEB-AUTH-001 WEB-AUTH-006 WEB-AUTH-007 WEB-SETTINGS-008 ADMIN-MAIL-001,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-AUTH-07,Personal and business workspaces,M02,PLANNED,WEB-AUTH-004 WEB-WORK-001 WEB-WORK-002,WIN-ACCOUNT-001,LNX-ACCOUNT-001,AND-PROFILE-001 AND-PROFILE-003 AND-WORK-001,IOS-PROFILE-001 IOS-PROFILE-003 IOS-WORK-001,TAB-PROFILE-001,IPAD-PROFILE-001
+F-AUTH-08,Role-based access,M02,PROTOTYPE,WEB-WORK-001 ADMIN-RESTORE-002 ADMIN-USERS-002,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
 F-AUTH-09,Biometric app lock,M05,PLANNED,not planned,not planned,not planned,AND-AUTH-002 AND-AUTH-003 AND-SETTINGS-001,IOS-AUTH-002 IOS-AUTH-003 IOS-SETTINGS-001,"phone screens, adaptive","phone screens, adaptive"
-F-DRV-01,Browse folders,M01,PROTOTYPE,WEB-FILES-001,WIN-MAIN-001,LNX-MAIN-001 LNX-MAIN-002,AND-FILES-001,IOS-FILES-001,TAB-FILES-001 TAB-FILES-002,IPAD-FILES-001 IPAD-FILES-002
-F-DRV-02,List and grid views,M03,PLANNED,WEB-FILES-001 WEB-FILES-002,not planned,not planned,AND-FILES-001,IOS-FILES-001,"phone screens, adaptive","phone screens, adaptive"
-F-DRV-03,Upload with resume,M03,PROTOTYPE,WEB-FILES-004,not planned,not planned,AND-UPLOAD-001,IOS-UPLOAD-001,"phone screens, adaptive","phone screens, adaptive"
-F-DRV-04,Download and bulk actions,M03,PARTIAL,WEB-FILES-006,not planned,not planned,AND-FILES-001 AND-FILES-002,IOS-FILES-001 IOS-FILES-002,"phone screens, adaptive","phone screens, adaptive"
-F-DRV-05,"Rename, move, copy, create",M03,PARTIAL,WEB-FILES-006 WEB-FILES-007,not planned,not planned,AND-FILES-002,IOS-FILES-002,"phone screens, adaptive","phone screens, adaptive"
-F-DRV-06,Favourites and tags,M03,PLANNED,WEB-FILES-010,not planned,not planned,AND-FILES-002,IOS-FILES-002,"phone screens, adaptive","phone screens, adaptive"
-F-DRV-07,Search and filters,M03,PLANNED,WEB-FILES-005,not planned,not planned,AND-SEARCH-001,IOS-SEARCH-001,"phone screens, adaptive","phone screens, adaptive"
-F-DRV-08,Trash and recovery,M03,PARTIAL,WEB-FILES-011 WEB-FILES-015,not planned,not planned,AND-FILES-005 AND-FILES-006,IOS-FILES-006 IOS-FILES-007,"phone screens, adaptive","phone screens, adaptive"
-F-DRV-09,Version history,M03,PARTIAL,WEB-FILES-008,not planned,not planned,not planned,not planned,not planned,not planned
-F-DRV-10,Preview and details,M03,PLANNED,WEB-FILES-003 WEB-FILES-009,WIN-MAIN-003,not planned,AND-FILES-004,IOS-FILES-005,TAB-FILES-003,IPAD-FILES-003
-F-DRV-11,Storage quota,M03,PROTOTYPE,WEB-DASH-001 WEB-FILES-004,not planned,not planned,AND-PROFILE-001,IOS-PROFILE-001,"phone screens, adaptive","phone screens, adaptive"
-F-SHR-01,Share with people and workspaces,M03,PLANNED,WEB-SHARE-001 WEB-SHARE-002,not planned,not planned,AND-FILES-002 AND-SHARE-002,IOS-FILES-002 IOS-SHARE-002,TAB-SHARE-001,IPAD-SHARE-001
-F-SHR-02,Public links,M03,PLANNED,WEB-SHARE-001,not planned,not planned,AND-SHARE-002,IOS-SHARE-002,TAB-SHARE-001,IPAD-SHARE-001
-F-SHR-03,Public link page,M03,PLANNED,WEB-SHARE-003,not planned,not planned,not planned,not planned,not planned,not planned
+F-DRV-01,Browse folders,M03,PROTOTYPE,WEB-FILES-001,WIN-MAIN-001,LNX-MAIN-001 LNX-MAIN-002,AND-FILES-001,IOS-FILES-001,TAB-FILES-001 TAB-FILES-002,IPAD-FILES-001 IPAD-FILES-002
+F-DRV-02,List and grid views,M03,PLANNED,WEB-FILES-001 WEB-FILES-002,opens in web,opens in web,AND-FILES-001,IOS-FILES-001,"phone screens, adaptive","phone screens, adaptive"
+F-DRV-03,Upload with resume,M03,PROTOTYPE,WEB-FILES-004,opens in web,opens in web,AND-UPLOAD-001,IOS-UPLOAD-001,"phone screens, adaptive","phone screens, adaptive"
+F-DRV-04,Download and bulk actions,M03,PARTIAL,WEB-FILES-006,opens in web,opens in web,AND-FILES-001 AND-FILES-002,IOS-FILES-001 IOS-FILES-002,"phone screens, adaptive","phone screens, adaptive"
+F-DRV-05,"Rename, move, copy, create",M03,PARTIAL,WEB-FILES-006 WEB-FILES-007,opens in web,opens in web,AND-FILES-002,IOS-FILES-002,"phone screens, adaptive","phone screens, adaptive"
+F-DRV-06,Favourites and tags,M03,PLANNED,WEB-FILES-010,opens in web,opens in web,AND-FILES-002,IOS-FILES-002,"phone screens, adaptive","phone screens, adaptive"
+F-DRV-07,Search and filters,M03,PLANNED,WEB-FILES-005,opens in web,opens in web,AND-SEARCH-001,IOS-SEARCH-001,"phone screens, adaptive","phone screens, adaptive"
+F-DRV-08,Trash and recovery,M03,PARTIAL,WEB-FILES-011 WEB-FILES-015,opens in web,opens in web,AND-FILES-005 AND-FILES-006,IOS-FILES-006 IOS-FILES-007,TAB-PROFILE-001,IPAD-PROFILE-001
+F-DRV-09,Version history,M03,PARTIAL,WEB-FILES-008,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-DRV-10,Preview and details,M03,PLANNED,WEB-FILES-003 WEB-FILES-009,WIN-MAIN-003,opens in web,AND-FILES-004,IOS-FILES-005,TAB-FILES-003,IPAD-FILES-003
+F-DRV-11,Storage quota,M03,PROTOTYPE,WEB-DASH-001 WEB-FILES-004,opens in web,opens in web,AND-PROFILE-001,IOS-PROFILE-001,TAB-PROFILE-001,IPAD-PROFILE-001
+F-DRV-12,File locks,M04,PLANNED,WEB-FILES-016,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-SHR-01,Share with people and workspaces,M03,PLANNED,WEB-SHARE-001 WEB-SHARE-002,opens in web,opens in web,AND-FILES-002 AND-SHARE-002,IOS-FILES-002 IOS-SHARE-002,TAB-SHARE-001,IPAD-SHARE-001
+F-SHR-02,Public links,M03,PLANNED,WEB-SHARE-001,opens in web,opens in web,AND-SHARE-002,IOS-SHARE-002,TAB-SHARE-001,IPAD-SHARE-001
+F-SHR-03,Public link page,M03,PLANNED,WEB-SHARE-003,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
 F-SYN-01,Two-way folder sync,M04,CONTRACT,not planned,WIN-MAIN-001 WIN-MAIN-002 WIN-SYNC-001,LNX-MAIN-001 LNX-MAIN-002 LNX-SYNC-001 LNX-PERM-001,not planned,not planned,not planned,not planned
 F-SYN-02,Choose what to sync,M04,PLANNED,not planned,WIN-SETUP-002 WIN-SYNC-003,LNX-SETUP-002 LNX-SYNC-003,not planned,not planned,not planned,not planned
 F-SYN-03,Conflict detection and recovery,M04,CONTRACT,WEB-FILES-012 WEB-FILES-013 WEB-FILES-014,WIN-SYNC-002 WIN-SYNC-004 WIN-SYNC-005,LNX-SYNC-002 LNX-SYNC-004 LNX-SYNC-005,AND-SYNC-001 AND-SYNC-002 AND-SYNC-003,IOS-SYNC-001 IOS-SYNC-002 IOS-SYNC-003,TAB-SYNC-001 TAB-SYNC-002 TAB-SYNC-003,IPAD-SYNC-001 IPAD-SYNC-002 IPAD-SYNC-003
@@ -35,51 +36,51 @@ F-SYN-05,"Tray, notifications and autostart",M04,PLANNED,not planned,WIN-TRAY-00
 F-SYN-06,File manager integration,M04,PLANNED,not planned,WIN-SHELL-001,LNX-SHELL-001,not planned,not planned,not planned,not planned
 F-SYN-07,Online-only files,M04,PLANNED,not planned,WIN-SYNC-003,not planned,not planned,not planned,not planned,not planned
 F-SYN-08,"Install, update and uninstall",M04,PLANNED,not planned,WIN-INSTALL-001 WIN-UPDATE-001,LNX-INSTALL-001 LNX-PERM-001 LNX-UPDATE-001,not planned,not planned,not planned,not planned
-F-SYN-09,Other apps through WebDAV,M04,PLANNED,WEB-SETTINGS-006,not planned,not planned,not planned,not planned,not planned,not planned
+F-SYN-09,Other apps through WebDAV,M04,PLANNED,WEB-SETTINGS-006,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
 F-MOB-01,Offline files,M05,PLANNED,not planned,not planned,not planned,AND-FILES-002 AND-FILES-003 AND-PROFILE-002,IOS-FILES-002 IOS-FILES-004 IOS-PROFILE-002,"phone screens, adaptive","phone screens, adaptive"
 F-MOB-02,Camera backup,M05,PLANNED,not planned,not planned,not planned,AND-PERM-001 AND-BACKUP-001 AND-BACKUP-002 AND-SETTINGS-001,IOS-PERM-001 IOS-BACKUP-001 IOS-BACKUP-002 IOS-SETTINGS-001,"phone screens, adaptive","phone screens, adaptive"
 F-MOB-03,System share sheet,M05,PLANNED,not planned,not planned,not planned,AND-SHARE-001,IOS-SHARE-001,"phone screens, adaptive","phone screens, adaptive"
-F-MOB-04,System files provider,M05,PLANNED,not planned,not planned,not planned,AND-SHARE-001,IOS-FILES-003,"phone screens, adaptive","phone screens, adaptive"
+F-MOB-04,System files provider,M05,PLANNED,not planned,not planned,not planned,AND-FILES-007,IOS-FILES-003,"phone screens, adaptive","phone screens, adaptive"
 F-MOB-05,Background transfer status,M05,PLANNED,not planned,not planned,not planned,AND-TRANSFER-001,IOS-TRANSFER-001,"phone screens, adaptive","phone screens, adaptive"
-F-MOB-06,Push notifications,M05,PLANNED,not planned,not planned,not planned,AND-PERM-001 AND-NOTIF-001,IOS-PERM-001 IOS-NOTIF-001,"phone screens, adaptive","phone screens, adaptive"
-F-MOB-07,Adaptive tablet layouts,M05,PLANNED,not planned,not planned,not planned,not planned,not planned,TAB-DASHBOARD-001 TAB-FILES-001 TAB-FILES-002 TAB-FILES-003 TAB-SHARE-001 TAB-SYNC-001 TAB-SYNC-002 TAB-SYNC-003 TAB-PHOTOS-001 TAB-TALK-001 TAB-AI-001 TAB-AI-002 TAB-SETTINGS-001 TAB-MODULES-001 TAB-MAIL-001 TAB-CAL-001 TAB-CONTACTS-001 TAB-TASKS-001 TAB-BOARDS-001 TAB-OFFICE-001 TAB-MEDIA-001 TAB-FLOW-001 TAB-BIZ-001 TAB-NOTES-001,IPAD-FILES-001 IPAD-FILES-002 IPAD-FILES-003 IPAD-SHARE-001 IPAD-SYNC-001 IPAD-SYNC-002 IPAD-SYNC-003 IPAD-PHOTOS-001 IPAD-TALK-001 IPAD-NOTES-001 IPAD-MULTI-001 IPAD-SETTINGS-001 IPAD-DASHBOARD-001 IPAD-MODULES-001 IPAD-MAIL-001 IPAD-CAL-001 IPAD-CONTACTS-001 IPAD-TASKS-001 IPAD-BOARDS-001 IPAD-OFFICE-001 IPAD-MEDIA-001 IPAD-FLOW-001 IPAD-BIZ-001
-F-NTF-01,Notification centre,M03,PLANNED,WEB-NOTIF-001 WEB-SETTINGS-004,WIN-NOTIF-001,LNX-NOTIF-001,AND-NOTIF-001,IOS-NOTIF-001,"phone screens, adaptive","phone screens, adaptive"
-F-ACT-01,Activity history,M06,PLANNED,WEB-ACT-001,not planned,not planned,not planned,not planned,not planned,not planned
-F-HOME-01,Home,M01,PROTOTYPE,WEB-DASH-001,not planned,not planned,AND-HOME-001 AND-MODULES-001,IOS-HOME-001 IOS-MODULES-001,TAB-DASHBOARD-001 TAB-MODULES-001,IPAD-DASHBOARD-001 IPAD-MODULES-001
+F-MOB-06,Push notifications,M05,PLANNED,not planned,not planned,not planned,AND-PERM-001 AND-NOTIF-001 AND-NOTIF-002 AND-TALK-004,IOS-PERM-001 IOS-NOTIF-001 IOS-NOTIF-002 IOS-TALK-004,"phone screens, adaptive","phone screens, adaptive"
+F-MOB-07,Adaptive tablet layouts,M05,PLANNED,not planned,not planned,not planned,not planned,not planned,TAB-DASHBOARD-001 TAB-FILES-001 TAB-FILES-002 TAB-FILES-003 TAB-SHARE-001 TAB-SYNC-001 TAB-SYNC-002 TAB-SYNC-003 TAB-PHOTOS-001 TAB-TALK-001 TAB-AI-001 TAB-AI-002 TAB-SETTINGS-001 TAB-PROFILE-001 TAB-MODULES-001 TAB-MAIL-001 TAB-CAL-001 TAB-CONTACTS-001 TAB-TASKS-001 TAB-BOARDS-001 TAB-OFFICE-001 TAB-MEDIA-001 TAB-FLOW-001 TAB-BIZ-001 TAB-NOTES-001,IPAD-FILES-001 IPAD-FILES-002 IPAD-FILES-003 IPAD-SHARE-001 IPAD-SYNC-001 IPAD-SYNC-002 IPAD-SYNC-003 IPAD-PHOTOS-001 IPAD-TALK-001 IPAD-NOTES-001 IPAD-MULTI-001 IPAD-SETTINGS-001 IPAD-PROFILE-001 IPAD-DASHBOARD-001 IPAD-MODULES-001 IPAD-MAIL-001 IPAD-CAL-001 IPAD-CONTACTS-001 IPAD-TASKS-001 IPAD-BOARDS-001 IPAD-OFFICE-001 IPAD-MEDIA-001 IPAD-FLOW-001 IPAD-BIZ-001
+F-NTF-01,Notification centre,M03,PLANNED,WEB-NOTIF-001 WEB-SETTINGS-004,WIN-NOTIF-001,LNX-NOTIF-001,AND-NOTIF-001 AND-NOTIF-002,IOS-NOTIF-001 IOS-NOTIF-002,"phone screens, adaptive","phone screens, adaptive"
+F-ACT-01,Activity history,M06,PLANNED,WEB-ACT-001,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-HOME-01,Home,M03,PROTOTYPE,WEB-DASH-001,opens in web,opens in web,AND-HOME-001 AND-MODULES-001,IOS-HOME-001 IOS-MODULES-001,TAB-DASHBOARD-001 TAB-MODULES-001,IPAD-DASHBOARD-001 IPAD-MODULES-001
 F-SET-01,"Appearance, language and density",M01,PARTIAL,WEB-SETTINGS-002,WIN-SETTINGS-001,LNX-SETTINGS-001,AND-SETTINGS-001,IOS-SETTINGS-001,TAB-SETTINGS-001,IPAD-SETTINGS-001
-F-SET-02,Account and profile,M01,PARTIAL,WEB-SETTINGS-001,not planned,not planned,AND-PROFILE-001 AND-PROFILE-002,IOS-PROFILE-001 IOS-PROFILE-002,"phone screens, adaptive","phone screens, adaptive"
-F-RDM-01,Release status page,M01,IMPLEMENTED,WEB-ABOUT-001,not planned,not planned,not planned,not planned,not planned,not planned
-F-OFC-01,Edit documents together,M06,PLANNED,WEB-OFFICE-001,not planned,not planned,AND-OFFICE-001,IOS-OFFICE-001,TAB-OFFICE-001,IPAD-OFFICE-001
-F-CAL-01,Calendar and events,M06,PLANNED,WEB-CAL-001 WEB-CAL-002,not planned,not planned,AND-CAL-001,IOS-CAL-001,TAB-CAL-001,IPAD-CAL-001
-F-CON-01,Contacts,M06,PLANNED,WEB-CONTACTS-001,not planned,not planned,AND-CONTACTS-001 AND-CONTACTS-002,IOS-CONTACTS-001 IOS-CONTACTS-002,TAB-CONTACTS-001,IPAD-CONTACTS-001
-F-MAIL-01,Mail,M06,PLANNED,WEB-MAIL-001,not planned,not planned,AND-MAIL-001 AND-MAIL-002,IOS-MAIL-001 IOS-MAIL-002,TAB-MAIL-001,IPAD-MAIL-001
-F-NOTE-01,Notes,M06,PLANNED,WEB-NOTES-001,not planned,not planned,AND-NOTES-001 AND-NOTES-002,IOS-NOTES-001 IOS-NOTES-002,TAB-NOTES-001,IPAD-NOTES-001
-F-TASK-01,Tasks,M06,PLANNED,WEB-TASKS-001,not planned,not planned,AND-TASKS-001,IOS-TASKS-001,TAB-TASKS-001,IPAD-TASKS-001
-F-BRD-01,Boards,M06,PLANNED,WEB-BOARDS-001,not planned,not planned,AND-BOARDS-001,IOS-BOARDS-001,TAB-BOARDS-001,IPAD-BOARDS-001
-F-PHO-01,Photo timeline,M06,PLANNED,WEB-PHOTOS-001,not planned,not planned,AND-PHOTOS-001,IOS-PHOTOS-001,TAB-PHOTOS-001,IPAD-PHOTOS-001
-F-MED-01,Music and video player,M06,PLANNED,WEB-MEDIA-001,not planned,not planned,AND-MEDIA-001,IOS-MEDIA-001,TAB-MEDIA-001,IPAD-MEDIA-001
-F-TLK-01,Messages and groups,M07,PLANNED,WEB-TALK-001,not planned,not planned,AND-TALK-001 AND-TALK-002,IOS-TALK-001 IOS-TALK-002,TAB-TALK-001,IPAD-TALK-001
-F-TLK-02,Voice and video calls,M07,PLANNED,WEB-TALK-002 WEB-TALK-005 WEB-TALK-006,not planned,not planned,AND-TALK-003,IOS-TALK-003,"phone screens, adaptive","phone screens, adaptive"
-F-TLK-03,Screen sharing,M07,PLANNED,WEB-TALK-002,not planned,not planned,not planned,not planned,not planned,not planned
-F-TLK-04,Schedule meetings,M07,PLANNED,WEB-TALK-003,not planned,not planned,not planned,not planned,not planned,not planned
-F-AI-01,"Ask about my files, with sources",M08,CONTRACT,WEB-AI-001,not planned,not planned,AND-AI-001,IOS-AI-001,TAB-AI-001,IPAD-MULTI-001
-F-AI-02,Approve actions before they run,M08,CONTRACT,WEB-AI-002 WEB-AI-006 WEB-BIZ-003,not planned,not planned,AND-AI-001 AND-AI-002,IOS-AI-001 IOS-AI-002,TAB-AI-001 TAB-AI-002,"phone screens, adaptive"
-F-AI-03,Choose sources and consent,M08,PLANNED,WEB-AI-003 WEB-BIZ-002,not planned,not planned,not planned,not planned,not planned,not planned
-F-AI-04,"Model providers, usage and cost",M08,CONTRACT,WEB-AI-004,not planned,not planned,not planned,not planned,not planned,not planned
-F-AI-05,Memory the person controls,M08,PLANNED,WEB-AI-001,not planned,not planned,not planned,not planned,not planned,not planned
-F-AI-06,Extract fields from documents,M08,PLANNED,WEB-AI-005,not planned,not planned,not planned,not planned,not planned,not planned
-F-AI-07,Meeting transcripts and summaries,M08,PLANNED,WEB-TALK-004 WEB-TALK-005 WEB-TALK-006,not planned,not planned,not planned,not planned,not planned,not planned
-F-AI-08,Restricted tool connections (MCP),M09,PLANNED,WEB-AI-004,not planned,not planned,not planned,not planned,not planned,not planned
-F-AI-09,Business assistant for a workspace,M08,PLANNED,WEB-BIZ-001 WEB-BIZ-002 WEB-BIZ-003,not planned,not planned,AND-BIZ-001,IOS-BIZ-001,TAB-BIZ-001,IPAD-BIZ-001
-F-APP-01,App catalogue,M09,PLANNED,WEB-APPS-001,not planned,not planned,not planned,not planned,not planned,not planned
-F-APP-02,Permission review,M09,PLANNED,WEB-APPS-002,not planned,not planned,not planned,not planned,not planned,not planned
-F-FLW-01,Automations,M09,PLANNED,WEB-FLOW-001,not planned,not planned,AND-FLOW-001,IOS-FLOW-001,TAB-FLOW-001,IPAD-FLOW-001
-F-FLW-02,Automation editor,M09,PLANNED,WEB-FLOW-002,not planned,not planned,not planned,not planned,not planned,not planned
-F-ADM-01,Server overview and health,M10,PARTIAL,ADMIN-OVERVIEW-001,not planned,not planned,AND-ADMIN-001,IOS-ADMIN-001,"phone screens, adaptive","phone screens, adaptive"
-F-ADM-02,"People, roles and quotas",M02,PARTIAL,ADMIN-USERS-001 ADMIN-USERS-002,not planned,not planned,not planned,not planned,not planned,not planned
-F-ADM-03,Storage and NAS mounts,M10,PLANNED,ADMIN-STORAGE-001,not planned,not planned,not planned,not planned,not planned,not planned
-F-ADM-04,Backup and restore,M03,PLANNED,ADMIN-RESTORE-001 ADMIN-BACKUP-001 ADMIN-BACKUP-003 ADMIN-BACKUP-002,not planned,not planned,not planned,not planned,not planned,not planned
-F-ADM-05,Updates and rollback,M10,PLANNED,ADMIN-UPDATES-001,not planned,not planned,not planned,not planned,not planned,not planned
-F-ADM-06,Audit log,M02,PROTOTYPE,ADMIN-AUDIT-001,not planned,not planned,not planned,not planned,not planned,not planned
-F-ADM-07,Guided server setup,M02,PARTIAL,ADMIN-SETUP-001 ADMIN-SETUP-002 ADMIN-RESTORE-001 ADMIN-MAIL-001,not planned,not planned,not planned,not planned,not planned,not planned
-F-ADM-08,Bring files in,M11,PLANNED,ADMIN-IMPORT-001,not planned,not planned,not planned,not planned,not planned,not planned
+F-SET-02,Account and profile,M02,PARTIAL,WEB-SETTINGS-001 WEB-SETTINGS-008 WEB-SETTINGS-009,opens in web,opens in web,AND-PROFILE-001 AND-PROFILE-002,IOS-PROFILE-001 IOS-PROFILE-002,TAB-PROFILE-001,IPAD-PROFILE-001
+F-RDM-01,Release status page,M01,IMPLEMENTED,WEB-ABOUT-001,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-OFC-01,Edit documents together,M06,PLANNED,WEB-OFFICE-001,opens in web,opens in web,AND-OFFICE-001,IOS-OFFICE-001,TAB-OFFICE-001,IPAD-OFFICE-001
+F-CAL-01,Calendar and events,M06,PLANNED,WEB-CAL-001 WEB-CAL-002,opens in web,opens in web,AND-CAL-001,IOS-CAL-001,TAB-CAL-001,IPAD-CAL-001
+F-CON-01,Contacts,M06,PLANNED,WEB-CONTACTS-001,opens in web,opens in web,AND-CONTACTS-001 AND-CONTACTS-002,IOS-CONTACTS-001 IOS-CONTACTS-002,TAB-CONTACTS-001,IPAD-CONTACTS-001
+F-MAIL-01,Mail,M06,PLANNED,WEB-MAIL-001 WEB-MAIL-002 WEB-MAIL-003,opens in web,opens in web,AND-MAIL-001 AND-MAIL-002 AND-MAIL-003,IOS-MAIL-001 IOS-MAIL-002 IOS-MAIL-003,TAB-MAIL-001,IPAD-MAIL-001
+F-NOTE-01,Notes,M06,PLANNED,WEB-NOTES-001,opens in web,opens in web,AND-NOTES-001 AND-NOTES-002,IOS-NOTES-001 IOS-NOTES-002,TAB-NOTES-001,IPAD-NOTES-001
+F-TASK-01,Tasks,M06,PLANNED,WEB-TASKS-001,opens in web,opens in web,AND-TASKS-001,IOS-TASKS-001,TAB-TASKS-001,IPAD-TASKS-001
+F-BRD-01,Boards,M06,PLANNED,WEB-BOARDS-001,opens in web,opens in web,AND-BOARDS-001,IOS-BOARDS-001,TAB-BOARDS-001,IPAD-BOARDS-001
+F-PHO-01,Photo timeline,M06,PLANNED,WEB-PHOTOS-001,opens in web,opens in web,AND-PHOTOS-001,IOS-PHOTOS-001,TAB-PHOTOS-001,IPAD-PHOTOS-001
+F-MED-01,Music and video player,M06,PLANNED,WEB-MEDIA-001,opens in web,opens in web,AND-MEDIA-001,IOS-MEDIA-001,TAB-MEDIA-001,IPAD-MEDIA-001
+F-TLK-01,Messages and groups,M07,PLANNED,WEB-TALK-001,opens in web,opens in web,AND-TALK-001 AND-TALK-002,IOS-TALK-001 IOS-TALK-002,TAB-TALK-001,IPAD-TALK-001
+F-TLK-02,Voice and video calls,M07,PLANNED,WEB-TALK-002 WEB-TALK-007 WEB-TALK-005 WEB-TALK-006,opens in web,opens in web,AND-TALK-003 AND-TALK-004,IOS-TALK-003 IOS-TALK-004,"phone screens, adaptive","phone screens, adaptive"
+F-TLK-03,Screen sharing,M07,PLANNED,WEB-TALK-002,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-TLK-04,Schedule meetings,M07,PLANNED,WEB-TALK-003,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-AI-01,"Ask about my files, with sources",M08,CONTRACT,WEB-AI-001,opens in web,opens in web,AND-AI-001,IOS-AI-001,TAB-AI-001,IPAD-MULTI-001
+F-AI-02,Approve actions before they run,M08,CONTRACT,WEB-AI-002 WEB-AI-006 WEB-BIZ-003,opens in web,opens in web,AND-AI-001 AND-AI-002,IOS-AI-001 IOS-AI-002,TAB-AI-001 TAB-AI-002,"phone screens, adaptive"
+F-AI-03,Choose sources and consent,M08,PLANNED,WEB-AI-003 WEB-BIZ-002,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-AI-04,"Model providers, usage and cost",M08,CONTRACT,WEB-AI-004,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-AI-05,Memory the person controls,M08,PLANNED,WEB-AI-001,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-AI-06,Extract fields from documents,M08,PLANNED,WEB-AI-005,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-AI-07,Meeting transcripts and summaries,M08,PLANNED,WEB-TALK-004 WEB-TALK-005 WEB-TALK-006,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-AI-08,Restricted tool connections (MCP),M09,PLANNED,WEB-AI-004,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-AI-09,Business assistant for a workspace,M08,PLANNED,WEB-BIZ-001 WEB-BIZ-002 WEB-BIZ-003,opens in web,opens in web,AND-BIZ-001,IOS-BIZ-001,TAB-BIZ-001,IPAD-BIZ-001
+F-APP-01,App catalogue,M09,PLANNED,WEB-APPS-001,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-APP-02,Permission review,M09,PLANNED,WEB-APPS-002,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-FLW-01,Automations,M09,PLANNED,WEB-FLOW-001,opens in web,opens in web,AND-FLOW-001,IOS-FLOW-001,TAB-FLOW-001,IPAD-FLOW-001
+F-FLW-02,Automation editor,M09,PLANNED,WEB-FLOW-002,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-ADM-01,Server overview and health,M10,PARTIAL,ADMIN-OVERVIEW-001,opens in web,opens in web,AND-ADMIN-001,IOS-ADMIN-001,TAB-PROFILE-001,IPAD-PROFILE-001
+F-ADM-02,"People, roles and quotas",M02,PARTIAL,ADMIN-USERS-001 ADMIN-USERS-002,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-ADM-03,Storage and NAS mounts,M10,PLANNED,ADMIN-STORAGE-001,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-ADM-04,Backup and restore,M03,PLANNED,ADMIN-RESTORE-001 ADMIN-RESTORE-002 ADMIN-BACKUP-001 ADMIN-BACKUP-003 ADMIN-BACKUP-002,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-ADM-05,Updates and rollback,M10,PLANNED,ADMIN-UPDATES-001,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-ADM-06,Audit log,M02,PARTIAL,ADMIN-AUDIT-001,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-ADM-07,Guided server setup,M02,PARTIAL,ADMIN-SETUP-001 ADMIN-SETUP-002 ADMIN-RESTORE-001 ADMIN-MAIL-001,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web
+F-ADM-08,Bring files in,M11,PLANNED,ADMIN-IMPORT-001,opens in web,opens in web,opens in web,opens in web,opens in web,opens in web

@@ -1,12 +1,14 @@
 erDiagram
-  workspaces {
+  spaces {
     uuid id PK
-    text name
     text kind
+    text name
+    bigint quota_bytes
+    bigint revision
     jsonb rules
   }
   memberships {
-    uuid workspace_id FK
+    uuid space_id FK
     uuid user_id FK
     text role
   }
@@ -14,6 +16,7 @@ erDiagram
     uuid id PK
     uuid node_id FK
     uuid user_id FK
+    uuid space_id FK
     text rights
     text link_hash
     text password_hash
@@ -26,6 +29,18 @@ erDiagram
     text scope
     timestamptz last_used_at
   }
+  locks {
+    uuid node_id PK
+    uuid holder_id
+    text holder_kind
+    text token_hash
+    timestamptz expires_at
+  }
+  share_exits {
+    uuid share_id FK
+    uuid node_id FK
+    bigint revision
+  }
   passkeys {
     uuid id PK
     uuid user_id FK
@@ -37,7 +52,7 @@ erDiagram
     uuid user_id FK
     timestamptz expires_at
   }
-  user_secrets {
+  stored_secrets {
     uuid user_id FK
     text kind
     bytea encrypted
@@ -58,7 +73,7 @@ erDiagram
   }
   ai_sources {
     uuid id PK
-    uuid workspace_id FK
+    uuid space_id FK
     uuid node_id FK
     timestamptz external_consented_at
   }
@@ -88,6 +103,6 @@ erDiagram
     text status
     timestamptz started_at
   }
-  workspaces ||--o{ memberships : "has"
+  spaces ||--o{ memberships : "has"
   ai_sources ||--o{ ai_chunks : "split into"
   automations ||--o{ automation_runs : "runs"

@@ -12,6 +12,7 @@ sequenceDiagram
   P->>A: PUT the rest
   P->>A: complete, with checksum
   A->>F: read back, compute SHA-256
-  A->>B: new version in one transaction
-  A->>F: rename to its final place
+  A->>B: write the new version, not final yet
+  A->>F: rename to its final place, flush
+  A->>B: commit
   A->>P: done, or 409 with both versions

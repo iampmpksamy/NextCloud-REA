@@ -7,5 +7,5 @@ flowchart LR
   S2 --> K{"Worked?"}
   K -->|"Yes"| O(["Items updated"])
   S1 -->|"Other route"| A["Bulk action"]
-  K -->|"No"| F["Locked or changed since loaded: show current state, do nothing. Partial failure: list the items"]
+  K -->|"No"| F["Locked: name the holder, offer a copy or a request. Changed since loaded: show current state, do nothing. Partial failure: list the items"]
   F -.-> S0

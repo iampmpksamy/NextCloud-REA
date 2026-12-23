@@ -3,11 +3,13 @@ flowchart LR
   P -->|"No"| X["Explain who can help, or sign in"]
   P -->|"Yes"| S0["Open conversation"]
   S0 --> S1["send"]
-  S1 --> S2["start call"]
-  S2 --> S3["share screen"]
-  S3 --> S4["end"]
-  S4 --> K{"Worked?"}
+  S1 --> S2["call"]
+  S2 --> S3["the other side rings on all devices"]
+  S3 --> S4["answer or decline"]
+  S4 --> S5["share screen"]
+  S5 --> S6["end"]
+  S6 --> K{"Worked?"}
   K -->|"Yes"| O(["Message delivered, call ended"])
   S1 -->|"Other route"| A["Schedule for later; join from link"]
-  K -->|"No"| F["Send failed: keep with retry. Call dropped: reconnect 30 s, then rejoin. No microphone: join listening"]
+  K -->|"No"| F["Send failed: keep with retry. Nobody answers for 45 seconds: missed call in the conversation. No push: closed phone apps do not ring, and the caller is told. Call dropped: reconnect 30 s, then rejoin. No microphone: join listening"]
   F -.-> S0

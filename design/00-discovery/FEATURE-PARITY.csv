@@ -3,34 +3,35 @@ F-CONN-01,Enter the server address in an app,Connection,status.php and capabilit
 F-CONN-02,Guard for requests the server makes,Connection,status.php and capabilities,OBSERVED,"own server, ",PARTIAL,M02
 F-CONN-03,Server check before sign-in,Connection,status.php and capabilities,OBSERVED,"own server, device_logins, sessions, settings",PLANNED,M04
 F-CONN-04,Several servers and accounts,Connection,status.php and capabilities,OBSERVED,"own server, sessions, workspaces, memberships",PARTIAL,M02
-F-CONN-05,Connection check,Connection,status.php and capabilities,OBSERVED,"own server, live",PARTIAL,M01
+F-CONN-05,Connection check,Connection,status.php and capabilities,OBSERVED,"own server, live",PARTIAL,M02
 F-AUTH-01,Sign in with username and password,Identity,"Login Flow v2, app passwords",OBSERVED,"own server, device_logins, passkeys, sessions, sessions",PROTOTYPE,M02
 F-AUTH-02,Connect an app with a code,Identity,"Login Flow v2, app passwords",OBSERVED,"own server, device_logins, sessions, settings",PROTOTYPE,M02
 F-AUTH-03,"Session list, expiry and sign-out",Identity,"Login Flow v2, app passwords",OBSERVED,"own server, preferences, sessions, users",IMPLEMENTED,M02
-F-AUTH-04,Devices: see and revoke,Identity,"Login Flow v2, app passwords",OBSERVED,"own server, preferences, sessions",IMPLEMENTED,M02
+F-AUTH-04,Devices: see and revoke,Identity,"Login Flow v2, app passwords",OBSERVED,"own server, preferences, sessions, users, sessions",IMPLEMENTED,M02
 F-AUTH-05,Second factor and passkeys,Identity,"Login Flow v2, app passwords",OBSERVED,"own server, device_logins, passkeys, sessions",PLANNED,M02
 F-AUTH-06,Forgotten password,Identity,"Login Flow v2, app passwords",OBSERVED,"own server, passkeys, sessions, password_resets, password_resets, users",PARTIAL,M02
 F-AUTH-07,Personal and business workspaces,Identity,"Login Flow v2, app passwords",OBSERVED,"own server, sessions, workspaces, memberships",PLANNED,M02
-F-AUTH-08,Role-based access,Identity,"Login Flow v2, app passwords",OBSERVED,"own server, users, users, user_secrets, workspaces, memberships",PROTOTYPE,M02
+F-AUTH-08,Role-based access,Identity,"Login Flow v2, app passwords",OBSERVED,"own server, users, users, memberships, shares, users, sessions",PROTOTYPE,M02
 F-AUTH-09,Biometric app lock,Identity,"Login Flow v2, app passwords",OBSERVED,"own server, preferences, sessions",PLANNED,M05
-F-DRV-01,Browse folders,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, nodes",PROTOTYPE,M01
+F-DRV-01,Browse folders,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, nodes",PROTOTYPE,M03
 F-DRV-02,List and grid views,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, nodes, worker",PLANNED,M03
 F-DRV-03,Upload with resume,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, uploads, data folder, versions, data folder",PROTOTYPE,M03
 F-DRV-04,Download and bulk actions,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, nodes, shares",PARTIAL,M03
 F-DRV-05,"Rename, move, copy, create",Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, nodes, shares",PARTIAL,M03
 F-DRV-06,Favourites and tags,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, nodes, shares, tags (new table)",PLANNED,M03
 F-DRV-07,Search and filters,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, search index (M03)",PLANNED,M03
-F-DRV-08,Trash and recovery,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, nodes",PARTIAL,M03
+F-DRV-08,Trash and recovery,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, nodes, sessions",PARTIAL,M03
 F-DRV-09,Version history,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, versions",PARTIAL,M03
 F-DRV-10,Preview and details,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, data folder, nodes",PLANNED,M03
 F-DRV-11,Storage quota,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, audit_events, nodes, nodes, sessions",PROTOTYPE,M03
+F-DRV-12,File locks,Drive,"WebDAV files, trash bin, versions, chunked uploads",OBSERVED,"own server, locks, nodes",PLANNED,M04
 F-SHR-01,Share with people and workspaces,Sharing,files_sharing,DOCUMENTED,"own server, nodes, shares, users, workspaces",PLANNED,M03
 F-SHR-02,Public links,Sharing,files_sharing,DOCUMENTED,"own server, shares, users, workspaces",PLANNED,M03
 F-SHR-03,Public link page,Sharing,files_sharing,DOCUMENTED,"own server, shares",PLANNED,M03
-F-SYN-01,Two-way folder sync,Sync,Desktop client with a local journal,INFERRED,"own server, nodes",CONTRACT,M04
+F-SYN-01,Two-way folder sync,Sync,Desktop client with a local journal,INFERRED,"own server, nodes, spaces, shares",CONTRACT,M04
 F-SYN-02,Choose what to sync,Sync,Desktop client with a local journal,INFERRED,"own server, nodes",PLANNED,M04
 F-SYN-03,Conflict detection and recovery,Sync,Desktop client with a local journal,INFERRED,"own server, conflicts, nodes",CONTRACT,M04
-F-SYN-04,Offline queue and retry,Sync,Desktop client with a local journal,INFERRED,"own server, nodes",PLANNED,M04
+F-SYN-04,Offline queue and retry,Sync,Desktop client with a local journal,INFERRED,"own server, nodes, spaces, shares",PLANNED,M04
 F-SYN-05,"Tray, notifications and autostart",Sync,Desktop client with a local journal,INFERRED,"own server, ",PLANNED,M04
 F-SYN-06,File manager integration,Sync,Desktop client with a local journal,INFERRED,"own server, shares",PLANNED,M04
 F-SYN-07,Online-only files,Sync,Desktop client with a local journal,INFERRED,"own server, nodes",PLANNED,M04
@@ -39,20 +40,20 @@ F-SYN-09,Other apps through WebDAV,Sync,Desktop client with a local journal,INFE
 F-MOB-01,Offline files,Mobile,"Client behaviour, not executed here",INFERRED,"own server, nodes, sessions, shares",PLANNED,M05
 F-MOB-02,Camera backup,Mobile,"Client behaviour, not executed here",INFERRED,"own server, preferences, sessions, uploads, data folder",PLANNED,M05
 F-MOB-03,System share sheet,Mobile,"Client behaviour, not executed here",INFERRED,"own server, uploads, data folder",PLANNED,M05
-F-MOB-04,System files provider,Mobile,"Client behaviour, not executed here",INFERRED,"own server, nodes, uploads, data folder",PLANNED,M05
+F-MOB-04,System files provider,Mobile,"Client behaviour, not executed here",INFERRED,"own server, nodes",PLANNED,M05
 F-MOB-05,Background transfer status,Mobile,"Client behaviour, not executed here",INFERRED,"own server, uploads, data folder",PLANNED,M05
-F-MOB-06,Push notifications,Mobile,"Client behaviour, not executed here",INFERRED,"own server, notifications (new table)",PLANNED,M05
+F-MOB-06,Push notifications,Mobile,"Client behaviour, not executed here",INFERRED,"own server, notifications (new table), talk tables, TURN",PLANNED,M05
 F-MOB-07,Adaptive tablet layouts,Mobile,"Client behaviour, not executed here",INFERRED,"own server, Markdown files in the drive, ai_sources, assistant",PLANNED,M05
 F-NTF-01,Notification centre,Core,"Dashboard, notifications, activity",OBSERVED,"own server, notifications (new table), preferences, sessions",PLANNED,M03
 F-ACT-01,Activity history,Core,"Dashboard, notifications, activity",OBSERVED,"own server, audit_events, nodes",PLANNED,M06
-F-HOME-01,Home,Core,"Dashboard, notifications, activity",OBSERVED,"own server, audit_events, nodes, nodes, sessions",PROTOTYPE,M01
+F-HOME-01,Home,Core,"Dashboard, notifications, activity",OBSERVED,"own server, audit_events, nodes, nodes, sessions",PROTOTYPE,M03
 F-SET-01,"Appearance, language and density",Core,"Dashboard, notifications, activity",OBSERVED,"own server, preferences, sessions",PARTIAL,M01
-F-SET-02,Account and profile,Core,"Dashboard, notifications, activity",OBSERVED,"own server, sessions, users",PARTIAL,M01
+F-SET-02,Account and profile,Core,"Dashboard, notifications, activity",OBSERVED,"own server, sessions, users, users, sessions",PARTIAL,M02
 F-RDM-01,Release status page,Core,"Dashboard, notifications, activity",OBSERVED,"own server, code",IMPLEMENTED,M01
 F-OFC-01,Edit documents together,Office,Document editor by WOPI,DOCUMENTED,"own server, office service by WOPI",PLANNED,M06
 F-CAL-01,Calendar and events,Calendar,CalDAV,DOCUMENTED,"own server, calendar store, calendar store, also served by CalDAV",PLANNED,M06
 F-CON-01,Contacts,Contacts,CardDAV,DOCUMENTED,"own server, contact store, also served by CardDAV",PLANNED,M06
-F-MAIL-01,Mail,Mail,Mail app,UNVERIFIED,"own server, the person's mailbox by IMAP and SMTP",PLANNED,M06
+F-MAIL-01,Mail,Mail,Mail app,UNVERIFIED,"own server, drafts folder of the mailbox, stored_secrets, the person's mailbox by IMAP and SMTP",PLANNED,M06
 F-NOTE-01,Notes,Notes,Notes app,UNVERIFIED,"own server, Markdown files in the drive",PLANNED,M06
 F-TASK-01,Tasks,Tasks,CalDAV tasks,DOCUMENTED,"own server, calendar store",PLANNED,M06
 F-BRD-01,Boards,Boards,Deck app,UNVERIFIED,"own server, boards (new tables)",PLANNED,M06
@@ -75,11 +76,11 @@ F-APP-01,App catalogue,Apps,App store,INFERRED,"own server, app registry",PLANNE
 F-APP-02,Permission review,Apps,App store,INFERRED,"own server, app registry",PLANNED,M09
 F-FLW-01,Automations,Automation,"Workflow engine, webhooks",INFERRED,"own server, automations",PLANNED,M09
 F-FLW-02,Automation editor,Automation,"Workflow engine, webhooks",INFERRED,"own server, automations",PLANNED,M09
-F-ADM-01,Server overview and health,Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, api and worker, live",PARTIAL,M10
-F-ADM-02,"People, roles and quotas",Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, users, users, user_secrets",PARTIAL,M02
+F-ADM-01,Server overview and health,Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, api and worker, live, sessions",PARTIAL,M10
+F-ADM-02,"People, roles and quotas",Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, users, users, stored_secrets",PARTIAL,M02
 F-ADM-03,Storage and NAS mounts,Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, api and worker",PLANNED,M10
 F-ADM-04,Backup and restore,Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, backups, worker, server key, settings",PLANNED,M03
 F-ADM-05,Updates and rollback,Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, host agent",PLANNED,M10
-F-ADM-06,Audit log,Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, audit_events",PROTOTYPE,M02
-F-ADM-07,Guided server setup,Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, live, settings, settings, user_secrets",PARTIAL,M02
+F-ADM-06,Audit log,Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, audit_events",PARTIAL,M02
+F-ADM-07,Guided server setup,Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, live, settings, settings, stored_secrets",PARTIAL,M02
 F-ADM-08,Bring files in,Administration,"Provisioning, server info, all-in-one",INFERRED,"own server, imports (new table)",PLANNED,M11

@@ -1,472 +1,517 @@
-screen_id,screen,endpoint,kind,status,permission,request,response,kept_in,state
-WEB-AUTH-001,Sign in,POST /auth/login,HTTP,prototype,"none, rate limited","username, password","session cookie, or second factor needed","users, sessions",prototype
-WEB-AUTH-001,Sign in,POST /auth/passkey/start,HTTP,design,"none, rate limited",nothing; then the signed answer,one-time challenge; then a session cookie,"passkeys, sessions",design
-WEB-AUTH-001,Sign in,POST /auth/passkey/finish,HTTP,design,"none, rate limited",nothing; then the signed answer,one-time challenge; then a session cookie,"passkeys, sessions",design
-WEB-AUTH-005,Second factor,POST /auth/second-factor,HTTP,design,first step done,"code, passkey answer or recovery code",session cookie,users,design
-WEB-AUTH-006,Forgotten password,POST /auth/password-reset,HTTP,design,"none, rate limited",username or mail address,always the same answer,password_resets,design
-WEB-AUTH-007,New password,POST /auth/password-reset/complete,HTTP,design,one-time token from the mail,"token, new password",none; all sessions end,"password_resets, users",design
-WEB-LINK-001,Connect a device,GET /devices/login/{code},HTTP,prototype,session,none,name and system of the device; or refused,device_logins,prototype
-WEB-LINK-001,Connect a device,POST /devices/login/{code}/approve,HTTP,prototype,session in a browser,none,none,device_logins,prototype
-WEB-LINK-001,Connect a device,DELETE /devices/login/{code},HTTP,design,session,none,name and system of the device; or refused,device_logins,prototype
-WEB-AUTH-003,Session ended,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-WEB-AUTH-004,Account switcher,GET /accounts,HTTP,design,session,account id,accounts used in this browser; new session token,sessions,design
-WEB-AUTH-004,Account switcher,POST /accounts/{id}/activate,HTTP,design,session,account id,accounts used in this browser; new session token,sessions,design
-WEB-AUTH-004,Account switcher,GET /workspaces,HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design
-WEB-AUTH-004,Account switcher,POST /workspaces/{id}/activate,HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design
-WEB-DASH-001,Home,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-WEB-DASH-001,Home,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-WEB-DASH-001,Home,GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design
-WEB-FILES-001,"Files, list",GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-WEB-FILES-002,"Files, grid",GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-WEB-FILES-002,"Files, grid",GET /files/{id}/preview,HTTP,design,file.read,size,image,worker,design
-WEB-FILES-003,File details,GET /files/{id},HTTP,prototype,file.read,item id,item with version and checksum,nodes,prototype
-WEB-FILES-004,Upload queue,POST /uploads,HTTP,prototype,file.write,"folder, name, size; then bytes from a position",received bytes,"uploads, data folder",prototype
-WEB-FILES-004,Upload queue,PUT /uploads/{id},HTTP,prototype,file.write,"folder, name, size; then bytes from a position",received bytes,"uploads, data folder",prototype
-WEB-FILES-004,Upload queue,POST /uploads/{id}/complete,HTTP,prototype,file.write,"checksum, new name or replaced version","item, or 409 with the existing one","versions, data folder",prototype
-WEB-FILES-005,Search results,GET /search,HTTP,design,session,"words, type, owner, date, folder",items the person can open,search index (M03),design
-WEB-FILES-006,Selection and bulk actions,POST /files/batch,HTTP,design,file.write,"operation, ids, rule for taken names",result per item,nodes,design; single items exist
-WEB-FILES-007,Move or copy,POST /files/batch,HTTP,design,file.write,"operation, ids, rule for taken names",result per item,nodes,design; single items exist
-WEB-FILES-008,Version history,GET /files/{id}/versions,HTTP,design,file.read or file.write,version id,versions; restored version,versions,"design, versions are already kept"
-WEB-FILES-008,Version history,POST /files/{id}/versions/{v}/restore,HTTP,design,file.read or file.write,version id,versions; restored version,versions,"design, versions are already kept"
-WEB-FILES-009,Preview,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype
-WEB-FILES-010,Favourites and tags,GET /files?filter=favourites,HTTP,design,file.read,folder id,path and items,nodes,prototype
-WEB-FILES-010,Favourites and tags,PUT /files/{id}/tags,HTTP,design,file.write,tag ids,tags,tags (new table),design
-WEB-FILES-011,Trash,GET /trash,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype
-WEB-FILES-011,Trash,POST /trash/{id}/restore,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype
-WEB-FILES-011,Trash,DELETE /trash/{id},HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype
-WEB-FILES-012,Resolve a conflict,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-WEB-FILES-012,Resolve a conflict,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-WEB-FILES-013,Version chosen,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-WEB-FILES-013,Version chosen,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-WEB-FILES-014,Conflict resolved,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-WEB-FILES-015,Empty the trash,DELETE /trash/{id},HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype
-WEB-SHARE-001,Share,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-WEB-SHARE-001,Share,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-WEB-SHARE-001,Share,PATCH /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-WEB-SHARE-001,Share,DELETE /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-WEB-SHARE-001,Share,GET /sharees,HTTP,design,session,words,people and workspaces,"users, workspaces",design
-WEB-SHARE-002,Shared items,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-WEB-SHARE-003,Public link page,GET /public/{token},HTTP,design,link token,none,"item name, size, rights, whether a password is needed",shares,design
-WEB-SHARE-003,Public link page,POST /public/{token}/unlock,HTTP,design,link token,password in the body,short-lived cookie for this link,shares,design
-WEB-NOTIF-001,Notifications,GET /notifications,HTTP,design,session,id,notifications,notifications (new table),design
-WEB-NOTIF-001,Notifications,DELETE /notifications/{id},HTTP,design,session,id,notifications,notifications (new table),design
-WEB-ACT-001,Activity,GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design
-WEB-PHOTOS-001,Photo timeline,GET /photos/timeline,HTTP,design,file.read,cursor,photos by day,"nodes, worker",design
-WEB-PHOTOS-001,Photo timeline,GET /files/{id}/preview,HTTP,design,file.read,size,image,worker,design
-WEB-MEDIA-001,Player,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype
-WEB-OFFICE-001,Document editor,POST /office/session,HTTP,design,file.write,file id,"editor address, short-lived token",office service by WOPI,design
-WEB-CAL-001,"Calendar, week",GET /calendars,HTTP,design,session,none,calendars,"calendar store, also served by CalDAV",design
-WEB-CAL-001,"Calendar, week",GET /events,HTTP,design,calendar.write,range or event,events,calendar store,design
-WEB-CAL-002,Edit event,PUT /events/{id},HTTP,design,calendar.write,range or event,events,calendar store,design
-WEB-CONTACTS-001,Contacts,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-WEB-CONTACTS-001,Contacts,PUT /contacts/{id},HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-WEB-MAIL-001,Mail,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-WEB-MAIL-001,Mail,POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-WEB-NOTES-001,Notes,GET /notes,HTTP,design,session,note,notes,Markdown files in the drive,design
-WEB-NOTES-001,Notes,PUT /notes/{id},HTTP,design,session,note,notes,Markdown files in the drive,design
-WEB-TASKS-001,Tasks,GET /tasks,HTTP,design,session,task,tasks,calendar store,design
-WEB-TASKS-001,Tasks,PUT /tasks/{id},HTTP,design,session,task,tasks,calendar store,design
-WEB-BOARDS-001,Boards,GET /boards/{id},HTTP,design,session,board id,lists and cards,boards (new tables),design
-WEB-BOARDS-001,Boards,PATCH /cards/{id},HTTP,design,board.write,"list, position, fields",card,boards (new tables),design
-WEB-TALK-001,Conversations,GET /talk/rooms,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-WEB-TALK-001,Conversations,GET /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-WEB-TALK-001,Conversations,POST /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-WEB-TALK-002,Call,POST /talk/rooms/{id}/call,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-WEB-TALK-002,Call,WS /talk/signaling,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-WEB-TALK-003,Schedule a meeting,POST /talk/meetings,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-WEB-TALK-004,Meeting summary,GET /talk/meetings/{id}/summary,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-WEB-TALK-004,Meeting summary,POST /ai/proposals/{id}/decision,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-WEB-TALK-005,Ask to record,POST /talk/rooms/{id}/recording,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-WEB-TALK-006,Call being recorded,DELETE /talk/rooms/{id}/recording,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-WEB-TALK-006,Call being recorded,WS /talk/signaling,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-WEB-AI-001,Assistant,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design
-WEB-AI-001,Assistant,GET /ai/conversations,HTTP,design,ai.use,conversation id,"own conversations, kept 90 days",assistant,design
-WEB-AI-001,Assistant,DELETE /ai/conversations/{id},HTTP,design,ai.use,conversation id,"own conversations, kept 90 days",assistant,design
-WEB-AI-001,Assistant,GET /ai/memories,HTTP,design,ai.use,item id,own remembered items,assistant,design
-WEB-AI-001,Assistant,DELETE /ai/memories/{id},HTTP,design,ai.use,item id,own remembered items,assistant,design
-WEB-AI-001,Assistant,GET /ai/citations/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-WEB-AI-002,Approve an action,GET /ai/proposals/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-WEB-AI-002,Approve an action,POST /ai/proposals/{id}/decision,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-WEB-AI-003,Sources and consent,GET /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design
-WEB-AI-003,Sources and consent,PUT /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design
-WEB-AI-004,Models and usage,PUT /ai/providers,HTTP,design,admin,"kind, model, limits, secret",provider without the secret,settings,design
-WEB-AI-004,Models and usage,GET /ai/usage,HTTP,design,admin,range,tokens and cost,assistant,design
-WEB-AI-005,Extracted fields,POST /ai/extractions,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-WEB-AI-006,Result of an action,GET /ai/proposals/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-WEB-AI-006,Result of an action,POST /ai/proposals/{id}/undo,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-WEB-BIZ-001,Business assistant,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design
-WEB-BIZ-001,Business assistant,GET /ai/citations/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-WEB-BIZ-002,What the business assistant knows,GET /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design
-WEB-BIZ-002,What the business assistant knows,PUT /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design
-WEB-BIZ-002,What the business assistant knows,PATCH /workspaces/{id},HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design
-WEB-BIZ-003,Report with sources,POST /ai/reports,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-WEB-BIZ-003,Report with sources,POST /ai/proposals/{id}/decision,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-WEB-APPS-001,App catalogue,GET /apps,HTTP,design,admin,"app id, accepted permissions","apps, state, compatibility",app registry,design
-WEB-APPS-002,Review app permissions,POST /apps/{id}/enable,HTTP,design,admin,"app id, accepted permissions","apps, state, compatibility",app registry,design
-WEB-FLOW-001,Automations,GET /automations,HTTP,design,automation.manage,definition,"automation, test result",automations,design
-WEB-FLOW-002,Automation editor,PUT /automations/{id},HTTP,design,automation.manage,definition,"automation, test result",automations,design
-WEB-FLOW-002,Automation editor,POST /automations/{id}/test,HTTP,design,automation.manage,definition,"automation, test result",automations,design
-WEB-SETTINGS-001,Account,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-WEB-SETTINGS-001,Account,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype
-WEB-SETTINGS-001,Account,PATCH /account,HTTP,design,session,"name, picture, mail address",saved account,users,design; reading exists as prototype
-WEB-SETTINGS-002,Appearance,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-WEB-SETTINGS-002,Appearance,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype
-WEB-SETTINGS-003,Security and devices,GET /devices,HTTP,prototype,session,device id,browsers and devices of this person,sessions,prototype
-WEB-SETTINGS-003,Security and devices,DELETE /devices/{id},HTTP,prototype,session,device id,browsers and devices of this person,sessions,prototype
-WEB-SETTINGS-003,Security and devices,POST /devices/revoke-others,HTTP,prototype,session,device id,browsers and devices of this person,sessions,prototype
-WEB-SETTINGS-004,Notification settings,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-WEB-SETTINGS-004,Notification settings,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype
-WEB-SETTINGS-005,Turn on a second factor,POST /account/second-factor,HTTP,design,session and password,"secret, code","recovery codes, once",users,design
-WEB-SETTINGS-007,Passkeys,GET /account/passkeys,HTTP,design,session and password,"passkey registration, name",passkeys,passkeys,design
-WEB-SETTINGS-007,Passkeys,POST /account/passkeys,HTTP,design,session and password,"passkey registration, name",passkeys,passkeys,design
-WEB-SETTINGS-007,Passkeys,DELETE /account/passkeys/{id},HTTP,design,session and password,"passkey registration, name",passkeys,passkeys,design
-WEB-SETTINGS-006,Other apps,GET /account/app-passwords,HTTP,design,session,"name, scope","password, once; list without passwords",app_passwords,design
-WEB-SETTINGS-006,Other apps,POST /account/app-passwords,HTTP,design,session,"name, scope","password, once; list without passwords",app_passwords,design
-WEB-SETTINGS-006,Other apps,DELETE /account/app-passwords/{id},HTTP,design,session,"name, scope","password, once; list without passwords",app_passwords,design
-WEB-WORK-001,Workspace,GET /workspaces/{id},HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design
-WEB-WORK-001,Workspace,PUT /workspaces/{id}/members,HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design
-WEB-WORK-001,Workspace,PATCH /workspaces/{id},HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design
-WEB-WORK-002,New workspace,POST /workspaces,HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design
-WEB-DIAG-001,Connection diagnostics,GET /health,HTTP,prototype,none,none,state of database and storage,live,prototype
-WEB-ABOUT-001,Release status,GET /roadmap,HTTP,prototype,none,none,released and planned parts,code,prototype
-ADMIN-SETUP-001,Prepare the server,GET /setup/checks,HTTP,design,admin,none,"address, certificate, storage, backup target",live,design
-ADMIN-SETUP-001,Prepare the server,PUT /setup/steps/{step},HTTP,design,admin,step values,check result,settings,design
-ADMIN-SETUP-002,Setup code and first administrator,GET /setup,HTTP,prototype,code from the server log,"code, name, username, password",whether setup is open; signed-in administrator,users,prototype
-ADMIN-SETUP-002,Setup code and first administrator,POST /setup,HTTP,prototype,code from the server log,"code, name, username, password",whether setup is open; signed-in administrator,users,prototype
-ADMIN-RESTORE-001,Restore onto this new server,POST /setup/restore,HTTP,design,"code from the server log, only while no administrator exists","backup location, recovery key","progress, check result",worker,design
-ADMIN-RESTORE-001,Restore onto this new server,GET /setup/restore,HTTP,design,"code from the server log, only while no administrator exists","backup location, recovery key","progress, check result",worker,design
-ADMIN-OVERVIEW-001,Server overview,GET /admin/health,HTTP,design,admin,action parameters,state and job id,api and worker,design
-ADMIN-OVERVIEW-001,Server overview,GET /admin/status,HTTP,prototype,admin,none,"version, people, stored and free bytes",live,prototype
-ADMIN-OVERVIEW-001,Server overview,POST /admin/jobs/{name}/restart,HTTP,design,admin,action parameters,state and job id,api and worker,design
-ADMIN-USERS-001,People,GET /admin/users,HTTP,prototype,admin,"account, role, limit, password",accounts,users,prototype
-ADMIN-USERS-001,People,POST /admin/users,HTTP,prototype,admin,"account, role, limit, password",accounts,users,prototype
-ADMIN-USERS-002,Edit person and role,PATCH /admin/users/{id},HTTP,prototype,admin,"account, role, limit, password",accounts,users,prototype
-ADMIN-USERS-002,Edit person and role,POST /admin/users/{id}/recover,HTTP,design,"admin, recent sign-in","new password, or second factor off","none; sessions end, audit entry, notice to the person","users, user_secrets",design
-ADMIN-USERS-002,Edit person and role,DELETE /admin/users/{id},HTTP,design,admin,"account, role, limit, password",accounts,users,prototype
-ADMIN-MAIL-001,Outgoing mail,GET /admin/mail,HTTP,design,admin,"server, sender, password; test address",settings without the password; test result,"settings, user_secrets",design
-ADMIN-MAIL-001,Outgoing mail,PUT /admin/mail,HTTP,design,admin,"server, sender, password; test address",settings without the password; test result,"settings, user_secrets",design
-ADMIN-MAIL-001,Outgoing mail,POST /admin/mail/test,HTTP,design,admin,"server, sender, password; test address",settings without the password; test result,"settings, user_secrets",design
-ADMIN-STORAGE-001,Storage and mounts,GET /admin/storage,HTTP,design,admin,action parameters,state and job id,api and worker,design
-ADMIN-STORAGE-001,Storage and mounts,POST /admin/mounts/test,HTTP,design,admin,action parameters,state and job id,api and worker,design
-ADMIN-BACKUP-001,Backup and restore,GET /admin/backups,HTTP,design,admin,"target, schedule",backups with their check,"backups, worker",design
-ADMIN-BACKUP-001,Backup and restore,POST /admin/backups,HTTP,design,admin,"target, schedule",backups with their check,"backups, worker",design
-ADMIN-BACKUP-001,Backup and restore,POST /admin/restores,HTTP,design,admin,backup id; server name to confirm,"copy, its check, result","backups, worker",design
-ADMIN-BACKUP-003,Backup target and recovery key,GET /admin/backups/settings,HTTP,design,admin,"target, schedule",settings without secrets,settings,design
-ADMIN-BACKUP-003,Backup target and recovery key,PUT /admin/backups/settings,HTTP,design,admin,"target, schedule",settings without secrets,settings,design
-ADMIN-BACKUP-003,Backup target and recovery key,POST /admin/backups/recovery-key,HTTP,design,admin and password,part of the saved key,"new key with its number, once; or confirmed",server key,design
-ADMIN-BACKUP-002,Check the restored copy,GET /admin/restores/{id},HTTP,design,admin,backup id; server name to confirm,"copy, its check, result","backups, worker",design
-ADMIN-BACKUP-002,Check the restored copy,POST /admin/restores/{id}/promote,HTTP,design,admin,backup id; server name to confirm,"copy, its check, result","backups, worker",design
-ADMIN-IMPORT-001,Bring files in,POST /admin/imports,HTTP,design,admin,"folder, person, trial or real","counts, list of problems",imports (new table),design
-ADMIN-IMPORT-001,Bring files in,GET /admin/imports/{id},HTTP,design,admin,"folder, person, trial or real","counts, list of problems",imports (new table),design
-ADMIN-UPDATES-001,Updates and rollback,GET /admin/updates,HTTP,design,"admin, recent sign-in",version,state and job id,host agent,design
-ADMIN-UPDATES-001,Updates and rollback,POST /admin/updates,HTTP,design,"admin, recent sign-in",version,state and job id,host agent,design
-ADMIN-UPDATES-001,Updates and rollback,POST /admin/rollback,HTTP,design,"admin, recent sign-in","version, server name to confirm",changes that would be lost; state,host agent,design
-ADMIN-AUDIT-001,Audit log,GET /admin/audit,HTTP,prototype,admin,cursor,events,audit_events,prototype
-WIN-INSTALL-001,Install,none (local),local or system,platform,device,,,,
-WIN-SETUP-001,Connect and sign in,GET /server-info,HTTP,design,none,none,"product, version, enabled modules",settings,design
-WIN-SETUP-001,Connect and sign in,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype
-WIN-SETUP-001,Connect and sign in,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype
-WIN-SETUP-002,Choose folders,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-WIN-SETUP-002,Choose folders,IPC sync.plan,local or system,platform,device,,,,
-WIN-SETUP-003,Approve in the browser,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype
-WIN-SETUP-003,Approve in the browser,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype
-WIN-SETUP-003,Approve in the browser,Credential Manager,local or system,platform,device,,,,
-WIN-MAIN-001,Main window,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-WIN-MAIN-001,Main window,IPC sync.status,local or system,platform,device,,,,
-WIN-MAIN-002,Compact window,IPC sync.status,local or system,platform,device,,,,
-WIN-MAIN-003,Second window,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype
-WIN-SYNC-001,Sync activity,GET /sync/changes,HTTP,prototype,file.read,last known number,"changes after it, with markers for deleted items",nodes,prototype
-WIN-SYNC-001,Sync activity,IPC sync.activity,local or system,platform,device,,,,
-WIN-SYNC-002,Resolve a conflict,IPC sync.resolve,local or system,platform,device,,,,
-WIN-SYNC-003,Choose what to sync,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-WIN-SYNC-003,Choose what to sync,IPC sync.select,local or system,platform,device,,,,
-WIN-SYNC-004,Version chosen,IPC sync.resolve,local or system,platform,device,,,,
-WIN-SYNC-005,Conflict resolved,IPC sync.status,local or system,platform,device,,,,
-WIN-TRAY-001,Tray panel,IPC sync.status,local or system,platform,device,,,,
-WIN-SHELL-001,Explorer menu and save dialog,IPC shell.status,local or system,platform,device,,,,
-WIN-SHELL-001,Explorer menu and save dialog,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-WIN-NOTIF-001,System notifications,IPC notify,local or system,platform,device,,,,
-WIN-SETTINGS-001,Desktop settings,IPC settings.get,local or system,platform,device,,,,
-WIN-SETTINGS-001,Desktop settings,IPC settings.set,local or system,platform,device,,,,
-WIN-ACCOUNT-001,Accounts and this device,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-WIN-ACCOUNT-001,Accounts and this device,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype
-WIN-ACCOUNT-001,Accounts and this device,DELETE /devices/{id},HTTP,prototype,session,device id,browsers and devices of this person,sessions,prototype
-WIN-ACCOUNT-001,Accounts and this device,Credential Manager,local or system,platform,device,,,,
-WIN-UPDATE-001,Update and uninstall,IPC update.check,local or system,platform,device,,,,
-LNX-INSTALL-001,Install and package choice,none (local),local or system,platform,device,,,,
-LNX-SETUP-001,Connect and sign in,GET /server-info,HTTP,design,none,none,"product, version, enabled modules",settings,design
-LNX-SETUP-001,Connect and sign in,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype
-LNX-SETUP-001,Connect and sign in,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype
-LNX-SETUP-002,Choose folders,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-LNX-SETUP-002,Choose folders,IPC sync.plan,local or system,platform,device,,,,
-LNX-SETUP-003,Approve in the browser,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype
-LNX-SETUP-003,Approve in the browser,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype
-LNX-SETUP-003,Approve in the browser,Secret Service,local or system,platform,device,,,,
-LNX-MAIN-001,"Main window, GNOME",GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-LNX-MAIN-001,"Main window, GNOME",IPC sync.status,local or system,platform,device,,,,
-LNX-MAIN-002,"Main window, KDE Plasma",GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-LNX-MAIN-002,"Main window, KDE Plasma",IPC sync.status,local or system,platform,device,,,,
-LNX-SYNC-001,Sync activity,GET /sync/changes,HTTP,prototype,file.read,last known number,"changes after it, with markers for deleted items",nodes,prototype
-LNX-SYNC-001,Sync activity,IPC sync.activity,local or system,platform,device,,,,
-LNX-SYNC-002,Resolve a conflict,IPC sync.resolve,local or system,platform,device,,,,
-LNX-SYNC-003,Choose what to sync,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-LNX-SYNC-003,Choose what to sync,IPC sync.select,local or system,platform,device,,,,
-LNX-SYNC-004,Version chosen,IPC sync.resolve,local or system,platform,device,,,,
-LNX-SYNC-005,Conflict resolved,IPC sync.status,local or system,platform,device,,,,
-LNX-TRAY-001,Status menu and fallback,IPC sync.status,local or system,platform,device,,,,
-LNX-SHELL-001,File manager integration,IPC shell.status,local or system,platform,device,,,,
-LNX-PERM-001,Sandbox folder access,portal FileChooser,local or system,platform,device,,,,
-LNX-PERM-001,Sandbox folder access,portal Background,local or system,platform,device,,,,
-LNX-NOTIF-001,System notifications,IPC notify,local or system,platform,device,,,,
-LNX-SETTINGS-001,Desktop settings,IPC settings.get,local or system,platform,device,,,,
-LNX-SETTINGS-001,Desktop settings,IPC settings.set,local or system,platform,device,,,,
-LNX-ACCOUNT-001,Accounts and this device,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-LNX-ACCOUNT-001,Accounts and this device,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype
-LNX-ACCOUNT-001,Accounts and this device,DELETE /devices/{id},HTTP,prototype,session,device id,browsers and devices of this person,sessions,prototype
-LNX-ACCOUNT-001,Accounts and this device,Secret Service,local or system,platform,device,,,,
-LNX-UPDATE-001,Update and uninstall,IPC update.check,local or system,platform,device,,,,
-AND-SPLASH-001,Launch,none (local),local or system,platform,device,,,,
-AND-ONBOARD-001,Welcome,none (local),local or system,platform,device,,,,
-AND-AUTH-001,Connect a server,GET /server-info,HTTP,design,none,none,"product, version, enabled modules",settings,design
-AND-AUTH-004,Compare the code,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype
-AND-AUTH-004,Compare the code,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype
-AND-AUTH-004,Compare the code,Custom Tab,local or system,platform,device,,,,
-AND-AUTH-002,Unlock,BiometricPrompt,local or system,platform,device,,,,
-AND-AUTH-003,Choose a lock,BiometricPrompt,local or system,platform,device,,,,
-AND-PERM-001,Permission in context,system permission,local or system,platform,device,,,,
-AND-HOME-001,Home,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-AND-HOME-001,Home,GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design
-AND-FILES-001,Files,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-AND-FILES-002,File actions,POST /files/batch,HTTP,design,file.write,"operation, ids, rule for taken names",result per item,nodes,design; single items exist
-AND-FILES-002,File actions,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-AND-FILES-003,Offline files,local cache,local or system,platform,device,,,,
-AND-FILES-003,Offline files,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-AND-FILES-004,Preview and details,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype
-AND-FILES-004,Preview and details,GET /files/{id},HTTP,prototype,file.read,item id,item with version and checksum,nodes,prototype
-AND-FILES-004,Preview and details,system viewer intents,local or system,platform,device,,,,
-AND-FILES-005,Trash,GET /trash,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype
-AND-FILES-005,Trash,POST /trash/{id}/restore,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype
-AND-FILES-006,Empty the trash,DELETE /trash/{id},HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype
-AND-SYNC-001,Resolve a conflict,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-AND-SYNC-001,Resolve a conflict,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-AND-SYNC-002,Version chosen,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-AND-SYNC-002,Version chosen,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-AND-SYNC-003,Conflict resolved,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-AND-UPLOAD-001,Add to this folder,POST /uploads,HTTP,prototype,file.write,"folder, name, size; then bytes from a position",received bytes,"uploads, data folder",prototype
-AND-SEARCH-001,Search,GET /search,HTTP,design,session,"words, type, owner, date, folder",items the person can open,search index (M03),design
-AND-BACKUP-001,Camera backup,POST /uploads,HTTP,prototype,file.write,"folder, name, size; then bytes from a position",received bytes,"uploads, data folder",prototype
-AND-BACKUP-001,Camera backup,WorkManager,local or system,platform,device,,,,
-AND-BACKUP-002,Set up camera backup,system permission,local or system,platform,device,,,,
-AND-TRANSFER-001,Transfers and battery limits,WorkManager,local or system,platform,device,,,,
-AND-TRANSFER-001,Transfers and battery limits,POST /uploads,HTTP,prototype,file.write,"folder, name, size; then bytes from a position",received bytes,"uploads, data folder",prototype
-AND-SHARE-001,Save from another app,POST /uploads,HTTP,prototype,file.write,"folder, name, size; then bytes from a position",received bytes,"uploads, data folder",prototype
-AND-SHARE-002,Share with people or a link,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-AND-SHARE-002,Share with people or a link,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-AND-SHARE-002,Share with people or a link,PATCH /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-AND-SHARE-002,Share with people or a link,DELETE /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-AND-SHARE-002,Share with people or a link,GET /sharees,HTTP,design,session,words,people and workspaces,"users, workspaces",design
-AND-PHOTOS-001,Photos,GET /photos/timeline,HTTP,design,file.read,cursor,photos by day,"nodes, worker",design
-AND-TALK-001,Conversations,GET /talk/rooms,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-AND-TALK-002,Conversation,GET /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-AND-TALK-002,Conversation,POST /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-AND-AI-001,Assistant,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design
-AND-AI-001,Assistant,POST /ai/proposals/{id}/decision,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-AND-AI-002,Result of an action,GET /ai/proposals/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-AND-AI-002,Result of an action,POST /ai/proposals/{id}/undo,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-AND-NOTIF-001,Notifications,FCM or UnifiedPush,local or system,platform,device,,,,
-AND-NOTIF-001,Notifications,GET /notifications,HTTP,design,session,id,notifications,notifications (new table),design
-AND-SETTINGS-001,Settings,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-AND-SETTINGS-001,Settings,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype
-AND-PROFILE-001,Account,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-AND-PROFILE-001,Account,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype
-AND-PROFILE-002,Sign out,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype
-AND-MODULES-001,All apps,GET /modules,HTTP,design,session,none,modules this person can use,settings,design
-AND-MAIL-001,Inbox,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-AND-MAIL-002,Message,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-AND-MAIL-002,Message,POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-AND-CAL-001,"Calendar, day",GET /events,HTTP,design,calendar.write,range or event,events,calendar store,design
-AND-CAL-001,"Calendar, day",PUT /events/{id},HTTP,design,calendar.write,range or event,events,calendar store,design
-AND-CONTACTS-001,Contacts,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-AND-CONTACTS-002,Contact,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-AND-CONTACTS-002,Contact,PUT /contacts/{id},HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-AND-NOTES-001,Notes,GET /notes,HTTP,design,session,note,notes,Markdown files in the drive,design
-AND-NOTES-002,Edit note,PUT /notes/{id},HTTP,design,session,note,notes,Markdown files in the drive,design
-AND-TASKS-001,Tasks,GET /tasks,HTTP,design,session,task,tasks,calendar store,design
-AND-TASKS-001,Tasks,PUT /tasks/{id},HTTP,design,session,task,tasks,calendar store,design
-AND-BOARDS-001,"Board, one list at a time",GET /boards/{id},HTTP,design,session,board id,lists and cards,boards (new tables),design
-AND-BOARDS-001,"Board, one list at a time",PATCH /cards/{id},HTTP,design,board.write,"list, position, fields",card,boards (new tables),design
-AND-OFFICE-001,Read and edit a document,POST /office/session,HTTP,design,file.write,file id,"editor address, short-lived token",office service by WOPI,design
-AND-MEDIA-001,Player,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype
-AND-FLOW-001,Automations,GET /automations,HTTP,design,automation.manage,definition,"automation, test result",automations,design
-AND-FLOW-001,Automations,PUT /automations/{id},HTTP,design,automation.manage,definition,"automation, test result",automations,design
-AND-TALK-003,Call,POST /talk/rooms/{id}/call,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-AND-TALK-003,Call,WS /talk/signaling,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-AND-BIZ-001,Business assistant,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design
-AND-WORK-001,Workspace,GET /workspaces/{id},HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design
-AND-ADMIN-001,Server health,GET /admin/status,HTTP,prototype,admin,none,"version, people, stored and free bytes",live,prototype
-AND-ADMIN-001,Server health,GET /admin/health,HTTP,design,admin,action parameters,state and job id,api and worker,design
-AND-ADMIN-001,Server health,POST /admin/jobs/{name}/restart,HTTP,design,admin,action parameters,state and job id,api and worker,design
-IOS-ONBOARD-001,Welcome,none (local),local or system,platform,device,,,,
-IOS-AUTH-001,Connect a server,GET /server-info,HTTP,design,none,none,"product, version, enabled modules",settings,design
-IOS-AUTH-004,Compare the code,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype
-IOS-AUTH-004,Compare the code,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype
-IOS-AUTH-004,Compare the code,ASWebAuthenticationSession,local or system,platform,device,,,,
-IOS-AUTH-002,Unlock with Face ID,LocalAuthentication,local or system,platform,device,,,,
-IOS-AUTH-003,Choose a lock,LocalAuthentication,local or system,platform,device,,,,
-IOS-PERM-001,Permission in context,system permission,local or system,platform,device,,,,
-IOS-HOME-001,Home,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-IOS-HOME-001,Home,GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design
-IOS-FILES-001,Files,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-IOS-FILES-002,File actions,POST /files/batch,HTTP,design,file.write,"operation, ids, rule for taken names",result per item,nodes,design; single items exist
-IOS-FILES-002,File actions,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-IOS-FILES-003,In the Files app,FileProvider,local or system,platform,device,,,,
-IOS-FILES-003,In the Files app,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-IOS-FILES-004,Offline files,local cache,local or system,platform,device,,,,
-IOS-FILES-004,Offline files,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-IOS-FILES-005,Preview and details,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype
-IOS-FILES-005,Preview and details,GET /files/{id},HTTP,prototype,file.read,item id,item with version and checksum,nodes,prototype
-IOS-FILES-005,Preview and details,QuickLook,local or system,platform,device,,,,
-IOS-FILES-006,Trash,GET /trash,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype
-IOS-FILES-006,Trash,POST /trash/{id}/restore,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype
-IOS-FILES-007,Empty the trash,DELETE /trash/{id},HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype
-IOS-SYNC-001,Resolve a conflict,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-IOS-SYNC-001,Resolve a conflict,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-IOS-SYNC-002,Version chosen,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-IOS-SYNC-002,Version chosen,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-IOS-SYNC-003,Conflict resolved,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-IOS-UPLOAD-001,Add to this folder,POST /uploads,HTTP,prototype,file.write,"folder, name, size; then bytes from a position",received bytes,"uploads, data folder",prototype
-IOS-UPLOAD-001,Add to this folder,PHPicker,local or system,platform,device,,,,
-IOS-SEARCH-001,Search,GET /search,HTTP,design,session,"words, type, owner, date, folder",items the person can open,search index (M03),design
-IOS-BACKUP-001,Camera backup,POST /uploads,HTTP,prototype,file.write,"folder, name, size; then bytes from a position",received bytes,"uploads, data folder",prototype
-IOS-BACKUP-001,Camera backup,BGProcessingTask,local or system,platform,device,,,,
-IOS-BACKUP-002,Set up camera backup,system permission,local or system,platform,device,,,,
-IOS-TRANSFER-001,Transfers,background URLSession,local or system,platform,device,,,,
-IOS-SHARE-001,Share sheet,POST /uploads,HTTP,prototype,file.write,"folder, name, size; then bytes from a position",received bytes,"uploads, data folder",prototype
-IOS-SHARE-002,Share with people or a link,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-IOS-SHARE-002,Share with people or a link,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-IOS-SHARE-002,Share with people or a link,PATCH /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-IOS-SHARE-002,Share with people or a link,DELETE /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-IOS-SHARE-002,Share with people or a link,GET /sharees,HTTP,design,session,words,people and workspaces,"users, workspaces",design
-IOS-PHOTOS-001,Photos,GET /photos/timeline,HTTP,design,file.read,cursor,photos by day,"nodes, worker",design
-IOS-TALK-001,Conversations,GET /talk/rooms,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-IOS-TALK-002,Conversation,GET /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-IOS-TALK-002,Conversation,POST /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-IOS-AI-001,Assistant,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design
-IOS-AI-001,Assistant,POST /ai/proposals/{id}/decision,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-IOS-AI-002,Result of an action,GET /ai/proposals/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-IOS-AI-002,Result of an action,POST /ai/proposals/{id}/undo,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-IOS-NOTIF-001,Notifications,APNs,local or system,platform,device,,,,
-IOS-NOTIF-001,Notifications,GET /notifications,HTTP,design,session,id,notifications,notifications (new table),design
-IOS-SETTINGS-001,Settings,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-IOS-SETTINGS-001,Settings,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype
-IOS-PROFILE-001,Account,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-IOS-PROFILE-001,Account,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype
-IOS-PROFILE-002,Sign out,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype
-IOS-MODULES-001,All apps,GET /modules,HTTP,design,session,none,modules this person can use,settings,design
-IOS-MAIL-001,Inbox,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-IOS-MAIL-002,Message,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-IOS-MAIL-002,Message,POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-IOS-CAL-001,"Calendar, day",GET /events,HTTP,design,calendar.write,range or event,events,calendar store,design
-IOS-CAL-001,"Calendar, day",PUT /events/{id},HTTP,design,calendar.write,range or event,events,calendar store,design
-IOS-CONTACTS-001,Contacts,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-IOS-CONTACTS-002,Contact,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-IOS-CONTACTS-002,Contact,PUT /contacts/{id},HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-IOS-NOTES-001,Notes,GET /notes,HTTP,design,session,note,notes,Markdown files in the drive,design
-IOS-NOTES-002,Edit note,PUT /notes/{id},HTTP,design,session,note,notes,Markdown files in the drive,design
-IOS-TASKS-001,Tasks,GET /tasks,HTTP,design,session,task,tasks,calendar store,design
-IOS-TASKS-001,Tasks,PUT /tasks/{id},HTTP,design,session,task,tasks,calendar store,design
-IOS-BOARDS-001,"Board, one list at a time",GET /boards/{id},HTTP,design,session,board id,lists and cards,boards (new tables),design
-IOS-BOARDS-001,"Board, one list at a time",PATCH /cards/{id},HTTP,design,board.write,"list, position, fields",card,boards (new tables),design
-IOS-OFFICE-001,Read and edit a document,POST /office/session,HTTP,design,file.write,file id,"editor address, short-lived token",office service by WOPI,design
-IOS-MEDIA-001,Player,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype
-IOS-FLOW-001,Automations,GET /automations,HTTP,design,automation.manage,definition,"automation, test result",automations,design
-IOS-FLOW-001,Automations,PUT /automations/{id},HTTP,design,automation.manage,definition,"automation, test result",automations,design
-IOS-TALK-003,Call,POST /talk/rooms/{id}/call,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-IOS-TALK-003,Call,WS /talk/signaling,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-IOS-BIZ-001,Business assistant,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design
-IOS-WORK-001,Workspace,GET /workspaces/{id},HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design
-IOS-ADMIN-001,Server health,GET /admin/status,HTTP,prototype,admin,none,"version, people, stored and free bytes",live,prototype
-IOS-ADMIN-001,Server health,GET /admin/health,HTTP,design,admin,action parameters,state and job id,api and worker,design
-IOS-ADMIN-001,Server health,POST /admin/jobs/{name}/restart,HTTP,design,admin,action parameters,state and job id,api and worker,design
-TAB-DASHBOARD-001,"Home, landscape",GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-TAB-DASHBOARD-001,"Home, landscape",GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design
-TAB-FILES-001,"Files, three panes",GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-TAB-FILES-001,"Files, three panes",GET /files/{id},HTTP,prototype,file.read,item id,item with version and checksum,nodes,prototype
-TAB-FILES-002,"Files, portrait",GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-TAB-FILES-003,Preview,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype
-TAB-SHARE-001,Share,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-TAB-SHARE-001,Share,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-TAB-SHARE-001,Share,PATCH /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-TAB-SHARE-001,Share,DELETE /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-TAB-SYNC-001,Resolve a conflict,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-TAB-SYNC-001,Resolve a conflict,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-TAB-SYNC-002,Version chosen,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-TAB-SYNC-002,Version chosen,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-TAB-SYNC-003,Conflict resolved,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-TAB-PHOTOS-001,Photos,GET /photos/timeline,HTTP,design,file.read,cursor,photos by day,"nodes, worker",design
-TAB-TALK-001,"Talk, two panes",GET /talk/rooms,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-TAB-TALK-001,"Talk, two panes",GET /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-TAB-AI-001,Assistant beside a file,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design
-TAB-AI-002,Result of an action,GET /ai/proposals/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-TAB-AI-002,Result of an action,POST /ai/proposals/{id}/undo,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design
-TAB-SETTINGS-001,Settings,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-TAB-SETTINGS-001,Settings,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype
-TAB-MODULES-001,All apps,GET /modules,HTTP,design,session,none,modules this person can use,settings,design
-TAB-MAIL-001,"Mail, list and message",GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-TAB-MAIL-001,"Mail, list and message",POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-TAB-CAL-001,"Calendar, week and day",GET /calendars,HTTP,design,session,none,calendars,"calendar store, also served by CalDAV",design
-TAB-CAL-001,"Calendar, week and day",GET /events,HTTP,design,calendar.write,range or event,events,calendar store,design
-TAB-CONTACTS-001,Contacts,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-TAB-CONTACTS-001,Contacts,PUT /contacts/{id},HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-TAB-TASKS-001,Tasks,GET /tasks,HTTP,design,session,task,tasks,calendar store,design
-TAB-TASKS-001,Tasks,PUT /tasks/{id},HTTP,design,session,task,tasks,calendar store,design
-TAB-BOARDS-001,Board,GET /boards/{id},HTTP,design,session,board id,lists and cards,boards (new tables),design
-TAB-BOARDS-001,Board,PATCH /cards/{id},HTTP,design,board.write,"list, position, fields",card,boards (new tables),design
-TAB-OFFICE-001,Document,POST /office/session,HTTP,design,file.write,file id,"editor address, short-lived token",office service by WOPI,design
-TAB-MEDIA-001,Player and list,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype
-TAB-FLOW-001,Automations,GET /automations,HTTP,design,automation.manage,definition,"automation, test result",automations,design
-TAB-FLOW-001,Automations,PUT /automations/{id},HTTP,design,automation.manage,definition,"automation, test result",automations,design
-TAB-BIZ-001,Business assistant,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design
-TAB-BIZ-001,Business assistant,GET /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design
-TAB-NOTES-001,Notes,GET /notes,HTTP,design,session,note,notes,Markdown files in the drive,design
-TAB-NOTES-001,Notes,PUT /notes/{id},HTTP,design,session,note,notes,Markdown files in the drive,design
-IPAD-FILES-001,"Files, landscape",GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-IPAD-FILES-001,"Files, landscape",GET /files/{id},HTTP,prototype,file.read,item id,item with version and checksum,nodes,prototype
-IPAD-FILES-002,"Files, portrait",GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-IPAD-FILES-003,Preview,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype
-IPAD-SHARE-001,Share,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-IPAD-SHARE-001,Share,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-IPAD-SHARE-001,Share,PATCH /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-IPAD-SHARE-001,Share,DELETE /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design
-IPAD-SYNC-001,Resolve a conflict,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-IPAD-SYNC-001,Resolve a conflict,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-IPAD-SYNC-002,Version chosen,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-IPAD-SYNC-002,Version chosen,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design
-IPAD-SYNC-003,Conflict resolved,GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-IPAD-PHOTOS-001,Photos,GET /photos/timeline,HTTP,design,file.read,cursor,photos by day,"nodes, worker",design
-IPAD-TALK-001,"Talk, two panes",GET /talk/rooms,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-IPAD-TALK-001,"Talk, two panes",GET /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design
-IPAD-NOTES-001,Notes with keyboard,GET /notes,HTTP,design,session,note,notes,Markdown files in the drive,design
-IPAD-NOTES-001,Notes with keyboard,PUT /notes/{id},HTTP,design,session,note,notes,Markdown files in the drive,design
-IPAD-MULTI-001,Split View,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design
-IPAD-SETTINGS-001,Settings,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype
-IPAD-SETTINGS-001,Settings,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype
-IPAD-DASHBOARD-001,"Home, landscape",GET /files,HTTP,prototype,file.read,folder id,path and items,nodes,prototype
-IPAD-DASHBOARD-001,"Home, landscape",GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design
-IPAD-MODULES-001,All apps,GET /modules,HTTP,design,session,none,modules this person can use,settings,design
-IPAD-MAIL-001,"Mail, list and message",GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-IPAD-MAIL-001,"Mail, list and message",POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design
-IPAD-CAL-001,"Calendar, week and day",GET /calendars,HTTP,design,session,none,calendars,"calendar store, also served by CalDAV",design
-IPAD-CAL-001,"Calendar, week and day",GET /events,HTTP,design,calendar.write,range or event,events,calendar store,design
-IPAD-CONTACTS-001,Contacts,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-IPAD-CONTACTS-001,Contacts,PUT /contacts/{id},HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design
-IPAD-TASKS-001,Tasks,GET /tasks,HTTP,design,session,task,tasks,calendar store,design
-IPAD-TASKS-001,Tasks,PUT /tasks/{id},HTTP,design,session,task,tasks,calendar store,design
-IPAD-BOARDS-001,Board,GET /boards/{id},HTTP,design,session,board id,lists and cards,boards (new tables),design
-IPAD-BOARDS-001,Board,PATCH /cards/{id},HTTP,design,board.write,"list, position, fields",card,boards (new tables),design
-IPAD-OFFICE-001,Document,POST /office/session,HTTP,design,file.write,file id,"editor address, short-lived token",office service by WOPI,design
-IPAD-MEDIA-001,Player and list,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype
-IPAD-FLOW-001,Automations,GET /automations,HTTP,design,automation.manage,definition,"automation, test result",automations,design
-IPAD-FLOW-001,Automations,PUT /automations/{id},HTTP,design,automation.manage,definition,"automation, test result",automations,design
-IPAD-BIZ-001,Business assistant,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design
-IPAD-BIZ-001,Business assistant,GET /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design
+screen_id,screen,feature_ids,flow_ids,endpoint,kind,status,permission,request,response,kept_in,state,acceptance
+WEB-AUTH-001,Sign in,F-AUTH-01 F-AUTH-06,FL-AUTH-01,POST /auth/login,HTTP,prototype,"none, rate limited","username, password","session cookie, or second factor needed","users, sessions",prototype,The message never says which of the two was wrong.
+WEB-AUTH-001,Sign in,F-AUTH-01 F-AUTH-06,FL-AUTH-01,POST /auth/passkey/start,HTTP,design,"none, rate limited",nothing; then the signed answer,one-time challenge; then a session cookie,"passkeys, sessions",design,The message never says which of the two was wrong.
+WEB-AUTH-001,Sign in,F-AUTH-01 F-AUTH-06,FL-AUTH-01,POST /auth/passkey/finish,HTTP,design,"none, rate limited",nothing; then the signed answer,one-time challenge; then a session cookie,"passkeys, sessions",design,The message never says which of the two was wrong.
+WEB-AUTH-005,Second factor,F-AUTH-05,FL-AUTH-01,POST /auth/second-factor,HTTP,design,first step done,code or recovery code,session cookie,users,design,A recovery code works where the phone is lost.
+WEB-AUTH-006,Forgotten password,F-AUTH-06,FL-AUTH-01,POST /auth/password-reset,HTTP,design,"none, rate limited",username or mail address,always the same answer,password_resets,design,The same answer appears whether the account exists or not.
+WEB-AUTH-007,New password,F-AUTH-06,FL-AUTH-01,POST /auth/password-reset/complete,HTTP,design,one-time token from the mail,"token, new password",none; all sessions end,"password_resets, users",design,All sessions and devices of the account end.
+WEB-AUTH-008,Confirm it is you,F-AUTH-01 F-AUTH-05,FL-AUTH-04 FL-ADM-02,POST /auth/confirm,HTTP,design,session,"password and code, or a passkey",session marked as recently confirmed for 10 minutes,sessions,design,Asked when the last sign-in is older than 10 minutes and the action is risky.
+WEB-LINK-001,Connect a device,F-AUTH-02,FL-CONN-01,GET /devices/login/{code},HTTP,prototype,session,none,name and system of the device; or refused,device_logins,prototype,"Shows name, system and code before anything is allowed."
+WEB-LINK-001,Connect a device,F-AUTH-02,FL-CONN-01,POST /devices/login/{code}/approve,HTTP,prototype,session in a browser,none,none,device_logins,prototype,"Shows name, system and code before anything is allowed."
+WEB-LINK-001,Connect a device,F-AUTH-02,FL-CONN-01,DELETE /devices/login/{code},HTTP,design,session,none,name and system of the device; or refused,device_logins,prototype,"Shows name, system and code before anything is allowed."
+WEB-AUTH-003,Session ended,F-AUTH-03,FL-AUTH-02,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,"After signing in, the same page and input return."
+WEB-AUTH-004,Account switcher,F-CONN-04 F-AUTH-07,FL-AUTH-03,GET /accounts,HTTP,design,session,account id,accounts used in this browser; new session token,sessions,design,No data from the previous account remains visible.
+WEB-AUTH-004,Account switcher,F-CONN-04 F-AUTH-07,FL-AUTH-03,POST /accounts/{id}/activate,HTTP,design,session,account id,accounts used in this browser; new session token,sessions,design,No data from the previous account remains visible.
+WEB-AUTH-004,Account switcher,F-CONN-04 F-AUTH-07,FL-AUTH-03,GET /workspaces,HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design,No data from the previous account remains visible.
+WEB-AUTH-004,Account switcher,F-CONN-04 F-AUTH-07,FL-AUTH-03,POST /workspaces/{id}/activate,HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design,No data from the previous account remains visible.
+WEB-DASH-001,Home,F-HOME-01 F-DRV-11,FL-DRV-01,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Each card loads and fails on its own.
+WEB-DASH-001,Home,F-HOME-01 F-DRV-11,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Each card loads and fails on its own.
+WEB-DASH-001,Home,F-HOME-01 F-DRV-11,FL-DRV-01,GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design,Each card loads and fails on its own.
+WEB-FILES-001,"Files, list",F-DRV-01 F-DRV-02,FL-DRV-01 FL-DRV-03,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Every row action works from the keyboard.
+WEB-FILES-002,"Files, grid",F-DRV-02,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Same order and selection as the list.
+WEB-FILES-002,"Files, grid",F-DRV-02,FL-DRV-01,GET /files/{id}/preview,HTTP,design,file.read,size,image,worker,design,Same order and selection as the list.
+WEB-FILES-003,File details,F-DRV-10,FL-DRV-01,GET /files/{id},HTTP,prototype,file.read,item id,item with version and checksum,nodes,prototype,Closing returns focus to the row.
+WEB-FILES-004,Upload queue,F-DRV-03 F-DRV-11,FL-DRV-02,POST /uploads,HTTP,prototype,file.write,"folder, name, size, and space (designed); then bytes from a position",received bytes,"uploads, data folder",prototype,Queue survives navigation and offers resume after reload.
+WEB-FILES-004,Upload queue,F-DRV-03 F-DRV-11,FL-DRV-02,PUT /uploads/{id},HTTP,prototype,file.write,"folder, name, size, and space (designed); then bytes from a position",received bytes,"uploads, data folder",prototype,Queue survives navigation and offers resume after reload.
+WEB-FILES-004,Upload queue,F-DRV-03 F-DRV-11,FL-DRV-02,POST /uploads/{id}/complete,HTTP,prototype,file.write,"checksum (optional in the prototype, will be required), new name or replaced version","item, or 409 with the existing one. A repeated call gets 404 in the prototype and will get the same item","versions, data folder",prototype,Queue survives navigation and offers resume after reload.
+WEB-FILES-005,Search results,F-DRV-07,FL-DRV-01,GET /search,HTTP,design,session,"words, type, owner, date, folder",items the person can open,search index (M03),design,"Filters are in the address, so results can be bookmarked."
+WEB-FILES-006,Selection and bulk actions,F-DRV-04 F-DRV-05,FL-DRV-03,POST /files/batch,HTTP,design,file.write,"operation, ids, rule for taken names",result per item,nodes,design; single items exist,The count is announced; Escape clears.
+WEB-FILES-007,Move or copy,F-DRV-05,FL-DRV-03,POST /files/batch,HTTP,design,file.write,"operation, ids, rule for taken names",result per item,nodes,design; single items exist,Folders without create permission cannot be chosen.
+WEB-FILES-008,Version history,F-DRV-09,FL-DRV-04,GET /files/{id}/versions,HTTP,design,file.read or file.write,version id,versions; restored version,versions,"design, versions are already kept",Restoring keeps the current version.
+WEB-FILES-008,Version history,F-DRV-09,FL-DRV-04,POST /files/{id}/versions/{v}/restore,HTTP,design,file.read or file.write,version id,versions; restored version,versions,"design, versions are already kept",Restoring keeps the current version.
+WEB-FILES-009,Preview,F-DRV-10,FL-DRV-01,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype,Arrow keys move between files; Escape closes.
+WEB-FILES-010,Favourites and tags,F-DRV-06,FL-DRV-03,GET /files?filter=favourites,HTTP,design,file.read,folder id; the space or share is designed,path and items,nodes,prototype,"Tags have text labels, not only colour."
+WEB-FILES-010,Favourites and tags,F-DRV-06,FL-DRV-03,PUT /files/{id}/tags,HTTP,design,file.write,tag ids,tags,tags (new table),design,"Tags have text labels, not only colour."
+WEB-FILES-011,Trash,F-DRV-08,FL-DRV-04,GET /trash,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype,Permanent deletion names the items.
+WEB-FILES-011,Trash,F-DRV-08,FL-DRV-04,POST /trash/{id}/restore,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype,Permanent deletion names the items.
+WEB-FILES-011,Trash,F-DRV-08,FL-DRV-04,DELETE /trash/{id},HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype,Permanent deletion names the items.
+WEB-FILES-012,Resolve a conflict,F-SYN-03,FL-SYN-03,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Nothing is preselected.
+WEB-FILES-012,Resolve a conflict,F-SYN-03,FL-SYN-03,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Nothing is preselected.
+WEB-FILES-013,Version chosen,F-SYN-03,FL-SYN-03,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Apply is available only after a choice.
+WEB-FILES-013,Version chosen,F-SYN-03,FL-SYN-03,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Apply is available only after a choice.
+WEB-FILES-014,Conflict resolved,F-SYN-03,FL-SYN-03,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Names both files that now exist.
+WEB-FILES-015,Empty the trash,F-DRV-08,FL-DRV-04,DELETE /trash/{id},HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype,The button works only after the word is typed.
+WEB-FILES-016,File is locked,F-DRV-12,FL-DRV-03,GET /files/{id},HTTP,prototype,file.read,item id,item with version and checksum,nodes,prototype,Names the holder and the end time; breaking a lock needs a reason and is logged.
+WEB-FILES-016,File is locked,F-DRV-12,FL-DRV-03,PUT /files/{id}/lock,HTTP,design,"file.write; breaking: holder, manager or owner","minutes, or reason for breaking",lock with holder and end; 423 if held by somebody else,locks,design,Names the holder and the end time; breaking a lock needs a reason and is logged.
+WEB-FILES-016,File is locked,F-DRV-12,FL-DRV-03,DELETE /files/{id}/lock,HTTP,design,"file.write; breaking: holder, manager or owner","minutes, or reason for breaking",lock with holder and end; 423 if held by somebody else,locks,design,Names the holder and the end time; breaking a lock needs a reason and is logged.
+WEB-SHARE-001,Share,F-SHR-01 F-SHR-02,FL-SHR-01,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown in the form before submitting.
+WEB-SHARE-001,Share,F-SHR-01 F-SHR-02,FL-SHR-01,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown in the form before submitting.
+WEB-SHARE-001,Share,F-SHR-01 F-SHR-02,FL-SHR-01,PATCH /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown in the form before submitting.
+WEB-SHARE-001,Share,F-SHR-01 F-SHR-02,FL-SHR-01,DELETE /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown in the form before submitting.
+WEB-SHARE-001,Share,F-SHR-01 F-SHR-02,FL-SHR-01,GET /sharees,HTTP,design,session,words,people and workspaces,"users, workspaces",design,Server policy is shown in the form before submitting.
+WEB-SHARE-002,Shared items,F-SHR-01,FL-SHR-01,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,"Shows direction: by me, with me, links."
+WEB-SHARE-003,Public link page,F-SHR-03,FL-SHR-01,GET /public/{token},HTTP,design,link token,none,"item name, size, rights, whether a password is needed",shares,design,No account navigation is present.
+WEB-SHARE-003,Public link page,F-SHR-03,FL-SHR-01,POST /public/{token}/unlock,HTTP,design,link token,password in the body,short-lived cookie for this link,shares,design,No account navigation is present.
+WEB-NOTIF-001,Notifications,F-NTF-01,FL-DRV-01,GET /notifications,HTTP,design,session,id,notifications,notifications (new table),design,Unread state has text as well as a dot.
+WEB-NOTIF-001,Notifications,F-NTF-01,FL-DRV-01,DELETE /notifications/{id},HTTP,design,session,id,notifications,notifications (new table),design,Unread state has text as well as a dot.
+WEB-ACT-001,Activity,F-ACT-01,FL-PRD-01,GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design,Entries group by day and link to the item.
+WEB-PHOTOS-001,Photo timeline,F-PHO-01,FL-PRD-01,GET /photos/timeline,HTTP,design,file.read,cursor,photos by day,"nodes, worker",design,Grid uses roving focus.
+WEB-PHOTOS-001,Photo timeline,F-PHO-01,FL-PRD-01,GET /files/{id}/preview,HTTP,design,file.read,size,image,worker,design,Grid uses roving focus.
+WEB-MEDIA-001,Player,F-MED-01,FL-PRD-01,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype,All controls are labelled and keyboard operable.
+WEB-OFFICE-001,Document editor,F-OFC-01,FL-PRD-01,POST /office/session,HTTP,design,file.write,file id,"editor address, short-lived token",office service by WOPI,design,Shows who is editing and whether the last change is saved.
+WEB-CAL-001,"Calendar, week",F-CAL-01,FL-PRD-01,GET /calendars,HTTP,design,session,none,calendars,"calendar store, also served by CalDAV",design,A list view offers the same content.
+WEB-CAL-001,"Calendar, week",F-CAL-01,FL-PRD-01,GET /events,HTTP,design,calendar.write,range or event,events,calendar store,design,A list view offers the same content.
+WEB-CAL-002,Edit event,F-CAL-01,FL-PRD-01,PUT /events/{id},HTTP,design,calendar.write,range or event,events,calendar store,design,Time zone is always visible.
+WEB-CONTACTS-001,Contacts,F-CON-01,FL-PRD-01,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,List and card stay in step.
+WEB-CONTACTS-001,Contacts,F-CON-01,FL-PRD-01,PUT /contacts/{id},HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,List and card stay in step.
+WEB-MAIL-001,Mail,F-MAIL-01,FL-PRD-01,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,Remote images are blocked with a clear way to allow them.
+WEB-MAIL-001,Mail,F-MAIL-01,FL-PRD-01,POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,Remote images are blocked with a clear way to allow them.
+WEB-MAIL-002,Write a message,F-MAIL-01,FL-PRD-01,POST /mail/drafts,HTTP,design,session,draft,saved draft,drafts folder of the mailbox,design,The draft is saved while typing; sending can be undone for 10 seconds.
+WEB-MAIL-002,Write a message,F-MAIL-01,FL-PRD-01,POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,The draft is saved while typing; sending can be undone for 10 seconds.
+WEB-MAIL-003,Connect a mailbox,F-MAIL-01,FL-PRD-01,POST /mail/accounts,HTTP,design,session,"IMAP and SMTP server, name, password","test result, mailbox without the password",stored_secrets,design,Both servers are tested before anything is saved; the password is stored encrypted.
+WEB-MAIL-003,Connect a mailbox,F-MAIL-01,FL-PRD-01,DELETE /mail/accounts/{id},HTTP,design,session,"IMAP and SMTP server, name, password","test result, mailbox without the password",stored_secrets,design,Both servers are tested before anything is saved; the password is stored encrypted.
+WEB-NOTES-001,Notes,F-NOTE-01,FL-PRD-01,GET /notes,HTTP,design,session,note,notes,Markdown files in the drive,design,Draft is saved locally until stored.
+WEB-NOTES-001,Notes,F-NOTE-01,FL-PRD-01,PUT /notes/{id},HTTP,design,session,note,notes,Markdown files in the drive,design,Draft is saved locally until stored.
+WEB-TASKS-001,Tasks,F-TASK-01,FL-PRD-01,GET /tasks,HTTP,design,session,task,tasks,calendar store,design,Completing a task can be undone.
+WEB-TASKS-001,Tasks,F-TASK-01,FL-PRD-01,PUT /tasks/{id},HTTP,design,session,task,tasks,calendar store,design,Completing a task can be undone.
+WEB-BOARDS-001,Boards,F-BRD-01,FL-PRD-01,GET /boards/{id},HTTP,design,session,board id,lists and cards,boards (new tables),design,"Cards move without dragging, by menu."
+WEB-BOARDS-001,Boards,F-BRD-01,FL-PRD-01,PATCH /cards/{id},HTTP,design,board.write,"list, position, fields",card,boards (new tables),design,"Cards move without dragging, by menu."
+WEB-TALK-001,Conversations,F-TLK-01,FL-TLK-01,GET /talk/rooms,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,New messages do not steal focus.
+WEB-TALK-001,Conversations,F-TLK-01,FL-TLK-01,GET /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,New messages do not steal focus.
+WEB-TALK-001,Conversations,F-TLK-01,FL-TLK-01,POST /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,New messages do not steal focus.
+WEB-TALK-002,Call,F-TLK-02 F-TLK-03,FL-TLK-01,POST /talk/rooms/{id}/call,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Mute state is stated in text.
+WEB-TALK-002,Call,F-TLK-02 F-TLK-03,FL-TLK-01,WS /talk/signaling,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Mute state is stated in text.
+WEB-TALK-007,Incoming call,F-TLK-02,FL-TLK-01,POST /talk/rooms/{id}/call,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Works by keyboard; answering on one device stops the ringing on the others.
+WEB-TALK-007,Incoming call,F-TLK-02,FL-TLK-01,WS /talk/signaling,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Works by keyboard; answering on one device stops the ringing on the others.
+WEB-TALK-003,Schedule a meeting,F-TLK-04,FL-TLK-01,POST /talk/meetings,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Shows each person's free time only if they share it.
+WEB-TALK-004,Meeting summary,F-AI-07,FL-TLK-01 FL-AI-02,GET /talk/meetings/{id}/summary,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Every point links to a time in the transcript.
+WEB-TALK-004,Meeting summary,F-AI-07,FL-TLK-01 FL-AI-02,POST /ai/proposals/{id}/decision,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Every point links to a time in the transcript.
+WEB-TALK-005,Ask to record,F-AI-07 F-TLK-02,FL-TLK-01,POST /talk/rooms/{id}/recording,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Recording cannot start until everyone has agreed.
+WEB-TALK-006,Call being recorded,F-AI-07 F-TLK-02,FL-TLK-01,DELETE /talk/rooms/{id}/recording,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Recording is stated in words the whole time.
+WEB-TALK-006,Call being recorded,F-AI-07 F-TLK-02,FL-TLK-01,WS /talk/signaling,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Recording is stated in words the whole time.
+WEB-AI-001,Assistant,F-AI-01 F-AI-05,FL-AI-01,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design,Answers cite passages; no source means no claim.
+WEB-AI-001,Assistant,F-AI-01 F-AI-05,FL-AI-01,GET /ai/conversations,HTTP,design,ai.use,conversation id,"own conversations, kept 90 days",assistant,design,Answers cite passages; no source means no claim.
+WEB-AI-001,Assistant,F-AI-01 F-AI-05,FL-AI-01,DELETE /ai/conversations/{id},HTTP,design,ai.use,conversation id,"own conversations, kept 90 days",assistant,design,Answers cite passages; no source means no claim.
+WEB-AI-001,Assistant,F-AI-01 F-AI-05,FL-AI-01,GET /ai/memories,HTTP,design,ai.use,item id,own remembered items,assistant,design,Answers cite passages; no source means no claim.
+WEB-AI-001,Assistant,F-AI-01 F-AI-05,FL-AI-01,DELETE /ai/memories/{id},HTTP,design,ai.use,item id,own remembered items,assistant,design,Answers cite passages; no source means no claim.
+WEB-AI-001,Assistant,F-AI-01 F-AI-05,FL-AI-01,GET /ai/citations/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Answers cite passages; no source means no claim.
+WEB-AI-002,Approve an action,F-AI-02,FL-AI-02,GET /ai/proposals/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Lists every item that will change.
+WEB-AI-002,Approve an action,F-AI-02,FL-AI-02,POST /ai/proposals/{id}/decision,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Lists every item that will change.
+WEB-AI-003,Sources and consent,F-AI-03,FL-AI-01,GET /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design,Nothing is selected by default.
+WEB-AI-003,Sources and consent,F-AI-03,FL-AI-01,PUT /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design,Nothing is selected by default.
+WEB-AI-004,Models and usage,F-AI-04 F-AI-08,FL-AI-01,PUT /ai/providers,HTTP,design,admin,"kind, model, limits, secret",provider without the secret,settings,design,States where data goes for each provider.
+WEB-AI-004,Models and usage,F-AI-04 F-AI-08,FL-AI-01,GET /ai/usage,HTTP,design,admin,range,tokens and cost,assistant,design,States where data goes for each provider.
+WEB-AI-005,Extracted fields,F-AI-06,FL-AI-01,POST /ai/extractions,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Low-confidence fields need review before export.
+WEB-AI-006,Result of an action,F-AI-02,FL-AI-02,GET /ai/proposals/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Every item shows whether it changed.
+WEB-AI-006,Result of an action,F-AI-02,FL-AI-02,POST /ai/proposals/{id}/undo,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Every item shows whether it changed.
+WEB-BIZ-001,Business assistant,F-AI-09,FL-AI-01 FL-WRK-01,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design,"Says which workspace it answers for, and never hints at files the person cannot open."
+WEB-BIZ-001,Business assistant,F-AI-09,FL-AI-01 FL-WRK-01,GET /ai/citations/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,"Says which workspace it answers for, and never hints at files the person cannot open."
+WEB-BIZ-002,What the business assistant knows,F-AI-09 F-AI-03,FL-AI-01 FL-WRK-01,GET /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design,Only owners change it; members can read it.
+WEB-BIZ-002,What the business assistant knows,F-AI-09 F-AI-03,FL-AI-01 FL-WRK-01,PUT /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design,Only owners change it; members can read it.
+WEB-BIZ-002,What the business assistant knows,F-AI-09 F-AI-03,FL-AI-01 FL-WRK-01,PATCH /workspaces/{id},HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design,Only owners change it; members can read it.
+WEB-BIZ-003,Report with sources,F-AI-09 F-AI-02,FL-AI-02 FL-WRK-01,POST /ai/reports,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Every figure opens the file it came from; nothing is sent without approval.
+WEB-BIZ-003,Report with sources,F-AI-09 F-AI-02,FL-AI-02 FL-WRK-01,POST /ai/proposals/{id}/decision,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Every figure opens the file it came from; nothing is sent without approval.
+WEB-APPS-001,App catalogue,F-APP-01,FL-APP-01,GET /apps,HTTP,design,admin,"app id, accepted permissions","apps, state, compatibility",app registry,design,Publisher and permissions are visible before opening.
+WEB-APPS-002,Review app permissions,F-APP-02,FL-APP-01,POST /apps/{id}/enable,HTTP,design,admin,"app id, accepted permissions","apps, state, compatibility",app registry,design,Each permission is in plain words with its scope.
+WEB-FLOW-001,Automations,F-FLW-01,FL-FLW-01,GET /automations,HTTP,design,automation.manage,definition,"automation, test result",automations,design,Failing automations sort first.
+WEB-FLOW-002,Automation editor,F-FLW-02,FL-FLW-01,PUT /automations/{id},HTTP,design,automation.manage,definition,"automation, test result",automations,design,Works as a list without the canvas.
+WEB-FLOW-002,Automation editor,F-FLW-02,FL-FLW-01,POST /automations/{id}/test,HTTP,design,automation.manage,definition,"automation, test result",automations,design,Works as a list without the canvas.
+WEB-SETTINGS-001,Account,F-SET-02 F-AUTH-03,FL-SET-01 FL-AUTH-04,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Risky changes open their own page and ask for the password.
+WEB-SETTINGS-001,Account,F-SET-02 F-AUTH-03,FL-SET-01 FL-AUTH-04,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype,Risky changes open their own page and ask for the password.
+WEB-SETTINGS-001,Account,F-SET-02 F-AUTH-03,FL-SET-01 FL-AUTH-04,PATCH /account,HTTP,design,session,"name, picture",saved account,users,design; reading exists as prototype,Risky changes open their own page and ask for the password.
+WEB-SETTINGS-002,Appearance,F-SET-01,FL-SET-01,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Change applies at once and persists.
+WEB-SETTINGS-002,Appearance,F-SET-01,FL-SET-01,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype,Change applies at once and persists.
+WEB-SETTINGS-003,Security and devices,F-AUTH-03 F-AUTH-04,FL-AUTH-04,GET /devices,HTTP,prototype,session,device id,browsers and devices of this person,sessions,prototype,The current device is marked.
+WEB-SETTINGS-003,Security and devices,F-AUTH-03 F-AUTH-04,FL-AUTH-04,DELETE /devices/{id},HTTP,prototype,session,device id,browsers and devices of this person,sessions,prototype,The current device is marked.
+WEB-SETTINGS-003,Security and devices,F-AUTH-03 F-AUTH-04,FL-AUTH-04,POST /devices/revoke-others,HTTP,prototype,session,device id,browsers and devices of this person,sessions,prototype,The current device is marked.
+WEB-SETTINGS-004,Notification settings,F-NTF-01,FL-SET-01,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Blocked browser permission is explained.
+WEB-SETTINGS-004,Notification settings,F-NTF-01,FL-SET-01,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype,Blocked browser permission is explained.
+WEB-SETTINGS-005,Turn on a second factor,F-AUTH-05,FL-AUTH-04,POST /account/second-factor,HTTP,design,session and password,"secret, code","recovery codes, once",users,design,Recovery codes must be saved before it is active.
+WEB-SETTINGS-007,Passkeys,F-AUTH-05,FL-AUTH-04,GET /account/passkeys,HTTP,design,session and password,"passkey registration, name",passkeys,passkeys,design,Adding or removing one asks for the password.
+WEB-SETTINGS-007,Passkeys,F-AUTH-05,FL-AUTH-04,POST /account/passkeys,HTTP,design,session and password,"passkey registration, name",passkeys,passkeys,design,Adding or removing one asks for the password.
+WEB-SETTINGS-007,Passkeys,F-AUTH-05,FL-AUTH-04,DELETE /account/passkeys/{id},HTTP,design,session and password,"passkey registration, name",passkeys,passkeys,design,Adding or removing one asks for the password.
+WEB-SETTINGS-008,Change mail address,F-SET-02 F-AUTH-06,FL-SET-01,POST /account/email,HTTP,design,session and password,new address,a message to the new address,users,design,The new address counts only after it was confirmed; the old one gets a notice.
+WEB-SETTINGS-008,Change mail address,F-SET-02 F-AUTH-06,FL-SET-01,POST /account/email/confirm,HTTP,design,one-time token from the mail,token,saved address; notice to the old one,users,design,The new address counts only after it was confirmed; the old one gets a notice.
+WEB-SETTINGS-009,Change password,F-SET-02 F-AUTH-04,FL-SET-01,POST /account/password,HTTP,prototype,session and password,old and new password,none; other sessions end. Removing passkeys and app passwords is designed,"users, sessions",prototype,Other devices are signed out; passkeys and app passwords can be removed in the same step.
+WEB-SETTINGS-006,Other apps,F-SYN-09,FL-SYN-02,GET /account/app-passwords,HTTP,design,session,"name, scope","password, once; list without passwords",app_passwords,design,A password is shown once and works for one app. Calendar and contacts appear with M06.
+WEB-SETTINGS-006,Other apps,F-SYN-09,FL-SYN-02,POST /account/app-passwords,HTTP,design,session,"name, scope","password, once; list without passwords",app_passwords,design,A password is shown once and works for one app. Calendar and contacts appear with M06.
+WEB-SETTINGS-006,Other apps,F-SYN-09,FL-SYN-02,DELETE /account/app-passwords/{id},HTTP,design,session,"name, scope","password, once; list without passwords",app_passwords,design,A password is shown once and works for one app. Calendar and contacts appear with M06.
+WEB-WORK-001,Workspace,F-AUTH-07 F-AUTH-08,FL-WRK-01,GET /workspaces/{id},HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design,Every rule says whom it affects.
+WEB-WORK-001,Workspace,F-AUTH-07 F-AUTH-08,FL-WRK-01,PUT /workspaces/{id}/members,HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design,Every rule says whom it affects.
+WEB-WORK-001,Workspace,F-AUTH-07 F-AUTH-08,FL-WRK-01,PATCH /workspaces/{id},HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design,Every rule says whom it affects.
+WEB-WORK-002,New workspace,F-AUTH-07,FL-WRK-01,POST /workspaces,HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design,Business rules are safe before anyone is invited.
+WEB-DIAG-001,Connection check,F-CONN-05,FL-SET-01,GET /health,HTTP,prototype,none,none,state of database and storage,live,prototype,Export contains no secrets.
+WEB-ABOUT-001,Release status,F-RDM-01,FL-SET-01,GET /roadmap,HTTP,prototype,none,none,released and planned parts,code,prototype,Unreleased modules have no working controls.
+ADMIN-SETUP-001,Prepare the server,F-ADM-07,FL-ADM-01,GET /setup/checks,HTTP,design,admin,none,"address, certificate, storage, backup target",live,design,The administrator can stop and continue later; the backup step arrives with M03.
+ADMIN-SETUP-001,Prepare the server,F-ADM-07,FL-ADM-01,PUT /setup/steps/{step},HTTP,design,admin,step values,check result,settings,design,The administrator can stop and continue later; the backup step arrives with M03.
+ADMIN-SETUP-002,Setup code and first administrator,F-ADM-07,FL-ADM-01,GET /setup,HTTP,prototype,code from the server log,"code, name, username, password",whether setup is open; signed-in administrator,users,prototype,"Setup cannot be opened without the code, or after an administrator exists."
+ADMIN-SETUP-002,Setup code and first administrator,F-ADM-07,FL-ADM-01,POST /setup,HTTP,prototype,code from the server log,"code, name, username, password",whether setup is open; signed-in administrator,users,prototype,"Setup cannot be opened without the code, or after an administrator exists."
+ADMIN-RESTORE-001,Restore onto this new server,F-ADM-04 F-ADM-07,FL-ADM-04,POST /setup/restore,HTTP,design,"code from the server log, until the server is opened","backup location, recovery key","progress, check result",worker,design,"Works on an empty machine with the backup, its recovery key and the setup code of that machine."
+ADMIN-RESTORE-001,Restore onto this new server,F-ADM-04 F-ADM-07,FL-ADM-04,GET /setup/restore,HTTP,design,"code from the server log, until the server is opened","backup location, recovery key","progress, check result",worker,design,"Works on an empty machine with the backup, its recovery key and the setup code of that machine."
+ADMIN-RESTORE-002,Who may still have access,F-ADM-04 F-AUTH-08,FL-ADM-04,GET /setup/restore/access,HTTP,design,only the browser that last entered setup code and recovery key,none,"administrators, members, workspaces, shares, disabled accounts","users, memberships, shares",design,Nobody can sign in until this review is finished; only the browser that last entered setup code and recovery key can do it.
+ADMIN-RESTORE-002,Who may still have access,F-ADM-04 F-AUTH-08,FL-ADM-04,POST /setup/restore/open,HTTP,design,only the browser that last entered setup code and recovery key,"reviewed list, new password of one administrator",server opens for everybody,"users, sessions",design,Nobody can sign in until this review is finished; only the browser that last entered setup code and recovery key can do it.
+ADMIN-OVERVIEW-001,Server overview,F-ADM-01,FL-ADM-03,GET /admin/health,HTTP,design,admin,action parameters,state and job id,api and worker,design,Problems come before charts.
+ADMIN-OVERVIEW-001,Server overview,F-ADM-01,FL-ADM-03,GET /admin/status,HTTP,prototype,admin,none,"version, people, stored and free bytes",live,prototype,Problems come before charts.
+ADMIN-OVERVIEW-001,Server overview,F-ADM-01,FL-ADM-03,POST /admin/jobs/{name}/restart,HTTP,design,admin,action parameters,state and job id,api and worker,design,Problems come before charts.
+ADMIN-USERS-001,People,F-ADM-02,FL-ADM-02,GET /admin/users,HTTP,prototype,"admin, recent sign-in for roles","account, role, limit; a first password only when creating, to be changed at the first sign-in. The prototype also takes a password when editing; that part moves to /recover",accounts,users,prototype,"Sortable by role, storage and last activity."
+ADMIN-USERS-001,People,F-ADM-02,FL-ADM-02,POST /admin/users,HTTP,prototype,"admin, recent sign-in for roles","account, role, limit; a first password only when creating, to be changed at the first sign-in. The prototype also takes a password when editing; that part moves to /recover",accounts,users,prototype,"Sortable by role, storage and last activity."
+ADMIN-USERS-002,Edit person and role,F-ADM-02 F-AUTH-08,FL-ADM-02,PATCH /admin/users/{id},HTTP,prototype,"admin, recent sign-in for roles","account, role, limit; a first password only when creating, to be changed at the first sign-in. The prototype also takes a password when editing; that part moves to /recover",accounts,users,prototype,The last admin cannot be demoted.
+ADMIN-USERS-002,Edit person and role,F-ADM-02 F-AUTH-08,FL-ADM-02,POST /admin/users/{id}/recover,HTTP,design,"admin, recent sign-in","new password, or second factor off","none; sessions end, audit entry, notice to the person","users, stored_secrets",design,The last admin cannot be demoted.
+ADMIN-USERS-002,Edit person and role,F-ADM-02 F-AUTH-08,FL-ADM-02,DELETE /admin/users/{id},HTTP,design,"admin, recent sign-in for roles","account, role, limit; a first password only when creating, to be changed at the first sign-in. The prototype also takes a password when editing; that part moves to /recover",accounts,users,prototype,The last admin cannot be demoted.
+ADMIN-MAIL-001,Outgoing mail,F-AUTH-06 F-ADM-07,FL-ADM-01,GET /admin/mail,HTTP,design,"admin, recent sign-in","server, sender, password; test address",settings without the password; test result,"settings, stored_secrets",design,A test message must arrive before password links are offered.
+ADMIN-MAIL-001,Outgoing mail,F-AUTH-06 F-ADM-07,FL-ADM-01,PUT /admin/mail,HTTP,design,"admin, recent sign-in","server, sender, password; test address",settings without the password; test result,"settings, stored_secrets",design,A test message must arrive before password links are offered.
+ADMIN-MAIL-001,Outgoing mail,F-AUTH-06 F-ADM-07,FL-ADM-01,POST /admin/mail/test,HTTP,design,"admin, recent sign-in","server, sender, password; test address",settings without the password; test result,"settings, stored_secrets",design,A test message must arrive before password links are offered.
+ADMIN-STORAGE-001,Storage and mounts,F-ADM-03,FL-ADM-01,GET /admin/storage,HTTP,design,admin,action parameters,state and job id,api and worker,design,A mount must pass its test before saving.
+ADMIN-STORAGE-001,Storage and mounts,F-ADM-03,FL-ADM-01,POST /admin/mounts/test,HTTP,design,admin,action parameters,state and job id,api and worker,design,A mount must pass its test before saving.
+ADMIN-BACKUP-001,Backup and restore,F-ADM-04,FL-ADM-03,GET /admin/backups,HTTP,design,admin,"target, schedule",backups with their check,"backups, worker",design,Restore defaults to a copy.
+ADMIN-BACKUP-001,Backup and restore,F-ADM-04,FL-ADM-03,POST /admin/backups,HTTP,design,admin,"target, schedule",backups with their check,"backups, worker",design,Restore defaults to a copy.
+ADMIN-BACKUP-001,Backup and restore,F-ADM-04,FL-ADM-03,POST /admin/restores,HTTP,design,"admin, recent sign-in",backup id; server name to confirm,"copy, its check, result","backups, worker",design,Restore defaults to a copy.
+ADMIN-BACKUP-003,Backup target and recovery key,F-ADM-04,FL-ADM-03,GET /admin/backups/settings,HTTP,design,"admin, recent sign-in","target, schedule",settings without secrets,settings,design,Backups do not start before the owner has typed part of the saved key.
+ADMIN-BACKUP-003,Backup target and recovery key,F-ADM-04,FL-ADM-03,PUT /admin/backups/settings,HTTP,design,"admin, recent sign-in","target, schedule",settings without secrets,settings,design,Backups do not start before the owner has typed part of the saved key.
+ADMIN-BACKUP-003,Backup target and recovery key,F-ADM-04,FL-ADM-03,POST /admin/backups/recovery-key,HTTP,design,admin and password,part of the saved key,"new key with its number, once; or confirmed",server key,design,Backups do not start before the owner has typed part of the saved key.
+ADMIN-BACKUP-002,Check the restored copy,F-ADM-04,FL-ADM-03,GET /admin/restores/{id},HTTP,design,"admin, recent sign-in",backup id; server name to confirm,"copy, its check, result","backups, worker",design,Replacing the live server needs a passed check and a recent sign-in; withdrawn rights stay withdrawn.
+ADMIN-BACKUP-002,Check the restored copy,F-ADM-04,FL-ADM-03,POST /admin/restores/{id}/promote,HTTP,design,"admin, recent sign-in",backup id; server name to confirm,"copy, its check, result","backups, worker",design,Replacing the live server needs a passed check and a recent sign-in; withdrawn rights stay withdrawn.
+ADMIN-IMPORT-001,Bring files in,F-ADM-08,FL-ADM-01,POST /admin/imports,HTTP,design,admin,"folder, person, trial or real","counts, list of problems",imports (new table),design,A trial run shows what would happen first.
+ADMIN-IMPORT-001,Bring files in,F-ADM-08,FL-ADM-01,GET /admin/imports/{id},HTTP,design,admin,"folder, person, trial or real","counts, list of problems",imports (new table),design,A trial run shows what would happen first.
+ADMIN-UPDATES-001,Updates and rollback,F-ADM-05,FL-ADM-03,GET /admin/updates,HTTP,design,"admin, recent sign-in",version,state and job id,host agent,design,Blocked with the reason when the backup is incomplete; a manual rollback lists what would be lost.
+ADMIN-UPDATES-001,Updates and rollback,F-ADM-05,FL-ADM-03,POST /admin/updates,HTTP,design,"admin, recent sign-in",version,state and job id,host agent,design,Blocked with the reason when the backup is incomplete; a manual rollback lists what would be lost.
+ADMIN-UPDATES-001,Updates and rollback,F-ADM-05,FL-ADM-03,POST /admin/rollback,HTTP,design,"admin, recent sign-in","version, server name to confirm",changes that would be lost; state,host agent,design,Blocked with the reason when the backup is incomplete; a manual rollback lists what would be lost.
+ADMIN-AUDIT-001,Audit log,F-ADM-06,FL-ADM-02,GET /admin/audit,HTTP,prototype,admin,cursor,"time, person, action, target. Filters, address, result and export are designed",audit_events,prototype,"Newest first; filters, address, result and export are not in the prototype yet."
+WIN-INSTALL-001,Install,F-SYN-08,FL-SYN-01,none (local),local or system,platform,device,,,,,Per-user install needs no administrator.
+WIN-SETUP-001,Connect and sign in,F-CONN-01 F-AUTH-01 F-CONN-03 F-AUTH-02 F-AUTH-05,FL-CONN-01 FL-AUTH-01,GET /server-info,HTTP,design,none,none,"product, version, server generation, enabled modules",settings,design,Sign-in opens the default browser.
+WIN-SETUP-001,Connect and sign in,F-CONN-01 F-AUTH-01 F-CONN-03 F-AUTH-02 F-AUTH-05,FL-CONN-01 FL-AUTH-01,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype,Sign-in opens the default browser.
+WIN-SETUP-001,Connect and sign in,F-CONN-01 F-AUTH-01 F-CONN-03 F-AUTH-02 F-AUTH-05,FL-CONN-01 FL-AUTH-01,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype,Sign-in opens the default browser.
+WIN-SETUP-002,Choose folders,F-SYN-02,FL-SYN-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Free space is compared before Start.
+WIN-SETUP-002,Choose folders,F-SYN-02,FL-SYN-01,IPC sync.plan,local or system,platform,device,,,,,Free space is compared before Start.
+WIN-SETUP-003,Approve in the browser,F-AUTH-02,FL-CONN-01,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype,The code is large enough to compare; waiting can be cancelled.
+WIN-SETUP-003,Approve in the browser,F-AUTH-02,FL-CONN-01,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype,The code is large enough to compare; waiting can be cancelled.
+WIN-SETUP-003,Approve in the browser,F-AUTH-02,FL-CONN-01,Credential Manager,local or system,platform,device,,,,,The code is large enough to compare; waiting can be cancelled.
+WIN-MAIN-001,Main window,F-SYN-01 F-DRV-01,FL-SYN-02,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,"Menu, search and list are reachable by keyboard."
+WIN-MAIN-001,Main window,F-SYN-01 F-DRV-01,FL-SYN-02,IPC sync.status,local or system,platform,device,,,,,"Menu, search and list are reachable by keyboard."
+WIN-MAIN-002,Compact window,F-SYN-01,FL-SYN-02,IPC sync.status,local or system,platform,device,,,,,No horizontal scrolling at 480 px.
+WIN-MAIN-003,Second window,F-DRV-10,FL-DRV-01,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype,Closing it leaves the main window open.
+WIN-SYNC-001,Sync activity,F-SYN-01 F-SYN-04,FL-SYN-02,GET /sync/scopes,HTTP,design,session,none,"spaces and shares this person may see, each with its number","spaces, shares",design,"Errors first, each with one action."
+WIN-SYNC-001,Sync activity,F-SYN-01 F-SYN-04,FL-SYN-02,GET /sync/changes,HTTP,prototype,file.read,last known number; the space or share is designed,"changes after it, with markers for deleted items",nodes,prototype,"Errors first, each with one action."
+WIN-SYNC-001,Sync activity,F-SYN-01 F-SYN-04,FL-SYN-02,IPC sync.activity,local or system,platform,device,,,,,"Errors first, each with one action."
+WIN-SYNC-002,Resolve a conflict,F-SYN-03,FL-SYN-03,IPC sync.resolve,local or system,platform,device,,,,,Both versions can be opened first.
+WIN-SYNC-003,Choose what to sync,F-SYN-02 F-SYN-07,FL-SYN-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Says what is removed from this PC only.
+WIN-SYNC-003,Choose what to sync,F-SYN-02 F-SYN-07,FL-SYN-01,IPC sync.select,local or system,platform,device,,,,,Says what is removed from this PC only.
+WIN-SYNC-004,Version chosen,F-SYN-03,FL-SYN-03,IPC sync.resolve,local or system,platform,device,,,,,Apply is available only after a choice.
+WIN-SYNC-005,Conflict resolved,F-SYN-03,FL-SYN-03,IPC sync.status,local or system,platform,device,,,,,Names both files that now exist.
+WIN-TRAY-001,Tray panel,F-SYN-05,FL-SYN-02,IPC sync.status,local or system,platform,device,,,,,State is stated in words.
+WIN-SHELL-001,Explorer menu and save dialog,F-SYN-06,FL-SHR-01,IPC shell.status,local or system,platform,device,,,,,Only appears inside synced folders.
+WIN-SHELL-001,Explorer menu and save dialog,F-SYN-06,FL-SHR-01,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Only appears inside synced folders.
+WIN-NOTIF-001,System notifications,F-SYN-05 F-NTF-01,FL-SYN-03,IPC notify,local or system,platform,device,,,,,Actions work from the notification centre.
+WIN-SETTINGS-001,Desktop settings,F-SYN-05 F-SET-01,FL-SYN-02,IPC settings.get,local or system,platform,device,,,,,Autostart shows if the system turned it off.
+WIN-SETTINGS-001,Desktop settings,F-SYN-05 F-SET-01,FL-SYN-02,IPC settings.set,local or system,platform,device,,,,,Autostart shows if the system turned it off.
+WIN-ACCOUNT-001,Accounts and this device,F-CONN-04 F-AUTH-03 F-AUTH-04 F-AUTH-07,FL-AUTH-03 FL-AUTH-04,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Signing out says what happens to the files on this PC.
+WIN-ACCOUNT-001,Accounts and this device,F-CONN-04 F-AUTH-03 F-AUTH-04 F-AUTH-07,FL-AUTH-03 FL-AUTH-04,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype,Signing out says what happens to the files on this PC.
+WIN-ACCOUNT-001,Accounts and this device,F-CONN-04 F-AUTH-03 F-AUTH-04 F-AUTH-07,FL-AUTH-03 FL-AUTH-04,DELETE /devices/{id},HTTP,prototype,session,device id,browsers and devices of this person,sessions,prototype,Signing out says what happens to the files on this PC.
+WIN-ACCOUNT-001,Accounts and this device,F-CONN-04 F-AUTH-03 F-AUTH-04 F-AUTH-07,FL-AUTH-03 FL-AUTH-04,Credential Manager,local or system,platform,device,,,,,Signing out says what happens to the files on this PC.
+WIN-UPDATE-001,Update and uninstall,F-SYN-08,FL-SYN-04,IPC update.check,local or system,platform,device,,,,,Files are kept unless a separate box is ticked.
+LNX-INSTALL-001,Install and package choice,F-SYN-08,FL-SYN-01,none (local),local or system,platform,device,,,,,Says what each package cannot do.
+LNX-SETUP-001,Connect and sign in,F-CONN-01 F-AUTH-01 F-CONN-03 F-AUTH-02 F-AUTH-05,FL-CONN-01 FL-AUTH-01,GET /server-info,HTTP,design,none,none,"product, version, server generation, enabled modules",settings,design,Missing Secret Service is explained; no plain-text fallback.
+LNX-SETUP-001,Connect and sign in,F-CONN-01 F-AUTH-01 F-CONN-03 F-AUTH-02 F-AUTH-05,FL-CONN-01 FL-AUTH-01,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype,Missing Secret Service is explained; no plain-text fallback.
+LNX-SETUP-001,Connect and sign in,F-CONN-01 F-AUTH-01 F-CONN-03 F-AUTH-02 F-AUTH-05,FL-CONN-01 FL-AUTH-01,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype,Missing Secret Service is explained; no plain-text fallback.
+LNX-SETUP-002,Choose folders,F-SYN-02,FL-SYN-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Warns when the inotify limit is too low.
+LNX-SETUP-002,Choose folders,F-SYN-02,FL-SYN-01,IPC sync.plan,local or system,platform,device,,,,,Warns when the inotify limit is too low.
+LNX-SETUP-003,Approve in the browser,F-AUTH-02,FL-CONN-01,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype,The code is large enough to compare; waiting can be cancelled.
+LNX-SETUP-003,Approve in the browser,F-AUTH-02,FL-CONN-01,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype,The code is large enough to compare; waiting can be cancelled.
+LNX-SETUP-003,Approve in the browser,F-AUTH-02,FL-CONN-01,Secret Service,local or system,platform,device,,,,,The code is large enough to compare; waiting can be cancelled.
+LNX-MAIN-001,"Main window, GNOME",F-SYN-01 F-DRV-01,FL-SYN-02,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Header bar follows GNOME button side.
+LNX-MAIN-001,"Main window, GNOME",F-SYN-01 F-DRV-01,FL-SYN-02,IPC sync.status,local or system,platform,device,,,,,Header bar follows GNOME button side.
+LNX-MAIN-002,"Main window, KDE Plasma",F-SYN-01 F-DRV-01,FL-SYN-02,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Uses server-side decoration under KWin.
+LNX-MAIN-002,"Main window, KDE Plasma",F-SYN-01 F-DRV-01,FL-SYN-02,IPC sync.status,local or system,platform,device,,,,,Uses server-side decoration under KWin.
+LNX-SYNC-001,Sync activity,F-SYN-01 F-SYN-04,FL-SYN-02,GET /sync/scopes,HTTP,design,session,none,"spaces and shares this person may see, each with its number","spaces, shares",design,Case-only name clashes are explained.
+LNX-SYNC-001,Sync activity,F-SYN-01 F-SYN-04,FL-SYN-02,GET /sync/changes,HTTP,prototype,file.read,last known number; the space or share is designed,"changes after it, with markers for deleted items",nodes,prototype,Case-only name clashes are explained.
+LNX-SYNC-001,Sync activity,F-SYN-01 F-SYN-04,FL-SYN-02,IPC sync.activity,local or system,platform,device,,,,,Case-only name clashes are explained.
+LNX-SYNC-002,Resolve a conflict,F-SYN-03,FL-SYN-03,IPC sync.resolve,local or system,platform,device,,,,,Both versions can be opened first.
+LNX-SYNC-003,Choose what to sync,F-SYN-02,FL-SYN-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Says what is removed from this computer only.
+LNX-SYNC-003,Choose what to sync,F-SYN-02,FL-SYN-01,IPC sync.select,local or system,platform,device,,,,,Says what is removed from this computer only.
+LNX-SYNC-004,Version chosen,F-SYN-03,FL-SYN-03,IPC sync.resolve,local or system,platform,device,,,,,Apply is available only after a choice.
+LNX-SYNC-005,Conflict resolved,F-SYN-03,FL-SYN-03,IPC sync.status,local or system,platform,device,,,,,Names both files that now exist.
+LNX-TRAY-001,Status menu and fallback,F-SYN-05,FL-SYN-02,IPC sync.status,local or system,platform,device,,,,,"Without a tray, closing keeps the app in the background and says so."
+LNX-SHELL-001,File manager integration,F-SYN-06,FL-SHR-01,IPC shell.status,local or system,platform,device,,,,,Nautilus and Dolphin entries match.
+LNX-PERM-001,Sandbox folder access,F-SYN-01 F-SYN-08,FL-SYN-01,portal FileChooser,local or system,platform,device,,,,,Refusal leaves the app usable for browsing.
+LNX-PERM-001,Sandbox folder access,F-SYN-01 F-SYN-08,FL-SYN-01,portal Background,local or system,platform,device,,,,,Refusal leaves the app usable for browsing.
+LNX-NOTIF-001,System notifications,F-SYN-05 F-NTF-01,FL-SYN-03,IPC notify,local or system,platform,device,,,,,Text alone is enough where actions are unsupported.
+LNX-SETTINGS-001,Desktop settings,F-SYN-05 F-SET-01,FL-SYN-02,IPC settings.get,local or system,platform,device,,,,,Shows display server and package type.
+LNX-SETTINGS-001,Desktop settings,F-SYN-05 F-SET-01,FL-SYN-02,IPC settings.set,local or system,platform,device,,,,,Shows display server and package type.
+LNX-ACCOUNT-001,Accounts and this device,F-CONN-04 F-AUTH-03 F-AUTH-04 F-AUTH-07,FL-AUTH-03 FL-AUTH-04,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Signing out says what happens to the files on this computer.
+LNX-ACCOUNT-001,Accounts and this device,F-CONN-04 F-AUTH-03 F-AUTH-04 F-AUTH-07,FL-AUTH-03 FL-AUTH-04,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype,Signing out says what happens to the files on this computer.
+LNX-ACCOUNT-001,Accounts and this device,F-CONN-04 F-AUTH-03 F-AUTH-04 F-AUTH-07,FL-AUTH-03 FL-AUTH-04,DELETE /devices/{id},HTTP,prototype,session,device id,browsers and devices of this person,sessions,prototype,Signing out says what happens to the files on this computer.
+LNX-ACCOUNT-001,Accounts and this device,F-CONN-04 F-AUTH-03 F-AUTH-04 F-AUTH-07,FL-AUTH-03 FL-AUTH-04,Secret Service,local or system,platform,device,,,,,Signing out says what happens to the files on this computer.
+LNX-UPDATE-001,Update and uninstall,F-SYN-08,FL-SYN-04,IPC update.check,local or system,platform,device,,,,,Defers to the package manager when it owns updates.
+AND-SPLASH-001,Launch,F-CONN-01,FL-MOB-01,none (local),local or system,platform,device,,,,,Leaves within 500 ms of being ready.
+AND-ONBOARD-001,Welcome,F-CONN-01,FL-MOB-01,none (local),local or system,platform,device,,,,,"One screen, no carousel."
+AND-AUTH-001,Connect a server,F-CONN-01 F-AUTH-01 F-CONN-03 F-AUTH-02 F-AUTH-05,FL-CONN-01 FL-AUTH-01,GET /server-info,HTTP,design,none,none,"product, version, server generation, enabled modules",settings,design,Shows the server's version and certificate state before anything else.
+AND-AUTH-004,Compare the code,F-AUTH-02,FL-CONN-01,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype,The same code is on the phone and in the browser.
+AND-AUTH-004,Compare the code,F-AUTH-02,FL-CONN-01,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype,The same code is on the phone and in the browser.
+AND-AUTH-004,Compare the code,F-AUTH-02,FL-CONN-01,Custom Tab,local or system,platform,device,,,,,The same code is on the phone and in the browser.
+AND-AUTH-002,Unlock,F-AUTH-09,FL-MOB-01,BiometricPrompt,local or system,platform,device,,,,,Device PIN is always available.
+AND-AUTH-003,Choose a lock,F-AUTH-09,FL-MOB-01,BiometricPrompt,local or system,platform,device,,,,,Can be skipped.
+AND-PERM-001,Permission in context,F-MOB-02 F-MOB-06,FL-MOB-02,system permission,local or system,platform,device,,,,,Asked only when the feature is used.
+AND-HOME-001,Home,F-HOME-01,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Useful with nothing recent.
+AND-HOME-001,Home,F-HOME-01,FL-DRV-01,GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design,Useful with nothing recent.
+AND-FILES-001,Files,F-DRV-01 F-DRV-02 F-DRV-04,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,System Back goes to the parent folder.
+AND-FILES-002,File actions,F-DRV-05 F-SHR-01 F-MOB-01 F-DRV-04 F-DRV-06,FL-DRV-03 FL-SHR-01,POST /files/batch,HTTP,design,file.write,"operation, ids, rule for taken names",result per item,nodes,design; single items exist,Destructive action is last and separated.
+AND-FILES-002,File actions,F-DRV-05 F-SHR-01 F-MOB-01 F-DRV-04 F-DRV-06,FL-DRV-03 FL-SHR-01,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Destructive action is last and separated.
+AND-FILES-003,Offline files,F-MOB-01,FL-MOB-03,local cache,local or system,platform,device,,,,,Shows size used and time saved.
+AND-FILES-003,Offline files,F-MOB-01,FL-MOB-03,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Shows size used and time saved.
+AND-FILES-004,Preview and details,F-DRV-10,FL-DRV-01,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype,Swipe moves between files; buttons do the same.
+AND-FILES-004,Preview and details,F-DRV-10,FL-DRV-01,GET /files/{id},HTTP,prototype,file.read,item id,item with version and checksum,nodes,prototype,Swipe moves between files; buttons do the same.
+AND-FILES-004,Preview and details,F-DRV-10,FL-DRV-01,system viewer intents,local or system,platform,device,,,,,Swipe moves between files; buttons do the same.
+AND-FILES-005,Trash,F-DRV-08,FL-DRV-04,GET /trash,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype,Restore is the first action; deletion names the items.
+AND-FILES-005,Trash,F-DRV-08,FL-DRV-04,POST /trash/{id}/restore,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype,Restore is the first action; deletion names the items.
+AND-FILES-006,Empty the trash,F-DRV-08,FL-DRV-04,DELETE /trash/{id},HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype,The button works only after the word is typed.
+AND-FILES-007,In the system file picker,F-MOB-04,FL-MOB-04,DocumentsProvider,local or system,platform,device,,,,,Signed-out state is explained inside the picker.
+AND-FILES-007,In the system file picker,F-MOB-04,FL-MOB-04,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Signed-out state is explained inside the picker.
+AND-SYNC-001,Resolve a conflict,F-SYN-03,FL-SYN-03 FL-MOB-03,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Nothing is preselected.
+AND-SYNC-001,Resolve a conflict,F-SYN-03,FL-SYN-03 FL-MOB-03,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Nothing is preselected.
+AND-SYNC-002,Version chosen,F-SYN-03,FL-SYN-03 FL-MOB-03,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Apply is available only after a choice.
+AND-SYNC-002,Version chosen,F-SYN-03,FL-SYN-03 FL-MOB-03,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Apply is available only after a choice.
+AND-SYNC-003,Conflict resolved,F-SYN-03,FL-SYN-03 FL-MOB-03,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Names both files that now exist.
+AND-UPLOAD-001,Add to this folder,F-DRV-03,FL-DRV-02,POST /uploads,HTTP,prototype,file.write,"folder, name, size, and space (designed); then bytes from a position",received bytes,"uploads, data folder",prototype,Uses the system photo and document pickers.
+AND-SEARCH-001,Search,F-DRV-07,FL-DRV-01,GET /search,HTTP,design,session,"words, type, owner, date, folder",items the person can open,search index (M03),design,Recent searches can be cleared.
+AND-BACKUP-001,Camera backup,F-MOB-02,FL-MOB-02,POST /uploads,HTTP,prototype,file.write,"folder, name, size, and space (designed); then bytes from a position",received bytes,"uploads, data folder",prototype,States the rule that is holding it.
+AND-BACKUP-001,Camera backup,F-MOB-02,FL-MOB-02,WorkManager,local or system,platform,device,,,,,States the rule that is holding it.
+AND-BACKUP-002,Set up camera backup,F-MOB-02,FL-MOB-02 FL-MOB-01,system permission,local or system,platform,device,,,,,Nothing uploads before the person turns it on.
+AND-TRANSFER-001,Transfers and battery limits,F-MOB-05,FL-MOB-02,WorkManager,local or system,platform,device,,,,,"Names Doze, data saver or battery saver."
+AND-TRANSFER-001,Transfers and battery limits,F-MOB-05,FL-MOB-02,POST /uploads,HTTP,prototype,file.write,"folder, name, size, and space (designed); then bytes from a position",received bytes,"uploads, data folder",prototype,"Names Doze, data saver or battery saver."
+AND-SHARE-001,Save from another app,F-MOB-03,FL-MOB-04,POST /uploads,HTTP,prototype,file.write,"folder, name, size, and space (designed); then bytes from a position",received bytes,"uploads, data folder",prototype,File is kept if sign-in is needed.
+AND-SHARE-002,Share with people or a link,F-SHR-01 F-SHR-02,FL-SHR-01,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown before submitting.
+AND-SHARE-002,Share with people or a link,F-SHR-01 F-SHR-02,FL-SHR-01,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown before submitting.
+AND-SHARE-002,Share with people or a link,F-SHR-01 F-SHR-02,FL-SHR-01,PATCH /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown before submitting.
+AND-SHARE-002,Share with people or a link,F-SHR-01 F-SHR-02,FL-SHR-01,DELETE /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown before submitting.
+AND-SHARE-002,Share with people or a link,F-SHR-01 F-SHR-02,FL-SHR-01,GET /sharees,HTTP,design,session,words,people and workspaces,"users, workspaces",design,Server policy is shown before submitting.
+AND-PHOTOS-001,Photos,F-PHO-01,FL-PRD-01,GET /photos/timeline,HTTP,design,file.read,cursor,photos by day,"nodes, worker",design,Date headings are announced.
+AND-TALK-001,Conversations,F-TLK-01,FL-TLK-01,GET /talk/rooms,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Unread count is part of the row's name.
+AND-TALK-002,Conversation,F-TLK-01,FL-TLK-01,GET /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Composer stays above the keyboard.
+AND-TALK-002,Conversation,F-TLK-01,FL-TLK-01,POST /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Composer stays above the keyboard.
+AND-AI-001,Assistant,F-AI-01 F-AI-02,FL-AI-01 FL-AI-02,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design,Citations open the file at the passage.
+AND-AI-001,Assistant,F-AI-01 F-AI-02,FL-AI-01 FL-AI-02,POST /ai/proposals/{id}/decision,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Citations open the file at the passage.
+AND-AI-002,Result of an action,F-AI-02,FL-AI-02,GET /ai/proposals/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Every item shows whether it changed.
+AND-AI-002,Result of an action,F-AI-02,FL-AI-02,POST /ai/proposals/{id}/undo,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Every item shows whether it changed.
+AND-NOTIF-001,System notifications,F-MOB-06 F-NTF-01,FL-DRV-01,FCM or UnifiedPush,local or system,platform,device,,,,,Channels let each type be silenced.
+AND-NOTIF-001,System notifications,F-MOB-06 F-NTF-01,FL-DRV-01,GET /notifications,HTTP,design,session,id,notifications,notifications (new table),design,Channels let each type be silenced.
+AND-NOTIF-002,Notifications in the app,F-NTF-01 F-MOB-06,FL-DRV-01,GET /notifications,HTTP,design,session,id,notifications,notifications (new table),design,Complete without any push service.
+AND-NOTIF-002,Notifications in the app,F-NTF-01 F-MOB-06,FL-DRV-01,DELETE /notifications/{id},HTTP,design,session,id,notifications,notifications (new table),design,Complete without any push service.
+AND-SETTINGS-001,Settings,F-SET-01 F-AUTH-09 F-MOB-02 F-AUTH-03 F-AUTH-04,FL-AUTH-04,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Follows system font size to 200%.
+AND-SETTINGS-001,Settings,F-SET-01 F-AUTH-09 F-MOB-02 F-AUTH-03 F-AUTH-04,FL-AUTH-04,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype,Follows system font size to 200%.
+AND-PROFILE-001,Account,F-SET-02 F-CONN-04 F-AUTH-07 F-DRV-11,FL-AUTH-03,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Sign-out says what happens to offline files.
+AND-PROFILE-001,Account,F-SET-02 F-CONN-04 F-AUTH-07 F-DRV-11,FL-AUTH-03,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype,Sign-out says what happens to offline files.
+AND-PROFILE-002,Sign out,F-SET-02 F-AUTH-03 F-MOB-01,FL-AUTH-04,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype,Edits not uploaded yet are named before anything is removed.
+AND-PROFILE-003,Accounts on this phone,F-CONN-04 F-AUTH-07,FL-AUTH-03,GET /accounts,HTTP,design,session,account id,accounts used in this browser; new session token,sessions,design,Offline files of each account stay apart.
+AND-PROFILE-003,Accounts on this phone,F-CONN-04 F-AUTH-07,FL-AUTH-03,POST /accounts/{id}/activate,HTTP,design,session,account id,accounts used in this browser; new session token,sessions,design,Offline files of each account stay apart.
+AND-PROFILE-003,Accounts on this phone,F-CONN-04 F-AUTH-07,FL-AUTH-03,GET /workspaces,HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design,Offline files of each account stay apart.
+AND-MODULES-001,All apps,F-HOME-01,FL-PRD-01,GET /modules,HTTP,design,session,none,modules this person can use,settings,design,"A module that is turned off is missing, not greyed out."
+AND-MAIL-001,Inbox,F-MAIL-01,FL-PRD-01,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,Unread is part of the row's name.
+AND-MAIL-002,Message,F-MAIL-01,FL-PRD-01,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,Remote images stay blocked until allowed.
+AND-MAIL-002,Message,F-MAIL-01,FL-PRD-01,POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,Remote images stay blocked until allowed.
+AND-MAIL-003,Write a message,F-MAIL-01,FL-PRD-01,POST /mail/drafts,HTTP,design,session,draft,saved draft,drafts folder of the mailbox,design,The draft stays on the phone until the server has it.
+AND-MAIL-003,Write a message,F-MAIL-01,FL-PRD-01,POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,The draft stays on the phone until the server has it.
+AND-CAL-001,"Calendar, day",F-CAL-01,FL-PRD-01,GET /events,HTTP,design,calendar.write,range or event,events,calendar store,design,"The day is a list, so it reads well at every text size."
+AND-CAL-001,"Calendar, day",F-CAL-01,FL-PRD-01,PUT /events/{id},HTTP,design,calendar.write,range or event,events,calendar store,design,"The day is a list, so it reads well at every text size."
+AND-CONTACTS-001,Contacts,F-CON-01,FL-PRD-01,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,"Search finds names, companies and numbers."
+AND-CONTACTS-002,Contact,F-CON-01,FL-PRD-01,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,Call and message have text names.
+AND-CONTACTS-002,Contact,F-CON-01,FL-PRD-01,PUT /contacts/{id},HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,Call and message have text names.
+AND-NOTES-001,Notes,F-NOTE-01,FL-PRD-01,GET /notes,HTTP,design,session,note,notes,Markdown files in the drive,design,Notes open without a network.
+AND-NOTES-002,Edit note,F-NOTE-01,FL-PRD-01,PUT /notes/{id},HTTP,design,session,note,notes,Markdown files in the drive,design,Text is kept on the phone until the server has it.
+AND-TASKS-001,Tasks,F-TASK-01,FL-PRD-01,GET /tasks,HTTP,design,session,task,tasks,calendar store,design,Completing a task can be undone.
+AND-TASKS-001,Tasks,F-TASK-01,FL-PRD-01,PUT /tasks/{id},HTTP,design,session,task,tasks,calendar store,design,Completing a task can be undone.
+AND-BOARDS-001,"Board, one list at a time",F-BRD-01,FL-PRD-01,GET /boards/{id},HTTP,design,session,board id,lists and cards,boards (new tables),design,Cards move with a menu; dragging is an extra.
+AND-BOARDS-001,"Board, one list at a time",F-BRD-01,FL-PRD-01,PATCH /cards/{id},HTTP,design,board.write,"list, position, fields",card,boards (new tables),design,Cards move with a menu; dragging is an extra.
+AND-OFFICE-001,Read and edit a document,F-OFC-01,FL-PRD-01,POST /office/session,HTTP,design,file.write,file id,"editor address, short-lived token",office service by WOPI,design,Opens for reading; editing is a clear step.
+AND-MEDIA-001,Player,F-MED-01,FL-PRD-01,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype,Lock screen controls work.
+AND-FLOW-001,Automations,F-FLW-01,FL-FLW-01,GET /automations,HTTP,design,automation.manage,definition,"automation, test result",automations,design,"On, off and the last error; editing is on the web."
+AND-FLOW-001,Automations,F-FLW-01,FL-FLW-01,PUT /automations/{id},HTTP,design,automation.manage,definition,"automation, test result",automations,design,"On, off and the last error; editing is on the web."
+AND-TALK-003,Call,F-TLK-02,FL-TLK-01,POST /talk/rooms/{id}/call,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Mute state is stated in text.
+AND-TALK-003,Call,F-TLK-02,FL-TLK-01,WS /talk/signaling,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Mute state is stated in text.
+AND-TALK-004,Incoming call,F-TLK-02 F-MOB-06,FL-TLK-01,full-screen notification,local or system,platform,device,,,,,Missed calls are listed; without push the app says that it cannot ring while closed.
+AND-TALK-004,Incoming call,F-TLK-02 F-MOB-06,FL-TLK-01,POST /talk/rooms/{id}/call,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Missed calls are listed; without push the app says that it cannot ring while closed.
+AND-TALK-004,Incoming call,F-TLK-02 F-MOB-06,FL-TLK-01,WS /talk/signaling,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Missed calls are listed; without push the app says that it cannot ring while closed.
+AND-BIZ-001,Business assistant,F-AI-09,FL-AI-01 FL-WRK-01,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design,The workspace name is always visible.
+AND-WORK-001,Workspace,F-AUTH-07,FL-WRK-01,GET /workspaces/{id},HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design,Shows members and rules; owners change them on the web.
+AND-ADMIN-001,Server health,F-ADM-01,FL-ADM-03,GET /admin/status,HTTP,prototype,admin,none,"version, people, stored and free bytes",live,prototype,"Problems first, with what to do."
+AND-ADMIN-001,Server health,F-ADM-01,FL-ADM-03,GET /admin/health,HTTP,design,admin,action parameters,state and job id,api and worker,design,"Problems first, with what to do."
+AND-ADMIN-001,Server health,F-ADM-01,FL-ADM-03,POST /admin/jobs/{name}/restart,HTTP,design,admin,action parameters,state and job id,api and worker,design,"Problems first, with what to do."
+IOS-ONBOARD-001,Welcome,F-CONN-01,FL-MOB-01,none (local),local or system,platform,device,,,,,Content respects the safe areas.
+IOS-AUTH-001,Connect a server,F-CONN-01 F-AUTH-01 F-CONN-03 F-AUTH-02 F-AUTH-05,FL-CONN-01 FL-AUTH-01,GET /server-info,HTTP,design,none,none,"product, version, server generation, enabled modules",settings,design,Shows the server's version and certificate state before anything else.
+IOS-AUTH-004,Compare the code,F-AUTH-02,FL-CONN-01,POST /devices/login,HTTP,prototype,"none, rate limited","system, device name","code, poll token, address to approve",device_logins,prototype,The same code is on the phone and in the browser.
+IOS-AUTH-004,Compare the code,F-AUTH-02,FL-CONN-01,POST /devices/login/poll,HTTP,prototype,poll token,poll token,"state; device token, once",sessions,prototype,The same code is on the phone and in the browser.
+IOS-AUTH-004,Compare the code,F-AUTH-02,FL-CONN-01,ASWebAuthenticationSession,local or system,platform,device,,,,,The same code is on the phone and in the browser.
+IOS-AUTH-002,Unlock with Face ID,F-AUTH-09,FL-MOB-01,LocalAuthentication,local or system,platform,device,,,,,Passcode is offered after one failure.
+IOS-AUTH-003,Choose a lock,F-AUTH-09,FL-MOB-01,LocalAuthentication,local or system,platform,device,,,,,Can be skipped.
+IOS-PERM-001,Permission in context,F-MOB-02 F-MOB-06,FL-MOB-02,system permission,local or system,platform,device,,,,,Limited photo access is a supported choice.
+IOS-HOME-001,Home,F-HOME-01,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Large title collapses on scroll.
+IOS-HOME-001,Home,F-HOME-01,FL-DRV-01,GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design,Large title collapses on scroll.
+IOS-FILES-001,Files,F-DRV-01 F-DRV-02 F-DRV-04,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Swipe actions also exist in the menu.
+IOS-FILES-002,File actions,F-DRV-05 F-SHR-01 F-MOB-01 F-DRV-04 F-DRV-06,FL-DRV-03 FL-SHR-01,POST /files/batch,HTTP,design,file.write,"operation, ids, rule for taken names",result per item,nodes,design; single items exist,Sheet has medium and large detents.
+IOS-FILES-002,File actions,F-DRV-05 F-SHR-01 F-MOB-01 F-DRV-04 F-DRV-06,FL-DRV-03 FL-SHR-01,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Sheet has medium and large detents.
+IOS-FILES-003,In the Files app,F-MOB-04,FL-MOB-04,FileProvider,local or system,platform,device,,,,,Signed-out state is explained inside Files.
+IOS-FILES-003,In the Files app,F-MOB-04,FL-MOB-04,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Signed-out state is explained inside Files.
+IOS-FILES-004,Offline files,F-MOB-01,FL-MOB-03,local cache,local or system,platform,device,,,,,Shows size used and time saved.
+IOS-FILES-004,Offline files,F-MOB-01,FL-MOB-03,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Shows size used and time saved.
+IOS-FILES-005,Preview and details,F-DRV-10,FL-DRV-01,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype,Swipe moves between files; buttons do the same.
+IOS-FILES-005,Preview and details,F-DRV-10,FL-DRV-01,GET /files/{id},HTTP,prototype,file.read,item id,item with version and checksum,nodes,prototype,Swipe moves between files; buttons do the same.
+IOS-FILES-005,Preview and details,F-DRV-10,FL-DRV-01,QuickLook,local or system,platform,device,,,,,Swipe moves between files; buttons do the same.
+IOS-FILES-006,Trash,F-DRV-08,FL-DRV-04,GET /trash,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype,Restore is the first action; deletion names the items.
+IOS-FILES-006,Trash,F-DRV-08,FL-DRV-04,POST /trash/{id}/restore,HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype,Restore is the first action; deletion names the items.
+IOS-FILES-007,Empty the trash,F-DRV-08,FL-DRV-04,DELETE /trash/{id},HTTP,prototype,file.write,item id,items; restored item; number deleted,nodes,prototype,The button works only after the word is typed.
+IOS-SYNC-001,Resolve a conflict,F-SYN-03,FL-SYN-03 FL-MOB-03,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Nothing is preselected.
+IOS-SYNC-001,Resolve a conflict,F-SYN-03,FL-SYN-03 FL-MOB-03,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Nothing is preselected.
+IOS-SYNC-002,Version chosen,F-SYN-03,FL-SYN-03 FL-MOB-03,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Apply is available only after a choice.
+IOS-SYNC-002,Version chosen,F-SYN-03,FL-SYN-03 FL-MOB-03,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Apply is available only after a choice.
+IOS-SYNC-003,Conflict resolved,F-SYN-03,FL-SYN-03 FL-MOB-03,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Names both files that now exist.
+IOS-UPLOAD-001,Add to this folder,F-DRV-03,FL-DRV-02,POST /uploads,HTTP,prototype,file.write,"folder, name, size, and space (designed); then bytes from a position",received bytes,"uploads, data folder",prototype,Photo picker needs no library permission.
+IOS-UPLOAD-001,Add to this folder,F-DRV-03,FL-DRV-02,PHPicker,local or system,platform,device,,,,,Photo picker needs no library permission.
+IOS-SEARCH-001,Search,F-DRV-07,FL-DRV-01,GET /search,HTTP,design,session,"words, type, owner, date, folder",items the person can open,search index (M03),design,Scope control sits under the field.
+IOS-BACKUP-001,Camera backup,F-MOB-02,FL-MOB-02,POST /uploads,HTTP,prototype,file.write,"folder, name, size, and space (designed); then bytes from a position",received bytes,"uploads, data folder",prototype,Explains that iOS decides when it runs.
+IOS-BACKUP-001,Camera backup,F-MOB-02,FL-MOB-02,BGProcessingTask,local or system,platform,device,,,,,Explains that iOS decides when it runs.
+IOS-BACKUP-002,Set up camera backup,F-MOB-02,FL-MOB-02 FL-MOB-01,system permission,local or system,platform,device,,,,,Nothing uploads before the person turns it on.
+IOS-TRANSFER-001,Transfers,F-MOB-05,FL-MOB-02,background URLSession,local or system,platform,device,,,,,Says when the app must stay open.
+IOS-SHARE-001,Share sheet,F-MOB-03,FL-MOB-04,POST /uploads,HTTP,prototype,file.write,"folder, name, size, and space (designed); then bytes from a position",received bytes,"uploads, data folder",prototype,Works within the extension memory limit.
+IOS-SHARE-002,Share with people or a link,F-SHR-01 F-SHR-02,FL-SHR-01,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown before submitting.
+IOS-SHARE-002,Share with people or a link,F-SHR-01 F-SHR-02,FL-SHR-01,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown before submitting.
+IOS-SHARE-002,Share with people or a link,F-SHR-01 F-SHR-02,FL-SHR-01,PATCH /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown before submitting.
+IOS-SHARE-002,Share with people or a link,F-SHR-01 F-SHR-02,FL-SHR-01,DELETE /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,Server policy is shown before submitting.
+IOS-SHARE-002,Share with people or a link,F-SHR-01 F-SHR-02,FL-SHR-01,GET /sharees,HTTP,design,session,words,people and workspaces,"users, workspaces",design,Server policy is shown before submitting.
+IOS-PHOTOS-001,Photos,F-PHO-01,FL-PRD-01,GET /photos/timeline,HTTP,design,file.read,cursor,photos by day,"nodes, worker",design,"VoiceOver reads date and place, not file names."
+IOS-TALK-001,Conversations,F-TLK-01,FL-TLK-01,GET /talk/rooms,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Unread count is part of the row's name.
+IOS-TALK-002,Conversation,F-TLK-01,FL-TLK-01,GET /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Composer follows the keyboard.
+IOS-TALK-002,Conversation,F-TLK-01,FL-TLK-01,POST /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Composer follows the keyboard.
+IOS-AI-001,Assistant,F-AI-01 F-AI-02,FL-AI-01 FL-AI-02,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design,Citations open the file at the passage.
+IOS-AI-001,Assistant,F-AI-01 F-AI-02,FL-AI-01 FL-AI-02,POST /ai/proposals/{id}/decision,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Citations open the file at the passage.
+IOS-AI-002,Result of an action,F-AI-02,FL-AI-02,GET /ai/proposals/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Every item shows whether it changed.
+IOS-AI-002,Result of an action,F-AI-02,FL-AI-02,POST /ai/proposals/{id}/undo,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Every item shows whether it changed.
+IOS-NOTIF-001,System notifications,F-MOB-06 F-NTF-01,FL-DRV-01,APNs,local or system,platform,device,,,,,Previews follow the system privacy setting.
+IOS-NOTIF-001,System notifications,F-MOB-06 F-NTF-01,FL-DRV-01,GET /notifications,HTTP,design,session,id,notifications,notifications (new table),design,Previews follow the system privacy setting.
+IOS-NOTIF-002,Notifications in the app,F-NTF-01 F-MOB-06,FL-DRV-01,GET /notifications,HTTP,design,session,id,notifications,notifications (new table),design,Complete without any push service.
+IOS-NOTIF-002,Notifications in the app,F-NTF-01 F-MOB-06,FL-DRV-01,DELETE /notifications/{id},HTTP,design,session,id,notifications,notifications (new table),design,Complete without any push service.
+IOS-SETTINGS-001,Settings,F-SET-01 F-AUTH-09 F-MOB-02 F-AUTH-03 F-AUTH-04,FL-AUTH-04,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Supports the largest Dynamic Type size.
+IOS-SETTINGS-001,Settings,F-SET-01 F-AUTH-09 F-MOB-02 F-AUTH-03 F-AUTH-04,FL-AUTH-04,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype,Supports the largest Dynamic Type size.
+IOS-PROFILE-001,Account,F-SET-02 F-CONN-04 F-AUTH-07 F-DRV-11,FL-AUTH-03,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Sign-out says what happens to offline files.
+IOS-PROFILE-001,Account,F-SET-02 F-CONN-04 F-AUTH-07 F-DRV-11,FL-AUTH-03,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype,Sign-out says what happens to offline files.
+IOS-PROFILE-002,Sign out,F-SET-02 F-AUTH-03 F-MOB-01,FL-AUTH-04,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype,Edits not uploaded yet are named before anything is removed.
+IOS-PROFILE-003,Accounts on this phone,F-CONN-04 F-AUTH-07,FL-AUTH-03,GET /accounts,HTTP,design,session,account id,accounts used in this browser; new session token,sessions,design,Offline files of each account stay apart.
+IOS-PROFILE-003,Accounts on this phone,F-CONN-04 F-AUTH-07,FL-AUTH-03,POST /accounts/{id}/activate,HTTP,design,session,account id,accounts used in this browser; new session token,sessions,design,Offline files of each account stay apart.
+IOS-PROFILE-003,Accounts on this phone,F-CONN-04 F-AUTH-07,FL-AUTH-03,GET /workspaces,HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design,Offline files of each account stay apart.
+IOS-MODULES-001,All apps,F-HOME-01,FL-PRD-01,GET /modules,HTTP,design,session,none,modules this person can use,settings,design,"A module that is turned off is missing, not greyed out."
+IOS-MAIL-001,Inbox,F-MAIL-01,FL-PRD-01,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,Unread is part of the row's name.
+IOS-MAIL-002,Message,F-MAIL-01,FL-PRD-01,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,Remote images stay blocked until allowed.
+IOS-MAIL-002,Message,F-MAIL-01,FL-PRD-01,POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,Remote images stay blocked until allowed.
+IOS-MAIL-003,Write a message,F-MAIL-01,FL-PRD-01,POST /mail/drafts,HTTP,design,session,draft,saved draft,drafts folder of the mailbox,design,The draft stays on the phone until the server has it.
+IOS-MAIL-003,Write a message,F-MAIL-01,FL-PRD-01,POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,The draft stays on the phone until the server has it.
+IOS-CAL-001,"Calendar, day",F-CAL-01,FL-PRD-01,GET /events,HTTP,design,calendar.write,range or event,events,calendar store,design,"The day is a list, so it reads well at every text size."
+IOS-CAL-001,"Calendar, day",F-CAL-01,FL-PRD-01,PUT /events/{id},HTTP,design,calendar.write,range or event,events,calendar store,design,"The day is a list, so it reads well at every text size."
+IOS-CONTACTS-001,Contacts,F-CON-01,FL-PRD-01,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,"Search finds names, companies and numbers."
+IOS-CONTACTS-002,Contact,F-CON-01,FL-PRD-01,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,Call and message have text names.
+IOS-CONTACTS-002,Contact,F-CON-01,FL-PRD-01,PUT /contacts/{id},HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,Call and message have text names.
+IOS-NOTES-001,Notes,F-NOTE-01,FL-PRD-01,GET /notes,HTTP,design,session,note,notes,Markdown files in the drive,design,Notes open without a network.
+IOS-NOTES-002,Edit note,F-NOTE-01,FL-PRD-01,PUT /notes/{id},HTTP,design,session,note,notes,Markdown files in the drive,design,Text is kept on the iPhone until the server has it.
+IOS-TASKS-001,Tasks,F-TASK-01,FL-PRD-01,GET /tasks,HTTP,design,session,task,tasks,calendar store,design,Completing a task can be undone.
+IOS-TASKS-001,Tasks,F-TASK-01,FL-PRD-01,PUT /tasks/{id},HTTP,design,session,task,tasks,calendar store,design,Completing a task can be undone.
+IOS-BOARDS-001,"Board, one list at a time",F-BRD-01,FL-PRD-01,GET /boards/{id},HTTP,design,session,board id,lists and cards,boards (new tables),design,Cards move with a menu; dragging is an extra.
+IOS-BOARDS-001,"Board, one list at a time",F-BRD-01,FL-PRD-01,PATCH /cards/{id},HTTP,design,board.write,"list, position, fields",card,boards (new tables),design,Cards move with a menu; dragging is an extra.
+IOS-OFFICE-001,Read and edit a document,F-OFC-01,FL-PRD-01,POST /office/session,HTTP,design,file.write,file id,"editor address, short-lived token",office service by WOPI,design,Opens for reading; editing is a clear step.
+IOS-MEDIA-001,Player,F-MED-01,FL-PRD-01,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype,Lock screen controls work.
+IOS-FLOW-001,Automations,F-FLW-01,FL-FLW-01,GET /automations,HTTP,design,automation.manage,definition,"automation, test result",automations,design,"On, off and the last error; editing is on the web."
+IOS-FLOW-001,Automations,F-FLW-01,FL-FLW-01,PUT /automations/{id},HTTP,design,automation.manage,definition,"automation, test result",automations,design,"On, off and the last error; editing is on the web."
+IOS-TALK-003,Call,F-TLK-02,FL-TLK-01,POST /talk/rooms/{id}/call,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Mute state is stated in text.
+IOS-TALK-003,Call,F-TLK-02,FL-TLK-01,WS /talk/signaling,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Mute state is stated in text.
+IOS-TALK-004,Incoming call,F-TLK-02 F-MOB-06,FL-TLK-01,CallKit,local or system,platform,device,,,,,Missed calls are listed; without push the app says that it cannot ring while closed.
+IOS-TALK-004,Incoming call,F-TLK-02 F-MOB-06,FL-TLK-01,POST /talk/rooms/{id}/call,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Missed calls are listed; without push the app says that it cannot ring while closed.
+IOS-TALK-004,Incoming call,F-TLK-02 F-MOB-06,FL-TLK-01,WS /talk/signaling,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,Missed calls are listed; without push the app says that it cannot ring while closed.
+IOS-BIZ-001,Business assistant,F-AI-09,FL-AI-01 FL-WRK-01,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design,The workspace name is always visible.
+IOS-WORK-001,Workspace,F-AUTH-07,FL-WRK-01,GET /workspaces/{id},HTTP,design,member; owner for changes,"name, kind, rules, members and roles",workspace,"workspaces, memberships",design,Shows members and rules; owners change them on the web.
+IOS-ADMIN-001,Server health,F-ADM-01,FL-ADM-03,GET /admin/status,HTTP,prototype,admin,none,"version, people, stored and free bytes",live,prototype,"Problems first, with what to do."
+IOS-ADMIN-001,Server health,F-ADM-01,FL-ADM-03,GET /admin/health,HTTP,design,admin,action parameters,state and job id,api and worker,design,"Problems first, with what to do."
+IOS-ADMIN-001,Server health,F-ADM-01,FL-ADM-03,POST /admin/jobs/{name}/restart,HTTP,design,admin,action parameters,state and job id,api and worker,design,"Problems first, with what to do."
+TAB-DASHBOARD-001,"Home, landscape",F-HOME-01 F-MOB-07,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Rail navigation at 600 dp and above.
+TAB-DASHBOARD-001,"Home, landscape",F-HOME-01 F-MOB-07,FL-DRV-01,GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design,Rail navigation at 600 dp and above.
+TAB-FILES-001,"Files, three panes",F-DRV-01 F-MOB-07,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Selecting a file fills the detail pane.
+TAB-FILES-001,"Files, three panes",F-DRV-01 F-MOB-07,FL-DRV-01,GET /files/{id},HTTP,prototype,file.read,item id,item with version and checksum,nodes,prototype,Selecting a file fills the detail pane.
+TAB-FILES-002,"Files, portrait",F-DRV-01 F-MOB-07,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,"Rotation keeps folder, selection and scroll."
+TAB-FILES-003,Preview,F-DRV-10 F-MOB-07,FL-DRV-01,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype,Close returns to the same place in the list.
+TAB-SHARE-001,Share,F-SHR-01 F-SHR-02 F-MOB-07,FL-SHR-01,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,A link can be turned off here.
+TAB-SHARE-001,Share,F-SHR-01 F-SHR-02 F-MOB-07,FL-SHR-01,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,A link can be turned off here.
+TAB-SHARE-001,Share,F-SHR-01 F-SHR-02 F-MOB-07,FL-SHR-01,PATCH /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,A link can be turned off here.
+TAB-SHARE-001,Share,F-SHR-01 F-SHR-02 F-MOB-07,FL-SHR-01,DELETE /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,A link can be turned off here.
+TAB-SYNC-001,Resolve a conflict,F-SYN-03 F-MOB-07,FL-SYN-03,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Nothing is preselected.
+TAB-SYNC-001,Resolve a conflict,F-SYN-03 F-MOB-07,FL-SYN-03,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Nothing is preselected.
+TAB-SYNC-002,Version chosen,F-SYN-03 F-MOB-07,FL-SYN-03,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Apply is available only after a choice.
+TAB-SYNC-002,Version chosen,F-SYN-03 F-MOB-07,FL-SYN-03,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Apply is available only after a choice.
+TAB-SYNC-003,Conflict resolved,F-SYN-03 F-MOB-07,FL-SYN-03,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Names both files that now exist.
+TAB-PHOTOS-001,Photos,F-PHO-01 F-MOB-07,FL-PRD-01,GET /photos/timeline,HTTP,design,file.read,cursor,photos by day,"nodes, worker",design,Column count follows width.
+TAB-TALK-001,"Talk, two panes",F-TLK-01 F-MOB-07,FL-TLK-01,GET /talk/rooms,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,List stays while reading.
+TAB-TALK-001,"Talk, two panes",F-TLK-01 F-MOB-07,FL-TLK-01,GET /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,List stays while reading.
+TAB-AI-001,Assistant beside a file,F-AI-01 F-AI-02 F-MOB-07,FL-AI-01 FL-AI-02,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design,Citation scrolls the open document.
+TAB-AI-002,Result of an action,F-AI-02 F-MOB-07,FL-AI-02,GET /ai/proposals/{id},HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Every item shows whether it changed.
+TAB-AI-002,Result of an action,F-AI-02 F-MOB-07,FL-AI-02,POST /ai/proposals/{id}/undo,HTTP,design,ai.use,"id, decision or document","citation, proposal, report or fields",assistant,design,Every item shows whether it changed.
+TAB-SETTINGS-001,Settings,F-SET-01 F-MOB-07,FL-AUTH-04,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,List and detail on one screen.
+TAB-SETTINGS-001,Settings,F-SET-01 F-MOB-07,FL-AUTH-04,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype,List and detail on one screen.
+TAB-PROFILE-001,Account and more,F-SET-02 F-CONN-04 F-AUTH-07 F-AUTH-03 F-DRV-08 F-DRV-11 F-ADM-01 F-MOB-07,FL-AUTH-03 FL-AUTH-04,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Every page of the phone app without a tablet design is reached from here and opens in the right pane.
+TAB-PROFILE-001,Account and more,F-SET-02 F-CONN-04 F-AUTH-07 F-AUTH-03 F-DRV-08 F-DRV-11 F-ADM-01 F-MOB-07,FL-AUTH-03 FL-AUTH-04,GET /accounts,HTTP,design,session,account id,accounts used in this browser; new session token,sessions,design,Every page of the phone app without a tablet design is reached from here and opens in the right pane.
+TAB-PROFILE-001,Account and more,F-SET-02 F-CONN-04 F-AUTH-07 F-AUTH-03 F-DRV-08 F-DRV-11 F-ADM-01 F-MOB-07,FL-AUTH-03 FL-AUTH-04,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype,Every page of the phone app without a tablet design is reached from here and opens in the right pane.
+TAB-MODULES-001,All apps,F-HOME-01 F-MOB-07,FL-PRD-01,GET /modules,HTTP,design,session,none,modules this person can use,settings,design,"A module that is turned off is missing, not greyed out."
+TAB-MAIL-001,"Mail, list and message",F-MAIL-01 F-MOB-07,FL-PRD-01,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,The list stays while reading.
+TAB-MAIL-001,"Mail, list and message",F-MAIL-01 F-MOB-07,FL-PRD-01,POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,The list stays while reading.
+TAB-CAL-001,"Calendar, week and day",F-CAL-01 F-MOB-07,FL-PRD-01,GET /calendars,HTTP,design,session,none,calendars,"calendar store, also served by CalDAV",design,The day list has the same content as the week.
+TAB-CAL-001,"Calendar, week and day",F-CAL-01 F-MOB-07,FL-PRD-01,GET /events,HTTP,design,calendar.write,range or event,events,calendar store,design,The day list has the same content as the week.
+TAB-CONTACTS-001,Contacts,F-CON-01 F-MOB-07,FL-PRD-01,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,List and card stay in step.
+TAB-CONTACTS-001,Contacts,F-CON-01 F-MOB-07,FL-PRD-01,PUT /contacts/{id},HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,List and card stay in step.
+TAB-TASKS-001,Tasks,F-TASK-01 F-MOB-07,FL-PRD-01,GET /tasks,HTTP,design,session,task,tasks,calendar store,design,Completing a task can be undone.
+TAB-TASKS-001,Tasks,F-TASK-01 F-MOB-07,FL-PRD-01,PUT /tasks/{id},HTTP,design,session,task,tasks,calendar store,design,Completing a task can be undone.
+TAB-BOARDS-001,Board,F-BRD-01 F-MOB-07,FL-PRD-01,GET /boards/{id},HTTP,design,session,board id,lists and cards,boards (new tables),design,Cards also move with a menu.
+TAB-BOARDS-001,Board,F-BRD-01 F-MOB-07,FL-PRD-01,PATCH /cards/{id},HTTP,design,board.write,"list, position, fields",card,boards (new tables),design,Cards also move with a menu.
+TAB-OFFICE-001,Document,F-OFC-01 F-MOB-07,FL-PRD-01,POST /office/session,HTTP,design,file.write,file id,"editor address, short-lived token",office service by WOPI,design,Shows who is editing and whether it is saved.
+TAB-MEDIA-001,Player and list,F-MED-01 F-MOB-07,FL-PRD-01,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype,All controls are labelled.
+TAB-FLOW-001,Automations,F-FLW-01 F-MOB-07,FL-FLW-01,GET /automations,HTTP,design,automation.manage,definition,"automation, test result",automations,design,List and last runs on one screen.
+TAB-FLOW-001,Automations,F-FLW-01 F-MOB-07,FL-FLW-01,PUT /automations/{id},HTTP,design,automation.manage,definition,"automation, test result",automations,design,List and last runs on one screen.
+TAB-BIZ-001,Business assistant,F-AI-09 F-MOB-07,FL-AI-01 FL-WRK-01,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design,Sources stay visible beside the answer.
+TAB-BIZ-001,Business assistant,F-AI-09 F-MOB-07,FL-AI-01 FL-WRK-01,GET /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design,Sources stay visible beside the answer.
+TAB-NOTES-001,Notes,F-NOTE-01 F-MOB-07,FL-PRD-01,GET /notes,HTTP,design,session,note,notes,Markdown files in the drive,design,List and note side by side.
+TAB-NOTES-001,Notes,F-NOTE-01 F-MOB-07,FL-PRD-01,PUT /notes/{id},HTTP,design,session,note,notes,Markdown files in the drive,design,List and note side by side.
+IPAD-FILES-001,"Files, landscape",F-DRV-01 F-MOB-07,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,"Sidebar, list and inspector; drag and drop between them."
+IPAD-FILES-001,"Files, landscape",F-DRV-01 F-MOB-07,FL-DRV-01,GET /files/{id},HTTP,prototype,file.read,item id,item with version and checksum,nodes,prototype,"Sidebar, list and inspector; drag and drop between them."
+IPAD-FILES-002,"Files, portrait",F-DRV-01 F-MOB-07,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Sidebar collapses to an overlay.
+IPAD-FILES-003,Preview,F-DRV-10 F-MOB-07,FL-DRV-01,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype,Close returns to the same place in the list.
+IPAD-SHARE-001,Share,F-SHR-01 F-SHR-02 F-MOB-07,FL-SHR-01,GET /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,A link can be turned off here.
+IPAD-SHARE-001,Share,F-SHR-01 F-SHR-02 F-MOB-07,FL-SHR-01,POST /shares,HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,A link can be turned off here.
+IPAD-SHARE-001,Share,F-SHR-01 F-SHR-02 F-MOB-07,FL-SHR-01,PATCH /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,A link can be turned off here.
+IPAD-SHARE-001,Share,F-SHR-01 F-SHR-02 F-MOB-07,FL-SHR-01,DELETE /shares/{id},HTTP,design,share.manage,"item, person or link, rights, end date, password",share,shares,design,A link can be turned off here.
+IPAD-SYNC-001,Resolve a conflict,F-SYN-03 F-MOB-07,FL-SYN-03,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Nothing is preselected.
+IPAD-SYNC-001,Resolve a conflict,F-SYN-03 F-MOB-07,FL-SYN-03,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Nothing is preselected.
+IPAD-SYNC-002,Version chosen,F-SYN-03 F-MOB-07,FL-SYN-03,GET /conflicts/{id},HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Apply is available only after a choice.
+IPAD-SYNC-002,Version chosen,F-SYN-03 F-MOB-07,FL-SYN-03,POST /conflicts/{id}/resolve,HTTP,design,file.write,decision,both versions with device name; result,conflicts,design,Apply is available only after a choice.
+IPAD-SYNC-003,Conflict resolved,F-SYN-03 F-MOB-07,FL-SYN-03,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Names both files that now exist.
+IPAD-PHOTOS-001,Photos,F-PHO-01 F-MOB-07,FL-PRD-01,GET /photos/timeline,HTTP,design,file.read,cursor,photos by day,"nodes, worker",design,Pointer hover and pinch both work.
+IPAD-TALK-001,"Talk, two panes",F-TLK-01 F-MOB-07,FL-TLK-01,GET /talk/rooms,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,"Return sends, Shift+Return adds a line."
+IPAD-TALK-001,"Talk, two panes",F-TLK-01 F-MOB-07,FL-TLK-01,GET /talk/rooms/{id}/messages,HTTP,design,room member,"room, message, call action","messages, call tickets, signals","talk tables, TURN",design,"Return sends, Shift+Return adds a line."
+IPAD-NOTES-001,Notes with keyboard,F-NOTE-01 F-MOB-07,FL-PRD-01,GET /notes,HTTP,design,session,note,notes,Markdown files in the drive,design,Holding Command lists the shortcuts.
+IPAD-NOTES-001,Notes with keyboard,F-NOTE-01 F-MOB-07,FL-PRD-01,PUT /notes/{id},HTTP,design,session,note,notes,Markdown files in the drive,design,Holding Command lists the shortcuts.
+IPAD-MULTI-001,Split View,F-AI-01 F-MOB-07,FL-AI-01,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design,Compact width uses the phone layout.
+IPAD-SETTINGS-001,Settings,F-SET-01 F-MOB-07,FL-AUTH-04,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,List and detail on one screen.
+IPAD-SETTINGS-001,Settings,F-SET-01 F-MOB-07,FL-AUTH-04,PUT /account/preferences,HTTP,prototype,session,"theme, density; language follows in M02",saved preferences,preferences,prototype,List and detail on one screen.
+IPAD-PROFILE-001,Account and more,F-SET-02 F-CONN-04 F-AUTH-07 F-AUTH-03 F-DRV-08 F-DRV-11 F-ADM-01 F-MOB-07,FL-AUTH-03 FL-AUTH-04,GET /auth/session,HTTP,prototype,session,none,"person, CSRF token, preferences",sessions,prototype,Every page of the phone app without a tablet design is reached from here and opens in the right pane.
+IPAD-PROFILE-001,Account and more,F-SET-02 F-CONN-04 F-AUTH-07 F-AUTH-03 F-DRV-08 F-DRV-11 F-ADM-01 F-MOB-07,FL-AUTH-03 FL-AUTH-04,GET /accounts,HTTP,design,session,account id,accounts used in this browser; new session token,sessions,design,Every page of the phone app without a tablet design is reached from here and opens in the right pane.
+IPAD-PROFILE-001,Account and more,F-SET-02 F-CONN-04 F-AUTH-07 F-AUTH-03 F-DRV-08 F-DRV-11 F-ADM-01 F-MOB-07,FL-AUTH-03 FL-AUTH-04,POST /auth/logout,HTTP,prototype,session,none,none,sessions,prototype,Every page of the phone app without a tablet design is reached from here and opens in the right pane.
+IPAD-DASHBOARD-001,"Home, landscape",F-HOME-01 F-MOB-07,FL-DRV-01,GET /files,HTTP,prototype,file.read,folder id; the space or share is designed,path and items,nodes,prototype,Problems come first.
+IPAD-DASHBOARD-001,"Home, landscape",F-HOME-01 F-MOB-07,FL-DRV-01,GET /activity,HTTP,design,session,cursor,events of items the person can open,"audit_events, nodes",design,Problems come first.
+IPAD-MODULES-001,All apps,F-HOME-01 F-MOB-07,FL-PRD-01,GET /modules,HTTP,design,session,none,modules this person can use,settings,design,"A module that is turned off is missing, not greyed out."
+IPAD-MAIL-001,"Mail, list and message",F-MAIL-01 F-MOB-07,FL-PRD-01,GET /mail/messages,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,The list stays while reading.
+IPAD-MAIL-001,"Mail, list and message",F-MAIL-01 F-MOB-07,FL-PRD-01,POST /mail/send,HTTP,design,session,"folder, message",messages; send receipt,the person's mailbox by IMAP and SMTP,design,The list stays while reading.
+IPAD-CAL-001,"Calendar, week and day",F-CAL-01 F-MOB-07,FL-PRD-01,GET /calendars,HTTP,design,session,none,calendars,"calendar store, also served by CalDAV",design,The day list has the same content as the week.
+IPAD-CAL-001,"Calendar, week and day",F-CAL-01 F-MOB-07,FL-PRD-01,GET /events,HTTP,design,calendar.write,range or event,events,calendar store,design,The day list has the same content as the week.
+IPAD-CONTACTS-001,Contacts,F-CON-01 F-MOB-07,FL-PRD-01,GET /contacts,HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,List and card stay in step.
+IPAD-CONTACTS-001,Contacts,F-CON-01 F-MOB-07,FL-PRD-01,PUT /contacts/{id},HTTP,design,session,contact,contacts,"contact store, also served by CardDAV",design,List and card stay in step.
+IPAD-TASKS-001,Tasks,F-TASK-01 F-MOB-07,FL-PRD-01,GET /tasks,HTTP,design,session,task,tasks,calendar store,design,Completing a task can be undone.
+IPAD-TASKS-001,Tasks,F-TASK-01 F-MOB-07,FL-PRD-01,PUT /tasks/{id},HTTP,design,session,task,tasks,calendar store,design,Completing a task can be undone.
+IPAD-BOARDS-001,Board,F-BRD-01 F-MOB-07,FL-PRD-01,GET /boards/{id},HTTP,design,session,board id,lists and cards,boards (new tables),design,Cards also move with a menu.
+IPAD-BOARDS-001,Board,F-BRD-01 F-MOB-07,FL-PRD-01,PATCH /cards/{id},HTTP,design,board.write,"list, position, fields",card,boards (new tables),design,Cards also move with a menu.
+IPAD-OFFICE-001,Document,F-OFC-01 F-MOB-07,FL-PRD-01,POST /office/session,HTTP,design,file.write,file id,"editor address, short-lived token",office service by WOPI,design,Shows who is editing and whether it is saved.
+IPAD-MEDIA-001,Player and list,F-MED-01 F-MOB-07,FL-PRD-01,GET /files/{id}/content,HTTP,prototype,file.read,Range,"bytes, always as a download",data folder,prototype,All controls are labelled.
+IPAD-FLOW-001,Automations,F-FLW-01 F-MOB-07,FL-FLW-01,GET /automations,HTTP,design,automation.manage,definition,"automation, test result",automations,design,List and last runs on one screen.
+IPAD-FLOW-001,Automations,F-FLW-01 F-MOB-07,FL-FLW-01,PUT /automations/{id},HTTP,design,automation.manage,definition,"automation, test result",automations,design,List and last runs on one screen.
+IPAD-BIZ-001,Business assistant,F-AI-09 F-MOB-07,FL-AI-01 FL-WRK-01,POST /ai/chat,HTTP,design,ai.use,"question, workspace or own, source ids",streamed answer with citation ids,assistant,design,Sources stay visible beside the answer.
+IPAD-BIZ-001,Business assistant,F-AI-09 F-MOB-07,FL-AI-01 FL-WRK-01,GET /ai/sources,HTTP,design,ai.use; owner for a workspace,"folders, consent",sources and their state,ai_sources,design,Sources stay visible beside the answer.

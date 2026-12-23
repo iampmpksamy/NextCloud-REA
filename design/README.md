@@ -7,7 +7,7 @@ Revision **M01-R2**. Status: **waiting for the owner's approval**. Nothing here 
 ## Where to start
 
 1. Open `06-prototypes/html/web.html` in a browser and click through it. It works offline.
-2. Read [the milestone report](08-design-qa/MILESTONE-01-REPORT.md).
+2. Read [the final status](08-design-qa/M01-R2-FINAL-STATUS.md).
 3. Read the open decisions in [DESIGN-APPROVAL.md](DESIGN-APPROVAL.md).
 
 ## Contents
@@ -27,7 +27,7 @@ Revision **M01-R2**. Status: **waiting for the owner's approval**. Nothing here 
 | `09-exports` | PNG, SVG and PDF previews |
 | `10-generation-scripts` | Scripts that build and check everything |
 
-`.figcraft` files open in FigCraft 0.21 or later. All names, files and messages in the screens are invented.
+`.figcraft` files open in FigCraft 0.21 or later. All names, files and messages in the screens are invented. Version numbers in the screens differ, because each shows the version of its milestone.
 
 ## Rebuild and check
 

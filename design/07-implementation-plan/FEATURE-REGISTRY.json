@@ -218,7 +218,11 @@
     "WIN-ACCOUNT-001",
     "LNX-ACCOUNT-001",
     "AND-PROFILE-001",
-    "IOS-PROFILE-001"
+    "AND-PROFILE-003",
+    "IOS-PROFILE-001",
+    "IOS-PROFILE-003",
+    "TAB-PROFILE-001",
+    "IPAD-PROFILE-001"
    ],
    "endpoints": [
     "DELETE /devices/{id}",
@@ -259,7 +263,7 @@
    ],
    "acceptanceCriteria": "Recent checks show latency and result with secrets removed.",
    "priority": "P2",
-   "milestone": "M01",
+   "milestone": "M02",
    "currentStatus": "PARTIAL",
    "origin": "APPROVED",
    "tasks": [],
@@ -317,6 +321,7 @@
    ],
    "screenIds": [
     "WEB-AUTH-001",
+    "WEB-AUTH-008",
     "WIN-SETUP-001",
     "LNX-SETUP-001",
     "AND-AUTH-001",
@@ -324,6 +329,7 @@
    ],
    "endpoints": [
     "GET /server-info",
+    "POST /auth/confirm",
     "POST /auth/login",
     "POST /auth/passkey/finish",
     "POST /auth/passkey/start",
@@ -453,10 +459,13 @@
     "AND-SETTINGS-001",
     "AND-PROFILE-002",
     "IOS-SETTINGS-001",
-    "IOS-PROFILE-002"
+    "IOS-PROFILE-002",
+    "TAB-PROFILE-001",
+    "IPAD-PROFILE-001"
    ],
    "endpoints": [
     "DELETE /devices/{id}",
+    "GET /accounts",
     "GET /auth/session",
     "GET /devices",
     "PATCH /account",
@@ -513,6 +522,7 @@
    ],
    "screenIds": [
     "WEB-SETTINGS-003",
+    "WEB-SETTINGS-009",
     "WIN-ACCOUNT-001",
     "LNX-ACCOUNT-001",
     "AND-SETTINGS-001",
@@ -522,6 +532,7 @@
     "DELETE /devices/{id}",
     "GET /auth/session",
     "GET /devices",
+    "POST /account/password",
     "POST /auth/logout",
     "POST /devices/revoke-others",
     "PUT /account/preferences"
@@ -531,7 +542,7 @@
    "featureId": "F-AUTH-05",
    "module": "Identity",
    "name": "Second factor and passkeys",
-   "description": "Second factor and passkeys. Takes authenticator code, passkey or recovery code; gives session, ten recovery codes.",
+   "description": "Second factor and passkeys. Takes authenticator code or recovery code, or a passkey alone; gives session, ten recovery codes.",
    "role": "Member",
    "permissions": [
     "None"
@@ -543,14 +554,16 @@
     "F-AUTH-01"
    ],
    "inputs": [
-    "Authenticator code, passkey or recovery code"
+    "Authenticator code or recovery code",
+    "or a passkey alone"
    ],
    "outputs": [
     "Session",
     "ten recovery codes"
    ],
    "businessRules": [
-    "Codes work once",
+    "A passkey replaces password and second factor",
+    "codes work once",
     "turning it off needs the password",
     "an administrator can turn it off for somebody, with a new sign-in, an audit entry and a notice to that person"
    ],
@@ -571,6 +584,7 @@
    ],
    "screenIds": [
     "WEB-AUTH-005",
+    "WEB-AUTH-008",
     "WEB-SETTINGS-005",
     "WEB-SETTINGS-007",
     "WIN-SETUP-001",
@@ -584,6 +598,7 @@
     "GET /server-info",
     "POST /account/passkeys",
     "POST /account/second-factor",
+    "POST /auth/confirm",
     "POST /auth/second-factor",
     "POST /devices/login",
     "POST /devices/login/poll"
@@ -635,10 +650,13 @@
     "WEB-AUTH-001",
     "WEB-AUTH-006",
     "WEB-AUTH-007",
+    "WEB-SETTINGS-008",
     "ADMIN-MAIL-001"
    ],
    "endpoints": [
     "GET /admin/mail",
+    "POST /account/email",
+    "POST /account/email/confirm",
     "POST /admin/mail/test",
     "POST /auth/login",
     "POST /auth/passkey/finish",
@@ -680,7 +698,7 @@
    "errors": [
     "Membership ended"
    ],
-   "acceptanceCriteria": "Each workspace keeps its own members, defaults and assistant scope.",
+   "acceptanceCriteria": "Workspace files belong to the workspace and stay when a member leaves; each workspace has its own members, rules, storage limit and assistant scope.",
    "priority": "P1",
    "milestone": "M02",
    "currentStatus": "PLANNED",
@@ -699,9 +717,13 @@
     "WIN-ACCOUNT-001",
     "LNX-ACCOUNT-001",
     "AND-PROFILE-001",
+    "AND-PROFILE-003",
     "AND-WORK-001",
     "IOS-PROFILE-001",
-    "IOS-WORK-001"
+    "IOS-PROFILE-003",
+    "IOS-WORK-001",
+    "TAB-PROFILE-001",
+    "IPAD-PROFILE-001"
    ],
    "endpoints": [
     "DELETE /devices/{id}",
@@ -762,14 +784,17 @@
    ],
    "screenIds": [
     "WEB-WORK-001",
+    "ADMIN-RESTORE-002",
     "ADMIN-USERS-002"
    ],
    "endpoints": [
     "DELETE /admin/users/{id}",
+    "GET /setup/restore/access",
     "GET /workspaces/{id}",
     "PATCH /admin/users/{id}",
     "PATCH /workspaces/{id}",
     "POST /admin/users/{id}/recover",
+    "POST /setup/restore/open",
     "PUT /workspaces/{id}/members"
    ]
   },
@@ -863,7 +888,7 @@
    ],
    "acceptanceCriteria": "Folder contents match the server; a failure never shows sample files.",
    "priority": "P0",
-   "milestone": "M01",
+   "milestone": "M03",
    "currentStatus": "PROTOTYPE",
    "origin": "APPROVED",
    "tasks": [
@@ -946,7 +971,7 @@
    "featureId": "F-DRV-03",
    "module": "Drive",
    "name": "Upload with resume",
-   "description": "Upload with resume. Takes files, target folder; gives uploaded files.",
+   "description": "Upload with resume. Takes files, target folder, checksum; gives uploaded files.",
    "role": "Member",
    "permissions": [
     "Create in folder"
@@ -961,19 +986,21 @@
     "F-DRV-01"
    ],
    "inputs": [
-    "Files, target folder"
+    "Files, target folder, checksum"
    ],
    "outputs": [
     "Uploaded files"
    ],
    "businessRules": [
-    "Resumes from the last confirmed chunk",
-    "checksum compared",
+    "Continues from the received bytes",
+    "the checksum is required",
+    "finishing twice gives the same answer",
     "a same name asks first"
    ],
    "errors": [
     "No space",
     "connection lost",
+    "damaged on the way",
     "name not allowed"
    ],
    "acceptanceCriteria": "An interrupted 2 GB upload resumes without resending finished chunks.",
@@ -984,7 +1011,8 @@
    "tasks": [
     "M03.03",
     "M03.04",
-    "M05.05"
+    "M05.05",
+    "M11.03"
    ],
    "flowIds": [
     "FL-DRV-02"
@@ -1262,11 +1290,16 @@
     "AND-FILES-005",
     "AND-FILES-006",
     "IOS-FILES-006",
-    "IOS-FILES-007"
+    "IOS-FILES-007",
+    "TAB-PROFILE-001",
+    "IPAD-PROFILE-001"
    ],
    "endpoints": [
     "DELETE /trash/{id}",
+    "GET /accounts",
+    "GET /auth/session",
     "GET /trash",
+    "POST /auth/logout",
     "POST /trash/{id}/restore"
    ]
   },
@@ -1416,9 +1449,12 @@
     "WEB-DASH-001",
     "WEB-FILES-004",
     "AND-PROFILE-001",
-    "IOS-PROFILE-001"
+    "IOS-PROFILE-001",
+    "TAB-PROFILE-001",
+    "IPAD-PROFILE-001"
    ],
    "endpoints": [
+    "GET /accounts",
     "GET /activity",
     "GET /auth/session",
     "GET /files",
@@ -1426,6 +1462,59 @@
     "POST /uploads",
     "POST /uploads/{id}/complete",
     "PUT /uploads/{id}"
+   ]
+  },
+  {
+   "featureId": "F-DRV-12",
+   "module": "Drive",
+   "name": "File locks",
+   "description": "File locks. Takes file, reason for breaking; gives lock with holder and end time.",
+   "role": "Member",
+   "permissions": [
+    "Edit item"
+   ],
+   "platforms": [
+    "web"
+   ],
+   "dependencies": [
+    "F-DRV-05",
+    "F-AUTH-07"
+   ],
+   "inputs": [
+    "File, reason for breaking"
+   ],
+   "outputs": [
+    "Lock with holder and end time"
+   ],
+   "businessRules": [
+    "One lock per file, for writing only",
+    "reading is always possible",
+    "ends after 30 minutes without renewal",
+    "the holder, a workspace manager or the owner can end it, which is logged",
+    "WebDAV and Office use the same lock"
+   ],
+   "errors": [
+    "Held by somebody else: 423",
+    "lock lost: the save becomes a conflict copy"
+   ],
+   "acceptanceCriteria": "While one person holds a lock, nobody else can change the file through the web, an app, WebDAV or Office; the lock ends by itself.",
+   "priority": "P1",
+   "milestone": "M04",
+   "currentStatus": "PLANNED",
+   "origin": "APPROVED",
+   "tasks": [
+    "M11.04"
+   ],
+   "flowIds": [
+    "FL-DRV-03"
+   ],
+   "screenIds": [
+    "WEB-FILES-016"
+   ],
+   "endpoints": [
+    "DELETE /files/{id}/lock",
+    "GET /files/{id}",
+    "PUT /files/{id}/lock"
    ]
   },
   {
@@ -1655,7 +1744,8 @@
    ],
    "endpoints": [
     "GET /files",
-    "GET /sync/changes"
+    "GET /sync/changes",
+    "GET /sync/scopes"
    ]
   },
   {
@@ -1828,7 +1918,8 @@
     "LNX-SYNC-001"
    ],
    "endpoints": [
-    "GET /sync/changes"
+    "GET /sync/changes",
+    "GET /sync/scopes"
    ]
   },
   {
@@ -2281,12 +2372,11 @@
     "FL-MOB-04"
    ],
    "screenIds": [
-    "AND-SHARE-001",
+    "AND-FILES-007",
     "IOS-FILES-003"
    ],
    "endpoints": [
-    "GET /files",
-    "POST /uploads"
+    "GET /files"
    ]
   },
   {
@@ -2360,13 +2450,15 @@
     "Notification"
    ],
    "businessRules": [
-    "No file names in the push message",
-    "the app fetches the text"
+    "No content in the push message, the app fetches the text",
+    "each permission is asked when first needed: notifications after the first share or conflict, microphone at the first call, camera when it is turned on",
+    "without a push service it asks the server when opened and when the system allows"
    ],
    "errors": [
-    "Permission refused"
+    "Permission refused",
+    "no push service"
    ],
-   "acceptanceCriteria": "Permission is requested in context, and refusal leaves the app usable.",
+   "acceptanceCriteria": "Without a push service the app still shows everything when it is opened; a push message holds no content.",
    "priority": "P1",
    "milestone": "M05",
    "currentStatus": "PLANNED",
@@ -2381,11 +2473,18 @@
    "screenIds": [
     "AND-PERM-001",
     "AND-NOTIF-001",
+    "AND-NOTIF-002",
+    "AND-TALK-004",
     "IOS-PERM-001",
-    "IOS-NOTIF-001"
+    "IOS-NOTIF-001",
+    "IOS-NOTIF-002",
+    "IOS-TALK-004"
    ],
    "endpoints": [
-    "GET /notifications"
+    "DELETE /notifications/{id}",
+    "GET /notifications",
+    "POST /talk/rooms/{id}/call",
+    "WS /talk/signaling"
    ]
   },
   {
@@ -2441,6 +2540,7 @@
     "TAB-AI-001",
     "TAB-AI-002",
     "TAB-SETTINGS-001",
+    "TAB-PROFILE-001",
     "TAB-MODULES-001",
     "TAB-MAIL-001",
     "TAB-CAL-001",
@@ -2464,6 +2564,7 @@
     "IPAD-NOTES-001",
     "IPAD-MULTI-001",
     "IPAD-SETTINGS-001",
+    "IPAD-PROFILE-001",
     "IPAD-DASHBOARD-001",
     "IPAD-MODULES-001",
     "IPAD-MAIL-001",
@@ -2478,6 +2579,7 @@
    ],
    "endpoints": [
     "DELETE /shares/{id}",
+    "GET /accounts",
     "GET /activity",
     "GET /ai/proposals/{id}",
     "GET /ai/sources",
@@ -2503,6 +2605,7 @@
     "PATCH /shares/{id}",
     "POST /ai/chat",
     "POST /ai/proposals/{id}/undo",
+    "POST /auth/logout",
     "POST /conflicts/{id}/resolve",
     "POST /mail/send",
     "POST /office/session",
@@ -2562,7 +2665,9 @@
     "WIN-NOTIF-001",
     "LNX-NOTIF-001",
     "AND-NOTIF-001",
-    "IOS-NOTIF-001"
+    "AND-NOTIF-002",
+    "IOS-NOTIF-001",
+    "IOS-NOTIF-002"
    ],
    "endpoints": [
     "DELETE /notifications/{id}",
@@ -2648,7 +2753,7 @@
    ],
    "acceptanceCriteria": "Shows only live data; a failed card says so.",
    "priority": "P1",
-   "milestone": "M01",
+   "milestone": "M03",
    "currentStatus": "PROTOTYPE",
    "origin": "APPROVED",
    "tasks": [],
@@ -2762,7 +2867,7 @@
    ],
    "acceptanceCriteria": "Name and picture are changed here and appear for everybody.",
    "priority": "P1",
-   "milestone": "M01",
+   "milestone": "M02",
    "currentStatus": "PARTIAL",
    "origin": "APPROVED",
    "tasks": [],
@@ -2771,14 +2876,22 @@
    ],
    "screenIds": [
     "WEB-SETTINGS-001",
+    "WEB-SETTINGS-008",
+    "WEB-SETTINGS-009",
     "AND-PROFILE-001",
     "AND-PROFILE-002",
     "IOS-PROFILE-001",
-    "IOS-PROFILE-002"
+    "IOS-PROFILE-002",
+    "TAB-PROFILE-001",
+    "IPAD-PROFILE-001"
    ],
    "endpoints": [
+    "GET /accounts",
     "GET /auth/session",
     "PATCH /account",
+    "POST /account/email",
+    "POST /account/email/confirm",
+    "POST /account/password",
     "POST /auth/logout"
    ]
   },
@@ -3034,15 +3147,22 @@
    ],
    "screenIds": [
     "WEB-MAIL-001",
+    "WEB-MAIL-002",
+    "WEB-MAIL-003",
     "AND-MAIL-001",
     "AND-MAIL-002",
+    "AND-MAIL-003",
     "IOS-MAIL-001",
     "IOS-MAIL-002",
+    "IOS-MAIL-003",
     "TAB-MAIL-001",
     "IPAD-MAIL-001"
    ],
    "endpoints": [
+    "DELETE /mail/accounts/{id}",
     "GET /mail/messages",
+    "POST /mail/accounts",
+    "POST /mail/drafts",
     "POST /mail/send"
    ]
   },
@@ -3422,10 +3542,13 @@
    ],
    "screenIds": [
     "WEB-TALK-002",
+    "WEB-TALK-007",
     "WEB-TALK-005",
     "WEB-TALK-006",
     "AND-TALK-003",
-    "IOS-TALK-003"
+    "AND-TALK-004",
+    "IOS-TALK-003",
+    "IOS-TALK-004"
    ],
    "endpoints": [
     "DELETE /talk/rooms/{id}/recording",
@@ -4260,12 +4383,17 @@
    "screenIds": [
     "ADMIN-OVERVIEW-001",
     "AND-ADMIN-001",
-    "IOS-ADMIN-001"
+    "IOS-ADMIN-001",
+    "TAB-PROFILE-001",
+    "IPAD-PROFILE-001"
    ],
    "endpoints": [
+    "GET /accounts",
     "GET /admin/health",
     "GET /admin/status",
-    "POST /admin/jobs/{name}/restart"
+    "GET /auth/session",
+    "POST /admin/jobs/{name}/restart",
+    "POST /auth/logout"
    ]
   },
   {
@@ -4355,8 +4483,7 @@
    "currentStatus": "PLANNED",
    "origin": "APPROVED",
    "tasks": [
-    "M10.08",
-    "M11.03"
+    "M10.08"
    ],
    "flowIds": [
     "FL-ADM-01"
@@ -4394,6 +4521,7 @@
    ],
    "businessRules": [
     "Files, database and server key are one encrypted unit",
+    "people can work during a backup, because nothing is deleted from the data folder meanwhile",
     "the recovery key must be saved first",
     "a new key works for new backups only, so old backups keep needing the old key and show its number",
     "an incomplete backup is never called good",
@@ -4404,7 +4532,7 @@
     "check failed",
     "recovery key wrong"
    ],
-   "acceptanceCriteria": "With the backup and its recovery key, an empty machine gives back every file with the same checksum.",
+   "acceptanceCriteria": "With the backup and its recovery key, an empty machine gives back every file with the same checksum, and no right that was withdrawn on the old server returns unnoticed.",
    "priority": "P0",
    "milestone": "M03",
    "currentStatus": "PLANNED",
@@ -4418,6 +4546,7 @@
    ],
    "screenIds": [
     "ADMIN-RESTORE-001",
+    "ADMIN-RESTORE-002",
     "ADMIN-BACKUP-001",
     "ADMIN-BACKUP-003",
     "ADMIN-BACKUP-002"
@@ -4427,11 +4556,13 @@
     "GET /admin/backups/settings",
     "GET /admin/restores/{id}",
     "GET /setup/restore",
+    "GET /setup/restore/access",
     "POST /admin/backups",
     "POST /admin/backups/recovery-key",
     "POST /admin/restores",
     "POST /admin/restores/{id}/promote",
     "POST /setup/restore",
+    "POST /setup/restore/open",
     "PUT /admin/backups/settings"
    ]
   },
@@ -4457,7 +4588,8 @@
     "Updated server"
    ],
    "businessRules": [
-    "Always makes its own complete backup with writing stopped",
+    "Always makes its own complete backup",
+    "only the last short step stops writing",
     "returns by itself if the check fails",
     "a manual rollback is a restore with all its rules and lists later changes that would be lost"
    ],
@@ -4465,7 +4597,7 @@
     "Backup incomplete: blocked",
     "update failed: old version back"
    ],
-   "acceptanceCriteria": "No update starts before a new complete backup, made while writing is stopped, has passed its check.",
+   "acceptanceCriteria": "No update starts before a new complete backup has passed its check; only its last short step stops writing.",
    "priority": "P0",
    "milestone": "M10",
    "currentStatus": "PLANNED",
@@ -4517,7 +4649,7 @@
    "acceptanceCriteria": "Entries cannot be edited, and secrets are never recorded.",
    "priority": "P0",
    "milestone": "M02",
-   "currentStatus": "PROTOTYPE",
+   "currentStatus": "PARTIAL",
    "origin": "APPROVED",
    "tasks": [
     "M02.10"

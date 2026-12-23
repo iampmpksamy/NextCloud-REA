@@ -29,7 +29,7 @@ Features without a task of their own in the brief: F-CONN-02, F-CONN-05, F-AUTH-
 | Area | Requirement | Checked by |
 |---|---|---|
 | Integrity | Checksum matches after every transfer; no silent overwrite | M03 and M04 fault tests |
-| Durability | Restore onto an empty machine gives back every file | M03 restore drill, before real files |
+| Durability | Restore onto an empty machine gives back every file. Proposed: at most 24 hours of work lost, 4 hours to return for 2 TB | M03 restore drill, before real files |
 | Isolation | No account can read another's files, preferences or devices | Two-account tests on every route |
 | Accessibility | WCAG 2.2 AA; targets at least 24 px on web, 44 pt on iOS, 48 dp on Android | Validator now, assistive technology in M12 |
 | Privacy | No content sent to an external model without consent per source | M08 tests |

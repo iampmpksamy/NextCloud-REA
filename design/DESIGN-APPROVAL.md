@@ -5,7 +5,8 @@ Status: PENDING_USER_APPROVAL
 | Field | Value |
 |---|---|
 | Design revision | M01-R2 |
-| Manifest version | 1.0.0 |
+| Design commit | `written after the commit` on `milestone/01-design-r2` |
+| Manifest | `DESIGN-MANIFEST.json`, version 1.0.0, revision M01-R2 |
 | Approved by | Nobody yet |
 | Date | |
 
@@ -16,21 +17,23 @@ Only the owner may change the status.
 | # | Question | Recommendation |
 |---|---|---|
 | 1 | Accept ADR-017: own server, no Nextcloud connection? It replaces ADR-003, 004, 005, 010 and 014 | Yes, this is the owner's request |
-| 2 | Accept ADR-018 to 020: storage by checksum, apps approved with a code, open standards and one worker? | Yes |
+| 2 | Accept ADR-018 to 022: storage by checksum, apps approved with a code, open standards and one worker, spaces that own files, file locks? | Yes |
 | 3 | Adopt the paused prototype on `milestone/03-own-server` as the base, after a review? | Yes; starting again would cost the tests that already pass |
 | 4 | Move backup and restore from M10 to M03, and store no real files before the restore drill passed? | Yes |
 | 5 | Workspaces instead of separate user groups? | Yes; one idea less to learn |
 | 6 | On desktop, open Mail, Calendar and the other work modules in the web app? | Yes; otherwise each is built twice |
 | 7 | Remove four screens that chose or approved another server, and add those listed in the changelog? | Yes |
 | 8 | Accept that files are not encrypted by us, and that whoever controls the machine can read them? | Yes for 1.0, stated in the setup guide |
+| 9 | Recovery targets: at most 24 hours of work lost, 4 hours to return for 2 TB, 7 daily, 4 weekly and 12 monthly backups? | Yes as targets; they must be measured in M03 |
+| 10 | Push messages (ADR-023): build without them, and decide before M05 whether you run an optional relay? | Yes; without a relay a closed phone app does not ring for calls |
 
 Still open from before, not needed for this approval:
 
 | # | Topic |
 |---|---|
-| 9 | Permission to push to the public repository. Nothing has been pushed |
-| 10 | Write access to GitHub for issues and milestones |
-| 11 | A Mac, signing accounts and test devices before M05 |
+| 11 | Permission to push to the public repository. Nothing has been pushed |
+| 12 | Write access to GitHub for issues and milestones |
+| 13 | A Mac, signing accounts and test devices before M05 |
 
 ## What happens next
 

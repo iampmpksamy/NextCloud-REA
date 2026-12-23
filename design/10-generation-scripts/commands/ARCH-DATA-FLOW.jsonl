@@ -21,7 +21,8 @@
 {"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n9"},"style":"elbow","label":"stream","fromSide":"right","toSide":"left"},"as":"n21"}
 {"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n13"},"style":"elbow","label":"after consent","fromSide":"right","toSide":"left"},"as":"n22"}
 {"command":"board.connector","params":{"from":{"$ref":"n5"},"to":{"$ref":"n17"},"style":"elbow","label":"kept files","fromSide":"bottom","toSide":"top"},"as":"n23"}
-{"command":"board.connector","params":{"from":{"$ref":"n5"},"to":{"$ref":"n7"},"style":"elbow","label":"requests","fromSide":"right","toSide":"left"},"as":"n24"}
-{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n11"},"style":"elbow","label":"one transaction","fromSide":"right","toSide":"left"},"as":"n25"}
-{"command":"board.connector","params":{"from":{"$ref":"n13"},"to":{"$ref":"n15"},"style":"elbow","label":"permitted passages","fromSide":"right","toSide":"left"},"as":"n26"}
-{"command":"board.connector","params":{"from":{"$ref":"n9"},"to":{"$ref":"n19"},"style":"elbow","label":"checksums","fromSide":"right","toSide":"left"},"as":"n27"}
+{"command":"board.connector","params":{"from":{"$ref":"n11"},"to":{"$ref":"n19"},"style":"elbow","label":"snapshot","fromSide":"right","toSide":"left"},"as":"n24"}
+{"command":"board.connector","params":{"from":{"$ref":"n5"},"to":{"$ref":"n7"},"style":"elbow","label":"requests","fromSide":"right","toSide":"left"},"as":"n25"}
+{"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n11"},"style":"elbow","label":"one transaction","fromSide":"right","toSide":"left"},"as":"n26"}
+{"command":"board.connector","params":{"from":{"$ref":"n13"},"to":{"$ref":"n15"},"style":"elbow","label":"permitted passages","fromSide":"right","toSide":"left"},"as":"n27"}
+{"command":"board.connector","params":{"from":{"$ref":"n9"},"to":{"$ref":"n19"},"style":"elbow","label":"checksums","fromSide":"right","toSide":"left"},"as":"n28"}

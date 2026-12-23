@@ -9,14 +9,14 @@ F-AUTH-01|Username, password|Session|Slow hash; same answer for unknown names; 1
 F-AUTH-02|System, device name; approval|Token for that device|The code works for 10 minutes and once; approving needs a signed-in browser, not another app|Code expired; refused
 F-AUTH-03|Session|Session list; ended session|A browser session ends after 7 days without use; signing out deletes it on the server|Session already ended
 F-AUTH-04|Device id|Revoked device|A device ends after 90 days without use; revoking works at once on the server|Device not found
-F-AUTH-05|Authenticator code, passkey or recovery code|Session; ten recovery codes|Codes work once; turning it off needs the password; an administrator can turn it off for somebody, with a new sign-in, an audit entry and a notice to that person|Wrong code; clock differs too much
+F-AUTH-05|Authenticator code or recovery code; or a passkey alone|Session; ten recovery codes|A passkey replaces password and second factor; codes work once; turning it off needs the password; an administrator can turn it off for somebody, with a new sign-in, an audit entry and a notice to that person|Wrong code; clock differs too much
 F-AUTH-06|Username or mail address; or a command on the server machine|One-time link; new password|Same answer whether the account exists or not; the link works once for 30 minutes; a new password ends all sessions and removes all passkeys and app passwords; the command also removes the second factor and writes an audit entry|Mail is not set up: ask an administrator; link expired
 F-AUTH-07|Workspace choice|Files, people and rules of that space|A business space can forbid external models and public links|Membership ended
 F-AUTH-08|Role change|New rights at once|Server roles are administrator and member; workspace roles are owner, manager, member and guest; the last administrator stays|Not allowed; last administrator
 F-AUTH-09|Biometric or device PIN|Unlocked app|The device PIN is always an alternative; locked again after the chosen time|Too many attempts: device PIN
 F-DRV-01|Folder|Items with size, change time and rights|A person sees only own and shared items; cached copies show their time|Not found; server not reachable
 F-DRV-02|View choice|List or grid|The choice is remembered per person|None beyond browsing
-F-DRV-03|Files, target folder|Uploaded files|Resumes from the last confirmed chunk; checksum compared; a same name asks first|No space; connection lost; name not allowed
+F-DRV-03|Files, target folder, checksum|Uploaded files|Continues from the received bytes; the checksum is required; finishing twice gives the same answer; a same name asks first|No space; connection lost; damaged on the way; name not allowed
 F-DRV-04|Selected items|Files or one archive; result per item|Partial success is shown per item|One item fails: others continue
 F-DRV-05|Item, new name or folder|Changed item|Every change names the version it is based on; nothing is overwritten without asking|Name taken; changed meanwhile; no permission
 F-DRV-06|Item, star or tag|Marked item|Favourites are personal; tags can be shared|Tag not allowed
@@ -24,6 +24,7 @@ F-DRV-07|Words, filters|Items the person can open|Results never reveal names the
 F-DRV-08|Item in Trash|Restored or deleted item|Kept 30 days unless the server says otherwise; permanent deletion needs a typed word|Original folder gone: ask for another
 F-DRV-09|Version|Restored version|The current version is kept as a version|Version expired
 F-DRV-10|File|Preview and details|Previews run without scripts|No preview for this type
+F-DRV-12|File, reason for breaking|Lock with holder and end time|One lock per file, for writing only; reading is always possible; ends after 30 minutes without renewal; the holder, a workspace manager or the owner can end it, which is logged; WebDAV and Office use the same lock|Held by somebody else: 423; lock lost: the save becomes a conflict copy
 F-DRV-11|None|Used and total space|A warning appears at 90%|Quota unknown
 F-SHR-01|Item, person or workspace, right|Share|Rights cannot exceed the sharer's own; removal takes effect at once|Person unknown; sharing disabled
 F-SHR-02|Item, expiry, password|Link|Server policy decides which fields are required; turning off ends the link at once|Policy not met
@@ -41,7 +42,7 @@ F-MOB-02|Albums, folder, network rule|Uploaded photos|Never deletes from the ser
 F-MOB-03|Item from another app|Saved file|Account and folder are shown before saving|Signed out
 F-MOB-04|Request from the system Files app|Files and folders|Respects the app lock|Signed out; offline
 F-MOB-05|Transfers|Progress and reason for waiting|The system decides when background work runs|Stopped by the system: resumes later
-F-MOB-06|Event|Notification|No file names in the push message; the app fetches the text|Permission refused
+F-MOB-06|Event|Notification|No content in the push message, the app fetches the text; each permission is asked when first needed: notifications after the first share or conflict, microphone at the first call, camera when it is turned on; without a push service it asks the server when opened and when the system allows|Permission refused; no push service
 F-MOB-07|Window size|One, two or three panes|Folder, selection and scroll survive rotation|None beyond the screens shown
 F-NTF-01|Events|List, read state|Types can be switched off one by one|Not available for the moment
 F-ACT-01|Filters|Events by day|Shows only items the person can open|No events yet
@@ -77,8 +78,8 @@ F-FLW-02|Trigger, condition, action|Saved automation|A test run changes nothing|
 F-ADM-01|None|State of each service|Problems first, with the action|Worker unreachable
 F-ADM-02|Person, role, limit|Saved account|Disabling keeps the files and ends every session; removing asks who receives the files|Name taken; last administrator
 F-ADM-03|Address, access|Mounted storage|Read, write and rename are tested before saving|Offline; no permission
-F-ADM-04|Target, schedule, recovery key, or a backup to restore|Backup with check; restored copy or server|Files, database and server key are one encrypted unit; the recovery key must be saved first; a new key works for new backups only, so old backups keep needing the old key and show its number; an incomplete backup is never called good; after a restore all sessions, app passwords and links end and clients compare everything without deleting local files|Target full; check failed; recovery key wrong
-F-ADM-05|Version|Updated server|Always makes its own complete backup with writing stopped; returns by itself if the check fails; a manual rollback is a restore with all its rules and lists later changes that would be lost|Backup incomplete: blocked; update failed: old version back
+F-ADM-04|Target, schedule, recovery key, or a backup to restore|Backup with check; restored copy or server|Files, database and server key are one encrypted unit; people can work during a backup, because nothing is deleted from the data folder meanwhile; the recovery key must be saved first; a new key works for new backups only, so old backups keep needing the old key and show its number; an incomplete backup is never called good; after a restore all sessions, app passwords and links end and clients compare everything without deleting local files|Target full; check failed; recovery key wrong
+F-ADM-05|Version|Updated server|Always makes its own complete backup; only the last short step stops writing; returns by itself if the check fails; a manual rollback is a restore with all its rules and lists later changes that would be lost|Backup incomplete: blocked; update failed: old version back
 F-ADM-06|Filters|Events|Cannot be edited; holds no secrets or file content|None beyond access rights
 F-ADM-07|Setup code, first administrator, answers|Working server|The code changes at every start and stops working once an administrator exists; later steps need that administrator|Code wrong; domain not reachable
 F-SYN-09|App name, what it may use|Password for that app, shown once|Never opens the website; can be read-only; removed on its own|Client uses an old protocol

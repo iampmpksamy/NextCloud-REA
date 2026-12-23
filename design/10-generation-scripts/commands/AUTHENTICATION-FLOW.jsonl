@@ -41,7 +41,7 @@
 {"command":"board.shape","params":{"shape":"rectangle","x":660,"y":1326,"width":260,"height":48,"text":"scrypt check, also for unknown names","color":"#fdecc8"},"as":"n41"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n41"}],"fontSize":14},"as":"n42"}
 {"command":"board.connector","params":{"from":{"x":790,"y":1422},"to":{"x":450,"y":1422},"style":"straight","label":"second factor needed (if on)"},"as":"n43"}
-{"command":"board.connector","params":{"from":{"x":110,"y":1494},"to":{"x":450,"y":1494},"style":"straight","label":"six digits or passkey"},"as":"n44"}
+{"command":"board.connector","params":{"from":{"x":110,"y":1494},"to":{"x":450,"y":1494},"style":"straight","label":"six digits or recovery code"},"as":"n44"}
 {"command":"board.connector","params":{"from":{"x":450,"y":1566},"to":{"x":790,"y":1566},"style":"straight","label":"POST /auth/second-factor"},"as":"n45"}
 {"command":"board.connector","params":{"from":{"x":790,"y":1638},"to":{"x":1130,"y":1638},"style":"straight","label":"store hash of a new session token"},"as":"n46"}
 {"command":"board.connector","params":{"from":{"x":790,"y":1710},"to":{"x":450,"y":1710},"style":"straight","label":"HttpOnly cookie, CSRF token"},"as":"n47"}

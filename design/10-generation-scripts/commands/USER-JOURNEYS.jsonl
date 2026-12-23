@@ -102,7 +102,7 @@
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n101"}],"fontSize":14},"as":"n102"}
 {"command":"board.connector","params":{"from":{"$ref":"n92"},"to":{"$ref":"n101"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n103"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"FL-AUTH-03  Switch or add an account","text":"FL-AUTH-03  Switch or add an account","x":0,"y":1720,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n104"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-CONN-04 F-AUTH-07.  Screens W","text":"Features F-CONN-04 F-AUTH-07.  Screens WEB-AUTH-004, WIN-ACCOUNT-001, LNX-ACCOUNT-001, AND-PROFILE-001, IOS-PROFILE-001.","x":0,"y":1758,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n105"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-CONN-04 F-AUTH-07.  Screens W","text":"Features F-CONN-04 F-AUTH-07.  Screens WEB-AUTH-004, WIN-ACCOUNT-001, LNX-ACCOUNT-001, AND-PROFILE-001, AND-PROFILE-003, IOS-PROFILE-001, IOS-PROFILE-003, TAB-PROFILE-001, IPAD-PROFILE-001.","x":0,"y":1758,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n105"}
 {"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1820,"width":230,"height":110,"text":"Account menu","color":"#cfe8fb"},"as":"n106"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n106"}],"fontSize":16},"as":"n107"}
 {"command":"board.shape","params":{"shape":"diamond","x":290,"y":1790,"width":240,"height":170,"text":"Allowed?\nMember. Signed in","color":"#fdecc8"},"as":"n108"}
@@ -130,7 +130,7 @@
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n129"}],"fontSize":14},"as":"n130"}
 {"command":"board.connector","params":{"from":{"$ref":"n120"},"to":{"$ref":"n129"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n131"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"FL-AUTH-04  Sign out or revoke a device","text":"FL-AUTH-04  Sign out or revoke a device","x":0,"y":2250,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n132"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-AUTH-03 F-AUTH-04.  Screens W","text":"Features F-AUTH-03 F-AUTH-04.  Screens WEB-SETTINGS-001, WEB-SETTINGS-003, WEB-SETTINGS-005, WEB-SETTINGS-007, WIN-ACCOUNT-001, LNX-ACCOUNT-001, AND-SETTINGS-001, AND-PROFILE-002, IOS-SETTINGS-001, IOS-PROFILE-002, TAB-SETTINGS-001, IPAD-SETTINGS-001.","x":0,"y":2288,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n133"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-AUTH-03 F-AUTH-04.  Screens W","text":"Features F-AUTH-03 F-AUTH-04.  Screens WEB-AUTH-008, WEB-SETTINGS-001, WEB-SETTINGS-003, WEB-SETTINGS-005, WEB-SETTINGS-007, WIN-ACCOUNT-001, LNX-ACCOUNT-001, AND-SETTINGS-001, AND-PROFILE-002, IOS-SETTINGS-001, IOS-PROFILE-002, TAB-SETTINGS-001, TAB-PROFILE-001, IPAD-SETTINGS-001, IPAD-PROFILE-001.","x":0,"y":2288,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n133"}
 {"command":"board.shape","params":{"shape":"ellipse","x":0,"y":2350,"width":230,"height":110,"text":"Settings, Security","color":"#cfe8fb"},"as":"n134"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n134"}],"fontSize":16},"as":"n135"}
 {"command":"board.shape","params":{"shape":"diamond","x":290,"y":2320,"width":240,"height":170,"text":"Allowed?\nMember. Signed in","color":"#fdecc8"},"as":"n136"}
@@ -167,7 +167,7 @@
 {"command":"node.create","params":{"select":false,"type":"text","name":"Drive and sharing","text":"Drive and sharing","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n167"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"From the registry. Blue is an entry, amb","text":"From the registry. Blue is an entry, amber a decision, violet an alternate path, red a failure branch, green the outcome.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n168"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"FL-DRV-01  Find and open a file","text":"FL-DRV-01  Find and open a file","x":0,"y":130,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n169"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-DRV-01 F-DRV-02 F-DRV-07 F-DR","text":"Features F-DRV-01 F-DRV-02 F-DRV-07 F-DRV-10 F-MOB-07 F-HOME-01 F-NTF-01.  Screens WEB-DASH-001, WEB-FILES-001, WEB-FILES-002, WEB-FILES-003, WEB-FILES-005, WEB-FILES-009, WEB-NOTIF-001, WIN-MAIN-003, AND-HOME-001, AND-FILES-001, AND-FILES-004, AND-SEARCH-001, AND-NOTIF-001, IOS-HOME-001, IOS-FILES-001, IOS-FILES-005, IOS-SEARCH-001, IOS-NOTIF-001, TAB-DASHBOARD-001, TAB-FILES-001, TAB-FILES-002, TAB-FILES-003, IPAD-FILES-001, IPAD-FILES-002, IPAD-FILES-003, IPAD-DASHBOARD-001.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n170"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-DRV-01 F-DRV-02 F-DRV-07 F-DR","text":"Features F-DRV-01 F-DRV-02 F-DRV-07 F-DRV-10 F-MOB-07 F-HOME-01 F-NTF-01.  Screens WEB-DASH-001, WEB-FILES-001, WEB-FILES-002, WEB-FILES-003, WEB-FILES-005, WEB-FILES-009, WEB-NOTIF-001, WIN-MAIN-003, AND-HOME-001, AND-FILES-001, AND-FILES-004, AND-SEARCH-001, AND-NOTIF-001, AND-NOTIF-002, IOS-HOME-001, IOS-FILES-001, IOS-FILES-005, IOS-SEARCH-001, IOS-NOTIF-001, IOS-NOTIF-002, TAB-DASHBOARD-001, TAB-FILES-001, TAB-FILES-002, TAB-FILES-003, IPAD-FILES-001, IPAD-FILES-002, IPAD-FILES-003, IPAD-DASHBOARD-001.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n170"}
 {"command":"board.shape","params":{"shape":"ellipse","x":0,"y":230,"width":230,"height":110,"text":"Files","color":"#cfe8fb"},"as":"n171"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n171"}],"fontSize":16},"as":"n172"}
 {"command":"board.shape","params":{"shape":"diamond","x":290,"y":200,"width":240,"height":170,"text":"Allowed?\nMember. Signed in","color":"#fdecc8"},"as":"n173"}
@@ -235,7 +235,7 @@
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n234"}],"fontSize":14},"as":"n235"}
 {"command":"board.connector","params":{"from":{"$ref":"n225"},"to":{"$ref":"n234"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n236"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"FL-DRV-03  Organise files","text":"FL-DRV-03  Organise files","x":0,"y":1190,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n237"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-DRV-04 F-DRV-05 F-DRV-06.  Sc","text":"Features F-DRV-04 F-DRV-05 F-DRV-06.  Screens WEB-FILES-001, WEB-FILES-006, WEB-FILES-007, WEB-FILES-010, AND-FILES-002, IOS-FILES-002.","x":0,"y":1228,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n238"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-DRV-04 F-DRV-05 F-DRV-06 F-DR","text":"Features F-DRV-04 F-DRV-05 F-DRV-06 F-DRV-12.  Screens WEB-FILES-001, WEB-FILES-006, WEB-FILES-007, WEB-FILES-010, WEB-FILES-016, AND-FILES-002, IOS-FILES-002.","x":0,"y":1228,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n238"}
 {"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1290,"width":230,"height":110,"text":"Row menu, selection bar, keyboard","color":"#cfe8fb"},"as":"n239"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n239"}],"fontSize":16},"as":"n240"}
 {"command":"board.shape","params":{"shape":"diamond","x":290,"y":1260,"width":240,"height":170,"text":"Allowed?\nEdit item. Item exists","color":"#fdecc8"},"as":"n241"}
@@ -262,7 +262,7 @@
 {"command":"board.shape","params":{"shape":"rectangle","x":860,"y":1500,"width":480,"height":110,"text":"Alternate paths\nBulk action","color":"#e4e0f7"},"as":"n262"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n262"}],"fontSize":14},"as":"n263"}
 {"command":"board.connector","params":{"from":{"$ref":"n250"},"to":{"$ref":"n262"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n264"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":1500,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nLocked or changed since loaded: show current state, do nothing. Partial failure: list the items","color":"#fbd9d9"},"as":"n265"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":1500,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nLocked: name the holder, offer a copy or a request. Changed since loaded: show current state, do nothing. Partial failure: list the items","color":"#fbd9d9"},"as":"n265"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n265"}],"fontSize":14},"as":"n266"}
 {"command":"board.connector","params":{"from":{"$ref":"n256"},"to":{"$ref":"n265"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n267"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"FL-DRV-04  Recover a file","text":"FL-DRV-04  Recover a file","x":0,"y":1720,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n268"}
@@ -328,7 +328,7 @@
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n327"}],"fontSize":14},"as":"n328"}
 {"command":"board.connector","params":{"from":{"$ref":"n318"},"to":{"$ref":"n327"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n329"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"FL-SET-01  Change settings and check the","text":"FL-SET-01  Change settings and check the connection","x":0,"y":2780,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n330"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-SET-01 F-SET-02 F-CONN-05 F-R","text":"Features F-SET-01 F-SET-02 F-CONN-05 F-RDM-01.  Screens WEB-SETTINGS-001, WEB-SETTINGS-002, WEB-SETTINGS-004, WEB-DIAG-001, WEB-ABOUT-001.","x":0,"y":2818,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n331"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-SET-01 F-SET-02 F-CONN-05 F-R","text":"Features F-SET-01 F-SET-02 F-CONN-05 F-RDM-01.  Screens WEB-SETTINGS-001, WEB-SETTINGS-002, WEB-SETTINGS-004, WEB-SETTINGS-008, WEB-SETTINGS-009, WEB-DIAG-001, WEB-ABOUT-001.","x":0,"y":2818,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n331"}
 {"command":"board.shape","params":{"shape":"ellipse","x":0,"y":2880,"width":230,"height":110,"text":"Account menu, Settings","color":"#cfe8fb"},"as":"n332"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n332"}],"fontSize":16},"as":"n333"}
 {"command":"board.shape","params":{"shape":"diamond","x":290,"y":2850,"width":240,"height":170,"text":"Allowed?\nMember. Signed in","color":"#fdecc8"},"as":"n334"}
@@ -597,7 +597,7 @@
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n596"}],"fontSize":14},"as":"n597"}
 {"command":"board.connector","params":{"from":{"$ref":"n587"},"to":{"$ref":"n596"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n598"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"FL-MOB-04  Send into the app","text":"FL-MOB-04  Send into the app","x":0,"y":1720,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n599"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-MOB-03 F-MOB-04.  Screens AND","text":"Features F-MOB-03 F-MOB-04.  Screens AND-SHARE-001, IOS-FILES-003, IOS-SHARE-001.","x":0,"y":1758,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n600"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-MOB-03 F-MOB-04.  Screens AND","text":"Features F-MOB-03 F-MOB-04.  Screens AND-FILES-007, AND-SHARE-001, IOS-FILES-003, IOS-SHARE-001.","x":0,"y":1758,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n600"}
 {"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1820,"width":230,"height":110,"text":"System share sheet or Files","color":"#cfe8fb"},"as":"n601"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n601"}],"fontSize":16},"as":"n602"}
 {"command":"board.shape","params":{"shape":"diamond","x":290,"y":1790,"width":240,"height":170,"text":"Allowed?\nMember. Signed in","color":"#fdecc8"},"as":"n603"}
@@ -631,7 +631,7 @@
 {"command":"node.create","params":{"select":false,"type":"text","name":"Work modules and Talk","text":"Work modules and Talk","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n631"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"From the registry. Blue is an entry, amb","text":"From the registry. Blue is an entry, amber a decision, violet an alternate path, red a failure branch, green the outcome.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n632"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"FL-PRD-01  Work with productivity module","text":"FL-PRD-01  Work with productivity modules","x":0,"y":130,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n633"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-OFC-01 F-CAL-01 F-CON-01 F-MA","text":"Features F-OFC-01 F-CAL-01 F-CON-01 F-MAIL-01 F-NOTE-01 F-TASK-01 F-BRD-01 F-ACT-01 F-PHO-01 F-MED-01.  Screens WEB-ACT-001, WEB-PHOTOS-001, WEB-MEDIA-001, WEB-OFFICE-001, WEB-CAL-001, WEB-CAL-002, WEB-CONTACTS-001, WEB-MAIL-001, WEB-NOTES-001, WEB-TASKS-001, WEB-BOARDS-001, AND-PHOTOS-001, AND-MODULES-001, AND-MAIL-001, AND-MAIL-002, AND-CAL-001, AND-CONTACTS-001, AND-CONTACTS-002, AND-NOTES-001, AND-NOTES-002, AND-TASKS-001, AND-BOARDS-001, AND-OFFICE-001, AND-MEDIA-001, IOS-PHOTOS-001, IOS-MODULES-001, IOS-MAIL-001, IOS-MAIL-002, IOS-CAL-001, IOS-CONTACTS-001, IOS-CONTACTS-002, IOS-NOTES-001, IOS-NOTES-002, IOS-TASKS-001, IOS-BOARDS-001, IOS-OFFICE-001, IOS-MEDIA-001, TAB-PHOTOS-001, TAB-MODULES-001, TAB-MAIL-001, TAB-CAL-001, TAB-CONTACTS-001, TAB-TASKS-001, TAB-BOARDS-001, TAB-OFFICE-001, TAB-MEDIA-001, TAB-NOTES-001, IPAD-PHOTOS-001, IPAD-NOTES-001, IPAD-MODULES-001, IPAD-MAIL-001, IPAD-CAL-001, IPAD-CONTACTS-001, IPAD-TASKS-001, IPAD-BOARDS-001, IPAD-OFFICE-001, IPAD-MEDIA-001.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n634"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-OFC-01 F-CAL-01 F-CON-01 F-MA","text":"Features F-OFC-01 F-CAL-01 F-CON-01 F-MAIL-01 F-NOTE-01 F-TASK-01 F-BRD-01 F-ACT-01 F-PHO-01 F-MED-01.  Screens WEB-ACT-001, WEB-PHOTOS-001, WEB-MEDIA-001, WEB-OFFICE-001, WEB-CAL-001, WEB-CAL-002, WEB-CONTACTS-001, WEB-MAIL-001, WEB-MAIL-002, WEB-MAIL-003, WEB-NOTES-001, WEB-TASKS-001, WEB-BOARDS-001, AND-PHOTOS-001, AND-MODULES-001, AND-MAIL-001, AND-MAIL-002, AND-MAIL-003, AND-CAL-001, AND-CONTACTS-001, AND-CONTACTS-002, AND-NOTES-001, AND-NOTES-002, AND-TASKS-001, AND-BOARDS-001, AND-OFFICE-001, AND-MEDIA-001, IOS-PHOTOS-001, IOS-MODULES-001, IOS-MAIL-001, IOS-MAIL-002, IOS-MAIL-003, IOS-CAL-001, IOS-CONTACTS-001, IOS-CONTACTS-002, IOS-NOTES-001, IOS-NOTES-002, IOS-TASKS-001, IOS-BOARDS-001, IOS-OFFICE-001, IOS-MEDIA-001, TAB-PHOTOS-001, TAB-MODULES-001, TAB-MAIL-001, TAB-CAL-001, TAB-CONTACTS-001, TAB-TASKS-001, TAB-BOARDS-001, TAB-OFFICE-001, TAB-MEDIA-001, TAB-NOTES-001, IPAD-PHOTOS-001, IPAD-NOTES-001, IPAD-MODULES-001, IPAD-MAIL-001, IPAD-CAL-001, IPAD-CONTACTS-001, IPAD-TASKS-001, IPAD-BOARDS-001, IPAD-OFFICE-001, IPAD-MEDIA-001.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n634"}
 {"command":"board.shape","params":{"shape":"ellipse","x":0,"y":230,"width":230,"height":110,"text":"Navigation","color":"#cfe8fb"},"as":"n635"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n635"}],"fontSize":16},"as":"n636"}
 {"command":"board.shape","params":{"shape":"diamond","x":290,"y":200,"width":240,"height":170,"text":"Allowed?\nMember. Module enabled on server","color":"#fdecc8"},"as":"n637"}
@@ -643,388 +643,406 @@
 {"command":"board.shape","params":{"shape":"rectangle","x":580,"y":230,"width":220,"height":110,"text":"Open module","color":"#ffffff"},"as":"n643"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n643"}],"fontSize":16},"as":"n644"}
 {"command":"board.connector","params":{"from":{"$ref":"n637"},"to":{"$ref":"n643"},"style":"elbow","label":"Yes"},"as":"n645"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":230,"width":220,"height":110,"text":"Edit","color":"#ffffff"},"as":"n646"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":230,"width":220,"height":110,"text":"Mail first asks for a mailbox","color":"#ffffff"},"as":"n646"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n646"}],"fontSize":16},"as":"n647"}
 {"command":"board.connector","params":{"from":{"$ref":"n643"},"to":{"$ref":"n646"},"style":"elbow"},"as":"n648"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":230,"width":220,"height":110,"text":"Saved to server","color":"#ffffff"},"as":"n649"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":230,"width":220,"height":110,"text":"Edit","color":"#ffffff"},"as":"n649"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n649"}],"fontSize":16},"as":"n650"}
 {"command":"board.connector","params":{"from":{"$ref":"n646"},"to":{"$ref":"n649"},"style":"elbow"},"as":"n651"}
-{"command":"board.shape","params":{"shape":"diamond","x":1450,"y":220,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n652"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":230,"width":220,"height":110,"text":"Saved to server","color":"#ffffff"},"as":"n652"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n652"}],"fontSize":16},"as":"n653"}
 {"command":"board.connector","params":{"from":{"$ref":"n649"},"to":{"$ref":"n652"},"style":"elbow"},"as":"n654"}
-{"command":"board.shape","params":{"shape":"ellipse","x":1740,"y":230,"width":240,"height":110,"text":"Change stored on the server","color":"#d3efdf"},"as":"n655"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n655"}],"fontSize":14},"as":"n656"}
-{"command":"board.connector","params":{"from":{"$ref":"n652"},"to":{"$ref":"n655"},"style":"elbow","label":"Yes"},"as":"n657"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":440,"width":480,"height":110,"text":"Alternate paths\nRead-only when permission is lower","color":"#e4e0f7"},"as":"n658"}
+{"command":"board.shape","params":{"shape":"diamond","x":1740,"y":220,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n655"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n655"}],"fontSize":16},"as":"n656"}
+{"command":"board.connector","params":{"from":{"$ref":"n652"},"to":{"$ref":"n655"},"style":"elbow"},"as":"n657"}
+{"command":"board.shape","params":{"shape":"ellipse","x":2030,"y":230,"width":240,"height":110,"text":"Change stored on the server","color":"#d3efdf"},"as":"n658"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n658"}],"fontSize":14},"as":"n659"}
-{"command":"board.connector","params":{"from":{"$ref":"n646"},"to":{"$ref":"n658"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n660"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":440,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nModule missing: entry hidden, direct link explains. Save failed: keep draft, retry","color":"#fbd9d9"},"as":"n661"}
+{"command":"board.connector","params":{"from":{"$ref":"n655"},"to":{"$ref":"n658"},"style":"elbow","label":"Yes"},"as":"n660"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":440,"width":480,"height":110,"text":"Alternate paths\nRead-only when permission is lower","color":"#e4e0f7"},"as":"n661"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n661"}],"fontSize":14},"as":"n662"}
-{"command":"board.connector","params":{"from":{"$ref":"n652"},"to":{"$ref":"n661"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n663"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"FL-TLK-01  Message and call","text":"FL-TLK-01  Message and call","x":0,"y":660,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n664"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-TLK-01 F-TLK-02 F-TLK-03 F-TL","text":"Features F-TLK-01 F-TLK-02 F-TLK-03 F-TLK-04 F-AI-07.  Screens WEB-TALK-001, WEB-TALK-002, WEB-TALK-003, WEB-TALK-004, WEB-TALK-005, WEB-TALK-006, AND-TALK-001, AND-TALK-002, AND-TALK-003, IOS-TALK-001, IOS-TALK-002, IOS-TALK-003, TAB-TALK-001, IPAD-TALK-001.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n665"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":760,"width":230,"height":110,"text":"Talk, or notification","color":"#cfe8fb"},"as":"n666"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n666"}],"fontSize":16},"as":"n667"}
-{"command":"board.shape","params":{"shape":"diamond","x":290,"y":730,"width":240,"height":170,"text":"Allowed?\nMember. Talk enabled","color":"#fdecc8"},"as":"n668"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n668"}],"fontSize":14},"as":"n669"}
-{"command":"board.connector","params":{"from":{"$ref":"n666"},"to":{"$ref":"n668"},"style":"elbow"},"as":"n670"}
-{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":970,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n671"}
+{"command":"board.connector","params":{"from":{"$ref":"n646"},"to":{"$ref":"n661"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n663"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":440,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nModule missing: entry hidden, direct link explains. Save failed: keep draft, retry","color":"#fbd9d9"},"as":"n664"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n664"}],"fontSize":14},"as":"n665"}
+{"command":"board.connector","params":{"from":{"$ref":"n655"},"to":{"$ref":"n664"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n666"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-TLK-01  Message and call","text":"FL-TLK-01  Message and call","x":0,"y":660,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n667"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-TLK-01 F-TLK-02 F-TLK-03 F-TL","text":"Features F-TLK-01 F-TLK-02 F-TLK-03 F-TLK-04 F-AI-07.  Screens WEB-TALK-001, WEB-TALK-002, WEB-TALK-007, WEB-TALK-003, WEB-TALK-004, WEB-TALK-005, WEB-TALK-006, AND-TALK-001, AND-TALK-002, AND-TALK-003, AND-TALK-004, IOS-TALK-001, IOS-TALK-002, IOS-TALK-003, IOS-TALK-004, TAB-TALK-001, IPAD-TALK-001.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n668"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":760,"width":230,"height":110,"text":"Talk, or notification","color":"#cfe8fb"},"as":"n669"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n669"}],"fontSize":16},"as":"n670"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":730,"width":240,"height":170,"text":"Allowed?\nMember. Talk enabled","color":"#fdecc8"},"as":"n671"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n671"}],"fontSize":14},"as":"n672"}
-{"command":"board.connector","params":{"from":{"$ref":"n668"},"to":{"$ref":"n671"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n673"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":760,"width":220,"height":110,"text":"Open conversation","color":"#ffffff"},"as":"n674"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n674"}],"fontSize":16},"as":"n675"}
-{"command":"board.connector","params":{"from":{"$ref":"n668"},"to":{"$ref":"n674"},"style":"elbow","label":"Yes"},"as":"n676"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":760,"width":220,"height":110,"text":"Send","color":"#ffffff"},"as":"n677"}
+{"command":"board.connector","params":{"from":{"$ref":"n669"},"to":{"$ref":"n671"},"style":"elbow"},"as":"n673"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":970,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n674"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n674"}],"fontSize":14},"as":"n675"}
+{"command":"board.connector","params":{"from":{"$ref":"n671"},"to":{"$ref":"n674"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n676"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":760,"width":220,"height":110,"text":"Open conversation","color":"#ffffff"},"as":"n677"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n677"}],"fontSize":16},"as":"n678"}
-{"command":"board.connector","params":{"from":{"$ref":"n674"},"to":{"$ref":"n677"},"style":"elbow"},"as":"n679"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":760,"width":220,"height":110,"text":"Start call","color":"#ffffff"},"as":"n680"}
+{"command":"board.connector","params":{"from":{"$ref":"n671"},"to":{"$ref":"n677"},"style":"elbow","label":"Yes"},"as":"n679"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":760,"width":220,"height":110,"text":"Send","color":"#ffffff"},"as":"n680"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n680"}],"fontSize":16},"as":"n681"}
 {"command":"board.connector","params":{"from":{"$ref":"n677"},"to":{"$ref":"n680"},"style":"elbow"},"as":"n682"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":760,"width":220,"height":110,"text":"Share screen","color":"#ffffff"},"as":"n683"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":760,"width":220,"height":110,"text":"Call","color":"#ffffff"},"as":"n683"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n683"}],"fontSize":16},"as":"n684"}
 {"command":"board.connector","params":{"from":{"$ref":"n680"},"to":{"$ref":"n683"},"style":"elbow"},"as":"n685"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":760,"width":220,"height":110,"text":"End","color":"#ffffff"},"as":"n686"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":760,"width":220,"height":110,"text":"The other side rings on all devices","color":"#ffffff"},"as":"n686"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n686"}],"fontSize":16},"as":"n687"}
 {"command":"board.connector","params":{"from":{"$ref":"n683"},"to":{"$ref":"n686"},"style":"elbow"},"as":"n688"}
-{"command":"board.shape","params":{"shape":"diamond","x":2030,"y":750,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n689"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":760,"width":220,"height":110,"text":"Answer or decline","color":"#ffffff"},"as":"n689"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n689"}],"fontSize":16},"as":"n690"}
 {"command":"board.connector","params":{"from":{"$ref":"n686"},"to":{"$ref":"n689"},"style":"elbow"},"as":"n691"}
-{"command":"board.shape","params":{"shape":"ellipse","x":2320,"y":760,"width":240,"height":110,"text":"Message delivered, call ended","color":"#d3efdf"},"as":"n692"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n692"}],"fontSize":14},"as":"n693"}
-{"command":"board.connector","params":{"from":{"$ref":"n689"},"to":{"$ref":"n692"},"style":"elbow","label":"Yes"},"as":"n694"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":970,"width":480,"height":110,"text":"Alternate paths\nSchedule for later; join from link","color":"#e4e0f7"},"as":"n695"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n695"}],"fontSize":14},"as":"n696"}
-{"command":"board.connector","params":{"from":{"$ref":"n677"},"to":{"$ref":"n695"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n697"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":970,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nSend failed: keep with retry. Call dropped: reconnect 30 s, then rejoin. No microphone: join listening","color":"#fbd9d9"},"as":"n698"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n698"}],"fontSize":14},"as":"n699"}
-{"command":"board.connector","params":{"from":{"$ref":"n689"},"to":{"$ref":"n698"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n700"}
-{"command":"page.add","params":{"name":"Assistants and workspaces"},"as":"n701"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Assistants and workspaces","text":"Assistants and workspaces","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n702"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"From the registry. Blue is an entry, amb","text":"From the registry. Blue is an entry, amber a decision, violet an alternate path, red a failure branch, green the outcome.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n703"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"FL-AI-01  Ask and check the answer","text":"FL-AI-01  Ask and check the answer","x":0,"y":130,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n704"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-AI-01 F-AI-03 F-AI-05 F-AI-06","text":"Features F-AI-01 F-AI-03 F-AI-05 F-AI-06 F-AI-04 F-AI-08 F-AI-09.  Screens WEB-AI-001, WEB-AI-003, WEB-AI-004, WEB-AI-005, WEB-BIZ-001, WEB-BIZ-002, AND-AI-001, AND-BIZ-001, IOS-AI-001, IOS-BIZ-001, TAB-AI-001, TAB-BIZ-001, IPAD-MULTI-001, IPAD-BIZ-001.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n705"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":230,"width":230,"height":110,"text":"Assistant","color":"#cfe8fb"},"as":"n706"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n706"}],"fontSize":16},"as":"n707"}
-{"command":"board.shape","params":{"shape":"diamond","x":290,"y":200,"width":240,"height":170,"text":"Allowed?\nMember. Sources chosen","color":"#fdecc8"},"as":"n708"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n708"}],"fontSize":14},"as":"n709"}
-{"command":"board.connector","params":{"from":{"$ref":"n706"},"to":{"$ref":"n708"},"style":"elbow"},"as":"n710"}
-{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":440,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n711"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n711"}],"fontSize":14},"as":"n712"}
-{"command":"board.connector","params":{"from":{"$ref":"n708"},"to":{"$ref":"n711"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n713"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":230,"width":220,"height":110,"text":"Ask","color":"#ffffff"},"as":"n714"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n714"}],"fontSize":16},"as":"n715"}
-{"command":"board.connector","params":{"from":{"$ref":"n708"},"to":{"$ref":"n714"},"style":"elbow","label":"Yes"},"as":"n716"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":230,"width":220,"height":110,"text":"Retrieve permitted passages","color":"#ffffff"},"as":"n717"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n717"}],"fontSize":16},"as":"n718"}
-{"command":"board.connector","params":{"from":{"$ref":"n714"},"to":{"$ref":"n717"},"style":"elbow"},"as":"n719"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":230,"width":220,"height":110,"text":"Answer with citations","color":"#ffffff"},"as":"n720"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n720"}],"fontSize":16},"as":"n721"}
-{"command":"board.connector","params":{"from":{"$ref":"n717"},"to":{"$ref":"n720"},"style":"elbow"},"as":"n722"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":230,"width":220,"height":110,"text":"Open source","color":"#ffffff"},"as":"n723"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2030,"y":760,"width":220,"height":110,"text":"Share screen","color":"#ffffff"},"as":"n692"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n692"}],"fontSize":16},"as":"n693"}
+{"command":"board.connector","params":{"from":{"$ref":"n689"},"to":{"$ref":"n692"},"style":"elbow"},"as":"n694"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2320,"y":760,"width":220,"height":110,"text":"End","color":"#ffffff"},"as":"n695"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n695"}],"fontSize":16},"as":"n696"}
+{"command":"board.connector","params":{"from":{"$ref":"n692"},"to":{"$ref":"n695"},"style":"elbow"},"as":"n697"}
+{"command":"board.shape","params":{"shape":"diamond","x":2610,"y":750,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n698"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n698"}],"fontSize":16},"as":"n699"}
+{"command":"board.connector","params":{"from":{"$ref":"n695"},"to":{"$ref":"n698"},"style":"elbow"},"as":"n700"}
+{"command":"board.shape","params":{"shape":"ellipse","x":2900,"y":760,"width":240,"height":110,"text":"Message delivered, call ended","color":"#d3efdf"},"as":"n701"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n701"}],"fontSize":14},"as":"n702"}
+{"command":"board.connector","params":{"from":{"$ref":"n698"},"to":{"$ref":"n701"},"style":"elbow","label":"Yes"},"as":"n703"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":970,"width":480,"height":110,"text":"Alternate paths\nSchedule for later; join from link","color":"#e4e0f7"},"as":"n704"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n704"}],"fontSize":14},"as":"n705"}
+{"command":"board.connector","params":{"from":{"$ref":"n680"},"to":{"$ref":"n704"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n706"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":970,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nSend failed: keep with retry. Nobody answers for 45 seconds: missed call in the conversation. No push: closed phone apps do not ring, and the caller is told. Call dropped: reconnect 30 s, then rejoin. No microphone: join listening","color":"#fbd9d9"},"as":"n707"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n707"}],"fontSize":14},"as":"n708"}
+{"command":"board.connector","params":{"from":{"$ref":"n698"},"to":{"$ref":"n707"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"right"},"as":"n709"}
+{"command":"page.add","params":{"name":"Assistants and workspaces"},"as":"n710"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Assistants and workspaces","text":"Assistants and workspaces","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n711"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"From the registry. Blue is an entry, amb","text":"From the registry. Blue is an entry, amber a decision, violet an alternate path, red a failure branch, green the outcome.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n712"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-AI-01  Ask and check the answer","text":"FL-AI-01  Ask and check the answer","x":0,"y":130,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n713"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-AI-01 F-AI-03 F-AI-05 F-AI-06","text":"Features F-AI-01 F-AI-03 F-AI-05 F-AI-06 F-AI-04 F-AI-08 F-AI-09.  Screens WEB-AI-001, WEB-AI-003, WEB-AI-004, WEB-AI-005, WEB-BIZ-001, WEB-BIZ-002, AND-AI-001, AND-BIZ-001, IOS-AI-001, IOS-BIZ-001, TAB-AI-001, TAB-BIZ-001, IPAD-MULTI-001, IPAD-BIZ-001.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n714"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":230,"width":230,"height":110,"text":"Assistant","color":"#cfe8fb"},"as":"n715"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n715"}],"fontSize":16},"as":"n716"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":200,"width":240,"height":170,"text":"Allowed?\nMember. Sources chosen","color":"#fdecc8"},"as":"n717"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n717"}],"fontSize":14},"as":"n718"}
+{"command":"board.connector","params":{"from":{"$ref":"n715"},"to":{"$ref":"n717"},"style":"elbow"},"as":"n719"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":440,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n720"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n720"}],"fontSize":14},"as":"n721"}
+{"command":"board.connector","params":{"from":{"$ref":"n717"},"to":{"$ref":"n720"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n722"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":230,"width":220,"height":110,"text":"Ask","color":"#ffffff"},"as":"n723"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n723"}],"fontSize":16},"as":"n724"}
-{"command":"board.connector","params":{"from":{"$ref":"n720"},"to":{"$ref":"n723"},"style":"elbow"},"as":"n725"}
-{"command":"board.shape","params":{"shape":"diamond","x":1740,"y":220,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n726"}
+{"command":"board.connector","params":{"from":{"$ref":"n717"},"to":{"$ref":"n723"},"style":"elbow","label":"Yes"},"as":"n725"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":230,"width":220,"height":110,"text":"Retrieve permitted passages","color":"#ffffff"},"as":"n726"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n726"}],"fontSize":16},"as":"n727"}
 {"command":"board.connector","params":{"from":{"$ref":"n723"},"to":{"$ref":"n726"},"style":"elbow"},"as":"n728"}
-{"command":"board.shape","params":{"shape":"ellipse","x":2030,"y":230,"width":240,"height":110,"text":"Answer the person can verify","color":"#d3efdf"},"as":"n729"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n729"}],"fontSize":14},"as":"n730"}
-{"command":"board.connector","params":{"from":{"$ref":"n726"},"to":{"$ref":"n729"},"style":"elbow","label":"Yes"},"as":"n731"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":440,"width":480,"height":110,"text":"Alternate paths\nLimit to a folder; save as note","color":"#e4e0f7"},"as":"n732"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n732"}],"fontSize":14},"as":"n733"}
-{"command":"board.connector","params":{"from":{"$ref":"n717"},"to":{"$ref":"n732"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n734"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":440,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nNo source found: say so, do not guess. Provider down: offer another allowed model","color":"#fbd9d9"},"as":"n735"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n735"}],"fontSize":14},"as":"n736"}
-{"command":"board.connector","params":{"from":{"$ref":"n726"},"to":{"$ref":"n735"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n737"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"FL-AI-02  Approve an assistant action","text":"FL-AI-02  Approve an assistant action","x":0,"y":660,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n738"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-AI-02.  Screens WEB-TALK-004,","text":"Features F-AI-02.  Screens WEB-TALK-004, WEB-AI-002, WEB-AI-006, WEB-BIZ-003, AND-AI-001, AND-AI-002, IOS-AI-001, IOS-AI-002, TAB-AI-001, TAB-AI-002.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n739"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":760,"width":230,"height":110,"text":"Assistant proposes a change","color":"#cfe8fb"},"as":"n740"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n740"}],"fontSize":16},"as":"n741"}
-{"command":"board.shape","params":{"shape":"diamond","x":290,"y":730,"width":240,"height":170,"text":"Allowed?\nEdit affected items. Proposal valid","color":"#fdecc8"},"as":"n742"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n742"}],"fontSize":14},"as":"n743"}
-{"command":"board.connector","params":{"from":{"$ref":"n740"},"to":{"$ref":"n742"},"style":"elbow"},"as":"n744"}
-{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":970,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n745"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n745"}],"fontSize":14},"as":"n746"}
-{"command":"board.connector","params":{"from":{"$ref":"n742"},"to":{"$ref":"n745"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n747"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":760,"width":220,"height":110,"text":"Review exact changes","color":"#ffffff"},"as":"n748"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n748"}],"fontSize":16},"as":"n749"}
-{"command":"board.connector","params":{"from":{"$ref":"n742"},"to":{"$ref":"n748"},"style":"elbow","label":"Yes"},"as":"n750"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":760,"width":220,"height":110,"text":"Approve","color":"#ffffff"},"as":"n751"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n751"}],"fontSize":16},"as":"n752"}
-{"command":"board.connector","params":{"from":{"$ref":"n748"},"to":{"$ref":"n751"},"style":"elbow"},"as":"n753"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":760,"width":220,"height":110,"text":"Run","color":"#ffffff"},"as":"n754"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n754"}],"fontSize":16},"as":"n755"}
-{"command":"board.connector","params":{"from":{"$ref":"n751"},"to":{"$ref":"n754"},"style":"elbow"},"as":"n756"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":760,"width":220,"height":110,"text":"Result recorded","color":"#ffffff"},"as":"n757"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":230,"width":220,"height":110,"text":"Answer with citations","color":"#ffffff"},"as":"n729"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n729"}],"fontSize":16},"as":"n730"}
+{"command":"board.connector","params":{"from":{"$ref":"n726"},"to":{"$ref":"n729"},"style":"elbow"},"as":"n731"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":230,"width":220,"height":110,"text":"Open source","color":"#ffffff"},"as":"n732"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n732"}],"fontSize":16},"as":"n733"}
+{"command":"board.connector","params":{"from":{"$ref":"n729"},"to":{"$ref":"n732"},"style":"elbow"},"as":"n734"}
+{"command":"board.shape","params":{"shape":"diamond","x":1740,"y":220,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n735"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n735"}],"fontSize":16},"as":"n736"}
+{"command":"board.connector","params":{"from":{"$ref":"n732"},"to":{"$ref":"n735"},"style":"elbow"},"as":"n737"}
+{"command":"board.shape","params":{"shape":"ellipse","x":2030,"y":230,"width":240,"height":110,"text":"Answer the person can verify","color":"#d3efdf"},"as":"n738"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n738"}],"fontSize":14},"as":"n739"}
+{"command":"board.connector","params":{"from":{"$ref":"n735"},"to":{"$ref":"n738"},"style":"elbow","label":"Yes"},"as":"n740"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":440,"width":480,"height":110,"text":"Alternate paths\nLimit to a folder; save as note","color":"#e4e0f7"},"as":"n741"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n741"}],"fontSize":14},"as":"n742"}
+{"command":"board.connector","params":{"from":{"$ref":"n726"},"to":{"$ref":"n741"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n743"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":440,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nNo source found: say so, do not guess. Provider down: offer another allowed model","color":"#fbd9d9"},"as":"n744"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n744"}],"fontSize":14},"as":"n745"}
+{"command":"board.connector","params":{"from":{"$ref":"n735"},"to":{"$ref":"n744"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n746"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-AI-02  Approve an assistant action","text":"FL-AI-02  Approve an assistant action","x":0,"y":660,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n747"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-AI-02.  Screens WEB-TALK-004,","text":"Features F-AI-02.  Screens WEB-TALK-004, WEB-AI-002, WEB-AI-006, WEB-BIZ-003, AND-AI-001, AND-AI-002, IOS-AI-001, IOS-AI-002, TAB-AI-001, TAB-AI-002.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n748"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":760,"width":230,"height":110,"text":"Assistant proposes a change","color":"#cfe8fb"},"as":"n749"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n749"}],"fontSize":16},"as":"n750"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":730,"width":240,"height":170,"text":"Allowed?\nEdit affected items. Proposal valid","color":"#fdecc8"},"as":"n751"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n751"}],"fontSize":14},"as":"n752"}
+{"command":"board.connector","params":{"from":{"$ref":"n749"},"to":{"$ref":"n751"},"style":"elbow"},"as":"n753"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":970,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n754"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n754"}],"fontSize":14},"as":"n755"}
+{"command":"board.connector","params":{"from":{"$ref":"n751"},"to":{"$ref":"n754"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n756"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":760,"width":220,"height":110,"text":"Review exact changes","color":"#ffffff"},"as":"n757"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n757"}],"fontSize":16},"as":"n758"}
-{"command":"board.connector","params":{"from":{"$ref":"n754"},"to":{"$ref":"n757"},"style":"elbow"},"as":"n759"}
-{"command":"board.shape","params":{"shape":"diamond","x":1740,"y":750,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n760"}
+{"command":"board.connector","params":{"from":{"$ref":"n751"},"to":{"$ref":"n757"},"style":"elbow","label":"Yes"},"as":"n759"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":760,"width":220,"height":110,"text":"Approve","color":"#ffffff"},"as":"n760"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n760"}],"fontSize":16},"as":"n761"}
 {"command":"board.connector","params":{"from":{"$ref":"n757"},"to":{"$ref":"n760"},"style":"elbow"},"as":"n762"}
-{"command":"board.shape","params":{"shape":"ellipse","x":2030,"y":760,"width":240,"height":110,"text":"Only approved changes applied, audit entry written","color":"#d3efdf"},"as":"n763"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n763"}],"fontSize":14},"as":"n764"}
-{"command":"board.connector","params":{"from":{"$ref":"n760"},"to":{"$ref":"n763"},"style":"elbow","label":"Yes"},"as":"n765"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":970,"width":480,"height":110,"text":"Alternate paths\nUntick items; reject","color":"#e4e0f7"},"as":"n766"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n766"}],"fontSize":14},"as":"n767"}
-{"command":"board.connector","params":{"from":{"$ref":"n751"},"to":{"$ref":"n766"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n768"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":970,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nItems changed since proposal: rebuild it. Partial failure: list and offer undo","color":"#fbd9d9"},"as":"n769"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n769"}],"fontSize":14},"as":"n770"}
-{"command":"board.connector","params":{"from":{"$ref":"n760"},"to":{"$ref":"n769"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n771"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"FL-WRK-01  Run a workspace","text":"FL-WRK-01  Run a workspace","x":0,"y":1190,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n772"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-AUTH-07 F-AUTH-08 F-AI-09.  S","text":"Features F-AUTH-07 F-AUTH-08 F-AI-09.  Screens WEB-BIZ-001, WEB-BIZ-002, WEB-BIZ-003, WEB-WORK-001, WEB-WORK-002, AND-BIZ-001, AND-WORK-001, IOS-BIZ-001, IOS-WORK-001, TAB-BIZ-001, IPAD-BIZ-001.","x":0,"y":1228,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n773"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1290,"width":230,"height":110,"text":"Account menu, Workspaces","color":"#cfe8fb"},"as":"n774"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n774"}],"fontSize":16},"as":"n775"}
-{"command":"board.shape","params":{"shape":"diamond","x":290,"y":1260,"width":240,"height":170,"text":"Allowed?\nMember. Signed in","color":"#fdecc8"},"as":"n776"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n776"}],"fontSize":14},"as":"n777"}
-{"command":"board.connector","params":{"from":{"$ref":"n774"},"to":{"$ref":"n776"},"style":"elbow"},"as":"n778"}
-{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":1500,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n779"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n779"}],"fontSize":14},"as":"n780"}
-{"command":"board.connector","params":{"from":{"$ref":"n776"},"to":{"$ref":"n779"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n781"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1290,"width":220,"height":110,"text":"Create workspace","color":"#ffffff"},"as":"n782"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n782"}],"fontSize":16},"as":"n783"}
-{"command":"board.connector","params":{"from":{"$ref":"n776"},"to":{"$ref":"n782"},"style":"elbow","label":"Yes"},"as":"n784"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":1290,"width":220,"height":110,"text":"Invite people","color":"#ffffff"},"as":"n785"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n785"}],"fontSize":16},"as":"n786"}
-{"command":"board.connector","params":{"from":{"$ref":"n782"},"to":{"$ref":"n785"},"style":"elbow"},"as":"n787"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":1290,"width":220,"height":110,"text":"Choose rules","color":"#ffffff"},"as":"n788"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n788"}],"fontSize":16},"as":"n789"}
-{"command":"board.connector","params":{"from":{"$ref":"n785"},"to":{"$ref":"n788"},"style":"elbow"},"as":"n790"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":1290,"width":220,"height":110,"text":"Share folders","color":"#ffffff"},"as":"n791"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":760,"width":220,"height":110,"text":"Run","color":"#ffffff"},"as":"n763"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n763"}],"fontSize":16},"as":"n764"}
+{"command":"board.connector","params":{"from":{"$ref":"n760"},"to":{"$ref":"n763"},"style":"elbow"},"as":"n765"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":760,"width":220,"height":110,"text":"Result recorded","color":"#ffffff"},"as":"n766"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n766"}],"fontSize":16},"as":"n767"}
+{"command":"board.connector","params":{"from":{"$ref":"n763"},"to":{"$ref":"n766"},"style":"elbow"},"as":"n768"}
+{"command":"board.shape","params":{"shape":"diamond","x":1740,"y":750,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n769"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n769"}],"fontSize":16},"as":"n770"}
+{"command":"board.connector","params":{"from":{"$ref":"n766"},"to":{"$ref":"n769"},"style":"elbow"},"as":"n771"}
+{"command":"board.shape","params":{"shape":"ellipse","x":2030,"y":760,"width":240,"height":110,"text":"Only approved changes applied, audit entry written","color":"#d3efdf"},"as":"n772"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n772"}],"fontSize":14},"as":"n773"}
+{"command":"board.connector","params":{"from":{"$ref":"n769"},"to":{"$ref":"n772"},"style":"elbow","label":"Yes"},"as":"n774"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":970,"width":480,"height":110,"text":"Alternate paths\nUntick items; reject","color":"#e4e0f7"},"as":"n775"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n775"}],"fontSize":14},"as":"n776"}
+{"command":"board.connector","params":{"from":{"$ref":"n760"},"to":{"$ref":"n775"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n777"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":970,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nItems changed since proposal: rebuild it. Partial failure: list and offer undo","color":"#fbd9d9"},"as":"n778"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n778"}],"fontSize":14},"as":"n779"}
+{"command":"board.connector","params":{"from":{"$ref":"n769"},"to":{"$ref":"n778"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n780"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-WRK-01  Run a workspace","text":"FL-WRK-01  Run a workspace","x":0,"y":1190,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n781"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-AUTH-07 F-AUTH-08 F-AI-09.  S","text":"Features F-AUTH-07 F-AUTH-08 F-AI-09.  Screens WEB-BIZ-001, WEB-BIZ-002, WEB-BIZ-003, WEB-WORK-001, WEB-WORK-002, AND-BIZ-001, AND-WORK-001, IOS-BIZ-001, IOS-WORK-001, TAB-BIZ-001, IPAD-BIZ-001.","x":0,"y":1228,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n782"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1290,"width":230,"height":110,"text":"Account menu, Workspaces","color":"#cfe8fb"},"as":"n783"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n783"}],"fontSize":16},"as":"n784"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":1260,"width":240,"height":170,"text":"Allowed?\nMember. Signed in","color":"#fdecc8"},"as":"n785"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n785"}],"fontSize":14},"as":"n786"}
+{"command":"board.connector","params":{"from":{"$ref":"n783"},"to":{"$ref":"n785"},"style":"elbow"},"as":"n787"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":1500,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n788"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n788"}],"fontSize":14},"as":"n789"}
+{"command":"board.connector","params":{"from":{"$ref":"n785"},"to":{"$ref":"n788"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n790"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1290,"width":220,"height":110,"text":"Create workspace","color":"#ffffff"},"as":"n791"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n791"}],"fontSize":16},"as":"n792"}
-{"command":"board.connector","params":{"from":{"$ref":"n788"},"to":{"$ref":"n791"},"style":"elbow"},"as":"n793"}
-{"command":"board.shape","params":{"shape":"diamond","x":1740,"y":1280,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n794"}
+{"command":"board.connector","params":{"from":{"$ref":"n785"},"to":{"$ref":"n791"},"style":"elbow","label":"Yes"},"as":"n793"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":1290,"width":220,"height":110,"text":"Invite people","color":"#ffffff"},"as":"n794"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n794"}],"fontSize":16},"as":"n795"}
 {"command":"board.connector","params":{"from":{"$ref":"n791"},"to":{"$ref":"n794"},"style":"elbow"},"as":"n796"}
-{"command":"board.shape","params":{"shape":"ellipse","x":2030,"y":1290,"width":240,"height":110,"text":"People work together under clear rules","color":"#d3efdf"},"as":"n797"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n797"}],"fontSize":14},"as":"n798"}
-{"command":"board.connector","params":{"from":{"$ref":"n794"},"to":{"$ref":"n797"},"style":"elbow","label":"Yes"},"as":"n799"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":1500,"width":480,"height":110,"text":"Alternate paths\nLeave or hand over a workspace","color":"#e4e0f7"},"as":"n800"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n800"}],"fontSize":14},"as":"n801"}
-{"command":"board.connector","params":{"from":{"$ref":"n785"},"to":{"$ref":"n800"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n802"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":1500,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nLast owner cannot leave: name another first. Rule stricter than an existing link: list the links it ends","color":"#fbd9d9"},"as":"n803"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n803"}],"fontSize":14},"as":"n804"}
-{"command":"board.connector","params":{"from":{"$ref":"n794"},"to":{"$ref":"n803"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n805"}
-{"command":"page.add","params":{"name":"Apps and automation"},"as":"n806"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Apps and automation","text":"Apps and automation","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n807"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"From the registry. Blue is an entry, amb","text":"From the registry. Blue is an entry, amber a decision, violet an alternate path, red a failure branch, green the outcome.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n808"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"FL-APP-01  Enable an app","text":"FL-APP-01  Enable an app","x":0,"y":130,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n809"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-APP-01 F-APP-02.  Screens WEB","text":"Features F-APP-01 F-APP-02.  Screens WEB-APPS-001, WEB-APPS-002.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n810"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":230,"width":230,"height":110,"text":"Apps","color":"#cfe8fb"},"as":"n811"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n811"}],"fontSize":16},"as":"n812"}
-{"command":"board.shape","params":{"shape":"diamond","x":290,"y":200,"width":240,"height":170,"text":"Allowed?\nAdmin. Signed package","color":"#fdecc8"},"as":"n813"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n813"}],"fontSize":14},"as":"n814"}
-{"command":"board.connector","params":{"from":{"$ref":"n811"},"to":{"$ref":"n813"},"style":"elbow"},"as":"n815"}
-{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":440,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n816"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n816"}],"fontSize":14},"as":"n817"}
-{"command":"board.connector","params":{"from":{"$ref":"n813"},"to":{"$ref":"n816"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n818"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":230,"width":220,"height":110,"text":"Review publisher and permissions","color":"#ffffff"},"as":"n819"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n819"}],"fontSize":16},"as":"n820"}
-{"command":"board.connector","params":{"from":{"$ref":"n813"},"to":{"$ref":"n819"},"style":"elbow","label":"Yes"},"as":"n821"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":230,"width":220,"height":110,"text":"Enable","color":"#ffffff"},"as":"n822"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n822"}],"fontSize":16},"as":"n823"}
-{"command":"board.connector","params":{"from":{"$ref":"n819"},"to":{"$ref":"n822"},"style":"elbow"},"as":"n824"}
-{"command":"board.shape","params":{"shape":"diamond","x":1160,"y":220,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n825"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n825"}],"fontSize":16},"as":"n826"}
-{"command":"board.connector","params":{"from":{"$ref":"n822"},"to":{"$ref":"n825"},"style":"elbow"},"as":"n827"}
-{"command":"board.shape","params":{"shape":"ellipse","x":1450,"y":230,"width":240,"height":110,"text":"App on with listed permissions","color":"#d3efdf"},"as":"n828"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n828"}],"fontSize":14},"as":"n829"}
-{"command":"board.connector","params":{"from":{"$ref":"n825"},"to":{"$ref":"n828"},"style":"elbow","label":"Yes"},"as":"n830"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":440,"width":480,"height":110,"text":"Alternate paths\nLimit to workspaces; disable","color":"#e4e0f7"},"as":"n831"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n831"}],"fontSize":14},"as":"n832"}
-{"command":"board.connector","params":{"from":{"$ref":"n822"},"to":{"$ref":"n831"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n833"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":440,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nSignature or version mismatch: cannot enable","color":"#fbd9d9"},"as":"n834"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n834"}],"fontSize":14},"as":"n835"}
-{"command":"board.connector","params":{"from":{"$ref":"n825"},"to":{"$ref":"n834"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n836"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"FL-FLW-01  Create an automation","text":"FL-FLW-01  Create an automation","x":0,"y":660,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n837"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-FLW-01 F-FLW-02.  Screens WEB","text":"Features F-FLW-01 F-FLW-02.  Screens WEB-FLOW-001, WEB-FLOW-002, AND-FLOW-001, IOS-FLOW-001, TAB-FLOW-001, IPAD-FLOW-001.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n838"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":760,"width":230,"height":110,"text":"Automations","color":"#cfe8fb"},"as":"n839"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n839"}],"fontSize":16},"as":"n840"}
-{"command":"board.shape","params":{"shape":"diamond","x":290,"y":730,"width":240,"height":170,"text":"Allowed?\nMember. Permission on target","color":"#fdecc8"},"as":"n841"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n841"}],"fontSize":14},"as":"n842"}
-{"command":"board.connector","params":{"from":{"$ref":"n839"},"to":{"$ref":"n841"},"style":"elbow"},"as":"n843"}
-{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":970,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n844"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n844"}],"fontSize":14},"as":"n845"}
-{"command":"board.connector","params":{"from":{"$ref":"n841"},"to":{"$ref":"n844"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n846"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":760,"width":220,"height":110,"text":"Choose trigger, condition, action","color":"#ffffff"},"as":"n847"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n847"}],"fontSize":16},"as":"n848"}
-{"command":"board.connector","params":{"from":{"$ref":"n841"},"to":{"$ref":"n847"},"style":"elbow","label":"Yes"},"as":"n849"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":760,"width":220,"height":110,"text":"Test","color":"#ffffff"},"as":"n850"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n850"}],"fontSize":16},"as":"n851"}
-{"command":"board.connector","params":{"from":{"$ref":"n847"},"to":{"$ref":"n850"},"style":"elbow"},"as":"n852"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":760,"width":220,"height":110,"text":"Turn on","color":"#ffffff"},"as":"n853"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n853"}],"fontSize":16},"as":"n854"}
-{"command":"board.connector","params":{"from":{"$ref":"n850"},"to":{"$ref":"n853"},"style":"elbow"},"as":"n855"}
-{"command":"board.shape","params":{"shape":"diamond","x":1450,"y":750,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n856"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":1290,"width":220,"height":110,"text":"Choose rules","color":"#ffffff"},"as":"n797"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n797"}],"fontSize":16},"as":"n798"}
+{"command":"board.connector","params":{"from":{"$ref":"n794"},"to":{"$ref":"n797"},"style":"elbow"},"as":"n799"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":1290,"width":220,"height":110,"text":"Share folders","color":"#ffffff"},"as":"n800"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n800"}],"fontSize":16},"as":"n801"}
+{"command":"board.connector","params":{"from":{"$ref":"n797"},"to":{"$ref":"n800"},"style":"elbow"},"as":"n802"}
+{"command":"board.shape","params":{"shape":"diamond","x":1740,"y":1280,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n803"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n803"}],"fontSize":16},"as":"n804"}
+{"command":"board.connector","params":{"from":{"$ref":"n800"},"to":{"$ref":"n803"},"style":"elbow"},"as":"n805"}
+{"command":"board.shape","params":{"shape":"ellipse","x":2030,"y":1290,"width":240,"height":110,"text":"People work together under clear rules","color":"#d3efdf"},"as":"n806"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n806"}],"fontSize":14},"as":"n807"}
+{"command":"board.connector","params":{"from":{"$ref":"n803"},"to":{"$ref":"n806"},"style":"elbow","label":"Yes"},"as":"n808"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":1500,"width":480,"height":110,"text":"Alternate paths\nLeave or hand over a workspace","color":"#e4e0f7"},"as":"n809"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n809"}],"fontSize":14},"as":"n810"}
+{"command":"board.connector","params":{"from":{"$ref":"n794"},"to":{"$ref":"n809"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n811"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":1500,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nLast owner cannot leave: name another first. Rule stricter than an existing link: list the links it ends","color":"#fbd9d9"},"as":"n812"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n812"}],"fontSize":14},"as":"n813"}
+{"command":"board.connector","params":{"from":{"$ref":"n803"},"to":{"$ref":"n812"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n814"}
+{"command":"page.add","params":{"name":"Apps and automation"},"as":"n815"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Apps and automation","text":"Apps and automation","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n816"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"From the registry. Blue is an entry, amb","text":"From the registry. Blue is an entry, amber a decision, violet an alternate path, red a failure branch, green the outcome.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n817"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-APP-01  Enable an app","text":"FL-APP-01  Enable an app","x":0,"y":130,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n818"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-APP-01 F-APP-02.  Screens WEB","text":"Features F-APP-01 F-APP-02.  Screens WEB-APPS-001, WEB-APPS-002.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n819"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":230,"width":230,"height":110,"text":"Apps","color":"#cfe8fb"},"as":"n820"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n820"}],"fontSize":16},"as":"n821"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":200,"width":240,"height":170,"text":"Allowed?\nAdmin. Signed package","color":"#fdecc8"},"as":"n822"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n822"}],"fontSize":14},"as":"n823"}
+{"command":"board.connector","params":{"from":{"$ref":"n820"},"to":{"$ref":"n822"},"style":"elbow"},"as":"n824"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":440,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n825"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n825"}],"fontSize":14},"as":"n826"}
+{"command":"board.connector","params":{"from":{"$ref":"n822"},"to":{"$ref":"n825"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n827"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":230,"width":220,"height":110,"text":"Review publisher and permissions","color":"#ffffff"},"as":"n828"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n828"}],"fontSize":16},"as":"n829"}
+{"command":"board.connector","params":{"from":{"$ref":"n822"},"to":{"$ref":"n828"},"style":"elbow","label":"Yes"},"as":"n830"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":230,"width":220,"height":110,"text":"Enable","color":"#ffffff"},"as":"n831"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n831"}],"fontSize":16},"as":"n832"}
+{"command":"board.connector","params":{"from":{"$ref":"n828"},"to":{"$ref":"n831"},"style":"elbow"},"as":"n833"}
+{"command":"board.shape","params":{"shape":"diamond","x":1160,"y":220,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n834"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n834"}],"fontSize":16},"as":"n835"}
+{"command":"board.connector","params":{"from":{"$ref":"n831"},"to":{"$ref":"n834"},"style":"elbow"},"as":"n836"}
+{"command":"board.shape","params":{"shape":"ellipse","x":1450,"y":230,"width":240,"height":110,"text":"App on with listed permissions","color":"#d3efdf"},"as":"n837"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n837"}],"fontSize":14},"as":"n838"}
+{"command":"board.connector","params":{"from":{"$ref":"n834"},"to":{"$ref":"n837"},"style":"elbow","label":"Yes"},"as":"n839"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":440,"width":480,"height":110,"text":"Alternate paths\nLimit to workspaces; disable","color":"#e4e0f7"},"as":"n840"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n840"}],"fontSize":14},"as":"n841"}
+{"command":"board.connector","params":{"from":{"$ref":"n831"},"to":{"$ref":"n840"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n842"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":440,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nSignature or version mismatch: cannot enable","color":"#fbd9d9"},"as":"n843"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n843"}],"fontSize":14},"as":"n844"}
+{"command":"board.connector","params":{"from":{"$ref":"n834"},"to":{"$ref":"n843"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n845"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-FLW-01  Create an automation","text":"FL-FLW-01  Create an automation","x":0,"y":660,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n846"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-FLW-01 F-FLW-02.  Screens WEB","text":"Features F-FLW-01 F-FLW-02.  Screens WEB-FLOW-001, WEB-FLOW-002, AND-FLOW-001, IOS-FLOW-001, TAB-FLOW-001, IPAD-FLOW-001.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n847"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":760,"width":230,"height":110,"text":"Automations","color":"#cfe8fb"},"as":"n848"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n848"}],"fontSize":16},"as":"n849"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":730,"width":240,"height":170,"text":"Allowed?\nMember. Permission on target","color":"#fdecc8"},"as":"n850"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n850"}],"fontSize":14},"as":"n851"}
+{"command":"board.connector","params":{"from":{"$ref":"n848"},"to":{"$ref":"n850"},"style":"elbow"},"as":"n852"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":970,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n853"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n853"}],"fontSize":14},"as":"n854"}
+{"command":"board.connector","params":{"from":{"$ref":"n850"},"to":{"$ref":"n853"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n855"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":760,"width":220,"height":110,"text":"Choose trigger, condition, action","color":"#ffffff"},"as":"n856"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n856"}],"fontSize":16},"as":"n857"}
-{"command":"board.connector","params":{"from":{"$ref":"n853"},"to":{"$ref":"n856"},"style":"elbow"},"as":"n858"}
-{"command":"board.shape","params":{"shape":"ellipse","x":1740,"y":760,"width":240,"height":110,"text":"Automation active, runs logged","color":"#d3efdf"},"as":"n859"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n859"}],"fontSize":14},"as":"n860"}
-{"command":"board.connector","params":{"from":{"$ref":"n856"},"to":{"$ref":"n859"},"style":"elbow","label":"Yes"},"as":"n861"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":970,"width":480,"height":110,"text":"Alternate paths\nStart from template","color":"#e4e0f7"},"as":"n862"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n862"}],"fontSize":14},"as":"n863"}
-{"command":"board.connector","params":{"from":{"$ref":"n850"},"to":{"$ref":"n862"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n864"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":970,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nRun failed: retry, then pause after 3 failures and notify","color":"#fbd9d9"},"as":"n865"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n865"}],"fontSize":14},"as":"n866"}
-{"command":"board.connector","params":{"from":{"$ref":"n856"},"to":{"$ref":"n865"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n867"}
-{"command":"page.add","params":{"name":"Administration"},"as":"n868"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Administration","text":"Administration","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n869"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"From the registry. Blue is an entry, amb","text":"From the registry. Blue is an entry, amber a decision, violet an alternate path, red a failure branch, green the outcome.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n870"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"FL-ADM-01  Set up a server","text":"FL-ADM-01  Set up a server","x":0,"y":130,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n871"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-07 F-ADM-03 F-ADM-08.  Sc","text":"Features F-ADM-07 F-ADM-03 F-ADM-08.  Screens ADMIN-SETUP-001, ADMIN-SETUP-002, ADMIN-MAIL-001, ADMIN-STORAGE-001, ADMIN-IMPORT-001.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n872"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":230,"width":230,"height":110,"text":"docker compose up, then the setup address","color":"#cfe8fb"},"as":"n873"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n873"}],"fontSize":16},"as":"n874"}
-{"command":"board.shape","params":{"shape":"diamond","x":290,"y":200,"width":240,"height":170,"text":"Allowed?\nOwner. Fresh install","color":"#fdecc8"},"as":"n875"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n875"}],"fontSize":14},"as":"n876"}
-{"command":"board.connector","params":{"from":{"$ref":"n873"},"to":{"$ref":"n875"},"style":"elbow"},"as":"n877"}
-{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":440,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n878"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n878"}],"fontSize":14},"as":"n879"}
-{"command":"board.connector","params":{"from":{"$ref":"n875"},"to":{"$ref":"n878"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n880"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":230,"width":220,"height":110,"text":"Enter code from the log","color":"#ffffff"},"as":"n881"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n881"}],"fontSize":16},"as":"n882"}
-{"command":"board.connector","params":{"from":{"$ref":"n875"},"to":{"$ref":"n881"},"style":"elbow","label":"Yes"},"as":"n883"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":230,"width":220,"height":110,"text":"Create the first administrator, or restore from a backup instead","color":"#ffffff"},"as":"n884"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n884"}],"fontSize":16},"as":"n885"}
-{"command":"board.connector","params":{"from":{"$ref":"n881"},"to":{"$ref":"n884"},"style":"elbow"},"as":"n886"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":230,"width":220,"height":110,"text":"Check the machine","color":"#ffffff"},"as":"n887"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n887"}],"fontSize":16},"as":"n888"}
-{"command":"board.connector","params":{"from":{"$ref":"n884"},"to":{"$ref":"n887"},"style":"elbow"},"as":"n889"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":230,"width":220,"height":110,"text":"Address and HTTPS","color":"#ffffff"},"as":"n890"}
+{"command":"board.connector","params":{"from":{"$ref":"n850"},"to":{"$ref":"n856"},"style":"elbow","label":"Yes"},"as":"n858"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":760,"width":220,"height":110,"text":"Test","color":"#ffffff"},"as":"n859"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n859"}],"fontSize":16},"as":"n860"}
+{"command":"board.connector","params":{"from":{"$ref":"n856"},"to":{"$ref":"n859"},"style":"elbow"},"as":"n861"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":760,"width":220,"height":110,"text":"Turn on","color":"#ffffff"},"as":"n862"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n862"}],"fontSize":16},"as":"n863"}
+{"command":"board.connector","params":{"from":{"$ref":"n859"},"to":{"$ref":"n862"},"style":"elbow"},"as":"n864"}
+{"command":"board.shape","params":{"shape":"diamond","x":1450,"y":750,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n865"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n865"}],"fontSize":16},"as":"n866"}
+{"command":"board.connector","params":{"from":{"$ref":"n862"},"to":{"$ref":"n865"},"style":"elbow"},"as":"n867"}
+{"command":"board.shape","params":{"shape":"ellipse","x":1740,"y":760,"width":240,"height":110,"text":"Automation active, runs logged","color":"#d3efdf"},"as":"n868"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n868"}],"fontSize":14},"as":"n869"}
+{"command":"board.connector","params":{"from":{"$ref":"n865"},"to":{"$ref":"n868"},"style":"elbow","label":"Yes"},"as":"n870"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":970,"width":480,"height":110,"text":"Alternate paths\nStart from template","color":"#e4e0f7"},"as":"n871"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n871"}],"fontSize":14},"as":"n872"}
+{"command":"board.connector","params":{"from":{"$ref":"n859"},"to":{"$ref":"n871"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n873"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":970,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nRun failed: retry, then pause after 3 failures and notify","color":"#fbd9d9"},"as":"n874"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n874"}],"fontSize":14},"as":"n875"}
+{"command":"board.connector","params":{"from":{"$ref":"n865"},"to":{"$ref":"n874"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n876"}
+{"command":"page.add","params":{"name":"Administration"},"as":"n877"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Administration","text":"Administration","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n878"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"From the registry. Blue is an entry, amb","text":"From the registry. Blue is an entry, amber a decision, violet an alternate path, red a failure branch, green the outcome.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n879"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-ADM-01  Set up a server","text":"FL-ADM-01  Set up a server","x":0,"y":130,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n880"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-07 F-ADM-03 F-ADM-08.  Sc","text":"Features F-ADM-07 F-ADM-03 F-ADM-08.  Screens ADMIN-SETUP-001, ADMIN-SETUP-002, ADMIN-MAIL-001, ADMIN-STORAGE-001, ADMIN-IMPORT-001.","x":0,"y":168,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n881"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":230,"width":230,"height":110,"text":"docker compose up, then the setup address","color":"#cfe8fb"},"as":"n882"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n882"}],"fontSize":16},"as":"n883"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":200,"width":240,"height":170,"text":"Allowed?\nOwner. Fresh install","color":"#fdecc8"},"as":"n884"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n884"}],"fontSize":14},"as":"n885"}
+{"command":"board.connector","params":{"from":{"$ref":"n882"},"to":{"$ref":"n884"},"style":"elbow"},"as":"n886"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":440,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n887"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n887"}],"fontSize":14},"as":"n888"}
+{"command":"board.connector","params":{"from":{"$ref":"n884"},"to":{"$ref":"n887"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n889"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":230,"width":220,"height":110,"text":"Enter code from the log","color":"#ffffff"},"as":"n890"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n890"}],"fontSize":16},"as":"n891"}
-{"command":"board.connector","params":{"from":{"$ref":"n887"},"to":{"$ref":"n890"},"style":"elbow"},"as":"n892"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":230,"width":220,"height":110,"text":"Storage","color":"#ffffff"},"as":"n893"}
+{"command":"board.connector","params":{"from":{"$ref":"n884"},"to":{"$ref":"n890"},"style":"elbow","label":"Yes"},"as":"n892"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":230,"width":220,"height":110,"text":"Create the first administrator, or restore from a backup instead","color":"#ffffff"},"as":"n893"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n893"}],"fontSize":16},"as":"n894"}
 {"command":"board.connector","params":{"from":{"$ref":"n890"},"to":{"$ref":"n893"},"style":"elbow"},"as":"n895"}
-{"command":"board.shape","params":{"shape":"rectangle","x":2030,"y":230,"width":220,"height":110,"text":"Backup target and recovery key","color":"#ffffff"},"as":"n896"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":230,"width":220,"height":110,"text":"Check the machine","color":"#ffffff"},"as":"n896"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n896"}],"fontSize":16},"as":"n897"}
 {"command":"board.connector","params":{"from":{"$ref":"n893"},"to":{"$ref":"n896"},"style":"elbow"},"as":"n898"}
-{"command":"board.shape","params":{"shape":"rectangle","x":2320,"y":230,"width":220,"height":110,"text":"Finish","color":"#ffffff"},"as":"n899"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":230,"width":220,"height":110,"text":"Address and HTTPS","color":"#ffffff"},"as":"n899"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n899"}],"fontSize":16},"as":"n900"}
 {"command":"board.connector","params":{"from":{"$ref":"n896"},"to":{"$ref":"n899"},"style":"elbow"},"as":"n901"}
-{"command":"board.shape","params":{"shape":"diamond","x":2610,"y":220,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n902"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":230,"width":220,"height":110,"text":"Storage","color":"#ffffff"},"as":"n902"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n902"}],"fontSize":16},"as":"n903"}
 {"command":"board.connector","params":{"from":{"$ref":"n899"},"to":{"$ref":"n902"},"style":"elbow"},"as":"n904"}
-{"command":"board.shape","params":{"shape":"ellipse","x":2900,"y":230,"width":240,"height":110,"text":"Working server that needs no other server","color":"#d3efdf"},"as":"n905"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n905"}],"fontSize":14},"as":"n906"}
-{"command":"board.connector","params":{"from":{"$ref":"n902"},"to":{"$ref":"n905"},"style":"elbow","label":"Yes"},"as":"n907"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":440,"width":480,"height":110,"text":"Alternate paths\nTunnel or VPN instead of open port; bring files in later","color":"#e4e0f7"},"as":"n908"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n908"}],"fontSize":14},"as":"n909"}
-{"command":"board.connector","params":{"from":{"$ref":"n884"},"to":{"$ref":"n908"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n910"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":440,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nCheck failed: explain, retry that step; setup resumes where it stopped. Data folder and database do not match: refuse to start","color":"#fbd9d9"},"as":"n911"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n911"}],"fontSize":14},"as":"n912"}
-{"command":"board.connector","params":{"from":{"$ref":"n902"},"to":{"$ref":"n911"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"right"},"as":"n913"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"FL-ADM-02  Manage people","text":"FL-ADM-02  Manage people","x":0,"y":660,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n914"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-02 F-AUTH-08 F-ADM-06.  S","text":"Features F-ADM-02 F-AUTH-08 F-ADM-06.  Screens ADMIN-USERS-001, ADMIN-USERS-002, ADMIN-AUDIT-001.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n915"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":760,"width":230,"height":110,"text":"Administration, People","color":"#cfe8fb"},"as":"n916"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n916"}],"fontSize":16},"as":"n917"}
-{"command":"board.shape","params":{"shape":"diamond","x":290,"y":730,"width":240,"height":170,"text":"Allowed?\nAdmin. Signed in as admin","color":"#fdecc8"},"as":"n918"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n918"}],"fontSize":14},"as":"n919"}
-{"command":"board.connector","params":{"from":{"$ref":"n916"},"to":{"$ref":"n918"},"style":"elbow"},"as":"n920"}
-{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":970,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n921"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n921"}],"fontSize":14},"as":"n922"}
-{"command":"board.connector","params":{"from":{"$ref":"n918"},"to":{"$ref":"n921"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n923"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":760,"width":220,"height":110,"text":"Add or edit","color":"#ffffff"},"as":"n924"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n924"}],"fontSize":16},"as":"n925"}
-{"command":"board.connector","params":{"from":{"$ref":"n918"},"to":{"$ref":"n924"},"style":"elbow","label":"Yes"},"as":"n926"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":760,"width":220,"height":110,"text":"Role","color":"#ffffff"},"as":"n927"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n927"}],"fontSize":16},"as":"n928"}
-{"command":"board.connector","params":{"from":{"$ref":"n924"},"to":{"$ref":"n927"},"style":"elbow"},"as":"n929"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":760,"width":220,"height":110,"text":"Quota","color":"#ffffff"},"as":"n930"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n930"}],"fontSize":16},"as":"n931"}
-{"command":"board.connector","params":{"from":{"$ref":"n927"},"to":{"$ref":"n930"},"style":"elbow"},"as":"n932"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":760,"width":220,"height":110,"text":"Save","color":"#ffffff"},"as":"n933"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2030,"y":230,"width":220,"height":110,"text":"Backup target and recovery key","color":"#ffffff"},"as":"n905"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n905"}],"fontSize":16},"as":"n906"}
+{"command":"board.connector","params":{"from":{"$ref":"n902"},"to":{"$ref":"n905"},"style":"elbow"},"as":"n907"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2320,"y":230,"width":220,"height":110,"text":"Finish","color":"#ffffff"},"as":"n908"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n908"}],"fontSize":16},"as":"n909"}
+{"command":"board.connector","params":{"from":{"$ref":"n905"},"to":{"$ref":"n908"},"style":"elbow"},"as":"n910"}
+{"command":"board.shape","params":{"shape":"diamond","x":2610,"y":220,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n911"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n911"}],"fontSize":16},"as":"n912"}
+{"command":"board.connector","params":{"from":{"$ref":"n908"},"to":{"$ref":"n911"},"style":"elbow"},"as":"n913"}
+{"command":"board.shape","params":{"shape":"ellipse","x":2900,"y":230,"width":240,"height":110,"text":"Working server that needs no other server","color":"#d3efdf"},"as":"n914"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n914"}],"fontSize":14},"as":"n915"}
+{"command":"board.connector","params":{"from":{"$ref":"n911"},"to":{"$ref":"n914"},"style":"elbow","label":"Yes"},"as":"n916"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":440,"width":480,"height":110,"text":"Alternate paths\nTunnel or VPN instead of open port; bring files in later","color":"#e4e0f7"},"as":"n917"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n917"}],"fontSize":14},"as":"n918"}
+{"command":"board.connector","params":{"from":{"$ref":"n893"},"to":{"$ref":"n917"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n919"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":440,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nCheck failed: explain, retry that step; setup resumes where it stopped. Data folder and database do not match: refuse to start","color":"#fbd9d9"},"as":"n920"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n920"}],"fontSize":14},"as":"n921"}
+{"command":"board.connector","params":{"from":{"$ref":"n911"},"to":{"$ref":"n920"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"right"},"as":"n922"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-ADM-02  Manage people","text":"FL-ADM-02  Manage people","x":0,"y":660,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n923"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-02 F-AUTH-08 F-ADM-06.  S","text":"Features F-ADM-02 F-AUTH-08 F-ADM-06.  Screens WEB-AUTH-008, ADMIN-USERS-001, ADMIN-USERS-002, ADMIN-AUDIT-001.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n924"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":760,"width":230,"height":110,"text":"Administration, People","color":"#cfe8fb"},"as":"n925"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n925"}],"fontSize":16},"as":"n926"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":730,"width":240,"height":170,"text":"Allowed?\nAdmin. Signed in as admin","color":"#fdecc8"},"as":"n927"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n927"}],"fontSize":14},"as":"n928"}
+{"command":"board.connector","params":{"from":{"$ref":"n925"},"to":{"$ref":"n927"},"style":"elbow"},"as":"n929"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":970,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n930"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n930"}],"fontSize":14},"as":"n931"}
+{"command":"board.connector","params":{"from":{"$ref":"n927"},"to":{"$ref":"n930"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n932"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":760,"width":220,"height":110,"text":"Add or edit","color":"#ffffff"},"as":"n933"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n933"}],"fontSize":16},"as":"n934"}
-{"command":"board.connector","params":{"from":{"$ref":"n930"},"to":{"$ref":"n933"},"style":"elbow"},"as":"n935"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":760,"width":220,"height":110,"text":"Audit entry","color":"#ffffff"},"as":"n936"}
+{"command":"board.connector","params":{"from":{"$ref":"n927"},"to":{"$ref":"n933"},"style":"elbow","label":"Yes"},"as":"n935"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":760,"width":220,"height":110,"text":"Role","color":"#ffffff"},"as":"n936"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n936"}],"fontSize":16},"as":"n937"}
 {"command":"board.connector","params":{"from":{"$ref":"n933"},"to":{"$ref":"n936"},"style":"elbow"},"as":"n938"}
-{"command":"board.shape","params":{"shape":"diamond","x":2030,"y":750,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n939"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":760,"width":220,"height":110,"text":"Quota","color":"#ffffff"},"as":"n939"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n939"}],"fontSize":16},"as":"n940"}
 {"command":"board.connector","params":{"from":{"$ref":"n936"},"to":{"$ref":"n939"},"style":"elbow"},"as":"n941"}
-{"command":"board.shape","params":{"shape":"ellipse","x":2320,"y":760,"width":240,"height":110,"text":"Access changed","color":"#d3efdf"},"as":"n942"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n942"}],"fontSize":14},"as":"n943"}
-{"command":"board.connector","params":{"from":{"$ref":"n939"},"to":{"$ref":"n942"},"style":"elbow","label":"Yes"},"as":"n944"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":970,"width":480,"height":110,"text":"Alternate paths\nSet a new password for somebody","color":"#e4e0f7"},"as":"n945"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n945"}],"fontSize":14},"as":"n946"}
-{"command":"board.connector","params":{"from":{"$ref":"n927"},"to":{"$ref":"n945"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n947"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":970,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nLast admin cannot be removed. Limit reached: say which","color":"#fbd9d9"},"as":"n948"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n948"}],"fontSize":14},"as":"n949"}
-{"command":"board.connector","params":{"from":{"$ref":"n939"},"to":{"$ref":"n948"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n950"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"FL-ADM-03  Back up, update, recover","text":"FL-ADM-03  Back up, update, recover","x":0,"y":1190,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n951"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-01 F-ADM-04 F-ADM-05.  Sc","text":"Features F-ADM-01 F-ADM-04 F-ADM-05.  Screens ADMIN-OVERVIEW-001, ADMIN-BACKUP-001, ADMIN-BACKUP-003, ADMIN-BACKUP-002, ADMIN-UPDATES-001, AND-ADMIN-001, IOS-ADMIN-001.","x":0,"y":1228,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n952"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1290,"width":230,"height":110,"text":"Administration","color":"#cfe8fb"},"as":"n953"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n953"}],"fontSize":16},"as":"n954"}
-{"command":"board.shape","params":{"shape":"diamond","x":290,"y":1260,"width":240,"height":170,"text":"Allowed?\nAdmin. Backup target set","color":"#fdecc8"},"as":"n955"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n955"}],"fontSize":14},"as":"n956"}
-{"command":"board.connector","params":{"from":{"$ref":"n953"},"to":{"$ref":"n955"},"style":"elbow"},"as":"n957"}
-{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":1500,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n958"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n958"}],"fontSize":14},"as":"n959"}
-{"command":"board.connector","params":{"from":{"$ref":"n955"},"to":{"$ref":"n958"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n960"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1290,"width":220,"height":110,"text":"Backup with writing stopped","color":"#ffffff"},"as":"n961"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n961"}],"fontSize":16},"as":"n962"}
-{"command":"board.connector","params":{"from":{"$ref":"n955"},"to":{"$ref":"n961"},"style":"elbow","label":"Yes"},"as":"n963"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":1290,"width":220,"height":110,"text":"Check it","color":"#ffffff"},"as":"n964"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n964"}],"fontSize":16},"as":"n965"}
-{"command":"board.connector","params":{"from":{"$ref":"n961"},"to":{"$ref":"n964"},"style":"elbow"},"as":"n966"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":1290,"width":220,"height":110,"text":"Update","color":"#ffffff"},"as":"n967"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n967"}],"fontSize":16},"as":"n968"}
-{"command":"board.connector","params":{"from":{"$ref":"n964"},"to":{"$ref":"n967"},"style":"elbow"},"as":"n969"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":1290,"width":220,"height":110,"text":"Health check","color":"#ffffff"},"as":"n970"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":760,"width":220,"height":110,"text":"Save","color":"#ffffff"},"as":"n942"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n942"}],"fontSize":16},"as":"n943"}
+{"command":"board.connector","params":{"from":{"$ref":"n939"},"to":{"$ref":"n942"},"style":"elbow"},"as":"n944"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":760,"width":220,"height":110,"text":"Audit entry","color":"#ffffff"},"as":"n945"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n945"}],"fontSize":16},"as":"n946"}
+{"command":"board.connector","params":{"from":{"$ref":"n942"},"to":{"$ref":"n945"},"style":"elbow"},"as":"n947"}
+{"command":"board.shape","params":{"shape":"diamond","x":2030,"y":750,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n948"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n948"}],"fontSize":16},"as":"n949"}
+{"command":"board.connector","params":{"from":{"$ref":"n945"},"to":{"$ref":"n948"},"style":"elbow"},"as":"n950"}
+{"command":"board.shape","params":{"shape":"ellipse","x":2320,"y":760,"width":240,"height":110,"text":"Access changed","color":"#d3efdf"},"as":"n951"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n951"}],"fontSize":14},"as":"n952"}
+{"command":"board.connector","params":{"from":{"$ref":"n948"},"to":{"$ref":"n951"},"style":"elbow","label":"Yes"},"as":"n953"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":970,"width":480,"height":110,"text":"Alternate paths\nSet a new password for somebody","color":"#e4e0f7"},"as":"n954"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n954"}],"fontSize":14},"as":"n955"}
+{"command":"board.connector","params":{"from":{"$ref":"n936"},"to":{"$ref":"n954"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n956"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":970,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nLast admin cannot be removed. Limit reached: say which","color":"#fbd9d9"},"as":"n957"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n957"}],"fontSize":14},"as":"n958"}
+{"command":"board.connector","params":{"from":{"$ref":"n948"},"to":{"$ref":"n957"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n959"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-ADM-03  Back up, update, recover","text":"FL-ADM-03  Back up, update, recover","x":0,"y":1190,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n960"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-01 F-ADM-04 F-ADM-05.  Sc","text":"Features F-ADM-01 F-ADM-04 F-ADM-05.  Screens ADMIN-OVERVIEW-001, ADMIN-BACKUP-001, ADMIN-BACKUP-003, ADMIN-BACKUP-002, ADMIN-UPDATES-001, AND-ADMIN-001, IOS-ADMIN-001.","x":0,"y":1228,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n961"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1290,"width":230,"height":110,"text":"Administration","color":"#cfe8fb"},"as":"n962"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n962"}],"fontSize":16},"as":"n963"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":1260,"width":240,"height":170,"text":"Allowed?\nAdmin. Backup target set","color":"#fdecc8"},"as":"n964"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n964"}],"fontSize":14},"as":"n965"}
+{"command":"board.connector","params":{"from":{"$ref":"n962"},"to":{"$ref":"n964"},"style":"elbow"},"as":"n966"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":1500,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n967"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n967"}],"fontSize":14},"as":"n968"}
+{"command":"board.connector","params":{"from":{"$ref":"n964"},"to":{"$ref":"n967"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n969"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1290,"width":220,"height":110,"text":"Backup while people work","color":"#ffffff"},"as":"n970"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n970"}],"fontSize":16},"as":"n971"}
-{"command":"board.connector","params":{"from":{"$ref":"n967"},"to":{"$ref":"n970"},"style":"elbow"},"as":"n972"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":1290,"width":220,"height":110,"text":"Done","color":"#ffffff"},"as":"n973"}
+{"command":"board.connector","params":{"from":{"$ref":"n964"},"to":{"$ref":"n970"},"style":"elbow","label":"Yes"},"as":"n972"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":1290,"width":220,"height":110,"text":"Check it","color":"#ffffff"},"as":"n973"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n973"}],"fontSize":16},"as":"n974"}
 {"command":"board.connector","params":{"from":{"$ref":"n970"},"to":{"$ref":"n973"},"style":"elbow"},"as":"n975"}
-{"command":"board.shape","params":{"shape":"diamond","x":2030,"y":1280,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n976"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":1290,"width":220,"height":110,"text":"Stop writing for a last short backup","color":"#ffffff"},"as":"n976"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n976"}],"fontSize":16},"as":"n977"}
 {"command":"board.connector","params":{"from":{"$ref":"n973"},"to":{"$ref":"n976"},"style":"elbow"},"as":"n978"}
-{"command":"board.shape","params":{"shape":"ellipse","x":2320,"y":1290,"width":240,"height":110,"text":"Healthy server on a known version","color":"#d3efdf"},"as":"n979"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n979"}],"fontSize":14},"as":"n980"}
-{"command":"board.connector","params":{"from":{"$ref":"n976"},"to":{"$ref":"n979"},"style":"elbow","label":"Yes"},"as":"n981"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":1500,"width":480,"height":110,"text":"Alternate paths\nSchedule; restore to a copy","color":"#e4e0f7"},"as":"n982"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n982"}],"fontSize":14},"as":"n983"}
-{"command":"board.connector","params":{"from":{"$ref":"n964"},"to":{"$ref":"n982"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n984"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":1500,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nHealth check fails: roll back to backup. Backup incomplete: update blocked","color":"#fbd9d9"},"as":"n985"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n985"}],"fontSize":14},"as":"n986"}
-{"command":"board.connector","params":{"from":{"$ref":"n976"},"to":{"$ref":"n985"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n987"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"FL-ADM-04  Restore after losing the mach","text":"FL-ADM-04  Restore after losing the machine","x":0,"y":1720,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n988"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-04 F-ADM-07.  Screens ADM","text":"Features F-ADM-04 F-ADM-07.  Screens ADMIN-RESTORE-001.","x":0,"y":1758,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n989"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1820,"width":230,"height":110,"text":"Setup page of an empty server","color":"#cfe8fb"},"as":"n990"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n990"}],"fontSize":16},"as":"n991"}
-{"command":"board.shape","params":{"shape":"diamond","x":290,"y":1790,"width":240,"height":170,"text":"Allowed?\nOwner. A backup and its recovery key","color":"#fdecc8"},"as":"n992"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n992"}],"fontSize":14},"as":"n993"}
-{"command":"board.connector","params":{"from":{"$ref":"n990"},"to":{"$ref":"n992"},"style":"elbow"},"as":"n994"}
-{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":2030,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n995"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n995"}],"fontSize":14},"as":"n996"}
-{"command":"board.connector","params":{"from":{"$ref":"n992"},"to":{"$ref":"n995"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n997"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1820,"width":220,"height":110,"text":"Enter setup code","color":"#ffffff"},"as":"n998"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n998"}],"fontSize":16},"as":"n999"}
-{"command":"board.connector","params":{"from":{"$ref":"n992"},"to":{"$ref":"n998"},"style":"elbow","label":"Yes"},"as":"n1000"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":1820,"width":220,"height":110,"text":"Choose the backup","color":"#ffffff"},"as":"n1001"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n1001"}],"fontSize":16},"as":"n1002"}
-{"command":"board.connector","params":{"from":{"$ref":"n998"},"to":{"$ref":"n1001"},"style":"elbow"},"as":"n1003"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":1820,"width":220,"height":110,"text":"Enter recovery key","color":"#ffffff"},"as":"n1004"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n1004"}],"fontSize":16},"as":"n1005"}
-{"command":"board.connector","params":{"from":{"$ref":"n1001"},"to":{"$ref":"n1004"},"style":"elbow"},"as":"n1006"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":1820,"width":220,"height":110,"text":"Check every file","color":"#ffffff"},"as":"n1007"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n1007"}],"fontSize":16},"as":"n1008"}
-{"command":"board.connector","params":{"from":{"$ref":"n1004"},"to":{"$ref":"n1007"},"style":"elbow"},"as":"n1009"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":1820,"width":220,"height":110,"text":"Take over the server ID","color":"#ffffff"},"as":"n1010"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":1290,"width":220,"height":110,"text":"Update","color":"#ffffff"},"as":"n979"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n979"}],"fontSize":16},"as":"n980"}
+{"command":"board.connector","params":{"from":{"$ref":"n976"},"to":{"$ref":"n979"},"style":"elbow"},"as":"n981"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":1290,"width":220,"height":110,"text":"Health check","color":"#ffffff"},"as":"n982"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n982"}],"fontSize":16},"as":"n983"}
+{"command":"board.connector","params":{"from":{"$ref":"n979"},"to":{"$ref":"n982"},"style":"elbow"},"as":"n984"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2030,"y":1290,"width":220,"height":110,"text":"Done","color":"#ffffff"},"as":"n985"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n985"}],"fontSize":16},"as":"n986"}
+{"command":"board.connector","params":{"from":{"$ref":"n982"},"to":{"$ref":"n985"},"style":"elbow"},"as":"n987"}
+{"command":"board.shape","params":{"shape":"diamond","x":2320,"y":1280,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n988"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n988"}],"fontSize":16},"as":"n989"}
+{"command":"board.connector","params":{"from":{"$ref":"n985"},"to":{"$ref":"n988"},"style":"elbow"},"as":"n990"}
+{"command":"board.shape","params":{"shape":"ellipse","x":2610,"y":1290,"width":240,"height":110,"text":"Healthy server on a known version","color":"#d3efdf"},"as":"n991"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n991"}],"fontSize":14},"as":"n992"}
+{"command":"board.connector","params":{"from":{"$ref":"n988"},"to":{"$ref":"n991"},"style":"elbow","label":"Yes"},"as":"n993"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":1500,"width":480,"height":110,"text":"Alternate paths\nSchedule; restore to a copy","color":"#e4e0f7"},"as":"n994"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n994"}],"fontSize":14},"as":"n995"}
+{"command":"board.connector","params":{"from":{"$ref":"n973"},"to":{"$ref":"n994"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n996"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":1500,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nHealth check fails: roll back to backup. Backup incomplete: update blocked","color":"#fbd9d9"},"as":"n997"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n997"}],"fontSize":14},"as":"n998"}
+{"command":"board.connector","params":{"from":{"$ref":"n988"},"to":{"$ref":"n997"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"right"},"as":"n999"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-ADM-04  Restore after losing the mach","text":"FL-ADM-04  Restore after losing the machine","x":0,"y":1720,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n1000"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-04 F-ADM-07.  Screens ADM","text":"Features F-ADM-04 F-ADM-07.  Screens ADMIN-RESTORE-001, ADMIN-RESTORE-002.","x":0,"y":1758,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n1001"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1820,"width":230,"height":110,"text":"Setup page of an empty server","color":"#cfe8fb"},"as":"n1002"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1002"}],"fontSize":16},"as":"n1003"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":1790,"width":240,"height":170,"text":"Allowed?\nOwner. A backup and its recovery key","color":"#fdecc8"},"as":"n1004"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1004"}],"fontSize":14},"as":"n1005"}
+{"command":"board.connector","params":{"from":{"$ref":"n1002"},"to":{"$ref":"n1004"},"style":"elbow"},"as":"n1006"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":2030,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n1007"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1007"}],"fontSize":14},"as":"n1008"}
+{"command":"board.connector","params":{"from":{"$ref":"n1004"},"to":{"$ref":"n1007"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n1009"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1820,"width":220,"height":110,"text":"Enter setup code","color":"#ffffff"},"as":"n1010"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n1010"}],"fontSize":16},"as":"n1011"}
-{"command":"board.connector","params":{"from":{"$ref":"n1007"},"to":{"$ref":"n1010"},"style":"elbow"},"as":"n1012"}
-{"command":"board.shape","params":{"shape":"rectangle","x":2030,"y":1820,"width":220,"height":110,"text":"Start a new generation","color":"#ffffff"},"as":"n1013"}
+{"command":"board.connector","params":{"from":{"$ref":"n1004"},"to":{"$ref":"n1010"},"style":"elbow","label":"Yes"},"as":"n1012"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":1820,"width":220,"height":110,"text":"Choose the backup","color":"#ffffff"},"as":"n1013"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n1013"}],"fontSize":16},"as":"n1014"}
 {"command":"board.connector","params":{"from":{"$ref":"n1010"},"to":{"$ref":"n1013"},"style":"elbow"},"as":"n1015"}
-{"command":"board.shape","params":{"shape":"rectangle","x":2320,"y":1820,"width":220,"height":110,"text":"Everybody signs in again","color":"#ffffff"},"as":"n1016"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":1820,"width":220,"height":110,"text":"Enter recovery key","color":"#ffffff"},"as":"n1016"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n1016"}],"fontSize":16},"as":"n1017"}
 {"command":"board.connector","params":{"from":{"$ref":"n1013"},"to":{"$ref":"n1016"},"style":"elbow"},"as":"n1018"}
-{"command":"board.shape","params":{"shape":"diamond","x":2610,"y":1810,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n1019"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":1820,"width":220,"height":110,"text":"Check every file","color":"#ffffff"},"as":"n1019"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n1019"}],"fontSize":16},"as":"n1020"}
 {"command":"board.connector","params":{"from":{"$ref":"n1016"},"to":{"$ref":"n1019"},"style":"elbow"},"as":"n1021"}
-{"command":"board.shape","params":{"shape":"ellipse","x":2900,"y":1820,"width":240,"height":110,"text":"Same files and people as in the backup, no old sessions","color":"#d3efdf"},"as":"n1022"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n1022"}],"fontSize":14},"as":"n1023"}
-{"command":"board.connector","params":{"from":{"$ref":"n1019"},"to":{"$ref":"n1022"},"style":"elbow","label":"Yes"},"as":"n1024"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":2030,"width":480,"height":110,"text":"Alternate paths\nRestore on the running server as a separate copy","color":"#e4e0f7"},"as":"n1025"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n1025"}],"fontSize":14},"as":"n1026"}
-{"command":"board.connector","params":{"from":{"$ref":"n1001"},"to":{"$ref":"n1025"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n1027"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":2030,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nKey wrong: nothing changes. A file is damaged: name it, offer the previous backup. Interrupted: continue","color":"#fbd9d9"},"as":"n1028"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n1028"}],"fontSize":14},"as":"n1029"}
-{"command":"board.connector","params":{"from":{"$ref":"n1019"},"to":{"$ref":"n1028"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"right"},"as":"n1030"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":1820,"width":220,"height":110,"text":"Take over the server ID","color":"#ffffff"},"as":"n1022"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1022"}],"fontSize":16},"as":"n1023"}
+{"command":"board.connector","params":{"from":{"$ref":"n1019"},"to":{"$ref":"n1022"},"style":"elbow"},"as":"n1024"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2030,"y":1820,"width":220,"height":110,"text":"Start a new generation","color":"#ffffff"},"as":"n1025"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1025"}],"fontSize":16},"as":"n1026"}
+{"command":"board.connector","params":{"from":{"$ref":"n1022"},"to":{"$ref":"n1025"},"style":"elbow"},"as":"n1027"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2320,"y":1820,"width":220,"height":110,"text":"The same person reviews who has access and sets a new administrator password, nobody else can sign in yet","color":"#ffffff"},"as":"n1028"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1028"}],"fontSize":16},"as":"n1029"}
+{"command":"board.connector","params":{"from":{"$ref":"n1025"},"to":{"$ref":"n1028"},"style":"elbow"},"as":"n1030"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2610,"y":1820,"width":220,"height":110,"text":"Server opens","color":"#ffffff"},"as":"n1031"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1031"}],"fontSize":16},"as":"n1032"}
+{"command":"board.connector","params":{"from":{"$ref":"n1028"},"to":{"$ref":"n1031"},"style":"elbow"},"as":"n1033"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2900,"y":1820,"width":220,"height":110,"text":"Everybody signs in again","color":"#ffffff"},"as":"n1034"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1034"}],"fontSize":16},"as":"n1035"}
+{"command":"board.connector","params":{"from":{"$ref":"n1031"},"to":{"$ref":"n1034"},"style":"elbow"},"as":"n1036"}
+{"command":"board.shape","params":{"shape":"diamond","x":3190,"y":1810,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n1037"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1037"}],"fontSize":16},"as":"n1038"}
+{"command":"board.connector","params":{"from":{"$ref":"n1034"},"to":{"$ref":"n1037"},"style":"elbow"},"as":"n1039"}
+{"command":"board.shape","params":{"shape":"ellipse","x":3480,"y":1820,"width":240,"height":110,"text":"Same files and people as in the backup, no old sessions","color":"#d3efdf"},"as":"n1040"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1040"}],"fontSize":14},"as":"n1041"}
+{"command":"board.connector","params":{"from":{"$ref":"n1037"},"to":{"$ref":"n1040"},"style":"elbow","label":"Yes"},"as":"n1042"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":2030,"width":480,"height":110,"text":"Alternate paths\nRestore on the running server as a separate copy","color":"#e4e0f7"},"as":"n1043"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1043"}],"fontSize":14},"as":"n1044"}
+{"command":"board.connector","params":{"from":{"$ref":"n1013"},"to":{"$ref":"n1043"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n1045"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":2030,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nKey wrong: nothing changes. Not enough space: said before it starts. A file is damaged: name it, offer the previous backup. Interrupted, or browser lost: a new setup code from the log and the recovery key let another browser continue and end the first one's access","color":"#fbd9d9"},"as":"n1046"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n1046"}],"fontSize":14},"as":"n1047"}
+{"command":"board.connector","params":{"from":{"$ref":"n1037"},"to":{"$ref":"n1046"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"right"},"as":"n1048"}

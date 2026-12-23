@@ -20,6 +20,12 @@ flowchart LR
   v["Bad update"]
   v1["Health check fails"]
   v2["Previous version returns"]
+  f["Disk full"]
+  f1["Uploads stop, reading works"]
+  f2["Free space, uploads continue"]
+  g["Stored file damaged"]
+  g1["Regular check raises an alarm"]
+  g2["Good copy from the backup"]
   n --> n1
   s --> s1
   d --> d1
@@ -27,6 +33,8 @@ flowchart LR
   k --> k1
   m --> m1
   v --> v1
+  f --> f1
+  g --> g1
   n1 --> n2
   s1 --> s2
   d1 --> d2
@@ -34,3 +42,5 @@ flowchart LR
   k1 --> k2
   m1 --> m2
   v1 --> v2
+  f1 --> f2
+  g1 --> g2

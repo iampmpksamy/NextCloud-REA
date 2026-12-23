@@ -12,7 +12,8 @@ Tests never run against the owner's production server. They use throwaway contai
 | Device | Background limits, low storage, permission refusal | Real devices | M05 |
 | Accessibility | Automatic rules, keyboard, screen readers, 200% text | axe, manual | Every screen; full pass in M12 |
 | AI | Injection texts, withdrawn access, refusal without sources | Fixed test set | M08 |
-| Restore | Backup onto an empty machine | Script and checklist | M03, then every release |
+| Durability | Kill at each step of a write; commit fails after rename; reply lost; damaged file; full disk | Scripts | M02 for what exists, all in M03 |
+| Restore | Backup made during heavy use, onto an empty machine, with time measured | Script and checklist | M03, then every release |
 | Standards | WebDAV, CalDAV, CardDAV with other apps | litmus and real apps | M04, M06 |
 | Load | Folder sizes, parallel uploads | k6 or similar | M12 |
 

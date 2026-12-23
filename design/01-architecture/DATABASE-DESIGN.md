@@ -27,12 +27,13 @@ The prototype tables become the base. [Later tables](../02-flowcharts/mermaid/er
 
 | Table | Milestone | Purpose | Kept for |
 |---|---|---|---|
-| `users.email`, `user_secrets`, `passkeys`, recovery codes | M02 | Second factor, passkeys, password mail | Until turned off |
+| `users.email`, `stored_secrets`, `passkeys`, recovery codes | M02 | Second factor, passkeys, password mail | Until turned off |
 | `password_resets` | M02 | One-time links, only as hashes | 30 minutes |
 | `settings.generation` | M03 | Changes at every restore | Always |
-| `workspaces`, `memberships` | M02 | Business and family spaces, roles, rules | Until removed |
-| `shares` | M03 | People and links; link and password as hashes | 90 days after the end |
+| `spaces`, `memberships` | M02 | Personal and shared spaces, limits, counters, roles, rules (ADR-021) | Until removed |
+| `shares`, `share_exits` | M03 | Shares with people, workspaces and links; items that left a share; link and password as hashes | 90 days after the end |
 | `backups` | M03 | Each backup, the number of its key and the result of its check | As long as the backup |
+| `locks` | M04 | Who is changing a file (ADR-022) | 30 minutes, renewed |
 | `app_passwords`, `conflicts` | M04 | Other apps; decisions about two versions | Until removed; 90 days |
 | Calendars, contacts, tasks, boards | M06 | Own storage of the work modules | Until deleted |
 | `ai_sources`, `ai_chunks` | M08 | Allowed folders; passages and vectors | Until consent ends |
@@ -40,14 +41,14 @@ The prototype tables become the base. [Later tables](../02-flowcharts/mermaid/er
 | `ai_conversations`, `ai_memories` | M08 | Chat history; remembered items | 90 days; until deleted |
 | `automations`, `automation_runs` | M09 | Definitions and results | Runs for 90 days |
 
-Retention periods are proposals. The change counter belongs to a person today. That is not enough: a person must also hear about files shared with them, about shares that end, and about workspace files. This is the first schema task of M03. There are no separate groups; a workspace takes that role.
+Retention periods are proposals. Limit, counter and files belong to a person in the prototype. They move to `spaces` (ADR-021) in M02, before any release. There are no separate groups; a workspace takes that role.
 
 ## Rules
 
 - Every query on personal data filters by person or membership. A test runs each route as a second account.
 - File content is only in the data folder. `ai_chunks` holds copies of text; it needs consent and is deleted with it.
 - `audit_events` never holds secrets or file content.
-- A released migration is never edited. Each has a tested way back and needs a backup first.
+- A released migration is never edited. Each has a tested way back and needs a backup first. Until the backup of M03 exists, the server itself writes a database dump and a copy of the server key before each migration.
 
 ## From the old schema to the new
 

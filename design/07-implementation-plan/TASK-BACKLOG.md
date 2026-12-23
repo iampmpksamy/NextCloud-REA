@@ -35,10 +35,10 @@ Local backlog, equal in content to what GitHub issues would hold. Task IDs and n
 | M02.04 | feature | Device registration and revocation | F-AUTH-04 | A revoked device cannot sync again without signing in. | IMPLEMENTED |
 | M02.05 | feature | Secure credential storage | F-AUTH-04 | A revoked device cannot sync again without signing in. | IMPLEMENTED |
 | M02.06 | feature | MFA-compatible authentication. Own second factor instead of the other server's | F-AUTH-05 | With a second factor on, a stolen password alone does not open the account. | PLANNED |
-| M02.07 | feature | Personal and business workspaces | F-AUTH-07 | Each workspace keeps its own members, defaults and assistant scope. | PLANNED |
+| M02.07 | feature | Personal and business workspaces | F-AUTH-07 | Workspace files belong to the workspace and stay when a member leaves; each workspace has its own members, rules, storage limit and assistant scope. | PLANNED |
 | M02.08 | feature | Role-based access control | F-AUTH-08 | Every API route checks a permission; hidden navigation is never the only control. | PROTOTYPE |
 | M02.09 | feature | Session management | F-AUTH-03 | Signing out ends the session at once on the server. | IMPLEMENTED |
-| M02.10 | feature | User preferences and audit logs | F-SET-01 F-ADM-06 | Theme follows the system by default. Entries cannot be edited, and secrets are never recorded. | PARTIAL PROTOTYPE |
+| M02.10 | feature | User preferences and audit logs | F-SET-01 F-ADM-06 | Theme follows the system by default. Entries cannot be edited, and secrets are never recorded. | PARTIAL |
 | M02.SEC | security | Slow password hashes, second factor, CSRF token, headers, rate limits, audit log, setup code | all | Each control has a failing-case test. | PLANNED |
 | M02.TEST | test | Cross-account access attempts on every route; revocation while in use | all | Results recorded with commands and output. | PLANNED |
 
@@ -59,7 +59,7 @@ Local backlog, equal in content to what GitHub issues would hold. Task IDs and n
 | M03.11 | feature | File version history | F-DRV-09 | Restoring a version keeps the current one as a version. | PARTIAL |
 | M03.12 | feature | Previews and storage quota | F-DRV-10 F-DRV-11 | Unsupported types offer download instead of an empty viewer. Used and total space match the server. | PLANNED PROTOTYPE |
 | M03.SEC | security | Checksums on every write, no silent overwrite, downloads never run as pages, share rules | all | Each control has a failing-case test. | PLANNED |
-| M03.TEST | test | Fault injection at every step of an upload; two writers; restore drill; rights of others on every route | all | Results recorded with commands and output. | PLANNED |
+| M03.TEST | test | Fault injection at every step of an upload; two writers; backup during heavy use; restore drill within the time target; a scripted sync client that is ahead of the backup; rights of others on every route | all | Results recorded with commands and output. | PLANNED |
 
 ## M04 Windows and Linux native synchronization, v0.4.0
 
@@ -97,7 +97,7 @@ Local backlog, equal in content to what GitHub issues would hold. Task IDs and n
 | M05.08 | feature | Background transfer and OS task scheduling | F-MOB-05 | A paused transfer names the system rule that paused it. | PLANNED |
 | M05.09 | feature | Share-sheet integration | F-MOB-03 | A file shared into the app lands in the chosen folder. | PLANNED |
 | M05.10 | feature | Biometric application lock | F-AUTH-09 | After the lock delay, content is hidden until the device confirms the person. | PLANNED |
-| M05.11 | feature | Push notifications | F-MOB-06 | Permission is requested in context, and refusal leaves the app usable. | PLANNED |
+| M05.11 | feature | Push notifications | F-MOB-06 | Without a push service the app still shows everything when it is opened; a push message holds no content. | PLANNED |
 | M05.12 | feature | Android storage provider | F-MOB-04 | Cloud files can be opened from other apps. | PLANNED |
 | M05.13 | feature | iOS File Provider extension | F-MOB-04 | Cloud files can be opened from other apps. | PLANNED |
 | M05.14 | engineering | APK/AAB and iOS build pipeline | none | Evidence recorded for the task. | PLANNED |
@@ -135,7 +135,7 @@ Local backlog, equal in content to what GitHub issues would hold. Task IDs and n
 | M07.08 | feature | TURN/STUN configuration | F-TLK-02 | A dropped call reconnects or says why it ended. | PLANNED |
 | M07.09 | feature | Compatible signaling backend | F-TLK-02 | A dropped call reconnects or says why it ended. | PLANNED |
 | M07.10 | feature | Meeting scheduling | F-TLK-04 | The invitation carries a working join link. | PLANNED |
-| M07.11 | feature | Cross-device notifications | F-NTF-01 F-MOB-06 | Each item opens the exact place it refers to. Permission is requested in context, and refusal leaves the app usable. | PLANNED |
+| M07.11 | feature | Cross-device notifications | F-NTF-01 F-MOB-06 | Each item opens the exact place it refers to. Without a push service the app still shows everything when it is opened; a push message holds no content. | PLANNED |
 | M07.12 | feature | Reconnection and call recovery | F-TLK-02 | A dropped call reconnects or says why it ended. | PLANNED |
 | M07.SEC | security | Short-lived TURN credentials, room membership checks | all | Each control has a failing-case test. | PLANNED |
 | M07.TEST | test | Calls across NAT, network switch during a call | all | Results recorded with commands and output. | PLANNED |
@@ -195,13 +195,13 @@ Local backlog, equal in content to what GitHub issues would hold. Task IDs and n
 | M10.07 | feature | Storage quota management. Moved forward, now in M02 | F-ADM-02 | Removing a person asks what happens to their files. | PARTIAL |
 | M10.08 | feature | External NAS storage integration | F-ADM-03 | A mount is tested before it is saved. | PLANNED |
 | M10.09 | feature | Health monitoring and logs | F-ADM-01 | A failing service is named first, with its last good time. | PARTIAL |
-| M10.10 | feature | Scheduled backup and restore. Moved forward: no real files without backup, now in M03 | F-ADM-04 | With the backup and its recovery key, an empty machine gives back every file with the same checksum. | PLANNED |
-| M10.11 | feature | Safe application updates | F-ADM-05 | No update starts before a new complete backup, made while writing is stopped, has passed its check. | PLANNED |
-| M10.12 | feature | Rollback and disaster recovery | F-ADM-05 | No update starts before a new complete backup, made while writing is stopped, has passed its check. | PLANNED |
+| M10.10 | feature | Scheduled backup and restore. Moved forward: no real files without backup, now in M03 | F-ADM-04 | With the backup and its recovery key, an empty machine gives back every file with the same checksum, and no right that was withdrawn on the old server returns unnoticed. | PLANNED |
+| M10.11 | feature | Safe application updates | F-ADM-05 | No update starts before a new complete backup has passed its check; only its last short step stops writing. | PLANNED |
+| M10.12 | feature | Rollback and disaster recovery | F-ADM-05 | No update starts before a new complete backup has passed its check; only its last short step stops writing. | PLANNED |
 | M10.13 | feature | Resource monitoring | F-ADM-01 | A failing service is named first, with its last good time. | PARTIAL |
 | M10.14 | feature | Administrator dashboard | F-ADM-01 | A failing service is named first, with its last good time. | PARTIAL |
 | M10.SEC | security | Recent sign-in for risky actions, least-privilege host agent, encrypted backups | all | Each control has a failing-case test. | PLANNED |
-| M10.TEST | test | Restore onto an empty machine, failed update | all | Results recorded with commands and output. | PLANNED |
+| M10.TEST | test | Failed update, manual rollback, storage that disappears | all | Results recorded with commands and output. | PLANNED |
 
 ## M11 Bring files in and scale out, v0.11.0
 
@@ -209,8 +209,8 @@ Local backlog, equal in content to what GitHub issues would hold. Task IDs and n
 |---|---|---|---|---|---|
 | M11.01 | engineering | Independent storage architecture evaluation. Decided by ADR-017, now in M01 | none | Evidence recorded for the task. | decided, waits for approval |
 | M11.02 | engineering | PostgreSQL metadata engine. Moved forward, now in M02 | none | Evidence recorded for the task. | PLANNED |
-| M11.03 | feature | Local filesystem and S3-compatible storage. Split: local storage in M03, S3 as main storage in M11, now in M03 | F-ADM-03 | A mount is tested before it is saved. | PLANNED |
-| M11.04 | engineering | File locking and transaction design. Moved forward, now in M03 | none | Evidence recorded for the task. | PLANNED |
+| M11.03 | feature | Local filesystem and S3-compatible storage. Split: local storage in M03, S3 as main storage in M11, now in M03 | F-DRV-03 | An interrupted 2 GB upload resumes without resending finished chunks. | PROTOTYPE |
+| M11.04 | feature | File locking and transaction design. Moved forward: needed by WebDAV and Office, now in M04 | F-DRV-12 | While one person holds a lock, nobody else can change the file through the web, an app, WebDAV or Office; the lock ends by itself. | PLANNED |
 | M11.05 | feature | WebDAV compatibility. Moved forward for other apps, now in M04 | F-SYN-09 | Windows Explorer, Finder and file apps open the drive with a password that works only for that app. | PLANNED |
 | M11.06 | feature | Sharing and permission engine. Moved forward, now in M03 | F-SHR-01 | The recipient gets exactly the chosen permission. | PLANNED |
 | M11.07 | feature | Change notification service. Moved forward: change feed, now in M03 | F-SYN-01 | A change on Windows reaches the server and a Linux client without data loss. | CONTRACT |

@@ -12,7 +12,7 @@
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
 {"command":"board.shape","params":{"shape":"diamond","x":1290,"y":540,"width":240,"height":100,"text":"Second factor on?","color":"#fdecc8"},"as":"n13"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n13"}],"fontSize":16},"as":"n14"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1290,"y":730,"width":240,"height":100,"text":"Code or passkey\nWEB-AUTH-005","color":"#ffffff"},"as":"n15"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1290,"y":730,"width":240,"height":100,"text":"Second factor\nWEB-AUTH-005","color":"#ffffff"},"as":"n15"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n15"}],"fontSize":16},"as":"n16"}
 {"command":"board.shape","params":{"shape":"rectangle","x":1720,"y":540,"width":240,"height":100,"text":"Home\nWEB-DASH-001","color":"#d3efdf"},"as":"n17"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}

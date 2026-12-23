@@ -8,7 +8,7 @@ sequenceDiagram
   A->>D: read password hash
   Note over A: scrypt check, also for unknown names
   A->>W: second factor needed (if on)
-  P->>W: six digits or passkey
+  P->>W: six digits or recovery code
   W->>A: POST /auth/second-factor
   A->>D: store hash of a new session token
   A->>W: HttpOnly cookie, CSRF token

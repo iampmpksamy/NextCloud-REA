@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes every generated table and specification from registry.py, kit.py and plan_data.py."""
 import csv, json, os, re, sys
-import registry as R, kit, plan_data as P, build_design as BD
+import registry as R, kit, plan_data as P, adoption as AD, build_design as BD
 from feature_specs import SPEC
 OUT = BD.OUT; J = lambda *p: os.path.join(OUT, *p)
 def w(path, text): os.makedirs(os.path.dirname(J(path)), exist_ok=True); open(J(path), "w").write(text)
@@ -46,7 +46,7 @@ def main():
         n = [s["id"] for s in screens_of(f) if s["platform"] == p]
         if n: return " ".join(n)
         k = {"web": "web", "windows": "win", "linux": "lnx", "android": "and", "ios": "ios"}.get(p, "tab")
-        if k not in f["platforms"].split(): return "phone screens, adaptive" if p == "android-tablet" and "and" in f["platforms"].split() or p == "ipad" and "ios" in f["platforms"].split() else "not planned"
+        if k not in f["platforms"].split(): return "opens in web" if p in ("windows", "linux") and "web" in f["platforms"].split() else "phone screens, adaptive" if p == "android-tablet" and "and" in f["platforms"].split() or p == "ipad" and "ios" in f["platforms"].split() else "opens in web" if p != "web" and "web" in f["platforms"].split() else "not planned"
         return {"android-tablet": "phone screens, adaptive", "ipad": "phone screens, adaptive"}.get(p, "no screen, system behaviour")
     table("07-implementation-plan/PLATFORM-MATRIX.csv", ["feature_id", "feature", "milestone", "status"] + ps, [[f["id"], f["name"], f["milestone"], f["status"]] + [cell(f, p) for p in ps] for f in R.FEATURES])
     rows = []
@@ -54,16 +54,16 @@ def main():
         for a in apis(s):
             c = P.contract(a.split()[1].split("?")[0].rstrip("*")) if http(a) else None
             if http(a) and not c: sys.exit("no contract for " + a)
-            rows.append([s["id"], s["name"], a.rstrip("*"), "HTTP" if http(a) else "local or system", ("design" if a.endswith("*") else "prototype") if http(a) else "platform", *(c[1:] if c else ("device", "", "", "", ""))])
-    table("07-implementation-plan/SCREEN-API-MAPPING.csv", "screen_id screen endpoint kind status permission request response kept_in state".split(), rows)
+            rows.append([s["id"], s["name"], s["features"], s["flows"], a.rstrip("*"), "HTTP" if http(a) else "local or system", ("design" if a.endswith("*") else "prototype") if http(a) else "platform", *(c[1:] if c else ("device", "", "", "", "")), s["acceptance"]])
+    table("07-implementation-plan/SCREEN-API-MAPPING.csv", "screen_id screen feature_ids flow_ids endpoint kind status permission request response kept_in state acceptance".split(), rows)
     req = []
     for t, n in TASKS.items():
         fs = P.TASK_F.get(t, [])
         if not fs: req.append([t, n, t[:3], "", "", "", "", "", "engineering task, no screen" if t[:3] in ("M01", "M11", "M12") or t in ("M05.14", "M09.06", "M10.01") else "GAP"])
-        for f in fs: req.append([t, n, t[:3], f, " ".join(x["id"] for x in flows_of(R.F[f])), " ".join(s["id"] for s in screens_of(R.F[f])), " ".join(sorted({a.rstrip("*").replace(" ", ":") for s in screens_of(R.F[f]) for a in apis(s) if http(a)})), R.F[f]["acceptance"], R.F[f]["status"]])
+        for f in fs: req.append([t, n, t[:3], now(t), f, " ".join(x["id"] for x in flows_of(R.F[f])), " ".join(s["id"] for s in screens_of(R.F[f])), " ".join(sorted({a.rstrip("*").replace(" ", ":") for s in screens_of(R.F[f]) for a in apis(s) if http(a)})), R.F[f]["acceptance"], R.F[f]["status"]])
     for f in R.FEATURES:
-        if not tasks_of(f["id"]): req.append(["none", "Feature without its own task in the brief", f["milestone"], f["id"], " ".join(x["id"] for x in flows_of(f)), " ".join(s["id"] for s in screens_of(f)), "", f["acceptance"], f["status"]])
-    table("07-implementation-plan/TRACEABILITY-MATRIX.csv", "task_id task milestone feature_id flow_ids screen_ids endpoints acceptance status".split(), req)
+        if not tasks_of(f["id"]): req.append(["none", "Feature without its own task in the brief", f["milestone"], f["milestone"], f["id"], " ".join(x["id"] for x in flows_of(f)), " ".join(s["id"] for s in screens_of(f)), "", f["acceptance"], f["status"]])
+    table("07-implementation-plan/TRACEABILITY-MATRIX.csv", "task_id task milestone now_in feature_id flow_ids screen_ids endpoints acceptance status".split(), req)
     ref = {"Connection": "status.php and capabilities", "Identity": "Login Flow v2, app passwords", "Drive": "WebDAV files, trash bin, versions, chunked uploads", "Sharing": "files_sharing", "Sync": "Desktop client with a local journal", "Mobile": "Client behaviour, not executed here", "Core": "Dashboard, notifications, activity", "Calendar": "CalDAV", "Contacts": "CardDAV", "Mail": "Mail app", "Notes": "Notes app", "Tasks": "CalDAV tasks", "Boards": "Deck app", "Photos": "Photos app", "Office": "Document editor by WOPI", "Talk": "Talk app", "Assistant": "taskprocessing", "Apps": "App store", "Automation": "Workflow engine, webhooks", "Administration": "Provisioning, server info, all-in-one"}
     cls = {"Connection": "OBSERVED", "Identity": "OBSERVED", "Drive": "OBSERVED", "Sharing": "DOCUMENTED", "Core": "OBSERVED", "Calendar": "DOCUMENTED", "Contacts": "DOCUMENTED", "Tasks": "DOCUMENTED", "Office": "DOCUMENTED", "Mail": "UNVERIFIED", "Notes": "UNVERIFIED", "Boards": "UNVERIFIED", "Talk": "UNVERIFIED"}
     table("00-discovery/FEATURE-PARITY.csv", "feature_id feature module what_the_reference_offers evidence_class our_own_answer our_status milestone".split(), [[f["id"], f["name"], f["module"], ref[f["module"]], cls.get(f["module"], "INFERRED"), "own server, " + ", ".join(sorted({P.contract(a.split()[1].split("?")[0].rstrip("*"))[4] for s in screens_of(f) for a in apis(s) if http(a)})[:3]), f["status"], f["milestone"]] for f in R.FEATURES])
@@ -109,6 +109,12 @@ def main():
     api = open(J("01-architecture/API-CONTRACTS.md")).read() if os.path.exists(J("01-architecture/API-CONTRACTS.md")) else "<!-- endpoints:start -->\n<!-- endpoints:end -->\n"
     body = "<!-- endpoints:start -->\n" + f"### Built and tested as a prototype ({len(done)})\n\n" + "\n".join(o + [row(a) for a in done]) + f"\n\n### Designed, not built ({len(prop)})\n\n" + "\n".join(o + [row(a) for a in prop]) + "\n<!-- endpoints:end -->"
     w("01-architecture/API-CONTRACTS.md", re.sub(r"<!-- endpoints:start -->.*<!-- endpoints:end -->", lambda _: body, api, flags=re.S))
+    o = [gen.replace("registry.py or plan_data.py", "adoption.py") + f"# Adoption matrix\n\nRevision {BD.REV}. {len(AD.ROWS)} entries for {len({p for r in AD.ROWS for p in r['paths']})} files: every source, style, container and test file on both code branches. Package lists, build settings, icons and helper scripts are not listed one by one: they follow the entry of their package, and those of `nextcloud-provider` go with it. Nothing here has been carried out. Each file is read from the branch named with it; tests listed as passed are from the session that built the branch.\n\n| Decision | Entries |\n|---|---:|"] + [f"| {d} | {sum(r['decision'] == d for r in AD.ROWS)} |" for d in AD.DECISIONS]
+    for d_ in AD.DECISIONS:
+        o.append(f"\n## {d_}")
+        for n_, r in enumerate([x for x in AD.ROWS if x["decision"] == d_], 1):
+            o.append(f"\n### {d_.title()} {n_}: {r['today']}\n\n- Files on `{r['branch']}`: {', '.join('`' + p + '`' for p in r['paths'])}\n- In the own server: {r['target']}\n- Depends on: {r['depends']}\n- Security: {r['security']}\n- Required changes: {r['changes']}\n- Milestone: {r['milestone']}\n- Acceptance tests: {r['tests']}\n- Rollback: {r['rollback']}")
+    w("07-implementation-plan/M01-R2-IMPLEMENTATION-ADOPTION-MATRIX.md", "\n".join(o) + "\n")
     used = {}
     for i, (c, _) in PART.items():
         for x in c: used.setdefault(x, []).append(i)
@@ -118,5 +124,5 @@ def main():
         if not k.startswith("Icon/"): comps.setdefault(k.split("/")[0], []).append("/".join(k.split("/")[1:]))
     u = "<!-- usage:start -->\n| Component | Variants | Screens using it |\n|---|---|---|\n" + "\n".join(f"| {k} | {', '.join(x for x in v if x) or 'one'} | {len(used.get(k, []))} |" for k, v in sorted(comps.items())) + "\n<!-- usage:end -->"
     w("03-design-system/COMPONENT-SPECIFICATIONS.md", re.sub(r"<!-- usage:start -->.*<!-- usage:end -->", lambda _: u, spec, flags=re.S))
-    print(json.dumps({"features": len(reg), "screens": len(R.SCREENS), "tasks": len(TASKS), "gaps": [r[0] for r in req if r[-1] == "GAP"], "implementedEndpointsUsed": len(done), "proposedEndpoints": len(prop), "componentSets": len(comps), "unusedComponents": [k for k in comps if k not in used], "noTask": [r[3] for r in req if r[0] == "none"], "deadEnds": [i for i, (_, l) in PART.items() if not l]}, indent=1))
+    print(json.dumps({"features": len(reg), "screens": len(R.SCREENS), "tasks": len(TASKS), "gaps": [r[0] for r in req if r[-1] == "GAP"], "implementedEndpointsUsed": len(done), "proposedEndpoints": len(prop), "componentSets": len(comps), "unusedComponents": [k for k in comps if k not in used], "noTask": [r[4] for r in req if r[0] == "none"], "deadEnds": [i for i, (_, l) in PART.items() if not l]}, indent=1))
 main()

@@ -12,7 +12,7 @@
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n11"}],"fontSize":16},"as":"n12"}
 {"command":"board.shape","params":{"shape":"rectangle","x":860,"y":160,"width":240,"height":100,"text":"Other apps\nWebDAV, CalDAV, CardDAV","color":"#e4e0f7"},"as":"n13"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n13"}],"fontSize":16},"as":"n14"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":350,"width":240,"height":100,"text":"Push services\nnever get file names","color":"#e4e0f7"},"as":"n15"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":350,"width":240,"height":100,"text":"Push, optional\nonly a wake-up signal","color":"#e4e0f7"},"as":"n15"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n15"}],"fontSize":16},"as":"n16"}
 {"command":"board.shape","params":{"shape":"rectangle","x":860,"y":540,"width":240,"height":100,"text":"Mailbox of the person\nif set up","color":"#e4e0f7"},"as":"n17"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n17"}],"fontSize":16},"as":"n18"}

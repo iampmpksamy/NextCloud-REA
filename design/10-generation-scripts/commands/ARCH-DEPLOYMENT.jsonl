@@ -1,7 +1,7 @@
 {"command":"file.newBoard","params":{"name":"Deployment on a NAS"},"as":"n1"}
 {"command":"page.rename","params":{"name":"Diagram"},"as":"n2"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"Deployment on a NAS","text":"Deployment on a NAS","x":0,"y":0,"props":{"fontFamily":"Inter","fontSize":40,"fontWeight":600,"fill":"#0f172a"}},"as":"n3"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"One Compose project. Only the reverse pr","text":"One Compose project. Only the reverse proxy or the tunnel is reachable from outside.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"One Compose project. Only the reverse pr","text":"One Compose project. Only the reverse proxy or the tunnel is reachable from outside. The worker takes its jobs from the database.","x":0,"y":60,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":400,"fill":"#0f172a","width":1400,"sizingH":"fixed","textAutoResize":"height"}},"as":"n4"}
 {"command":"node.create","params":{"select":false,"type":"frame","name":"Boundary: NAS, Docker Compose","x":830,"y":104,"width":830,"height":750,"props":{"fill":"#eef3f9","stroke":"#74859b","strokeWeight":2,"cornerRadius":14,"clip":false}},"as":"n5"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"NAS, Docker Compose","text":"NAS, Docker Compose","x":850,"y":118,"props":{"fontFamily":"Inter","fontSize":18,"fontWeight":600,"fill":"#0f172a"}},"as":"n6"}
 {"command":"board.shape","params":{"shape":"ellipse","x":0,"y":160,"width":240,"height":100,"text":"Browser and apps","color":"#cfe8fb"},"as":"n7"}
@@ -32,7 +32,7 @@
 {"command":"board.connector","params":{"from":{"$ref":"n13"},"to":{"$ref":"n15"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n32"}
 {"command":"board.connector","params":{"from":{"$ref":"n15"},"to":{"$ref":"n17"},"style":"elbow","fromSide":"bottom","toSide":"top"},"as":"n33"}
 {"command":"board.connector","params":{"from":{"$ref":"n17"},"to":{"$ref":"n23"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n34"}
-{"command":"board.connector","params":{"from":{"$ref":"n17"},"to":{"$ref":"n19"},"style":"elbow","fromSide":"bottom","toSide":"top"},"as":"n35"}
+{"command":"board.connector","params":{"from":{"$ref":"n19"},"to":{"$ref":"n25"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n35"}
 {"command":"board.connector","params":{"from":{"$ref":"n7"},"to":{"$ref":"n9"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n36"}
 {"command":"board.connector","params":{"from":{"$ref":"n9"},"to":{"$ref":"n15"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n37"}
 {"command":"board.connector","params":{"from":{"$ref":"n17"},"to":{"$ref":"n25"},"style":"elbow","fromSide":"right","toSide":"left"},"as":"n38"}

@@ -30,10 +30,10 @@
    "networkRequests": 0
   },
   "ios.html": {
-   "screens": 50,
-   "links": 165,
+   "screens": 54,
+   "links": 183,
    "brokenTargets": 0,
-   "clicked": 128,
+   "clicked": 145,
    "wrong": 0,
    "examples": [],
    "keyboardOpens": true,
@@ -44,10 +44,10 @@
    "networkRequests": 0
   },
   "android.html": {
-   "screens": 50,
-   "links": 164,
+   "screens": 55,
+   "links": 185,
    "brokenTargets": 0,
-   "clicked": 127,
+   "clicked": 147,
    "wrong": 0,
    "examples": [],
    "keyboardOpens": true,
@@ -58,10 +58,10 @@
    "networkRequests": 0
   },
   "android-tablet.html": {
-   "screens": 24,
-   "links": 206,
+   "screens": 25,
+   "links": 215,
    "brokenTargets": 0,
-   "clicked": 198,
+   "clicked": 207,
    "wrong": 0,
    "examples": [],
    "keyboardOpens": true,
@@ -72,10 +72,10 @@
    "networkRequests": 0
   },
   "ipad.html": {
-   "screens": 23,
-   "links": 205,
+   "screens": 24,
+   "links": 215,
    "brokenTargets": 0,
-   "clicked": 198,
+   "clicked": 208,
    "wrong": 0,
    "examples": [],
    "keyboardOpens": true,
@@ -86,10 +86,10 @@
    "networkRequests": 0
   },
   "web.html": {
-   "screens": 82,
-   "links": 1249,
+   "screens": 90,
+   "links": 1364,
    "brokenTargets": 0,
-   "clicked": 331,
+   "clicked": 363,
    "wrong": 0,
    "examples": [],
    "keyboardOpens": true,

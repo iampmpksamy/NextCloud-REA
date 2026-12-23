@@ -46,7 +46,7 @@
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n45"}],"fontSize":14},"as":"n46"}
 {"command":"board.connector","params":{"from":{"$ref":"n36"},"to":{"$ref":"n45"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"right"},"as":"n47"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"FL-ADM-02  Manage people","text":"FL-ADM-02  Manage people","x":0,"y":660,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n48"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-02 F-AUTH-08 F-ADM-06.  S","text":"Features F-ADM-02 F-AUTH-08 F-ADM-06.  Screens ADMIN-USERS-001, ADMIN-USERS-002, ADMIN-AUDIT-001.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n49"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-02 F-AUTH-08 F-ADM-06.  S","text":"Features F-ADM-02 F-AUTH-08 F-ADM-06.  Screens WEB-AUTH-008, ADMIN-USERS-001, ADMIN-USERS-002, ADMIN-AUDIT-001.","x":0,"y":698,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n49"}
 {"command":"board.shape","params":{"shape":"ellipse","x":0,"y":760,"width":230,"height":110,"text":"Administration, People","color":"#cfe8fb"},"as":"n50"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n50"}],"fontSize":16},"as":"n51"}
 {"command":"board.shape","params":{"shape":"diamond","x":290,"y":730,"width":240,"height":170,"text":"Allowed?\nAdmin. Signed in as admin","color":"#fdecc8"},"as":"n52"}
@@ -92,73 +92,82 @@
 {"command":"board.shape","params":{"shape":"rectangle","x":300,"y":1500,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n92"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n92"}],"fontSize":14},"as":"n93"}
 {"command":"board.connector","params":{"from":{"$ref":"n89"},"to":{"$ref":"n92"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n94"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1290,"width":220,"height":110,"text":"Backup with writing stopped","color":"#ffffff"},"as":"n95"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1290,"width":220,"height":110,"text":"Backup while people work","color":"#ffffff"},"as":"n95"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n95"}],"fontSize":16},"as":"n96"}
 {"command":"board.connector","params":{"from":{"$ref":"n89"},"to":{"$ref":"n95"},"style":"elbow","label":"Yes"},"as":"n97"}
 {"command":"board.shape","params":{"shape":"rectangle","x":870,"y":1290,"width":220,"height":110,"text":"Check it","color":"#ffffff"},"as":"n98"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n98"}],"fontSize":16},"as":"n99"}
 {"command":"board.connector","params":{"from":{"$ref":"n95"},"to":{"$ref":"n98"},"style":"elbow"},"as":"n100"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":1290,"width":220,"height":110,"text":"Update","color":"#ffffff"},"as":"n101"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":1290,"width":220,"height":110,"text":"Stop writing for a last short backup","color":"#ffffff"},"as":"n101"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n101"}],"fontSize":16},"as":"n102"}
 {"command":"board.connector","params":{"from":{"$ref":"n98"},"to":{"$ref":"n101"},"style":"elbow"},"as":"n103"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":1290,"width":220,"height":110,"text":"Health check","color":"#ffffff"},"as":"n104"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":1290,"width":220,"height":110,"text":"Update","color":"#ffffff"},"as":"n104"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n104"}],"fontSize":16},"as":"n105"}
 {"command":"board.connector","params":{"from":{"$ref":"n101"},"to":{"$ref":"n104"},"style":"elbow"},"as":"n106"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":1290,"width":220,"height":110,"text":"Done","color":"#ffffff"},"as":"n107"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":1290,"width":220,"height":110,"text":"Health check","color":"#ffffff"},"as":"n107"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n107"}],"fontSize":16},"as":"n108"}
 {"command":"board.connector","params":{"from":{"$ref":"n104"},"to":{"$ref":"n107"},"style":"elbow"},"as":"n109"}
-{"command":"board.shape","params":{"shape":"diamond","x":2030,"y":1280,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n110"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2030,"y":1290,"width":220,"height":110,"text":"Done","color":"#ffffff"},"as":"n110"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n110"}],"fontSize":16},"as":"n111"}
 {"command":"board.connector","params":{"from":{"$ref":"n107"},"to":{"$ref":"n110"},"style":"elbow"},"as":"n112"}
-{"command":"board.shape","params":{"shape":"ellipse","x":2320,"y":1290,"width":240,"height":110,"text":"Healthy server on a known version","color":"#d3efdf"},"as":"n113"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n113"}],"fontSize":14},"as":"n114"}
-{"command":"board.connector","params":{"from":{"$ref":"n110"},"to":{"$ref":"n113"},"style":"elbow","label":"Yes"},"as":"n115"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":1500,"width":480,"height":110,"text":"Alternate paths\nSchedule; restore to a copy","color":"#e4e0f7"},"as":"n116"}
+{"command":"board.shape","params":{"shape":"diamond","x":2320,"y":1280,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n113"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n113"}],"fontSize":16},"as":"n114"}
+{"command":"board.connector","params":{"from":{"$ref":"n110"},"to":{"$ref":"n113"},"style":"elbow"},"as":"n115"}
+{"command":"board.shape","params":{"shape":"ellipse","x":2610,"y":1290,"width":240,"height":110,"text":"Healthy server on a known version","color":"#d3efdf"},"as":"n116"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n116"}],"fontSize":14},"as":"n117"}
-{"command":"board.connector","params":{"from":{"$ref":"n98"},"to":{"$ref":"n116"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n118"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":1500,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nHealth check fails: roll back to backup. Backup incomplete: update blocked","color":"#fbd9d9"},"as":"n119"}
+{"command":"board.connector","params":{"from":{"$ref":"n113"},"to":{"$ref":"n116"},"style":"elbow","label":"Yes"},"as":"n118"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":1500,"width":480,"height":110,"text":"Alternate paths\nSchedule; restore to a copy","color":"#e4e0f7"},"as":"n119"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n119"}],"fontSize":14},"as":"n120"}
-{"command":"board.connector","params":{"from":{"$ref":"n110"},"to":{"$ref":"n119"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n121"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"FL-ADM-04  Restore after losing the mach","text":"FL-ADM-04  Restore after losing the machine","x":0,"y":1720,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n122"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-04 F-ADM-07.  Screens ADM","text":"Features F-ADM-04 F-ADM-07.  Screens ADMIN-RESTORE-001.","x":0,"y":1758,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n123"}
-{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1820,"width":230,"height":110,"text":"Setup page of an empty server","color":"#cfe8fb"},"as":"n124"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n124"}],"fontSize":16},"as":"n125"}
-{"command":"board.shape","params":{"shape":"diamond","x":290,"y":1790,"width":240,"height":170,"text":"Allowed?\nOwner. A backup and its recovery key","color":"#fdecc8"},"as":"n126"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n126"}],"fontSize":14},"as":"n127"}
-{"command":"board.connector","params":{"from":{"$ref":"n124"},"to":{"$ref":"n126"},"style":"elbow"},"as":"n128"}
-{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":2030,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n129"}
+{"command":"board.connector","params":{"from":{"$ref":"n98"},"to":{"$ref":"n119"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n121"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":1500,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nHealth check fails: roll back to backup. Backup incomplete: update blocked","color":"#fbd9d9"},"as":"n122"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n122"}],"fontSize":14},"as":"n123"}
+{"command":"board.connector","params":{"from":{"$ref":"n113"},"to":{"$ref":"n122"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"right"},"as":"n124"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"FL-ADM-04  Restore after losing the mach","text":"FL-ADM-04  Restore after losing the machine","x":0,"y":1720,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n125"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-ADM-04 F-ADM-07.  Screens ADM","text":"Features F-ADM-04 F-ADM-07.  Screens ADMIN-RESTORE-001, ADMIN-RESTORE-002.","x":0,"y":1758,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n126"}
+{"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1820,"width":230,"height":110,"text":"Setup page of an empty server","color":"#cfe8fb"},"as":"n127"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n127"}],"fontSize":16},"as":"n128"}
+{"command":"board.shape","params":{"shape":"diamond","x":290,"y":1790,"width":240,"height":170,"text":"Allowed?\nOwner. A backup and its recovery key","color":"#fdecc8"},"as":"n129"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n129"}],"fontSize":14},"as":"n130"}
-{"command":"board.connector","params":{"from":{"$ref":"n126"},"to":{"$ref":"n129"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n131"}
-{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1820,"width":220,"height":110,"text":"Enter setup code","color":"#ffffff"},"as":"n132"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n132"}],"fontSize":16},"as":"n133"}
-{"command":"board.connector","params":{"from":{"$ref":"n126"},"to":{"$ref":"n132"},"style":"elbow","label":"Yes"},"as":"n134"}
-{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":1820,"width":220,"height":110,"text":"Choose the backup","color":"#ffffff"},"as":"n135"}
+{"command":"board.connector","params":{"from":{"$ref":"n127"},"to":{"$ref":"n129"},"style":"elbow"},"as":"n131"}
+{"command":"board.shape","params":{"shape":"rectangle","x":300,"y":2030,"width":220,"height":84,"text":"Explain who can help, or sign in","color":"#fbd9d9"},"as":"n132"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n132"}],"fontSize":14},"as":"n133"}
+{"command":"board.connector","params":{"from":{"$ref":"n129"},"to":{"$ref":"n132"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n134"}
+{"command":"board.shape","params":{"shape":"rectangle","x":580,"y":1820,"width":220,"height":110,"text":"Enter setup code","color":"#ffffff"},"as":"n135"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n135"}],"fontSize":16},"as":"n136"}
-{"command":"board.connector","params":{"from":{"$ref":"n132"},"to":{"$ref":"n135"},"style":"elbow"},"as":"n137"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":1820,"width":220,"height":110,"text":"Enter recovery key","color":"#ffffff"},"as":"n138"}
+{"command":"board.connector","params":{"from":{"$ref":"n129"},"to":{"$ref":"n135"},"style":"elbow","label":"Yes"},"as":"n137"}
+{"command":"board.shape","params":{"shape":"rectangle","x":870,"y":1820,"width":220,"height":110,"text":"Choose the backup","color":"#ffffff"},"as":"n138"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n138"}],"fontSize":16},"as":"n139"}
 {"command":"board.connector","params":{"from":{"$ref":"n135"},"to":{"$ref":"n138"},"style":"elbow"},"as":"n140"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":1820,"width":220,"height":110,"text":"Check every file","color":"#ffffff"},"as":"n141"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1160,"y":1820,"width":220,"height":110,"text":"Enter recovery key","color":"#ffffff"},"as":"n141"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n141"}],"fontSize":16},"as":"n142"}
 {"command":"board.connector","params":{"from":{"$ref":"n138"},"to":{"$ref":"n141"},"style":"elbow"},"as":"n143"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":1820,"width":220,"height":110,"text":"Take over the server ID","color":"#ffffff"},"as":"n144"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1450,"y":1820,"width":220,"height":110,"text":"Check every file","color":"#ffffff"},"as":"n144"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n144"}],"fontSize":16},"as":"n145"}
 {"command":"board.connector","params":{"from":{"$ref":"n141"},"to":{"$ref":"n144"},"style":"elbow"},"as":"n146"}
-{"command":"board.shape","params":{"shape":"rectangle","x":2030,"y":1820,"width":220,"height":110,"text":"Start a new generation","color":"#ffffff"},"as":"n147"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1740,"y":1820,"width":220,"height":110,"text":"Take over the server ID","color":"#ffffff"},"as":"n147"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n147"}],"fontSize":16},"as":"n148"}
 {"command":"board.connector","params":{"from":{"$ref":"n144"},"to":{"$ref":"n147"},"style":"elbow"},"as":"n149"}
-{"command":"board.shape","params":{"shape":"rectangle","x":2320,"y":1820,"width":220,"height":110,"text":"Everybody signs in again","color":"#ffffff"},"as":"n150"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2030,"y":1820,"width":220,"height":110,"text":"Start a new generation","color":"#ffffff"},"as":"n150"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n150"}],"fontSize":16},"as":"n151"}
 {"command":"board.connector","params":{"from":{"$ref":"n147"},"to":{"$ref":"n150"},"style":"elbow"},"as":"n152"}
-{"command":"board.shape","params":{"shape":"diamond","x":2610,"y":1810,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n153"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2320,"y":1820,"width":220,"height":110,"text":"The same person reviews who has access and sets a new administrator password, nobody else can sign in yet","color":"#ffffff"},"as":"n153"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n153"}],"fontSize":16},"as":"n154"}
 {"command":"board.connector","params":{"from":{"$ref":"n150"},"to":{"$ref":"n153"},"style":"elbow"},"as":"n155"}
-{"command":"board.shape","params":{"shape":"ellipse","x":2900,"y":1820,"width":240,"height":110,"text":"Same files and people as in the backup, no old sessions","color":"#d3efdf"},"as":"n156"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n156"}],"fontSize":14},"as":"n157"}
-{"command":"board.connector","params":{"from":{"$ref":"n153"},"to":{"$ref":"n156"},"style":"elbow","label":"Yes"},"as":"n158"}
-{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":2030,"width":480,"height":110,"text":"Alternate paths\nRestore on the running server as a separate copy","color":"#e4e0f7"},"as":"n159"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n159"}],"fontSize":14},"as":"n160"}
-{"command":"board.connector","params":{"from":{"$ref":"n135"},"to":{"$ref":"n159"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n161"}
-{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":2030,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nKey wrong: nothing changes. A file is damaged: name it, offer the previous backup. Interrupted: continue","color":"#fbd9d9"},"as":"n162"}
-{"command":"board.setStyle","params":{"ids":[{"$ref":"n162"}],"fontSize":14},"as":"n163"}
-{"command":"board.connector","params":{"from":{"$ref":"n153"},"to":{"$ref":"n162"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"right"},"as":"n164"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2610,"y":1820,"width":220,"height":110,"text":"Server opens","color":"#ffffff"},"as":"n156"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n156"}],"fontSize":16},"as":"n157"}
+{"command":"board.connector","params":{"from":{"$ref":"n153"},"to":{"$ref":"n156"},"style":"elbow"},"as":"n158"}
+{"command":"board.shape","params":{"shape":"rectangle","x":2900,"y":1820,"width":220,"height":110,"text":"Everybody signs in again","color":"#ffffff"},"as":"n159"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n159"}],"fontSize":16},"as":"n160"}
+{"command":"board.connector","params":{"from":{"$ref":"n156"},"to":{"$ref":"n159"},"style":"elbow"},"as":"n161"}
+{"command":"board.shape","params":{"shape":"diamond","x":3190,"y":1810,"width":190,"height":130,"text":"Worked?","color":"#fdecc8"},"as":"n162"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n162"}],"fontSize":16},"as":"n163"}
+{"command":"board.connector","params":{"from":{"$ref":"n159"},"to":{"$ref":"n162"},"style":"elbow"},"as":"n164"}
+{"command":"board.shape","params":{"shape":"ellipse","x":3480,"y":1820,"width":240,"height":110,"text":"Same files and people as in the backup, no old sessions","color":"#d3efdf"},"as":"n165"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n165"}],"fontSize":14},"as":"n166"}
+{"command":"board.connector","params":{"from":{"$ref":"n162"},"to":{"$ref":"n165"},"style":"elbow","label":"Yes"},"as":"n167"}
+{"command":"board.shape","params":{"shape":"rectangle","x":860,"y":2030,"width":480,"height":110,"text":"Alternate paths\nRestore on the running server as a separate copy","color":"#e4e0f7"},"as":"n168"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n168"}],"fontSize":14},"as":"n169"}
+{"command":"board.connector","params":{"from":{"$ref":"n138"},"to":{"$ref":"n168"},"style":"elbow","label":"Other route","fromSide":"bottom","toSide":"top"},"as":"n170"}
+{"command":"board.shape","params":{"shape":"rectangle","x":1410,"y":2030,"width":680,"height":130,"text":"Failure, retry, cancel and recovery\nKey wrong: nothing changes. Not enough space: said before it starts. A file is damaged: name it, offer the previous backup. Interrupted, or browser lost: a new setup code from the log and the recovery key let another browser continue and end the first one's access","color":"#fbd9d9"},"as":"n171"}
+{"command":"board.setStyle","params":{"ids":[{"$ref":"n171"}],"fontSize":14},"as":"n172"}
+{"command":"board.connector","params":{"from":{"$ref":"n162"},"to":{"$ref":"n171"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"right"},"as":"n173"}

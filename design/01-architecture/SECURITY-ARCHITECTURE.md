@@ -31,9 +31,11 @@
 | Someone else sets up the server first | Setup code from the machine itself |
 | Database copied | Passwords, tokens and links only as hashes. Secrets that must be readable (authenticator, mailbox, AI keys) are encrypted with the server key, which is not in the database |
 | Backup stolen | Encrypted; useless without the recovery key |
-| Old backup restored | All sessions, devices, app passwords and links end. If the old server still runs, accounts disabled since stay disabled. On a new machine this cannot be known, so the page asks the administrator to check who should have access. Old passwords and passkeys are valid again; the page says so. A manual rollback follows the same rules |
+| Old backup restored | All sessions, devices, app passwords and links end. If the old server still runs, everything withdrawn or changed since is carried over: disabled and removed people, roles, memberships, shares, passwords, passkeys. On a new machine this cannot be known, so nobody can sign in at first. Only the browser that entered the setup code and the recovery key can review people and shares and open the server (ADMIN-RESTORE-002). A former administrator therefore cannot get in first. Until the server is opened it stays in the state "restored, not opened": each start writes a new setup code, and with the recovery key another browser can take over the review. A manual rollback follows the same rules |
 | Intruder added a passkey | A new password, by mail, by an administrator or by the command, removes all passkeys and app passwords |
-| Administrator takes over an account | Possible by setting a new password. Needs a recent sign-in, writes an audit entry and tells the person |
+| Administrator takes over an account | Possible by setting a new password. Only one route can do it; it needs a recent sign-in, writes an audit entry and tells the person. The prototype also allows it in the general edit route; that must go |
+| Stolen session changes the mail address | Needs the password; counts only after the new address confirmed; the old one is told |
+| Risky administrator action | Password again if the last sign-in is older than 10 minutes: roles, recovery, mail, backup, restore, updates |
 | Only administrator locked out | A command on the server machine resets the password, removes second factor and passkeys, ends sessions and writes an audit entry. Whoever controls the machine controls the server anyway |
 | Password mail abused | Same answer for unknown names, one use, 30 minutes, rate limit; the second factor stays on |
 | Disk stolen | Files are **not** encrypted by us. Use disk encryption of the NAS. The setup guide must say so |

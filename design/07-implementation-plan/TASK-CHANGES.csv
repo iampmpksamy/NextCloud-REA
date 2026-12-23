@@ -14,7 +14,7 @@ M10.10,Scheduled backup and restore,M10,M03,Moved forward: no real files without
 M11.01,Independent storage architecture evaluation,M11,M01,Decided by ADR-017
 M11.02,PostgreSQL metadata engine,M11,M02,Moved forward
 M11.03,Local filesystem and S3-compatible storage,M11,M03,"Split: local storage in M03, S3 as main storage in M11"
-M11.04,File locking and transaction design,M11,M03,Moved forward
+M11.04,File locking and transaction design,M11,M04,Moved forward: needed by WebDAV and Office
 M11.05,WebDAV compatibility,M11,M04,Moved forward for other apps
 M11.06,Sharing and permission engine,M11,M03,Moved forward
 M11.07,Change notification service,M11,M03,Moved forward: change feed

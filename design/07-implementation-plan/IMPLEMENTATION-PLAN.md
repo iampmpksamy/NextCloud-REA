@@ -24,6 +24,8 @@ Nothing here starts before the owner approves M01-R2 and asks for a milestone. O
 
 The prototype deleted the address guard with the provider. Adopting it must first restore that code from `milestone/02-identity-security`.
 
+File by file: [adoption matrix](M01-R2-IMPLEMENTATION-ADOPTION-MATRIX.md). Work packages of M02: [readiness](M02-IMPLEMENTATION-READINESS.md).
+
 Existing screens are listed in the `in_code` column of [SCREEN-INVENTORY.csv](SCREEN-INVENTORY.csv).
 
 ## Recommended next: finish M02
@@ -36,13 +38,15 @@ New branch from `milestone/03-own-server`, so all history stays connected.
 | 2 | Independent review of the prototype against ADR-017 to 019 | Findings fixed with tests |
 | 3 | Restore the address guard in a neutral package | Its tests pass again |
 | 4 | Server key; second factor, passkeys, forgotten password, outgoing mail, reset command on the machine | WEB-AUTH-005 to 007 and WEB-SETTINGS-005 and 007 pass; a locked-out only administrator gets back in |
-| 5 | Workspaces, members, rules | Two-account tests on every route |
+| 5 | Spaces, workspaces, members, rules (ADR-021); file rows move from person to space | Two-account tests on every route |
 | 6 | Setup steps, account switching, connection check, refusing a device, remaining M02 screens | Every M02 screen in all listed states |
-| 7 | Release v0.2.0 as a test version | Labelled "test files only" until the M03 restore drill passed |
+| 7 | Release v0.2.0 as a test version | Says "test files only" and refuses more than 5 GB in total until the M03 restore drill passed |
+
+**Storage protection that cannot wait for M03**, because M02 already stores files: required checksum, repeated finish, crash test, matching IDs of folder and database, database dump and server key copy before each migration, and the 5 GB limit.
 
 ## Then M03
 
-1. Change feed that covers shares and workspaces; server generation; version check on rename, move and delete. 2. Backup, recovery key, restore, export script. 3. Restore drill onto an empty machine, with an outdated client connected afterwards. 4. Workspace files and sharing. 5. Versions, search, previews.
+1. Change feed per space with shares; server generation with `/server-info`; version check on rename, move and delete; regular check of stored files; a scripted sync client for tests. 2. Backup, recovery key, restore, export script. 3. Restore drill onto an empty machine, with an outdated client connected afterwards. 4. Workspace files and sharing. 5. Versions, search, previews.
 
 ## How each feature is built
 

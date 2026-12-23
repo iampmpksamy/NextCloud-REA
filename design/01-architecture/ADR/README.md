@@ -1,6 +1,6 @@
 # Architecture decisions
 
-ADR-001 to ADR-016 are accepted and live in `docs/adr/`; 011 to 016 came with M01-R1 and are repeated here. ADR-017 to 020 are **proposed** with M01-R2 and move to `docs/adr/` after approval.
+ADR-001 to ADR-016 are accepted and live in `docs/adr/`; 011 to 016 came with M01-R1 and are repeated here. ADR-017 to 023 are **proposed** with M01-R2 and move to `docs/adr/` after approval.
 
 | ADR | Decision | From | State |
 |---|---|---|---|
@@ -14,5 +14,8 @@ ADR-001 to ADR-016 are accepted and live in `docs/adr/`; 011 to 016 came with M0
 | [018](ADR-018.md) | Content by checksum, the rest in PostgreSQL | M03 | **Proposed** |
 | [019](ADR-019.md) | Apps approved with a code | M02 | **Proposed** |
 | [020](ADR-020.md) | Open standards and one worker | M03 | **Proposed** |
+| [021](ADR-021.md) | Every file belongs to a space | M02 | **Proposed** |
+| [022](ADR-022.md) | File locks | M04 | **Proposed** |
+| [023](ADR-023.md) | Push without depending on us | M05 | **Proposed**, owner decides |
 
 ADR-003, 004, 005 and 010 would also be replaced by ADR-017. Their text stays unchanged.

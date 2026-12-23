@@ -7,9 +7,11 @@ flowchart LR
   S2 --> S3["check every file"]
   S3 --> S4["take over the server ID"]
   S4 --> S5["start a new generation"]
-  S5 --> S6["everybody signs in again"]
-  S6 --> K{"Worked?"}
+  S5 --> S6["the same person reviews who has access and sets a new administrator password, nobody else can sign in yet"]
+  S6 --> S7["server opens"]
+  S7 --> S8["everybody signs in again"]
+  S8 --> K{"Worked?"}
   K -->|"Yes"| O(["Same files and people as in the backup, no old sessions"])
   S1 -->|"Other route"| A["Restore on the running server as a separate copy"]
-  K -->|"No"| F["Key wrong: nothing changes. A file is damaged: name it, offer the previous backup. Interrupted: continue"]
+  K -->|"No"| F["Key wrong: nothing changes. Not enough space: said before it starts. A file is damaged: name it, offer the previous backup. Interrupted, or browser lost: a new setup code from the log and the recovery key let another browser continue and end the first one's access"]
   F -.-> S0

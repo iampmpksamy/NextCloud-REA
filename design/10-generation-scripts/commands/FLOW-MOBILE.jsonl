@@ -102,7 +102,7 @@
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n101"}],"fontSize":14},"as":"n102"}
 {"command":"board.connector","params":{"from":{"$ref":"n92"},"to":{"$ref":"n101"},"style":"elbow","label":"No","fromSide":"bottom","toSide":"top"},"as":"n103"}
 {"command":"node.create","params":{"select":false,"type":"text","name":"FL-MOB-04  Send into the app","text":"FL-MOB-04  Send into the app","x":0,"y":1720,"props":{"fontFamily":"Inter","fontSize":26,"fontWeight":600,"fill":"#0f172a"}},"as":"n104"}
-{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-MOB-03 F-MOB-04.  Screens AND","text":"Features F-MOB-03 F-MOB-04.  Screens AND-SHARE-001, IOS-FILES-003, IOS-SHARE-001.","x":0,"y":1758,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n105"}
+{"command":"node.create","params":{"select":false,"type":"text","name":"Features F-MOB-03 F-MOB-04.  Screens AND","text":"Features F-MOB-03 F-MOB-04.  Screens AND-FILES-007, AND-SHARE-001, IOS-FILES-003, IOS-SHARE-001.","x":0,"y":1758,"props":{"fontFamily":"Inter","fontSize":15,"fontWeight":400,"fill":"#0f172a","width":2300,"sizingH":"fixed","textAutoResize":"height"}},"as":"n105"}
 {"command":"board.shape","params":{"shape":"ellipse","x":0,"y":1820,"width":230,"height":110,"text":"System share sheet or Files","color":"#cfe8fb"},"as":"n106"}
 {"command":"board.setStyle","params":{"ids":[{"$ref":"n106"}],"fontSize":16},"as":"n107"}
 {"command":"board.shape","params":{"shape":"diamond","x":290,"y":1790,"width":240,"height":170,"text":"Allowed?\nMember. Signed in","color":"#fdecc8"},"as":"n108"}
