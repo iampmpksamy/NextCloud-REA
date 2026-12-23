@@ -4,19 +4,21 @@
   "private": true,
   "description": "6DAiNAS Cloud: your own cloud server",
   "scripts": {
-    "build:packages": "npm --prefix packages/design-tokens run build && npm --prefix packages/shared-types run build && node scripts/link-internal-packages.mjs && npm --prefix packages/cloud-sdk run build && node scripts/link-internal-packages.mjs",
+    "build:packages": "npm --prefix packages/design-tokens run build && npm --prefix packages/shared-types run build && npm --prefix packages/safe-http run build && node scripts/link-internal-packages.mjs && npm --prefix packages/cloud-sdk run build && node scripts/link-internal-packages.mjs",
     "build:api": "npm --prefix apps/api run build",
     "build:web": "npm --prefix apps/web run build",
     "build": "npm run build:packages && npm run build:api && npm run build:web && node scripts/build-root-dist.mjs",
     "dev:api": "npm --prefix apps/api run dev",
     "dev:web": "npm --prefix apps/web start",
-    "typecheck": "npm --prefix packages/design-tokens run typecheck && npm --prefix packages/shared-types run typecheck && npm --prefix packages/cloud-sdk run typecheck && npm --prefix packages/ui run typecheck && npm --prefix apps/api run typecheck && npm --prefix apps/web run typecheck",
+    "typecheck": "npm --prefix packages/design-tokens run typecheck && npm --prefix packages/shared-types run typecheck && npm --prefix packages/safe-http run typecheck && npm --prefix packages/cloud-sdk run typecheck && npm --prefix packages/ui run typecheck && npm --prefix apps/api run typecheck && npm --prefix apps/web run typecheck",
     "lint": "eslint \"apps/*/src/**/*.ts\" \"packages/*/src/**/*.ts\" \"tests/**/*.ts\"",
     "test:unit": "vitest run tests/unit",
+    "test:security": "vitest run tests/security",
     "test:server": "vitest run tests/server",
     "test:rust": "cargo test --manifest-path crates/sync-contracts/Cargo.toml",
     "test:e2e": "vitest run tests/e2e",
-    "test": "npm run test:unit && npm run test:server && npm run test:rust"
+    "test:stack": "node tests/stack/crash.mjs",
+    "test": "npm run test:unit && npm run test:security && npm run test:server && npm run test:rust"
   },
   "dependencies": {
     "@angular/animations": "22.3.0",

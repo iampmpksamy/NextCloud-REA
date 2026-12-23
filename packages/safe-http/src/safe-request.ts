@@ -1,0 +1,119 @@
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+import {
+  checkUrl,
+  OutgoingRequestError,
+  resolveHost,
+  type LookupAllFn,
+  type OutgoingPolicy
+} from './address-guard';
+
+export interface SafeRequest {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'HEAD';
+  url: string;
+  headers?: Record<string, string>;
+  body?: string | Buffer;
+  policy: OutgoingPolicy;
+  /** For tests. */
+  lookupAll?: LookupAllFn;
+  maxRedirects?: number;
+}
+
+export interface SafeResponse {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  body: Buffer;
+  finalUrl: string;
+}
+
+const TLS_ERROR = /^(CERT_|ERR_TLS_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_)/;
+
+function sendOnce(url: URL, request: SafeRequest, timeoutMs: number): Promise<SafeResponse> {
+  const { policy, lookupAll } = request;
+  const maxBytes = policy.maxResponseBytes ?? 5 * 1024 * 1024;
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const secure = url.protocol === 'https:';
+
+  return new Promise((resolve, reject) => {
+    const finish = (err: unknown) => {
+      clearTimeout(timer);
+      reject(err instanceof OutgoingRequestError ? err : translate(err));
+      req.destroy();
+    };
+    const timer = setTimeout(
+      () => finish(new OutgoingRequestError('TIMEOUT', `No complete answer within ${timeoutMs} ms.`)),
+      timeoutMs
+    );
+    const req = (secure ? https : http).request(
+      url,
+      {
+        method: request.method ?? 'GET',
+        headers: request.headers,
+        // A shared agent could reuse a connection that was opened under other rules.
+        agent: false,
+        // Checked again at the moment of connecting: the name may resolve differently by now.
+        lookup: (name, options, done) => {
+          resolveHost(name, policy, lookupAll).then(
+            (records) =>
+              options.all ? done(null, records) : done(null, records[0]!.address, records[0]!.family),
+            (err: NodeJS.ErrnoException) => done(err, '')
+          );
+        },
+        ...(secure ? { rejectUnauthorized: true, servername: net.isIP(host) ? '' : host } : {})
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on('data', (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > maxBytes) {
+            finish(new OutgoingRequestError('RESPONSE_TOO_LARGE', `The answer is larger than ${maxBytes} bytes.`));
+          } else {
+            chunks.push(chunk);
+          }
+        });
+        res.on('error', finish);
+        res.on('end', () => {
+          clearTimeout(timer);
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks), finalUrl: url.href });
+        });
+      }
+    );
+    req.on('error', finish);
+    req.end(request.body);
+  });
+}
+
+function translate(err: unknown): OutgoingRequestError {
+  const { code, message } = (err ?? {}) as { code?: string; message?: string };
+  return code && TLS_ERROR.test(code)
+    ? new OutgoingRequestError('TLS_VERIFICATION_FAILED', `The certificate of the other server is not trusted (${code}).`)
+    : new OutgoingRequestError('NETWORK_ERROR', `The other server could not be reached (${code ?? message ?? 'unknown'}).`);
+}
+
+/** The only way this server calls an address that somebody typed in. */
+export async function safeRequest(request: SafeRequest): Promise<SafeResponse> {
+  const deadline = Date.now() + (request.policy.timeoutMs ?? 10_000);
+  const maxRedirects = request.maxRedirects ?? 3;
+  let current = request;
+
+  for (let hop = 0; ; hop += 1) {
+    const url = await checkUrl(current.url, current.policy, current.lookupAll);
+    const res = await sendOnce(url, current, Math.max(1, deadline - Date.now()));
+    const location = res.headers.location;
+    if (res.status < 300 || res.status >= 400 || !location) return res;
+
+    if (hop >= maxRedirects) throw new OutgoingRequestError('REDIRECT_BLOCKED', 'Too many redirects.');
+    const next = new URL(location, url);
+    if (url.protocol === 'https:' && next.protocol !== 'https:') {
+      throw new OutgoingRequestError('REDIRECT_BLOCKED', 'A redirect from HTTPS to an insecure address was blocked.');
+    }
+    // Secrets can be in any header or in the body, so nothing but a bare request may change hosts.
+    if (next.origin !== url.origin && (current.headers || current.body)) {
+      throw new OutgoingRequestError('REDIRECT_BLOCKED', 'A redirect to another server was blocked.');
+    }
+    const keepMethod = res.status === 307 || res.status === 308 || current.method === 'HEAD';
+    current = { ...current, url: next.href, ...(keepMethod ? {} : { method: 'GET' as const, body: undefined }) };
+  }
+}
