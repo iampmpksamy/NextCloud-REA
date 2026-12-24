@@ -235,6 +235,11 @@ async function crashes(pc, laptop) {
     current = now;
     outcomes.push(`${delay} ms ${isNew ? 'new' : 'old'}${status === 200 ? ' confirmed' : ''}`);
     if ((await download(laptop, now.id)) !== now.sha256) check(false, `after ${delay} ms the download is damaged`);
+    // One measurement can mislead: go on until the crashes came from both sides
+    if (outcomes.length === delays.length && delays.length < 14) {
+      if (!outcomes.some((o) => o.includes('new'))) delays.push(Math.round(Math.max(...delays) * 1.5 + 100));
+      else if (!outcomes.some((o) => o.includes('old'))) delays.push(0);
+    }
   }
   console.log(`     ${outcomes.join(', ')}`);
   check(outcomes.length === delays.length, `${delays.length} crashes while finishing: always the old or the new version, never a mixture`);
