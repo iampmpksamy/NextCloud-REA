@@ -103,7 +103,7 @@ describe('Backup and restore', () => {
   const rows = async (storage: TestStorage) => {
     const result: Record<string, unknown> = {};
     for (const t of ['users', 'spaces', 'memberships', 'nodes', 'versions', 'blobs', 'second_factors', 'recovery_codes', 'passkeys', 'preferences', 'audit_events']) {
-      result[t] = (await storage.pool.query(`SELECT t::text AS row FROM ${t} t ORDER BY 1`)).rows;
+      result[t] = (await storage.pool.query(`SELECT (to_jsonb(t) - 'trashed_at' - 'replaced_at')::text AS row FROM ${t} t ORDER BY 1`)).rows;
     }
     return result;
   };
@@ -198,8 +198,13 @@ describe('Backup and restore', () => {
     // A second factor needs the server key, which is part of the backup
     const setup = (await call(tom, 'post', '/account/second-factor').expect(201)).body;
     await call(tom, 'post', '/account/second-factor/finish', { ticket: setup.ticket, code: codeAt(fromBase32(setup.secret), stepAt(Date.now())) }).expect(204);
+    // As if the backup were made of a server where these had almost run out
+    await server.storage.pool.query(`UPDATE nodes SET trashed_at = trashed_at - INTERVAL '200 days'; UPDATE versions SET replaced_at = replaced_at - INTERVAL '200 days'`);
     const { name } = await backup.create();
     const before = await rows(server.storage);
+    const times = `SELECT (SELECT COUNT(*) FROM nodes WHERE trashed_at IS NOT NULL AND purged_at IS NULL) AS trashed, (SELECT COUNT(*) FROM versions WHERE replaced_at IS NOT NULL) AS replaced,
+      LEAST((SELECT MIN(trashed_at) FROM nodes WHERE purged_at IS NULL), (SELECT MIN(replaced_at) FROM versions)) > NOW() - INTERVAL '1 day' AS fresh`;
+    const [aged] = (await server.storage.pool.query(times)).rows;
     await put(tom, 'after the backup.txt', Buffer.from('not in it'));
 
     const storage = await empty();
@@ -209,6 +214,8 @@ describe('Backup and restore', () => {
     expect(await fs.readdir(storage.dataDir)).toEqual([]); // Key wrong: nothing changes
     expect(await machine.restore(name, key)).toMatchObject({ files: 5, missing: [] });
     expect(await rows(storage)).toEqual(before);
+    expect(Number(aged.replaced)).toBeGreaterThan(0);
+    expect((await storage.pool.query(times)).rows[0]).toEqual({ ...aged, fresh: true }); // Otherwise the first clean-up would delete them
     for (const t of ['sessions', 'uploads', 'tickets', 'device_logins']) expect((await storage.pool.query(`SELECT 1 FROM ${t}`)).rowCount, t).toBe(0);
     await expect(machine.restore(name, key)).rejects.toThrow('already has files');
 

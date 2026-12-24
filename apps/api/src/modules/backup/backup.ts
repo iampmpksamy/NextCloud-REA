@@ -530,6 +530,10 @@ export class Backup {
       MIGRATIONS,
       async (client) => {
         await client.query('DELETE FROM uploads'); // Their bytes are not part of a backup
+        // The backup may be months old. Its trash and older versions get their full time again, or the first clean-up would delete them.
+        await client.query('UPDATE nodes SET trashed_at = NOW() WHERE trashed_at IS NOT NULL AND purged_at IS NULL');
+        const { rowCount } = await client.query(`SELECT 1 FROM pg_attribute WHERE attrelid = 'versions'::regclass AND attname = 'replaced_at'`);
+        if (rowCount) await client.query('UPDATE versions SET replaced_at = NOW() WHERE replaced_at IS NOT NULL');
         await client.query(`DELETE FROM settings WHERE key = ANY($1::text[])`, [[TARGET_SETTING, OWNER_SETTING]]);
         for (const [key, value] of [
           [CLOSED_SETTING, head.createdAt],

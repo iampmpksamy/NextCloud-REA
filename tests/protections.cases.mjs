@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -63,5 +63,9 @@ export const CASES = [
   ['many files with an old backup', 'apps/api/src/modules/backup/limit.ts', 'now.getTime() - LIMIT_AFTER', '0', amount],
   ['many files with a damaged backup', 'apps/api/src/modules/backup/limit.ts', 'AND COALESCE(damaged, 0) = 0', '', amount],
   ['earlier content in front of new members', 'apps/api/src/modules/backup/copies.ts', 'present.space_id = past.space_id AND present.version_id = past.version_id', 'present.space_id = past.space_id', limits],
-  ['the used space is not counted', 'apps/api/src/modules/files/files.service.ts', '      await addUsed(tx, spaceId, size);\n', '', spaces]
+  ['the used space is not counted', 'apps/api/src/modules/files/files.service.ts', '      await addUsed(tx, spaceId, size);\n', '', spaces],
+  ['a version is deleted because it is old, not because it was replaced', 'apps/api/src/modules/files/files.service.ts', "SELECT v.id FROM versions v JOIN nodes n ON n.id = v.node_id\n               WHERE n.space_id = $1 AND v.replaced_at < NOW()", "SELECT v.id FROM versions v JOIN nodes n ON n.id = v.node_id\n               WHERE n.space_id = $1 AND v.created_at < NOW()", versions],
+  ['a version of another file', 'apps/api/src/modules/files/files.service.ts', "mime_type FROM versions WHERE id = $1 AND node_id = $2', [versionId, id]) : [];", "mime_type FROM versions WHERE id = $1 AND $2::uuid IS NOT NULL', [versionId, id]) : [];", versions],
+  ['versions that come back from a backup are deleted at once', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`UPDATE ${s}.versions SET replaced_at = NOW() WHERE replaced_at IS NOT NULL`);\n', '', versions],
+  ['trash that comes back on a new machine is deleted at once', 'apps/api/src/modules/backup/backup.ts', "        await client.query('UPDATE nodes SET trashed_at = NOW() WHERE trashed_at IS NOT NULL AND purged_at IS NULL');\n", '', backup]
 ];

@@ -10,8 +10,10 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 4 | Restore to a copy on the running server, check it, then replace; rights withdrawn since stay withdrawn; monthly restore test | Done, reviewed |
 | 5 | Backup to S3 storage | Open |
 | 6 | Lift the 5 GB limit where a daily backup works | Done, see below |
-| 7 | File operations, versions, sharing, search, previews | Open |
-| 8 | Change feed: server generation, large changes in pages | Open. A restore already sets a new generation; nothing reads it yet |
+| 7 | Older versions of files | Done, see below |
+| 8 | Sharing with people and workspaces, public links | Open |
+| 9 | File operations, search, previews | Open |
+| 10 | Change feed: server generation, large changes in pages | Open. A restore already sets a new generation; nothing reads it yet |
 
 ## Backup engine
 
@@ -116,6 +118,18 @@ Small files set the pace, about 160 to 170 a second: an earlier run with 200,000
 A backup disk that fills up: 15 tries with 0 to 200 KB of room. Each backup was either complete or refused with the reason, the newest good one always stayed whole, and the next one worked when there was room again.
 
 Memory: the same run with 12 GB passed with 512 MB each for server and worker, at the same speed. Not tried: hundreds of GB, a million files, a hard disk, a real power cut.
+
+## Older versions
+
+| Topic | Behaviour |
+|---|---|
+| What is kept | Every content a file had, for 90 days after newer content took its place. The current one always stays, however old it is |
+| Bringing one back | It becomes current as a new version. Nothing is overwritten, so it can be undone the same way |
+| Who | Everybody who may open the file, in a workspace all members. Moving a file into a workspace shows its history to the members; the page says so |
+| Storage | They count towards the limit of the space, as before |
+| Going back to a backup, new machine | Older versions and trash get their full time again |
+
+Different from the design: a tab "Activity" is not there, because there is no activity log for files yet.
 
 ## Review of backup and restore
 

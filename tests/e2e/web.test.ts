@@ -248,7 +248,7 @@ describe('6DAiNAS Cloud in the browser', () => {
     await button('Move handover.txt').click();
     await button('Other spaces').click();
     await page.getByRole('dialog').getByRole('button', { name: 'Studio North' }).click();
-    await page.getByText('Everybody in “Studio North” will be able to change it.').waitFor();
+    await page.getByText('Everybody in “Studio North” will be able to change it, and see its older versions.').waitFor();
     await page.getByRole('dialog').getByRole('button', { name: 'Plans' }).click();
     await shot('move-to-workspace');
     await button('Move here').click();

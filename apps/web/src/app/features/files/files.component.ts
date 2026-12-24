@@ -6,12 +6,13 @@ import { DainasIconComponent, type IconName } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
 import { type Place, TransfersService } from '../../core/transfers.service';
+import { DetailsComponent } from './details.component';
 import { DialogComponent } from './dialog.component';
 
 @Component({
   selector: 'app-files',
   standalone: true,
-  imports: [FormsModule, RouterLink, DainasIconComponent, DialogComponent],
+  imports: [FormsModule, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent],
   template: `
     <div class="page-stack" (dragover)="onDrag($event, true)" (dragleave)="onDrag($event, false)" (drop)="onDrop($event)">
       <h1 class="sr-only">Files</h1>
@@ -42,6 +43,7 @@ import { DialogComponent } from './dialog.component';
         <div class="drop-hint">Drop files to upload them here</div>
       }
 
+      <div class="beside" [class.with-details]="detailed()">
       <div class="surface-card table-card" [class.compact]="state.density() === 'compact'">
         <table>
           <thead>
@@ -66,6 +68,7 @@ import { DialogComponent } from './dialog.component';
                 <td class="size">{{ item.kind === 'file' ? bytes(item.size) : '' }}</td>
                 <td class="date">{{ when(item.modifiedAt) }}</td>
                 <td class="actions">
+                  <button type="button" class="icon-button" [id]="'details-' + item.id" [attr.aria-label]="'Details of ' + item.name" title="Details and versions" [attr.aria-expanded]="detailed()?.id === item.id" (click)="detailsOf.set(item.id)"><dainas-icon name="info" [size]="18" /></button>
                   <button type="button" class="icon-button" [attr.aria-label]="'Rename ' + item.name" title="Rename" (click)="open('rename', item)"><dainas-icon name="edit" [size]="18" /></button>
                   <button type="button" class="icon-button" [attr.aria-label]="'Move ' + item.name" title="Move" (click)="open('move', item)"><dainas-icon name="move" [size]="18" /></button>
                   <button type="button" class="icon-button" [attr.aria-label]="'Delete ' + item.name" title="Move to trash" (click)="trash(item)"><dainas-icon name="trash" [size]="18" /></button>
@@ -78,6 +81,10 @@ import { DialogComponent } from './dialog.component';
             }
           </tbody>
         </table>
+      </div>
+      @if (detailed(); as item) {
+        <app-details [item]="item" (closed)="closeDetails()" (changed)="load()" />
+      }
       </div>
     </div>
 
@@ -99,7 +106,7 @@ import { DialogComponent } from './dialog.component';
             }
           </ul>
           @if (target.space.id !== listing()?.space?.id) {
-            <p>{{ listing()?.space?.kind === 'personal' ? 'Everybody in “' + target.space.name + '” will be able to change it.' : 'The other members of “' + title() + '” will no longer see it.' }}</p>
+            <p>{{ listing()?.space?.kind === 'personal' ? 'Everybody in “' + target.space.name + '” will be able to change it, and see its older versions.' : 'The other members of “' + title() + '” will no longer see it.' }}</p>
           }
           } @else if (choosingSpace()) {
           <ul class="move-list">
@@ -205,7 +212,7 @@ import { DialogComponent } from './dialog.component';
       }
       .actions,
       th:last-child {
-        width: 9rem;
+        width: 11.5rem;
         text-align: right;
         white-space: nowrap;
       }
@@ -213,6 +220,22 @@ import { DialogComponent } from './dialog.component';
         padding: 2.5rem 1rem;
         text-align: center;
         color: var(--dainas-text-muted);
+      }
+      .beside {
+        display: grid;
+        gap: 1rem;
+        align-items: start;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      @media (min-width: 1100px) {
+        .with-details {
+          grid-template-columns: minmax(0, 1fr) 21rem;
+        }
+      }
+      @media (max-width: 1099px) {
+        .with-details app-details {
+          order: -1;
+        }
       }
       .drop-hint {
         padding: 1rem;
@@ -297,6 +320,10 @@ export class FilesComponent {
   /** Members cannot take files away from the others. */
   readonly canLeaveSpace = computed(() => this.state.spaces().length > 1 && this.listing()?.space.role !== 'member');
 
+  readonly detailsOf = signal<string | null>(null);
+  /** Always as the list shows it now. Gone from the list: gone from here. */
+  readonly detailed = computed(() => this.items().find((i) => i.id === this.detailsOf()) ?? null);
+
   readonly bytes = formatBytes;
   readonly when = formatWhen;
 
@@ -308,6 +335,7 @@ export class FilesComponent {
         this.state.workspaceId.set(space);
         this.listing.set(null);
         this.notice.set(null);
+        this.detailsOf.set(null);
         this.dialog.set(null); // It belonged to the other folder
         void this.load();
       });
@@ -342,6 +370,12 @@ export class FilesComponent {
     } finally {
       this.loading.set(false);
     }
+  }
+
+  closeDetails(): void {
+    const id = this.detailsOf();
+    this.detailsOf.set(null);
+    document.getElementById(`details-${id}`)?.focus();
   }
 
   iconOf(item: FileItem): IconName {

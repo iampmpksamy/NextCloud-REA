@@ -9,10 +9,12 @@
 - The owners of a deleted workspace are recorded, so that going back never returns it to somebody who had been removed.
 - A restore test every month. It also reads every file on the server and repairs damaged ones from the backup.
 - After a restore onto a new machine nobody can sign in until an administrator has looked at who has access and opened the server.
+- Older versions of a file: see them, download one, bring it back. They stay for 90 days after they were replaced.
 ### Changed
 - The limit of 5 GB ends when a daily backup works and one was restored as a test. It returns when none was made for 72 hours; files that are there stay usable.
 - The space that is used is kept as a running total, so uploads stay fast with very many files.
 - A backup that misses files names them in the audit log and the mail.
+- After a restore onto a new machine, trash and older versions get their full time again.
 - Content is not deleted for good while a backup copies it.
 
 ## [0.2.0] - Milestone 02, test version, 23 December 2026

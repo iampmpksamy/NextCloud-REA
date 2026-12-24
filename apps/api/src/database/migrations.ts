@@ -284,5 +284,20 @@ DROP INDEX uploads_open;
 ALTER TABLE spaces DROP COLUMN used_bytes;
 DROP TABLE deleted_workspaces, backups, jobs;
 `
+  },
+  {
+    id: 3,
+    name: 'version_history',
+    up: `
+-- When newer content took its place. Empty for the current version. Older ones are kept for a time from then on.
+ALTER TABLE versions ADD COLUMN replaced_at TIMESTAMPTZ;
+UPDATE versions v SET replaced_at = COALESCE((SELECT MIN(w.created_at) FROM versions w WHERE w.node_id = v.node_id AND w.created_at > v.created_at), NOW())
+  WHERE NOT EXISTS (SELECT 1 FROM nodes n WHERE n.version_id = v.id);
+CREATE INDEX versions_replaced ON versions (replaced_at) WHERE replaced_at IS NOT NULL;
+`,
+    down: `
+DROP INDEX versions_replaced;
+ALTER TABLE versions DROP COLUMN replaced_at;
+`
   }
 ];

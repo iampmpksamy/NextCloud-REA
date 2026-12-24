@@ -558,6 +558,7 @@ export class Copies {
     }
     // Thirty days from now. Otherwise the next clean-up would delete for good what somebody went back for.
     await tx.query(`UPDATE ${s}.nodes SET trashed_at = NOW() WHERE trashed_at IS NOT NULL AND purged_at IS NULL`);
+    await tx.query(`UPDATE ${s}.versions SET replaced_at = NOW() WHERE replaced_at IS NOT NULL`);
     // Everybody signs in again. Nothing old may open the replaced server either, should it come back.
     await tx.query(`TRUNCATE ${SHORT_LIVED.map((t) => `public.${quote(t)}`).join(', ')}`);
 

@@ -20,6 +20,7 @@ import type {
   DeviceKind,
   DeviceSummary,
   FileItem,
+  FileVersion,
   FolderListing,
   FoundBackup,
   Job,
@@ -361,6 +362,16 @@ export class DainasCloudClient {
   }
   downloadUrl(id: string): string {
     return `${this.baseUrl}/files/${encodeURIComponent(id)}/content`;
+  }
+  async listVersions(id: string): Promise<FileVersion[]> {
+    return (await this.request<{ items: FileVersion[] }>(`/files/${encodeURIComponent(id)}/versions`)).items;
+  }
+  /** The version that is current now stays in the list. */
+  restoreVersion(id: string, versionId: string): Promise<FileItem> {
+    return this.request(`/files/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/restore`, 'POST');
+  }
+  versionUrl(id: string, versionId: string): string {
+    return `${this.baseUrl}/files/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/content`;
   }
   async listTrash(spaceId: string | null = null): Promise<TrashItem[]> {
     return (await this.request<{ items: TrashItem[] }>(`/trash${inSpace(spaceId)}`)).items;

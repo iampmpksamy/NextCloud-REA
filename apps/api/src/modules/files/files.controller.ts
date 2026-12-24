@@ -16,14 +16,14 @@ import {
   UseGuards
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { pipeline } from 'node:stream/promises';
-import type { FileItem, FolderListing, SyncChanges, TrashItem, UploadState } from '@dainas/shared-types';
+import type { FileItem, FileVersion, FolderListing, SyncChanges, TrashItem, UploadState } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
 import { IdPipe } from '../../common/id.pipe';
 import { type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
 import { AuditService } from '../system/audit.service';
-import { FilesService } from './files.service';
+import { type Content, FilesService } from './files.service';
 
 function wholeNumber(value: unknown, name: string): number {
   if (typeof value !== 'string' || !/^\d{1,15}$/.test(value)) {
@@ -41,6 +41,45 @@ export function parseRange(header: string | undefined, size: number): { start: n
   const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
   const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
   return start > end || start >= size ? 'invalid' : { start, end };
+}
+
+/** Also parts of a file, and nothing if the reader has it already. */
+export async function sendContent(req: Request, res: Response, { item, read }: Content): Promise<void> {
+  const etag = `"${item.sha256!}"`;
+  const ifRange = req.headers['if-range'];
+  const range = ifRange && ifRange !== etag ? null : parseRange(req.headers.range, item.size);
+  if (range === 'invalid') {
+    res.setHeader('Content-Range', `bytes */${item.size}`);
+    fail(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, 'INVALID_RANGE', 'This part of the file does not exist.');
+  }
+  const { start, end } = range ?? { start: 0, end: item.size - 1 };
+  const unchanged = req.headers['if-none-match'] === etag;
+  // Opened before any header is set: an error must not look like the file.
+  const source = unchanged || req.method === 'HEAD' || item.size === 0 ? null : await read(start, end);
+
+  res.setHeader('ETag', etag);
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'private, no-cache');
+  if (unchanged) {
+    res.status(HttpStatus.NOT_MODIFIED).end();
+    return;
+  }
+  // Always a download, never a page: an uploaded HTML file must not run on this address.
+  res.setHeader('Content-Type', item.mimeType ?? 'application/octet-stream');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename*=UTF-8''${encodeURIComponent(item.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`
+  );
+  if (range) {
+    res.status(HttpStatus.PARTIAL_CONTENT);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${item.size}`);
+  }
+  res.setHeader('Content-Length', String(Math.max(0, end - start + 1)));
+  if (!source) {
+    res.end();
+    return;
+  }
+  await pipeline(source, res).catch(() => res.destroy()); // The reader left, or the disk failed
 }
 
 @ApiTags('Files')
@@ -70,42 +109,32 @@ export class FilesController {
 
   @Get(':id/content')
   async content(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Res() res: Response): Promise<void> {
-    const { item, read } = await this.files.openContent(req.auth!.userId, id);
-    const etag = `"${item.sha256!}"`;
-    const ifRange = req.headers['if-range'];
-    const range = ifRange && ifRange !== etag ? null : parseRange(req.headers.range, item.size);
-    if (range === 'invalid') {
-      res.setHeader('Content-Range', `bytes */${item.size}`);
-      fail(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, 'INVALID_RANGE', 'This part of the file does not exist.');
-    }
-    const { start, end } = range ?? { start: 0, end: item.size - 1 };
-    const unchanged = req.headers['if-none-match'] === etag;
-    // Opened before any header is set: an error must not look like the file.
-    const source = unchanged || req.method === 'HEAD' || item.size === 0 ? null : await read(start, end);
+    await sendContent(req, res, await this.files.openContent(req.auth!.userId, id));
+  }
 
-    res.setHeader('ETag', etag);
-    res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cache-Control', 'private, no-cache');
-    if (unchanged) {
-      res.status(HttpStatus.NOT_MODIFIED).end();
-      return;
-    }
-    // Always a download, never a page: an uploaded HTML file must not run on this address.
-    res.setHeader('Content-Type', item.mimeType ?? 'application/octet-stream');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename*=UTF-8''${encodeURIComponent(item.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`
-    );
-    if (range) {
-      res.status(HttpStatus.PARTIAL_CONTENT);
-      res.setHeader('Content-Range', `bytes ${start}-${end}/${item.size}`);
-    }
-    res.setHeader('Content-Length', String(Math.max(0, end - start + 1)));
-    if (!source) {
-      res.end();
-      return;
-    }
-    await pipeline(source, res).catch(() => res.destroy()); // The reader left, or the disk failed
+  @Get(':id/versions')
+  async versions(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<{ items: FileVersion[] }> {
+    return { items: await this.files.listVersions(req.auth!.userId, id) };
+  }
+
+  @Get(':id/versions/:version/content')
+  async versionContent(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', IdPipe) id: string,
+    @Param('version', IdPipe) version: string,
+    @Res() res: Response
+  ): Promise<void> {
+    await sendContent(req, res, await this.files.openVersion(req.auth!.userId, id, version));
+  }
+
+  @Post(':id/versions/:version/restore')
+  @HttpCode(200)
+  restoreVersion(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', IdPipe) id: string,
+    @Param('version', IdPipe) version: string
+  ): Promise<FileItem> {
+    return this.files.restoreVersion(req.auth!.userId, id, version);
   }
 
   @Patch(':id')

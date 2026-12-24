@@ -24,9 +24,15 @@ beforeAll(async () => {
 afterAll(() => server.close());
 
 it('many files make neither uploads slow nor others wait', async () => {
-  const from = performance.now();
-  for (let i = 0; i < 10; i += 1) await put(tom, `one-${i}`, `one ${i}`);
-  const each = (performance.now() - from) / 10;
+  // Compared with somebody who has no files, one after the other: how fast this machine is does not matter
+  const took = { admin: 0, tom: 0 };
+  for (let i = 0; i < 10; i += 1) {
+    for (const [name, p] of [['admin', admin], ['tom', tom]] as const) {
+      const from = performance.now();
+      await put(p, `one-${i}`, `${name} ${i}`);
+      took[name] += (performance.now() - from) / 10;
+    }
+  }
 
   let busy = true;
   const others: number[] = [];
@@ -41,8 +47,8 @@ it('many files make neither uploads slow nor others wait', async () => {
   const answers = await Promise.all(Array.from({ length: 100 }, async (_, i) => (await call(tom, 'post', '/uploads', { parentId: null, name: `many-${i}`, size: 5 })).status));
   busy = false;
   await other;
-  console.log(`one upload ${Math.round(each)} ms, somebody else waited at most ${Math.round(slowest)} ms`);
+  console.log(`one upload ${Math.round(took.tom)} ms, without files ${Math.round(took.admin)} ms, somebody else waited at most ${Math.round(slowest)} ms`);
   expect(answers.filter((s) => s !== 201)).toEqual([]);
   expect(others.filter((s) => s !== 200)).toEqual([]);
-  expect(each).toBeLessThan(250); // It was 375 ms when everything was added up each time
+  expect(took.tom).toBeLessThan(took.admin * 3); // It was more than ten times as much when everything was added up
 });

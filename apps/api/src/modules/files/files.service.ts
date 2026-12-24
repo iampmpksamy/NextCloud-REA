@@ -8,6 +8,7 @@ import {
   UpdateNodeSchema,
   type CompleteUpload,
   type FileItem,
+  type FileVersion,
   type FolderListing,
   type SyncChange,
   type SyncChanges,
@@ -28,6 +29,8 @@ import { mimeTypeOf } from './mime';
 export const MAX_CHUNK_BYTES = 32 * 1024 * 1024;
 const UPLOAD_LIFETIME = "INTERVAL '7 days'";
 const TRASH_LIFETIME = "INTERVAL '30 days'";
+/** From the moment when newer content took its place. */
+const VERSION_LIFETIME = "INTERVAL '90 days'";
 const MAX_OPEN_UPLOADS = 200;
 /** Space that open uploads take: all of it while they are active, otherwise what has arrived. */
 const ACTIVE = "touched_at > NOW() - INTERVAL '1 hour'";
@@ -36,6 +39,11 @@ const TAKEN = `CASE WHEN ${ACTIVE} THEN size ELSE received END`;
 const SPACE_LOCK = 620_114_003;
 
 type Row = Record<string, unknown>;
+export interface Content {
+  item: FileItem;
+  read(start: number, end: number): Promise<Readable>;
+}
+const VERSION_GONE = 'This version does not exist any more.';
 
 const ITEM = `n.id, n.parent_id, n.name, n.kind, n.version_id, n.created_at, n.modified_at, n.revision,
   n.trashed_at, n.purged_at, v.size, v.mime_type, v.blob_hash`;
@@ -139,13 +147,91 @@ export class FilesService {
     return toItem((await this.pathTo(this.db, await this.spaces.ofNode(userId, id), id)).at(-1)!);
   }
 
-  async openContent(
-    userId: string,
-    id: string
-  ): Promise<{ item: FileItem; read: (start: number, end: number) => Promise<Readable> }> {
+  async openContent(userId: string, id: string): Promise<Content> {
     const item = await this.get(userId, id);
     if (item.kind !== 'file' || !item.sha256) fail(HttpStatus.BAD_REQUEST, 'NOT_A_FILE', 'Folders have no content.');
     return { item, read: (start, end) => this.blobs.open(item.sha256!, item.size, start, end) };
+  }
+
+  // ── Versions ──
+
+  /** Newest first. The current one is the first in the list, also after an older one was brought back. */
+  async listVersions(userId: string, id: string): Promise<FileVersion[]> {
+    const item = await this.get(userId, id);
+    if (item.kind !== 'file') fail(HttpStatus.BAD_REQUEST, 'NOT_A_FILE', 'Folders have no versions.');
+    const rows = await this.db.query(
+      `SELECT v.id, v.size, v.created_at, v.replaced_at + ${VERSION_LIFETIME} AS kept_until, u.id AS author, u.display_name
+       FROM versions v LEFT JOIN users u ON u.id = v.created_by WHERE v.node_id = $1 ORDER BY v.replaced_at IS NOT NULL, v.created_at DESC, v.id`,
+      [id]
+    );
+    return rows.map((r) => ({
+      id: String(r['id']),
+      size: Number(r['size']),
+      createdAt: iso(r['created_at']),
+      author: r['author'] ? { id: String(r['author']), displayName: String(r['display_name']) } : null,
+      current: r['id'] === item.versionId,
+      keptUntil: r['kept_until'] ? iso(r['kept_until']) : null
+    }));
+  }
+
+  async openVersion(userId: string, id: string, versionId: string): Promise<Content> {
+    const item = await this.get(userId, id);
+    const [r] = UUID.test(versionId) ? await this.db.query('SELECT blob_hash, size, mime_type FROM versions WHERE id = $1 AND node_id = $2', [versionId, id]) : [];
+    if (!r) notFound(VERSION_GONE);
+    const [hash, size] = [String(r['blob_hash']), Number(r['size'])];
+    return { item: { ...item, size, sha256: hash, mimeType: String(r['mime_type']) }, read: (start, end) => this.blobs.open(hash, size, start, end) };
+  }
+
+  /** The older content becomes current as a new version. Nothing is overwritten, so this can be undone the same way. */
+  async restoreVersion(userId: string, id: string, versionId: string): Promise<FileItem> {
+    return this.change(userId, await this.spaces.ofNode(userId, id), async (tx, { spaceId, revision }) => {
+      const node = (await this.pathTo(tx, spaceId, id)).at(-1)!;
+      if (node['version_id'] === versionId) return toItem(node);
+      if (!UUID.test(versionId)) notFound(VERSION_GONE);
+      const { rows } = await tx.query('SELECT blob_hash, size, mime_type FROM versions WHERE id = $1 AND node_id = $2', [versionId, id]);
+      if (!rows[0]) notFound(VERSION_GONE);
+      const size = Number(rows[0]['size']);
+      await this.checkSpace(tx, spaceId, size + (await this.openBytes(tx, spaceId)));
+      const newId = crypto.randomUUID();
+      await this.replaceVersion(tx, id, newId, revision, new Date());
+      await tx.query('INSERT INTO versions (id, node_id, blob_hash, size, mime_type, created_by) VALUES ($1, $2, $3, $4, $5, $6)', [
+        newId, id, rows[0]['blob_hash'], size, rows[0]['mime_type'], userId
+      ]);
+      await addUsed(tx, spaceId, size);
+      return this.load(tx, id);
+    });
+  }
+
+  /** The version that was current starts to age. The new one is inserted in the same transaction. */
+  private async replaceVersion(tx: Queryable, nodeId: string, versionId: string, revision: string, modifiedAt: Date): Promise<void> {
+    await tx.query('UPDATE versions SET replaced_at = NOW() WHERE id = (SELECT version_id FROM nodes WHERE id = $1)', [nodeId]);
+    await tx.query('UPDATE nodes SET version_id = $2, revision = $3, modified_at = $4 WHERE id = $1', [nodeId, versionId, revision, modifiedAt]);
+  }
+
+  /** What was replaced long ago. The current version never carries a date, so it can never be among them. */
+  private async expireVersions(): Promise<void> {
+    for (const end = Date.now() + 60_000; !this.stopping && Date.now() < end; ) {
+      const due = await this.db.query(
+        `SELECT DISTINCT n.space_id FROM versions v JOIN nodes n ON n.id = v.node_id WHERE v.replaced_at < NOW() - ${VERSION_LIFETIME} LIMIT 20`
+      );
+      if (!due.length) return;
+      for (const { space_id: spaceId } of due) {
+        const hashes = await this.db.tx(async (tx) => {
+          await tx.query('SELECT 1 FROM spaces WHERE id = $1 FOR UPDATE', [spaceId]);
+          const { rows } = await tx.query(
+            `DELETE FROM versions WHERE id IN (
+               SELECT v.id FROM versions v JOIN nodes n ON n.id = v.node_id
+               WHERE n.space_id = $1 AND v.replaced_at < NOW() - ${VERSION_LIFETIME} AND n.version_id IS DISTINCT FROM v.id LIMIT 500)
+             RETURNING blob_hash, size`,
+            [spaceId]
+          );
+          await addUsed(tx, String(spaceId), -rows.reduce((sum, r) => sum + Number(r['size']), 0));
+          return [...new Set(rows.map((r) => String(r['blob_hash'])))];
+        });
+        if (!hashes.length) return; // Nothing that may go: the same ones would come again
+        await this.removeUnused(hashes);
+      }
+    }
   }
 
   // ── Changing ──
@@ -473,12 +559,7 @@ export class FilesService {
       let nodeId: string;
       if (existing) {
         nodeId = String(existing['id']);
-        await tx.query('UPDATE nodes SET version_id = $2, revision = $3, modified_at = $4 WHERE id = $1', [
-          nodeId,
-          versionId,
-          revision,
-          modifiedAt
-        ]);
+        await this.replaceVersion(tx, nodeId, versionId, revision, modifiedAt);
       } else {
         // Also when the replaced file was deleted meanwhile: the new content must not get lost.
         const { rows } = await tx.query(
@@ -701,6 +782,7 @@ export class FilesService {
         this.logger.warn(`Trash item skipped: ${err instanceof Error ? err.message : 'unknown error'}`);
       }
     }
+    await this.expireVersions();
     // Until nothing is left, because it counts against the space. The next run goes on after five minutes.
     for (const end = Date.now() + 5 * 60_000; !this.stopping && Date.now() < end; ) {
       const unused = await this.db.query(

@@ -567,6 +567,17 @@ export interface FolderListing {
   path: Array<{ id: string; name: string }>;
   items: FileItem[];
 }
+export interface FileVersion {
+  id: string;
+  size: number;
+  /** When this content arrived. */
+  createdAt: string;
+  /** Empty: the person was removed. */
+  author: { id: string; displayName: string } | null;
+  current: boolean;
+  /** Deleted after this moment. Empty for the current one, which stays. */
+  keptUntil: string | null;
+}
 export interface TrashItem extends FileItem {
   trashedAt: string;
   /** Where it was, for display. */
