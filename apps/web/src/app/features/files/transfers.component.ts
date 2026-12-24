@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DainasIconComponent } from '@dainas/ui';
 import { formatWhen } from '../../core/format';
-import { TransfersService } from '../../core/transfers.service';
+import { type Choice, type Question, TransfersService } from '../../core/transfers.service';
 import { DialogComponent } from './dialog.component';
 
 /** Lies over every page, so that uploads and their questions stay visible. */
@@ -43,16 +43,16 @@ import { DialogComponent } from './dialog.component';
     }
 
     @if (service.question(); as q) {
-      <app-dialog heading="This name is already used" (closed)="q.answer('skip')">
+      <app-dialog heading="This name is already used" (closed)="answer(q, 'skip')">
         <p>“{{ q.existing.name }}” is already in this folder, changed {{ when(q.existing.modifiedAt) }}.</p>
         @if (service.transfers().length > 1) {
           <label class="check"><input type="checkbox" [(ngModel)]="forAll" /> Do the same for all others that are already there</label>
         }
         <div class="dialog-actions">
-          <button type="button" class="btn btn-secondary" (click)="q.answer('skip', forAll)">Skip</button>
-          <button type="button" class="btn btn-secondary" (click)="q.answer('both', forAll)">Keep both</button>
+          <button type="button" class="btn btn-secondary" (click)="answer(q, 'skip')">Skip</button>
+          <button type="button" class="btn btn-secondary" (click)="answer(q, 'both')">Keep both</button>
           @if (q.existing.kind === 'file') {
-            <button type="button" class="btn btn-primary" (click)="q.answer('replace', forAll)">Replace</button>
+            <button type="button" class="btn btn-primary" (click)="answer(q, 'replace')">Replace</button>
           }
         </div>
       </app-dialog>
@@ -111,4 +111,10 @@ export class TransfersComponent {
   readonly service = inject(TransfersService);
   readonly when = formatWhen;
   forAll = false;
+
+  answer(q: Question, choice: Choice): void {
+    const { forAll } = this;
+    this.forAll = false; // The next question begins without it
+    q.answer(choice, forAll);
+  }
 }

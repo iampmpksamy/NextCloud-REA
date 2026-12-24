@@ -36,6 +36,10 @@ const VERSION_LIFETIME = "INTERVAL '90 days'";
 const MAX_OPEN_UPLOADS = 200;
 /** Most items that are copied, or packed for a download, at once. */
 export const MOST_ITEMS = 50_000;
+/** Of all paths in one download. */
+const MOST_PATH_CHARS = 32_000_000;
+/** Folders in folders. Each step costs time with everything that asks for the way to an item. */
+const MOST_LEVELS = 100;
 /** Space that open uploads take: all of it while they are active, otherwise what has arrived. */
 const ACTIVE = "touched_at > NOW() - INTERVAL '1 hour'";
 const TAKEN = `CASE WHEN ${ACTIVE} THEN size ELSE received END`;
@@ -43,6 +47,8 @@ const TAKEN = `CASE WHEN ${ACTIVE} THEN size ELSE received END`;
 const SPACE_LOCK = 620_114_003;
 
 type Row = Record<string, unknown>;
+/** `replace`: only the item that somebody was asked about, if it is named. */
+export type Settle = Taken | { replace: string };
 export interface Content {
   item: FileItem;
   read(start: number, end: number): Promise<Readable>;
@@ -106,6 +112,9 @@ export class FilesService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(APP_CONFIG) private readonly config: AppConfig
   ) {}
+
+  /** Copies end here. Tests make it smaller. */
+  mostInSpace = 2_000_000;
 
   // ── Reading ──
 
@@ -204,14 +213,28 @@ export class FilesService {
   private async treeOf(root: Row): Promise<TreeEntry[]> {
     const rows = await this.db.query(
       `WITH RECURSIVE down AS (
-         SELECT id, name AS path FROM nodes WHERE id = $1
-         UNION ALL SELECT c.id, down.path || '/' || c.name FROM nodes c JOIN down ON c.parent_id = down.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
-       ) SELECT down.path, n.kind, n.modified_at, v.blob_hash, v.size FROM down JOIN nodes n ON n.id = down.id LEFT JOIN versions v ON v.id = n.version_id LIMIT $2`,
+         SELECT id FROM nodes WHERE id = $1
+         UNION ALL SELECT c.id FROM nodes c JOIN down ON c.parent_id = down.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
+       ) SELECT n.id, n.parent_id, n.name, n.kind, n.modified_at, v.blob_hash, v.size FROM down JOIN nodes n ON n.id = down.id LEFT JOIN versions v ON v.id = n.version_id LIMIT $2`,
       [root['id'], MOST_ITEMS + 1]
     );
     if (rows.length > MOST_ITEMS) this.tooMany();
+    const byId = new Map(rows.map((r) => [String(r['id']), r]));
+    const paths = new Map<string, string>();
+    let left = MOST_PATH_CHARS;
+    const pathOf = (r: Row): string => {
+      const id = String(r['id']);
+      let path = paths.get(id);
+      if (path === undefined) {
+        path = `${id === root['id'] ? '' : pathOf(byId.get(String(r['parent_id']))!)}${String(r['name'])}${r['kind'] === 'folder' ? '/' : ''}`;
+        // Long names in deep folders: together they could fill the memory
+        if ((left -= path.length) < 0) fail(HttpStatus.UNPROCESSABLE_ENTITY, 'TOO_MANY_ITEMS', 'The names of all these folders together are too long. Take the folders inside one after the other.');
+        paths.set(id, path);
+      }
+      return path;
+    };
     return rows
-      .map((r) => ({ path: r['kind'] === 'folder' ? `${String(r['path'])}/` : String(r['path']), hash: (r['blob_hash'] as string | null) ?? null, size: Number(r['size'] ?? 0), modifiedAt: r['modified_at'] as Date }))
+      .map((r) => ({ path: pathOf(r), hash: (r['blob_hash'] as string | null) ?? null, size: Number(r['size'] ?? 0), modifiedAt: r['modified_at'] as Date }))
       .sort((a, b) => (a.path < b.path ? -1 : 1));
   }
 
@@ -377,8 +400,27 @@ export class FilesService {
     return conflict('NAME_TAKEN', `"${String(existing['name'])}" already exists here.`, { existing: toItem(existing) });
   }
 
+  /** Counts what lies in the trash too, because it can come back to its folder. */
+  private async mustNotBeTooDeep(tx: Queryable, target: Row[], id: string | null): Promise<void> {
+    const { rows } = id
+      ? await tx.query(
+          `WITH RECURSIVE down AS (SELECT $1::uuid AS id, 1 AS level UNION ALL SELECT n.id, down.level + 1 FROM nodes n JOIN down ON n.parent_id = down.id WHERE n.purged_at IS NULL)
+           SELECT MAX(level) AS levels FROM down`,
+          [id]
+        )
+      : { rows: [{ levels: 1 }] };
+    if (target.length + Number(rows[0]!['levels']) > MOST_LEVELS) {
+      fail(HttpStatus.UNPROCESSABLE_ENTITY, 'TOO_DEEP', `Folders can lie inside each other up to ${MOST_LEVELS} levels.`);
+    }
+  }
+
+  /** The type goes by the name, so it changes together with the ending. */
+  private async retype(tx: Queryable, id: string, name: string): Promise<void> {
+    await tx.query('UPDATE versions SET mime_type = $2 WHERE id = (SELECT version_id FROM nodes WHERE id = $1)', [id, mimeTypeOf(name)]);
+  }
+
   /** The name to use at the new place. Whatever was there before stays, unless `taken` says otherwise. */
-  private async settleName(tx: Queryable, space: Access & { revision: string }, parentId: string | null, path: Row[], name: string, taken: Taken, copying = false): Promise<string> {
+  private async settleName(tx: Queryable, space: Access & { revision: string }, parentId: string | null, path: Row[], name: string, taken: Settle, copying = false): Promise<string> {
     const node = path.at(-1)!;
     const existing = await this.childNamed(tx, space.spaceId, parentId, name);
     if (!existing) return name;
@@ -390,7 +432,7 @@ export class FilesService {
         if (!(await this.childNamed(tx, space.spaceId, parentId, next))) return next;
       }
     }
-    if (taken === 'ask') this.nameTaken(existing);
+    if (taken === 'ask' || (typeof taken === 'object' && taken.replace !== existing['id'])) this.nameTaken(existing);
     if (path.some((r) => r['id'] === existing['id'])) {
       conflict('REPLACES_ITS_FOLDER', `"${String(existing['name'])}" cannot be replaced, because this item lies inside it.`);
     }
@@ -405,7 +447,7 @@ export class FilesService {
   async createFolder(userId: string, body: unknown): Promise<FileItem> {
     const { spaceId, parentId, name } = CreateFolderSchema.parse(body);
     const create = async (tx: Queryable, space: Access & { revision: string }): Promise<FileItem> => {
-      await this.folderPath(tx, space.spaceId, parentId);
+      await this.mustNotBeTooDeep(tx, await this.folderPath(tx, space.spaceId, parentId), null);
       const taken = await this.childNamed(tx, space.spaceId, parentId, name);
       if (taken) this.nameTaken(taken);
       const { rows } = await tx.query(
@@ -423,7 +465,7 @@ export class FilesService {
   }
 
   /** Renames, moves, or both. */
-  async update(userId: string, id: string, body: unknown, taken: Taken = 'ask'): Promise<FileItem> {
+  async update(userId: string, id: string, body: unknown, taken: Settle = 'ask'): Promise<FileItem> {
     const wanted = UpdateNodeSchema.parse(body);
     const here = await this.spaces.reach(this.db, userId, id);
     if (here.share) return this.updateShared(userId, id, wanted, taken);
@@ -442,19 +484,21 @@ export class FilesService {
   }
 
   /** Under the lock of the space. */
-  private async rename(tx: Queryable, space: Access & { revision: string }, path: Row[], wanted: string, parentId: string | null, taken: Taken): Promise<FileItem> {
+  private async rename(tx: Queryable, space: Access & { revision: string }, path: Row[], wanted: string, parentId: string | null, taken: Settle): Promise<FileItem> {
     const id = String(path.at(-1)!['id']);
     const target = await this.folderPath(tx, space.spaceId, parentId);
     if (target.some((r) => r['id'] === id)) {
       fail(HttpStatus.BAD_REQUEST, 'MOVE_INTO_ITSELF', 'A folder cannot be moved into itself.');
     }
+    if (parentId !== path.at(-1)!['parent_id']) await this.mustNotBeTooDeep(tx, target, id);
     const name = await this.settleName(tx, space, parentId, path, wanted, taken);
+    if (name !== path.at(-1)!['name']) await this.retype(tx, id, name);
     await tx.query('UPDATE nodes SET name = $2, name_key = $3, parent_id = $4, revision = $5 WHERE id = $1', [id, name, nameKey(name), parentId, space.revision]);
     return this.load(tx, id);
   }
 
   /** Within the folder that was shared. Nothing is taken out of it, and nobody learns what lies beside it. */
-  private updateShared(userId: string, id: string, wanted: UpdateNode, taken: Taken): Promise<FileItem> {
+  private updateShared(userId: string, id: string, wanted: UpdateNode, taken: Settle): Promise<FileItem> {
     return this.changeAt(userId, id, async (tx, access) => {
       if (!access.share) conflict('ACCESS_CHANGED', 'Your access to this item has changed. Load the page again.');
       this.mustBeInside(access, id);
@@ -481,7 +525,7 @@ export class FilesService {
     from: string,
     to: string,
     parentId: string | null,
-    taken: Taken,
+    taken: Settle,
     newName?: string
   ): Promise<FileItem> {
     return this.db.tx(async (tx) => {
@@ -493,7 +537,7 @@ export class FilesService {
 
       const path = await this.pathTo(tx, from, id);
       const node = path.at(-1)!;
-      await this.folderPath(tx, to, parentId);
+      await this.mustNotBeTooDeep(tx, await this.folderPath(tx, to, parentId), id);
       const name = await this.settleName(tx, target, parentId, path, newName ?? String(node['name']), taken);
 
       const { rows } = await tx.query(
@@ -539,7 +583,7 @@ export class FilesService {
    * A second item with the same content, which is stored only once. Looking at something is enough to copy it.
    * Older versions and shares stay with the original: they are not for whoever sees the copy.
    */
-  async copy(userId: string, id: string, to: { parentId: string | null; spaceId?: string | undefined }, taken: Taken): Promise<FileItem> {
+  async copy(userId: string, id: string, to: { parentId: string | null; spaceId?: string | undefined }, taken: Settle): Promise<FileItem> {
     const from = (await this.spaces.reach(this.db, userId, id)).spaceId;
     const aim = to.parentId === null ? await this.spaces.enter(this.db, userId, to.spaceId ?? null) : await this.spaces.reach(this.db, userId, to.parentId);
     return this.db.tx(async (tx) => {
@@ -549,9 +593,11 @@ export class FilesService {
       const source = await this.spaces.reach(tx, userId, id);
       const path = await this.pathTo(tx, source.spaceId, id);
       const node = path.at(-1)!;
-      if ((await this.folderPath(tx, target.spaceId, to.parentId)).some((r) => r['id'] === id)) {
+      const folders = await this.folderPath(tx, target.spaceId, to.parentId);
+      if (folders.some((r) => r['id'] === id)) {
         fail(HttpStatus.BAD_REQUEST, 'COPY_INTO_ITSELF', 'A folder cannot be copied into itself.');
       }
+      await this.mustNotBeTooDeep(tx, folders, id);
       const { rows } = await tx.query(
         `WITH RECURSIVE down AS (
            SELECT id FROM nodes WHERE id = $1
@@ -561,6 +607,11 @@ export class FilesService {
         [id, MOST_ITEMS + 1]
       );
       if (rows.length > MOST_ITEMS) this.tooMany();
+      // Folders and empty files take no storage, but the database keeps a line for each, also for deleted ones
+      const there = await tx.query('SELECT COUNT(*) AS n FROM nodes WHERE space_id = $1', [target.spaceId]);
+      if (Number(there.rows[0]!['n']) + rows.length > this.mostInSpace) {
+        fail(HttpStatus.UNPROCESSABLE_ENTITY, 'SPACE_FULL_OF_ITEMS', 'There are too many files and folders in this place already for a copy.');
+      }
       const bytes = rows.reduce((sum, r) => sum + Number(r['size'] ?? 0), 0);
       await this.checkSpace(tx, target.spaceId, bytes + (await this.openBytes(tx, target.spaceId)), target.share !== null);
       const name = await this.settleName(tx, target, to.parentId, path, String(node['name']), taken, true);

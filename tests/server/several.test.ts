@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Archive, BatchResult, FileItem, FolderListing, SearchResults, Share } from '@dainas/shared-types';
+import { FilesService } from '../../apps/api/src/modules/files/files.service';
 import { blobFile, call, names, put, text } from '../helpers/machine';
 import { type Person, startServer, type TestServer } from '../helpers/test-server';
 
@@ -125,6 +126,71 @@ describe('Several items at once', () => {
     expect(codes(await batch(tom, { action: 'copy', ids: [big.id], parentId: null, spaceId: space, taken: 'number' }))).toEqual(['QUOTA_EXCEEDED']);
     // Stored once, although it lies in two places
     expect((await sql('SELECT COUNT(*)::int AS n FROM blobs WHERE size = 5000'))[0].n).toBe(1);
+  });
+
+  it('replaces only what somebody was asked about', async () => {
+    const [from, to] = [await folder(tom, 'asked'), await folder(tom, 'asked there')];
+    const mine = await put(tom, 'x.txt', 'mine', { parentId: from });
+    const first = await put(tom, 'x.txt', 'first', { parentId: to });
+    const [asked] = await batch(tom, { action: 'move', ids: [mine.id], parentId: to });
+    expect(asked!.error!.existing).toBe(first.id);
+    await call(tom, 'delete', `/files/${first.id}`).expect(204);
+    const other = await put(tom, 'x.txt', 'came later', { parentId: to });
+    const again = { action: 'move', ids: [mine.id], parentId: to, taken: 'replace', replaces: { [mine.id]: first.id } };
+    expect((await batch(tom, again))[0]!.error).toMatchObject({ code: 'NAME_TAKEN', existing: other.id });
+    expect(await text(tom, other.id)).toBe('came later');
+    expect(codes(await batch(tom, { ...again, replaces: { [mine.id]: other.id } }))).toEqual(['ok']);
+  });
+
+  it('keeps folders within 100 levels, however they get there', async () => {
+    const chain = async (length: number) => {
+      const ids: string[] = [];
+      for (let i = 0; i < length; i += 1) ids.push(await folder(tom, i ? 'd' : `chain ${length} ${crypto.randomUUID()}`, ids.at(-1) ?? null));
+      return ids;
+    };
+    const [long, short] = [await chain(60), await chain(41)];
+    await call(tom, 'post', '/files/folders', { parentId: (await chain(100)).at(-1), name: 'one more' }).expect(422);
+    for (const action of ['move', 'copy']) expect(codes(await batch(tom, { action, ids: [short[0]], parentId: long.at(-1) }))).toEqual(['TOO_DEEP']);
+    // What lies in the trash counts, because it can come back
+    await call(tom, 'delete', `/files/${short[40]}`).expect(204);
+    expect(codes(await batch(tom, { action: 'move', ids: [short[0]], parentId: long.at(-1) }))).toEqual(['TOO_DEEP']);
+    const space = String((await call(tom, 'post', '/workspaces', { name: 'Deep', kind: 'family' }).expect(201)).body.id);
+    await sql('UPDATE spaces SET created_by = NULL WHERE id = $1', [space]); // Each person may make only three
+    const there = String((await call(tom, 'post', '/files/folders', { spaceId: space, parentId: null, name: 'top' }).expect(201)).body.id);
+    const hundred = await chain(100);
+    expect(codes(await batch(tom, { action: 'move', ids: [hundred[0]], parentId: there }))).toEqual(['TOO_DEEP']);
+    expect(codes(await batch(tom, { action: 'move', ids: [hundred[0]], parentId: null, spaceId: space }))).toEqual(['ok']);
+  });
+
+  it('refuses a download whose names alone would fill the memory', async () => {
+    const root = await folder(tom, 'long names');
+    await sql(`WITH RECURSIVE d AS (
+        SELECT $1::uuid AS parent, gen_random_uuid() AS id, 1 AS l UNION ALL SELECT id, gen_random_uuid(), l + 1 FROM d WHERE l < 60)
+      INSERT INTO nodes (id, space_id, parent_id, name, name_key, kind, revision) SELECT d.id, n.space_id, d.parent, repeat('n', 250), repeat('n', 250), 'folder', 1 FROM d, nodes n WHERE n.id = $1`, [root]);
+    await sql(`WITH RECURSIVE d AS (SELECT id, space_id, 0 AS l FROM nodes WHERE id = $1 UNION ALL SELECT n.id, n.space_id, l + 1 FROM nodes n JOIN d ON n.parent_id = d.id)
+      INSERT INTO nodes (space_id, parent_id, name, name_key, kind, revision) SELECT space_id, id, 'f' || g, 'f' || g, 'folder', 1 FROM d, generate_series(1, 4000) g WHERE l = 60`, [root]);
+    await call(tom, 'post', '/files/archive', { ids: [root] }).expect(422);
+  });
+
+  it('stops copies when a place holds too many items', async () => {
+    const files = server.app.get(FilesService);
+    const before = files.mostInSpace;
+    const one = await folder(mira, 'one');
+    files.mostInSpace = 3;
+    try {
+      expect(codes(await batch(mira, { action: 'copy', ids: [one], parentId: null }))).toEqual(['ok']);
+      expect(codes(await batch(mira, { action: 'copy', ids: [one], parentId: null }))).toEqual(['ok']);
+      expect(codes(await batch(mira, { action: 'copy', ids: [one], parentId: null }))).toEqual(['SPACE_FULL_OF_ITEMS']);
+    } finally {
+      files.mostInSpace = before;
+    }
+  });
+
+  it('goes by the new ending after renaming', async () => {
+    const f = await put(tom, 'scan.dat', '%PDF-1.4');
+    await call(tom, 'get', `/files/${f.id}/pdf`).expect(415);
+    expect((await call(tom, 'patch', `/files/${f.id}`, { name: 'scan.pdf' }).expect(200)).body.mimeType).toBe('application/pdf');
+    await call(tom, 'get', `/files/${f.id}/pdf`).expect(200);
   });
 
   it('copies in both directions at the same time without getting stuck', async () => {
@@ -288,6 +354,17 @@ describe('Several items at once', () => {
       await call(tom, 'post', `/workspaces/${space}/members`, { username: 'lena' }).expect(201);
       expect(await found(lena, 'tulip')).toEqual(['tulip.txt']);
     });
+
+    it('stays fast with a large trash', async () => {
+      const root = await folder(tom, 'crowd');
+      const add = (name: string, n: number, trashed: string) => sql(`INSERT INTO nodes (space_id, parent_id, name, name_key, kind, revision, trashed_at) SELECT space_id, id, '${name} ' || g, '${name} ' || g, 'folder', 1, ${trashed} FROM nodes, generate_series(1, ${n}) g WHERE id = $1`, [root]);
+      await add('crowd', 20_000, 'NULL');
+      await add('crowded out', 30_000, 'NOW()');
+      await sql('ANALYZE nodes');
+      const from = Date.now();
+      expect((await search(tom, 'crowd 1')).items).toHaveLength(50); // More than half of them have a 1
+      expect(Date.now() - from).toBeLessThan(3000); // Took many seconds when each item was compared with the whole trash
+    }, 30_000);
 
     it('gives long results in pages', async () => {
       const root = await folder(tom, 'leaf 0');

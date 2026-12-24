@@ -177,10 +177,12 @@ Open: devices do not hear about shared folders in the change feed yet (row 10).
 |---|---|
 | Several items | Select with checkboxes, Shift or "all"; Escape lets go. Move, copy, download, delete. Each item is a change of its own: if one fails, the page names it with the reason, and the others are done |
 | Taken name | Nothing is replaced without asking. Skip, keep both (with a number), or replace: then the item that was there goes to the trash |
-| Copy | Content is stored once, but counts towards the storage of the place it goes to. Without older versions and shares. Whoever may look at something may also copy it. At most 50,000 items at once |
+| Copy | Content is stored once, but counts towards the storage of the place it goes to. Without older versions and shares. Whoever may look at something may also copy it. At most 50,000 items at once, and no more copies into a place that has had two million |
 | Download | A folder or a selection as one ZIP file, made while it is sent, without a copy on the disk. Not compressed, so the length is known, and a download that was cut off is noticed. Access is checked again when it begins. Also on the page of a public link |
 | Unreadable file | The ZIP download fails instead of looking complete. The log of the server says why |
-| Upload | Whole folders, chosen or dropped, also empty ones. A folder that is there is used, not doubled. "Do the same for all others" answers the question about taken names once |
+| Depth | Folders can lie inside each other up to 100 levels |
+| Heavy work | Of one person only one copy or move, one packing and two searches run at a time; the others wait without a database connection. A search ends after 10 s |
+| Upload | Whole folders, chosen or dropped. Empty ones only when dropped: the button of the browser does not name them. A folder that is there is used, not doubled. "Do the same for all others" answers the question about taken names once |
 | Search | By all words of the name, everywhere the person may go: own files, workspaces, shared items. Not in the trash. Filters: type, date, place. They stand in the address |
 | Viewer | Pictures, video, sound, plain text (the first 512 KB) and PDF. Arrow keys go on, Escape closes. Everything else offers the download |
 | Harmful files | HTML is shown as text, SVG only as a picture. Only PDF files open inside a page, with a fixed type, and only inside our own pages. A file is never opened as a page |
@@ -195,6 +197,20 @@ Different from the design:
 - Phones cannot choose whole folders.
 
 Not tried: Safari, Firefox, and opening the ZIP files on Windows and macOS.
+
+An independent reviewer tried to break these parts. No P0; 2 P1, 4 P2, 5 P3. No way was found to files outside a share, and two stress runs with copying, moving, replacing and deleting at the same time lost nothing. All are changed.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P1 | With a large trash a search could take 15 s and more, and a few of them would have stopped the server | Another query, with an end after 10 s |
+| P1 | Very deep folders, made quickly by copying, used 1 GB of memory for one download | At most 100 levels, and a limit for the length of all names |
+| P2 | Many copies or searches of one person took the database connections of all | They take turns |
+| P2 | Copies of folders and empty files filled the database, because they take no storage | Copies stop at two million items in one place |
+| P2 | In the box for moving, another folder could be opened while it ran, and "Replace" then worked there | The place is fixed with the first click, and the buttons are off |
+| P2 | Closing the box while it ran hid what had failed | It stays open until the answer is there |
+| P3 | "For all others" stayed ticked; a renamed file kept its old type; earlier results were lost when a later part failed; "Replace" could meet another file than the one asked about; empty folders promised for the button | Fixed; the last one is described |
+
+These fixes were checked by tests and by us, not by the reviewer again. Still possible: somebody who sends many single changes to a place, while a large copy runs there, can keep others waiting for some seconds.
 
 ## Review of backup and restore
 

@@ -534,7 +534,9 @@ export const BatchSchema = z
     /** Where to. With parentId null: the top folder of this space, or of the personal one. */
     parentId: ParentSchema.optional(),
     spaceId: SpaceIdSchema,
-    taken: TakenSchema.default('ask')
+    taken: TakenSchema.default('ask'),
+    /** With `replace`: for each item the one that somebody was asked about. If another one is there now, it is asked again. */
+    replaces: z.record(z.string(), IdSchema).optional()
   })
   .refine((b) => b.action === 'trash' || b.parentId !== undefined, 'Say where to.');
 export type Batch = z.input<typeof BatchSchema>;
@@ -542,7 +544,8 @@ export type Batch = z.input<typeof BatchSchema>;
 export interface BatchResult {
   id: string;
   item: FileItem | null;
-  error: { code: string; message: string } | null;
+  /** `existing`: what has the name now. */
+  error: { code: string; message: string; existing?: string } | null;
 }
 
 export const StartArchiveSchema = z.strictObject({ ids: z.array(IdSchema).min(1).max(1000).transform((ids) => [...new Set(ids)]) });

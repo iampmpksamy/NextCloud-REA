@@ -1,7 +1,8 @@
-import { Component, computed, inject, input, type OnInit, output, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, type OnInit, output, signal } from '@angular/core';
 import type { BatchResult, FileItem, FolderListing, Taken } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
+import { TransfersService } from '../../core/transfers.service';
 import { DialogComponent } from './dialog.component';
 
 export const items = (n: number) => (n === 1 ? '1 item' : `${n} items`);
@@ -12,7 +13,7 @@ export const items = (n: number) => (n === 1 ? '1 item' : `${n} items`);
   standalone: true,
   imports: [DainasIconComponent, DialogComponent],
   template: `
-    <app-dialog [heading]="heading()" (closed)="close()">
+    <app-dialog [heading]="heading()" [locked]="busy()" (closed)="close()">
       @if (failures().length) {
         <div class="alert-banner" data-tone="error" role="alert">
           <div>
@@ -41,20 +42,20 @@ export const items = (n: number) => (n === 1 ? '1 item' : `${n} items`);
       } @else {
         @if (!copyOnly()) {
           <div class="ways" role="group" aria-label="What to do">
-            <button type="button" [attr.aria-pressed]="!copying()" (click)="choose(false)">Move</button>
-            <button type="button" [attr.aria-pressed]="copying()" (click)="choose(true)">Copy</button>
+            <button type="button" [disabled]="busy()" [attr.aria-pressed]="!copying()" (click)="choose(false)">Move</button>
+            <button type="button" [disabled]="busy()" [attr.aria-pressed]="copying()" (click)="choose(true)">Copy</button>
           </div>
         }
         @if (target(); as t) {
           <p>To: <strong>{{ pathText(t) }}</strong></p>
           <ul class="move-list">
             @if (t.path.length > (t.share ? 1 : 0)) {
-              <li><button type="button" (click)="browse(t.space?.id ?? null, t.path.at(-2)?.id ?? null)"><dainas-icon name="arrowl" [size]="18" /> Up</button></li>
+              <li><button type="button" [disabled]="busy()" (click)="browse(t.space?.id ?? null, t.path.at(-2)?.id ?? null)"><dainas-icon name="arrowl" [size]="18" /> Up</button></li>
             } @else if (canLeave()) {
-              <li><button type="button" (click)="chooseSpace()"><dainas-icon name="arrowl" [size]="18" /> Other spaces</button></li>
+              <li><button type="button" [disabled]="busy()" (click)="chooseSpace()"><dainas-icon name="arrowl" [size]="18" /> Other spaces</button></li>
             }
             @for (f of folders(); track f.id) {
-              <li><button type="button" (click)="browse(t.space?.id ?? null, f.id)"><dainas-icon name="folder" [size]="18" /> {{ f.name }}</button></li>
+              <li><button type="button" [disabled]="busy()" (click)="browse(t.space?.id ?? null, f.id)"><dainas-icon name="folder" [size]="18" /> {{ f.name }}</button></li>
             } @empty {
               <li class="none">No folders inside.</li>
             }
@@ -77,8 +78,8 @@ export const items = (n: number) => (n === 1 ? '1 item' : `${n} items`);
         }
         @if (error()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div> }
         <div class="dialog-actions">
-          @if (busy() && chosen().length > 100) { <span role="status">{{ progress() }} of {{ chosen().length }}</span> }
-          <button type="button" class="btn btn-secondary" (click)="close()">Cancel</button>
+          @if (busy()) { <span role="status">{{ chosen().length > 100 ? progress() + ' of ' + chosen().length : 'Working…' }}</span> }
+          <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="close()">Cancel</button>
           <button type="button" class="btn btn-primary" [disabled]="busy() || !target() || (sameFolder() && !copying())" (click)="start()">{{ copying() ? 'Copy here' : 'Move here' }}</button>
         </div>
       }
@@ -98,6 +99,7 @@ export const items = (n: number) => (n === 1 ? '1 item' : `${n} items`);
 })
 export class MoveDialogComponent implements OnInit {
   readonly state = inject(CloudStateService);
+  private readonly transfers = inject(TransfersService);
   readonly chosen = input.required<FileItem[]>();
   /** The folder they lie in now. */
   readonly from = input.required<FolderListing>();
@@ -114,10 +116,18 @@ export class MoveDialogComponent implements OnInit {
   readonly progress = signal(0);
   readonly error = signal<string | null>(null);
   readonly clashing = signal<string[]>([]);
+  /** Where everything goes from the first click on, also after the question. */
+  private goal: FolderListing | null = null;
+  /** What has the name now, for each item: only that may be replaced. */
+  private readonly existing = new Map<string, string>();
   readonly failures = signal<BatchResult[]>([]);
   private finished = 0;
   private request = 0;
   private gone = false;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => (this.gone = true));
+  }
 
   readonly count = items;
   readonly done = computed(() => (this.copying() ? 'copied' : 'moved'));
@@ -173,6 +183,7 @@ export class MoveDialogComponent implements OnInit {
   }
 
   start(): void {
+    this.goal = this.target();
     void this.run(this.chosen().map((i) => i.id), 'ask');
   }
 
@@ -183,18 +194,19 @@ export class MoveDialogComponent implements OnInit {
   }
 
   private async run(ids: string[], taken: Taken): Promise<void> {
-    const t = this.target()!;
+    const t = this.goal!;
     const spaceId = t.space?.id;
     this.busy.set(true);
     this.error.set(null);
     this.progress.set(0);
     try {
       const results = await this.state.client.batch(
-        { action: this.copying() ? 'copy' : 'move', ids, parentId: t.path.at(-1)?.id ?? null, ...(spaceId ? { spaceId } : {}), taken },
+        { action: this.copying() ? 'copy' : 'move', ids, parentId: t.path.at(-1)?.id ?? null, ...(spaceId ? { spaceId } : {}), taken, ...(taken === 'replace' ? { replaces: Object.fromEntries(ids.filter((id) => this.existing.has(id)).map((id) => [id, this.existing.get(id)!])) } : {}) },
         (n) => this.progress.set(n)
       );
       this.finished += results.filter((r) => !r.error).length;
       this.wrong.push(...results.filter((r) => r.error && r.error.code !== 'NAME_TAKEN'));
+      for (const r of results) if (r.error?.existing) this.existing.set(r.id, r.error.existing);
       this.clashing.set(results.filter((r) => r.error?.code === 'NAME_TAKEN').map((r) => r.id));
       if (!this.clashing().length) this.end();
     } catch (err) {
@@ -215,9 +227,13 @@ export class MoveDialogComponent implements OnInit {
   }
 
   private tell(): void {
-    if (this.gone) return; // The page reads the list again when this box closes
     void this.state.refreshAccount().catch(() => undefined);
-    const t = this.target()!;
+    const t = this.goal!;
+    if (this.gone) {
+      // The page went elsewhere meanwhile, and may show one of the two folders now
+      for (const place of [this.from(), t]) if (place.space) this.transfers.arrived.set({ spaceId: place.space.kind === 'personal' ? null : place.space.id, folderId: place.path.at(-1)?.id ?? null });
+      return;
+    }
     this.changed.emit(this.finished ? `${items(this.finished)} ${this.done()} to “${this.pathText(t).split(' / ').at(-1)!}”.` : '');
   }
 

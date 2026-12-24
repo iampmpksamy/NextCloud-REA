@@ -5,6 +5,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { type Archive, StartArchiveSchema } from '@dainas/shared-types';
 import type { Request, Response } from 'express';
 import { notFound } from '../../common/errors';
+import { Turns } from '../../common/turns';
 import { BlobStore } from './blob-store';
 import { attachment } from './content';
 import { FilesService, MOST_ITEMS, numberedName, type TreeEntry } from './files.service';
@@ -17,6 +18,7 @@ const MOST_TICKETS = 2000;
 @Injectable()
 export class ArchiveService {
   private readonly logger = new Logger(ArchiveService.name);
+  private readonly turns = new Turns(1, 2);
   /** In memory: a restart only means that the person clicks again. Access is checked again when it is used. */
   private readonly tickets = new Map<string, { userId: string; ids: string[]; name: string; until: number }>();
 
@@ -45,11 +47,15 @@ export class ArchiveService {
   }
 
   async sendPublic(req: Request, res: Response, rootId: string, id: string): Promise<void> {
-    const entries = await this.files.publicTree(rootId, id);
+    const entries = await this.turns.run(rootId, () => this.files.publicTree(rootId, id));
     await this.write(req, res, `${entries[0]!.path.split('/')[0]!}.zip`, entries);
   }
 
-  private async collect(userId: string, ids: string[]): Promise<TreeEntry[]> {
+  private collect(userId: string, ids: string[]): Promise<TreeEntry[]> {
+    return this.turns.run(userId, () => this.collectNow(userId, ids));
+  }
+
+  private async collectNow(userId: string, ids: string[]): Promise<TreeEntry[]> {
     const all: TreeEntry[] = [];
     const taken = new Set<string>();
     for (const id of ids) {

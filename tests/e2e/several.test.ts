@@ -161,7 +161,15 @@ describe('Several files, search and the viewer in the browser', () => {
     for (const n of ['Select single.txt', 'Select dropped']) await tick(n).check();
     await button('Move or copy').click();
     await button('Archive').click();
+    // While it runs, the box can be neither closed nor pointed at another place
+    const answer = web.hold(/files\/batch/);
     await button('Move here').click();
+    await page.getByText('Working…').waitFor();
+    for (const n of ['Cancel', 'Up', 'Copy']) expect(await button(n).isDisabled(), n).toBe(true);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.getByText('Working…').waitFor();
+    answer();
     await page.getByText('“single.txt” is already there.').waitFor();
     await shot('move-taken');
     await button('Keep both').click();

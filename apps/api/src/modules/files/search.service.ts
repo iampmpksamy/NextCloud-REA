@@ -1,5 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { type SearchHit, type SearchResults, SearchSchema, type SearchType, type SpaceKind } from '@dainas/shared-types';
+import { fail } from '../../common/errors';
+import { Turns } from '../../common/turns';
 import { Database } from '../../database/database.service';
 import { ITEM_COLUMNS, ITEM_FROM, toItem } from './files.service';
 
@@ -19,9 +21,27 @@ const UP = `SELECT p.id, p.parent_id, p.trashed_at, p.purged_at FROM nodes p JOI
 /** By name, in everything a person can open: their own files, their workspaces, and what was shared with them. */
 @Injectable()
 export class SearchService {
+  private readonly turns = new Turns(2, 4);
   constructor(@Inject(Database) private readonly db: Database) {}
 
-  async search(userId: string, query: unknown): Promise<SearchResults> {
+  search(userId: string, query: unknown): Promise<SearchResults> {
+    return this.turns.run(userId, () => this.searchNow(userId, query));
+  }
+
+  /** With an end, whatever the database makes of the query. */
+  private async find(sql: string, params: unknown[]): Promise<Row[]> {
+    try {
+      return await this.db.tx(async (tx) => {
+        await tx.query("SET LOCAL statement_timeout = '10s'; SET LOCAL jit = off");
+        return (await tx.query(sql, params)).rows as Row[];
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code !== '57014') throw err;
+      return fail(HttpStatus.SERVICE_UNAVAILABLE, 'SEARCH_TOO_SLOW', 'This search took too long. Choose a place, or try again later.');
+    }
+  }
+
+  private async searchNow(userId: string, query: unknown): Promise<SearchResults> {
     const { q, type, days, where, offset } = SearchSchema.parse(query);
     const spaces = await this.db.query(
       `SELECT s.id, s.kind, s.name FROM memberships m JOIN spaces s ON s.id = m.space_id WHERE m.user_id = $1
@@ -30,7 +50,7 @@ export class SearchService {
     );
     const roots = !where || where === 'shared' ? await this.sharedWith(userId) : [];
     const words = [...new Set(q.toLowerCase().split(/\s+/))];
-    const rows = await this.db.query(
+    const rows = await this.find(
       // First what is out of reach: whatever lies in the trash, or in a folder there
       `WITH RECURSIVE dead AS (
          SELECT id FROM nodes WHERE space_id = ANY($1::uuid[]) AND trashed_at IS NOT NULL AND purged_at IS NULL
@@ -39,9 +59,9 @@ export class SearchService {
          SELECT unnest($2::uuid[]) AS id
          UNION SELECT c.id FROM nodes c JOIN lent ON c.parent_id = lent.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
        )
-       SELECT ${ITEM_COLUMNS}, n.space_id ${ITEM_FROM}
+       SELECT ${ITEM_COLUMNS}, n.space_id ${ITEM_FROM} LEFT JOIN dead ON dead.id = n.id LEFT JOIN lent ON lent.id = n.id
        WHERE n.trashed_at IS NULL AND n.purged_at IS NULL
-         AND ((n.space_id = ANY($1::uuid[]) AND n.id NOT IN (SELECT id FROM dead)) OR n.id IN (SELECT id FROM lent))
+         AND ((n.space_id = ANY($1::uuid[]) AND dead.id IS NULL) OR lent.id IS NOT NULL)
          AND (SELECT bool_and(position(w IN n.name_key) > 0) FROM unnest($3::text[]) AS w)
          AND ($4::int IS NULL OR n.modified_at > NOW() - make_interval(days => $4)) ${type ? `AND ${TYPES[type]}` : ''}
        ORDER BY n.modified_at DESC, n.id LIMIT ${PAGE + 1} OFFSET $5`,

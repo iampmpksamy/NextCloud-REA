@@ -382,7 +382,14 @@ export class DainasCloudClient {
     const results: BatchResult[] = [];
     for (let i = 0; i < input.ids.length; i += ITEMS_AT_ONCE) {
       const part = { ...input, ids: input.ids.slice(i, i + ITEMS_AT_ONCE) };
-      results.push(...(await this.request<{ items: BatchResult[] }>('/files/batch', 'POST', part)).items);
+      try {
+        results.push(...(await this.request<{ items: BatchResult[] }>('/files/batch', 'POST', part)).items);
+      } catch (err) {
+        if (!results.length) throw err;
+        // Some are done already, and that has to be told
+        const error = err instanceof CloudApiError ? { code: err.code, message: err.message } : { code: 'NO_ANSWER', message: 'The server did not answer. Look whether this one is done.' };
+        return [...results, ...input.ids.slice(i).map((id) => ({ id, item: null, error }))];
+      }
       onProgress?.(results.length);
     }
     return results;
