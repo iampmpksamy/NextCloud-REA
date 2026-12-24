@@ -190,6 +190,16 @@ async function crashes(pc, laptop) {
   const first = await complete(pc, upload.id, big);
   check(first.status === 200 && first.json.sha256 === sha256(big), 'the upload continues and ends with the right checksum');
 
+  // Several files as one download, through the web server as people use it
+  const folder = (await call('POST', '/files/folders', { as: pc, body: { parentId: null, name: 'packed' } })).json;
+  const copied = (await call('POST', '/files/batch', { as: pc, body: { action: 'copy', ids: [first.json.id], parentId: folder.id } })).json.items[0];
+  const { token, bytes } = (await call('POST', '/files/archive', { as: pc, body: { ids: [folder.id] } })).json;
+  const zip = await fetch(`${base}/files/archive/${token}`, { headers: pc, signal: AbortSignal.timeout(60_000) });
+  const packed = Buffer.from(await zip.arrayBuffer());
+  const start = packed.indexOf('packed/big.bin') + 'packed/big.bin'.length + 9; // The exact time takes 9 bytes
+  check(!copied.error && bytes === big.length && Number(zip.headers.get('content-length')) === packed.length && packed.subarray(start, start + big.length).equals(big), 'a folder arrives whole as one ZIP file, with its length announced');
+  await call('DELETE', `/files/${folder.id}`, { as: pc });
+
   // 2. Killed at different moments while a new version is being finished
   let current = first.json;
   let content = big;
@@ -273,7 +283,10 @@ async function crashes(pc, laptop) {
     page.changes.forEach((c) => seen.set(c.id, c));
     [since, more] = [page.cursor, page.hasMore];
   }
-  check(seen.get(current.id)?.sha256 === sha256(content) && seen.size === items.length, 'a second device learns the same state');
+  // As a client does: what is deleted takes everything inside with it
+  const isGone = (c) => Boolean(c && (c.deleted || isGone(seen.get(c.parentId))));
+  const there = [...seen.values()].filter((c) => !isGone(c)).map((c) => `${c.id} ${c.sha256}`).sort();
+  check(seen.get(current.id)?.sha256 === sha256(content) && there.join() === items.map((i) => `${i.id} ${i.sha256}`).sort().join(), 'a second device learns the same state');
 
 }
 
