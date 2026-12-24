@@ -299,5 +299,44 @@ CREATE INDEX versions_replaced ON versions (replaced_at) WHERE replaced_at IS NO
 DROP INDEX versions_replaced;
 ALTER TABLE versions DROP COLUMN replaced_at;
 `
+  },
+  {
+    id: 4,
+    name: 'sharing',
+    up: `
+-- A file or folder for one person, one workspace, or everybody with a link. Besides memberships, the only way to files.
+CREATE TABLE shares (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  node_id UUID NOT NULL REFERENCES nodes ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('person', 'space', 'link')),
+  user_id UUID REFERENCES users ON DELETE CASCADE,
+  space_id UUID REFERENCES spaces ON DELETE CASCADE,
+  rights TEXT NOT NULL CHECK (rights IN ('view', 'edit')),
+  -- The link itself is shown once and never stored
+  token_hash TEXT UNIQUE,
+  password_hash TEXT,
+  expires_at TIMESTAMPTZ,
+  created_by UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK ((kind = 'person') = (user_id IS NOT NULL)),
+  CHECK ((kind = 'space') = (space_id IS NOT NULL)),
+  CHECK ((kind = 'link') = (token_hash IS NOT NULL)),
+  CHECK (kind = 'link' OR password_hash IS NULL),
+  CHECK (kind <> 'link' OR rights = 'view')
+);
+CREATE UNIQUE INDEX shares_person ON shares (node_id, user_id) WHERE kind = 'person';
+CREATE UNIQUE INDEX shares_space ON shares (node_id, space_id) WHERE kind = 'space';
+CREATE UNIQUE INDEX shares_link ON shares (node_id) WHERE kind = 'link';
+CREATE INDEX shares_node ON shares (node_id);
+CREATE INDEX shares_user ON shares (user_id);
+CREATE INDEX shares_to_space ON shares (space_id);
+CREATE INDEX shares_author ON shares (created_by);
+-- New content for exactly this file, whatever its name is meanwhile
+ALTER TABLE uploads ADD COLUMN node_id UUID;
+`,
+    down: `
+ALTER TABLE uploads DROP COLUMN node_id;
+DROP TABLE shares;
+`
   }
 ];

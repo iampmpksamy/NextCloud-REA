@@ -13,6 +13,7 @@ import {
   type SyncChange,
   type SyncChanges,
   type TrashItem,
+  type UpdateNode,
   type UploadState
 } from '@dainas/shared-types';
 import { conflict, fail, notFound } from '../../common/errors';
@@ -43,6 +44,7 @@ export interface Content {
   item: FileItem;
   read(start: number, end: number): Promise<Readable>;
 }
+const UPLOAD_GONE = 'This upload does not exist or has expired.';
 const VERSION_GONE = 'This version does not exist any more.';
 
 const ITEM = `n.id, n.parent_id, n.name, n.kind, n.version_id, n.created_at, n.modified_at, n.revision,
@@ -128,22 +130,54 @@ export class FilesService {
   }
 
   async list(userId: string, spaceId: string | null, folderId: string | null): Promise<FolderListing> {
-    const space = await this.spaces.enter(this.db, userId, await this.spaceFor(userId, spaceId, folderId));
-    const path = await this.folderPath(this.db, space.spaceId, folderId);
+    const space = folderId === null ? await this.spaces.enter(this.db, userId, spaceId) : await this.spaces.reach(this.db, userId, folderId);
+    if (spaceId !== null && spaceId !== space.spaceId) notFound();
+    if (space.share && spaceId !== null) notFound(); // The space itself is not theirs to name
+    const whole = await this.folderPath(this.db, space.spaceId, folderId);
+    // What lies above a shared folder is nobody else's business
+    const path = space.share ? whole.slice(whole.findIndex((r) => r['id'] === space.share!.rootId)) : whole;
     const rows = await this.db.query(
       `SELECT ${ITEM} ${FROM}
        WHERE n.space_id = $1 AND n.parent_id IS NOT DISTINCT FROM $2 AND n.trashed_at IS NULL AND n.purged_at IS NULL
        ORDER BY n.kind = 'file', n.name_key`,
       [space.spaceId, folderId]
     );
+    const items = rows.map(toItem);
+    if (!space.share && space.role !== 'member') await this.addAccess(items, path.map((r) => String(r['id'])), userId);
     return {
-      space: { id: space.spaceId, kind: space.kind, name: space.name, role: space.role },
+      space: space.share ? null : { id: space.spaceId, kind: space.kind, name: space.name, role: space.role },
+      share: space.share ? { id: space.share.id, rights: space.share.rights, by: space.share.by } : null,
       path: path.map((r) => ({ id: String(r['id']), name: String(r['name']) })),
-      items: rows.map(toItem)
+      items
     };
   }
 
+  /** Who else reaches each item. Shares of the folders above count for all of them. */
+  private async addAccess(items: FileItem[], above: string[], userId: string): Promise<void> {
+    if (!items.length) return;
+    const rows = await this.db.query(
+      `SELECT h.node_id, h.kind = 'link' AS link, CASE h.kind WHEN 'person' THEN ARRAY[h.user_id::text]
+         WHEN 'space' THEN ARRAY(SELECT m.user_id::text FROM memberships m WHERE m.space_id = h.space_id) ELSE '{}' END AS people
+       FROM shares h WHERE h.node_id = ANY($1::uuid[]) AND (h.expires_at IS NULL OR h.expires_at > NOW())`,
+      [[...above, ...items.map((i) => i.id)]]
+    );
+    const upper = rows.filter((r) => above.includes(String(r['node_id'])));
+    for (const item of items) {
+      const mine = [...upper, ...rows.filter((r) => r['node_id'] === item.id)];
+      const people = new Set(mine.flatMap((r) => r['people'] as string[]));
+      people.delete(userId);
+      item.access = { people: people.size, link: mine.some((r) => r['link']) };
+    }
+  }
+
   async get(userId: string, id: string): Promise<FileItem> {
+    const { spaceId, share } = await this.spaces.reach(this.db, userId, id);
+    const item = toItem((await this.pathTo(this.db, spaceId, id)).at(-1)!);
+    return share?.rootId === id ? { ...item, parentId: null } : item;
+  }
+
+  /** For members of the space. What a file said before it was shared is not part of the share. */
+  private async getOwn(userId: string, id: string): Promise<FileItem> {
     return toItem((await this.pathTo(this.db, await this.spaces.ofNode(userId, id), id)).at(-1)!);
   }
 
@@ -153,11 +187,43 @@ export class FilesService {
     return { item, read: (start, end) => this.blobs.open(item.sha256!, item.size, start, end) };
   }
 
+  // ── Through a public link ──
+
+  /** One item inside the shared one, as a path that begins there. */
+  private async insideOf(rootId: string, id: string): Promise<{ spaceId: string; path: Row[] }> {
+    const [r] = UUID.test(id) ? await this.db.query('SELECT space_id FROM nodes WHERE id = $1', [rootId]) : [];
+    if (!r) notFound();
+    const spaceId = String(r['space_id']);
+    const whole = await this.pathTo(this.db, spaceId, id);
+    const from = whole.findIndex((x) => x['id'] === rootId);
+    return from < 0 ? notFound() : { spaceId, path: whole.slice(from) };
+  }
+
+  async publicItem(rootId: string, id: string): Promise<FileItem> {
+    return toItem((await this.insideOf(rootId, id)).path.at(-1)!);
+  }
+
+  async publicContent(rootId: string, id: string): Promise<Content> {
+    const item = await this.publicItem(rootId, id);
+    if (item.kind !== 'file' || !item.sha256) fail(HttpStatus.BAD_REQUEST, 'NOT_A_FILE', 'Folders have no content.');
+    return { item, read: (start, end) => this.blobs.open(item.sha256!, item.size, start, end) };
+  }
+
+  async publicFolder(rootId: string, id: string): Promise<{ path: FileItem[]; items: FileItem[] }> {
+    const { spaceId, path } = await this.insideOf(rootId, id);
+    if (path.at(-1)!['kind'] !== 'folder') fail(HttpStatus.BAD_REQUEST, 'NOT_A_FOLDER', 'This is not a folder.');
+    const rows = await this.db.query(
+      `SELECT ${ITEM} ${FROM} WHERE n.space_id = $1 AND n.parent_id = $2 AND n.trashed_at IS NULL AND n.purged_at IS NULL ORDER BY n.kind = 'file', n.name_key`,
+      [spaceId, id]
+    );
+    return { path: path.map(toItem), items: rows.map(toItem) };
+  }
+
   // ── Versions ──
 
   /** Newest first. The current one is the first in the list, also after an older one was brought back. */
   async listVersions(userId: string, id: string): Promise<FileVersion[]> {
-    const item = await this.get(userId, id);
+    const item = await this.getOwn(userId, id);
     if (item.kind !== 'file') fail(HttpStatus.BAD_REQUEST, 'NOT_A_FILE', 'Folders have no versions.');
     const rows = await this.db.query(
       `SELECT v.id, v.size, v.created_at, v.replaced_at + ${VERSION_LIFETIME} AS kept_until, u.id AS author, u.display_name
@@ -175,7 +241,7 @@ export class FilesService {
   }
 
   async openVersion(userId: string, id: string, versionId: string): Promise<Content> {
-    const item = await this.get(userId, id);
+    const item = await this.getOwn(userId, id);
     const [r] = UUID.test(versionId) ? await this.db.query('SELECT blob_hash, size, mime_type FROM versions WHERE id = $1 AND node_id = $2', [versionId, id]) : [];
     if (!r) notFound(VERSION_GONE);
     const [hash, size] = [String(r['blob_hash']), Number(r['size'])];
@@ -245,6 +311,18 @@ export class FilesService {
     return this.db.tx(async (tx) => work(tx, await this.spaces.lock(tx, userId, spaceId)));
   }
 
+  /** The same at one item, which may also have been shared for editing. */
+  private changeAt<T>(userId: string, nodeId: string, work: (tx: Queryable, space: Access & { revision: string }) => Promise<T>): Promise<T> {
+    return this.db.tx(async (tx) => work(tx, await this.spaces.lockAt(tx, userId, nodeId)));
+  }
+
+  /** The shared item itself belongs to whoever shared it: its name, its place, and whether it exists. */
+  private mustBeInside(access: Access, id: string): void {
+    if (access.share?.rootId === id) {
+      fail(HttpStatus.FORBIDDEN, 'SHARED_ITEM', 'Only whoever shared this can rename, move or delete it. You can change what is inside.');
+    }
+  }
+
   private async childNamed(tx: Queryable, spaceId: string, parentId: string | null, name: string): Promise<Row | null> {
     const { rows } = await tx.query(
       `SELECT ${ITEM} ${FROM} WHERE n.space_id = $1 AND n.parent_id IS NOT DISTINCT FROM $2 AND n.name_key = $3
@@ -264,7 +342,7 @@ export class FilesService {
 
   async createFolder(userId: string, body: unknown): Promise<FileItem> {
     const { spaceId, parentId, name } = CreateFolderSchema.parse(body);
-    return this.change(userId, await this.spaceFor(userId, spaceId ?? null, parentId), async (tx, space) => {
+    const create = async (tx: Queryable, space: Access & { revision: string }): Promise<FileItem> => {
       await this.folderPath(tx, space.spaceId, parentId);
       const taken = await this.childNamed(tx, space.spaceId, parentId, name);
       if (taken) this.nameTaken(taken);
@@ -274,13 +352,20 @@ export class FilesService {
         [space.spaceId, parentId, name, nameKey(name), space.revision]
       );
       return this.load(tx, String(rows[0]!['id']));
+    };
+    if (parentId === null) return this.change(userId, await this.spaceFor(userId, spaceId ?? null, null), create);
+    return this.changeAt(userId, parentId, (tx, space) => {
+      if (spaceId && (space.share || space.spaceId !== spaceId)) notFound();
+      return create(tx, space);
     });
   }
 
   /** Renames, moves, or both. */
   async update(userId: string, id: string, body: unknown): Promise<FileItem> {
     const wanted = UpdateNodeSchema.parse(body);
-    const from = await this.spaces.ofNode(userId, id);
+    const here = await this.spaces.reach(this.db, userId, id);
+    if (here.share) return this.updateShared(userId, id, wanted);
+    const from = here.spaceId;
     const to =
       wanted.parentId === undefined || (wanted.parentId === null && wanted.spaceId === undefined)
         ? from
@@ -290,20 +375,37 @@ export class FilesService {
       const node = (await this.pathTo(tx, from, id)).at(-1)!;
       const name = wanted.name ?? String(node['name']);
       const parentId = wanted.parentId === undefined ? (node['parent_id'] as string | null) : wanted.parentId;
-      const target = await this.folderPath(tx, from, parentId);
-      if (target.some((r) => r['id'] === node['id'])) {
-        fail(HttpStatus.BAD_REQUEST, 'MOVE_INTO_ITSELF', 'A folder cannot be moved into itself.');
+      return this.rename(tx, space, node, name, parentId);
+    });
+  }
+
+  /** Under the lock of the space. */
+  private async rename(tx: Queryable, space: Access & { revision: string }, node: Row, name: string, parentId: string | null): Promise<FileItem> {
+    const id = String(node['id']);
+    const target = await this.folderPath(tx, space.spaceId, parentId);
+    if (target.some((r) => r['id'] === id)) {
+      fail(HttpStatus.BAD_REQUEST, 'MOVE_INTO_ITSELF', 'A folder cannot be moved into itself.');
+    }
+    const taken = await this.childNamed(tx, space.spaceId, parentId, name);
+    if (taken && taken['id'] !== id) this.nameTaken(taken);
+    await tx.query('UPDATE nodes SET name = $2, name_key = $3, parent_id = $4, revision = $5 WHERE id = $1', [id, name, nameKey(name), parentId, space.revision]);
+    return this.load(tx, id);
+  }
+
+  /** Within the folder that was shared. Nothing is taken out of it, and nobody learns what lies beside it. */
+  private updateShared(userId: string, id: string, wanted: UpdateNode): Promise<FileItem> {
+    return this.changeAt(userId, id, async (tx, access) => {
+      if (!access.share) conflict('ACCESS_CHANGED', 'Your access to this item has changed. Load the page again.');
+      this.mustBeInside(access, id);
+      const node = (await this.pathTo(tx, access.spaceId, id)).at(-1)!;
+      const parentId = wanted.parentId === undefined ? String(node['parent_id']) : wanted.parentId;
+      if (parentId !== node['parent_id'] || wanted.spaceId) {
+        const target = parentId === null || wanted.spaceId ? null : await this.spaces.reach(tx, userId, parentId);
+        if (!target || target.spaceId !== access.spaceId || target.share?.rootId !== access.share.rootId) {
+          fail(HttpStatus.FORBIDDEN, 'LEAVES_SHARE', 'This can only be moved inside the folder that was shared with you.');
+        }
       }
-      const taken = await this.childNamed(tx, from, parentId, name);
-      if (taken && taken['id'] !== node['id']) this.nameTaken(taken);
-      await tx.query('UPDATE nodes SET name = $2, name_key = $3, parent_id = $4, revision = $5 WHERE id = $1', [
-        id,
-        name,
-        nameKey(name),
-        parentId,
-        space.revision
-      ]);
-      return this.load(tx, id);
+      return this.rename(tx, access, node, wanted.name ?? String(node['name']), parentId);
     });
   }
 
@@ -357,6 +459,8 @@ export class FilesService {
         pairs[0],
         source.revision
       ]);
+      // They were meant for the old place. In the new one its owners decide.
+      await tx.query('DELETE FROM shares WHERE node_id = ANY($1::uuid[])', [pairs[0]]);
       await tx.query(
         'UPDATE versions v SET node_id = m.new_id FROM unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) WHERE v.node_id = m.old_id',
         pairs
@@ -380,11 +484,13 @@ export class FilesService {
     return Number(rows[0]!['bytes']);
   }
 
-  private async checkSpace(q: Queryable, spaceId: string, bytes: number): Promise<void> {
+  private async checkSpace(q: Queryable, spaceId: string, bytes: number, guest = false): Promise<void> {
     const [r] = await rowsOf(q, `SELECT s.kind, s.quota_bytes, ${USED_BY_SPACE} AS used FROM spaces s WHERE s.id = $1`, [spaceId]);
     if (!r || r['quota_bytes'] === null) return;
     const left = Number(r['quota_bytes']) - Number(r['used']);
     if (bytes > left) {
+      // How much the owner has left is not told to others
+      if (guest) fail(HttpStatus.INSUFFICIENT_STORAGE, 'QUOTA_EXCEEDED', 'There is not enough space left where this folder belongs.');
       fail(
         HttpStatus.INSUFFICIENT_STORAGE,
         'QUOTA_EXCEEDED',
@@ -397,11 +503,11 @@ export class FilesService {
   /** The announced size counts from the start, so that open uploads cannot fill the disk unnoticed. */
   async startUpload(userId: string, body: unknown): Promise<UploadState> {
     const u = StartUploadSchema.parse(body);
-    const spaceId = await this.spaceFor(userId, u.spaceId ?? null, u.parentId);
-    await this.folderPath(this.db, spaceId, u.parentId);
+    const place = { fileId: u.fileId ?? null, parentId: u.fileId ? null : u.parentId, spaceId: u.spaceId ?? null };
     const id = await this.db.tx(async (tx) => {
-      await this.spaces.enter(tx, userId, spaceId); // Again: the person may have been removed a moment ago
-      await this.reserve(tx, spaceId, u.size);
+      const access = await this.mayUpload(tx, userId, place);
+      const { spaceId } = access;
+      await this.reserve(tx, spaceId, u.size, access.share !== null);
       const { rows } = await tx.query(
         'SELECT COUNT(*) AS mine FROM uploads WHERE user_id = $1 AND result IS NULL AND expires_at > NOW()',
         [userId]
@@ -410,9 +516,9 @@ export class FilesService {
         fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_UPLOADS', 'Finish or cancel some uploads first.');
       }
       const created = await tx.query(
-        `INSERT INTO uploads (user_id, space_id, parent_id, name, size, modified_at, replaces, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW() + ${UPLOAD_LIFETIME}) RETURNING id`,
-        [userId, spaceId, u.parentId, u.name, u.size, u.modifiedAt ?? null, u.replaces ?? null]
+        `INSERT INTO uploads (user_id, space_id, parent_id, name, size, modified_at, replaces, node_id, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW() + ${UPLOAD_LIFETIME}) RETURNING id`,
+        [userId, spaceId, place.parentId, u.name, u.size, u.modifiedAt ?? null, u.replaces ?? null, place.fileId]
       );
       const newId = String(created.rows[0]!['id']);
       await this.blobs.createPart(newId);
@@ -421,10 +527,24 @@ export class FilesService {
     return { id, received: 0, size: u.size, maxChunkBytes: MAX_CHUNK_BYTES };
   }
 
+  /** A folder, one file, or the top folder of a space. Asked again with every chunk and when the upload is finished. */
+  private async mayUpload(q: Queryable | Database, userId: string, place: { fileId: string | null; parentId: string | null; spaceId: string | null }): Promise<Access> {
+    const at = place.fileId ?? place.parentId;
+    if (at === null) return this.spaces.enter(q, userId, place.spaceId);
+    const access = await this.spaces.reach(q, userId, at);
+    this.spaces.mustEdit(access);
+    if (place.spaceId !== null && access.spaceId !== place.spaceId) notFound();
+    if (place.fileId) {
+      const file = (await this.pathTo(q, access.spaceId, at)).at(-1)!;
+      if (file['kind'] !== 'file') fail(HttpStatus.BAD_REQUEST, 'NOT_A_FILE', 'Folders have no content.');
+    } else await this.folderPath(q, access.spaceId, at);
+    return access;
+  }
+
   /** Is there room for this many more bytes: in the space, without a working backup, and on the disk? */
-  private async reserve(tx: Queryable, spaceId: string, bytes: number): Promise<void> {
+  private async reserve(tx: Queryable, spaceId: string, bytes: number, guest: boolean): Promise<void> {
     await tx.query('SELECT pg_advisory_xact_lock($1)', [SPACE_LOCK]);
-    await this.checkSpace(tx, spaceId, bytes + (await this.openBytes(tx, spaceId)));
+    await this.checkSpace(tx, spaceId, bytes + (await this.openBytes(tx, spaceId)), guest);
     const { rows } = await tx.query(
       `SELECT COALESCE(SUM(${TAKEN}), 0) AS taken, (SELECT COALESCE(SUM(used_bytes), 0) FROM spaces) AS used
        FROM uploads WHERE result IS NULL AND expires_at > NOW()`
@@ -454,20 +574,24 @@ export class FilesService {
   private async wake(id: string, upload: Row): Promise<void> {
     await this.db.tx(async (tx) => {
       const { rowCount } = await tx.query(`SELECT 1 FROM uploads WHERE id = $1 AND NOT (${ACTIVE})`, [id]);
-      if (rowCount) await this.reserve(tx, String(upload['space_id']), Number(upload['size']) - Number(upload['received']));
+      if (rowCount) await this.reserve(tx, String(upload['space_id']), Number(upload['size']) - Number(upload['received']), upload['guest'] === true);
       await tx.query('UPDATE uploads SET touched_at = NOW() WHERE id = $1', [id]);
     });
   }
 
   private async findUpload(userId: string, id: string): Promise<Row> {
     const rows = UUID.test(id)
-      ? await this.db.query(
-          `SELECT u.* FROM uploads u JOIN memberships m ON m.space_id = u.space_id AND m.user_id = u.user_id
-           WHERE u.id = $1 AND u.user_id = $2 AND u.expires_at > NOW()`,
-          [id, userId]
-        )
+      ? await this.db.query('SELECT * FROM uploads WHERE id = $1 AND user_id = $2 AND expires_at > NOW()', [id, userId])
       : [];
-    return rows[0] ?? notFound('This upload does not exist or has expired.');
+    const upload = rows[0] ?? notFound(UPLOAD_GONE);
+    const [member] = await this.db.query('SELECT 1 FROM memberships WHERE space_id = $1 AND user_id = $2', [upload['space_id'], userId]);
+    // A shared folder: only as long as it is shared for editing
+    if (!member) await this.mayUpload(this.db, userId, this.placeOf(upload)).catch(() => notFound(UPLOAD_GONE));
+    return { ...upload, guest: !member };
+  }
+
+  private placeOf(upload: Row): { fileId: string | null; parentId: string | null; spaceId: string } {
+    return { fileId: upload['node_id'] as string | null, parentId: upload['parent_id'] as string | null, spaceId: String(upload['space_id']) };
   }
 
   async uploadState(userId: string, id: string): Promise<UploadState> {
@@ -538,19 +662,23 @@ export class FilesService {
 
     // Noted outside the transaction: after a crash it says where the bytes went.
     await this.db.query('UPDATE uploads SET sealed_hash = $2 WHERE id = $1', [id, hash]);
-    return this.change(userId, String(upload['space_id']), async (tx, { spaceId, revision }) => {
+    const place = this.placeOf(upload);
+    const at = place.fileId ?? place.parentId;
+    const [member] = await this.db.query('SELECT 1 FROM memberships WHERE space_id = $1 AND user_id = $2', [place.spaceId, userId]);
+    const finish = async (tx: Queryable, { spaceId, revision, share }: Access & { revision: string }): Promise<FileItem> => {
+      if (spaceId !== place.spaceId) notFound(UPLOAD_GONE);
       const open = await tx.query('SELECT 1 FROM uploads WHERE id = $1 AND result IS NULL FOR UPDATE', [id]);
       if (!open.rowCount) notFound('This upload does not exist or has expired.');
       await this.folderPath(tx, spaceId, parentId);
 
-      const existing = await this.childNamed(tx, spaceId, parentId, name);
+      const existing = place.fileId ? (await this.pathTo(tx, spaceId, place.fileId)).at(-1)! : await this.childNamed(tx, spaceId, parentId, name);
       if (existing && (existing['kind'] !== 'file' || !replaces || existing['version_id'] !== replaces)) {
         if (existing['kind'] === 'file' && replaces) {
           conflict('VERSION_CONFLICT', 'The file changed on the server in the meantime.', { existing: toItem(existing) });
         }
         this.nameTaken(existing);
       }
-      await this.checkSpace(tx, spaceId, size);
+      await this.checkSpace(tx, spaceId, size, share !== null);
 
       await lockHash(tx, hash);
       await tx.query('INSERT INTO blobs (hash, size) VALUES ($1, $2) ON CONFLICT DO NOTHING', [hash, size]);
@@ -571,22 +699,26 @@ export class FilesService {
       }
       await tx.query(
         'INSERT INTO versions (id, node_id, blob_hash, size, mime_type, created_by) VALUES ($1, $2, $3, $4, $5, $6)',
-        [versionId, nodeId, hash, size, mimeTypeOf(name), userId]
+        [versionId, nodeId, hash, size, mimeTypeOf(place.fileId ? String(existing!['name']) : name), userId]
       );
       await addUsed(tx, spaceId, size);
-      const item = await this.load(tx, nodeId);
+      const saved = await this.load(tx, nodeId);
+      const item = share?.rootId === nodeId ? { ...saved, parentId: null } : saved;
       await tx.query('UPDATE uploads SET result = $2 WHERE id = $1', [id, JSON.stringify(item)]);
       // Last step before the commit: the database never points at content that is not on disk.
       await this.blobs.adopt(id, hash);
       return item;
-    });
+    };
+    return member || at === null ? this.change(userId, place.spaceId, finish) : this.changeAt(userId, at, finish);
   }
 
   /** Storing and removing the same content must not overlap. Held until the transaction ends. */
   // ── Trash ──
 
   async trash(userId: string, id: string): Promise<void> {
-    return this.change(userId, await this.spaces.ofNode(userId, id), async (tx, { spaceId, revision }) => {
+    return this.changeAt(userId, id, async (tx, access) => {
+      this.mustBeInside(access, id);
+      const { spaceId, revision } = access;
       await this.pathTo(tx, spaceId, id);
       await tx.query('UPDATE nodes SET trashed_at = NOW(), revision = $2 WHERE id = $1', [id, revision]);
     });
@@ -691,6 +823,7 @@ export class FilesService {
        WHERE id IN (SELECT id FROM down) AND purged_at IS NULL RETURNING id`,
       [roots, revision]
     );
+    await tx.query('DELETE FROM shares WHERE node_id = ANY($1::uuid[])', [rows.map((r) => r['id'])]);
     const gone = await tx.query('DELETE FROM versions WHERE node_id = ANY($1::uuid[]) RETURNING blob_hash, size', [
       rows.map((r) => r['id'])
     ]);

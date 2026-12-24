@@ -88,4 +88,143 @@ describe('Versions and sharing in the browser', () => {
     expect(await tom.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Details of plan.txt');
     expect(await downloaded(tom, 'plan.txt')).toBe('first plan');
   });
+
+  it('shares a folder with somebody, who can only look until that is changed', async () => {
+    await button(tom, 'New folder').click();
+    await tom.getByLabel('Name', { exact: true }).fill('Holiday');
+    await button(tom, 'Create').click();
+    await tom.getByRole('link', { name: 'Holiday' }).click();
+    await tom.getByText('This folder is empty').waitFor();
+    await upload(tom, file('beach.txt', 'sand'));
+    await tom.getByRole('link', { name: 'beach.txt' }).waitFor();
+    await tom.getByRole('link', { name: 'Files' }).first().click();
+    await button(tom, 'Share Holiday').click();
+    const dialog = tom.getByRole('dialog', { name: 'Share “Holiday”' });
+    await dialog.getByText('Not shared with anybody yet.').waitFor();
+    await dialog.getByLabel('Name or workspace').fill('nobody here');
+    await dialog.getByText('Nobody found').waitFor();
+    await dialog.getByLabel('Name or workspace').fill('len');
+    await dialog.getByRole('button', { name: /lena/ }).click();
+    await dialog.getByText('Shared with lena.').waitFor();
+    await shot(tom, 'share-people');
+    await button(tom, 'Done').click();
+    await tom.getByRole('cell', { name: '1 person' }).waitFor();
+
+    const lena = await visit('lena');
+    await lena.getByRole('link', { name: 'Shared' }).click();
+    await lena.getByText('from tom · can view').waitFor();
+    await shot(lena, 'shared-with-me');
+    await lena.getByRole('link', { name: 'Holiday' }).click();
+    await lena.getByText('Shared by tom. You can look and download.').waitFor();
+    expect(await downloaded(lena, 'beach.txt')).toBe('sand');
+    for (const name of ['New folder', 'Rename beach.txt', 'Share beach.txt', 'Delete beach.txt']) expect(await button(lena, name).count(), name).toBe(0);
+
+    await button(tom, 'Share Holiday').click();
+    await dialog.getByLabel('Permission of lena').selectOption('edit');
+    await dialog.getByText('Saved.').waitFor();
+    await button(tom, 'Done').click();
+    await lena.reload();
+    await upload(lena, file('from lena.txt', 'hello tom'));
+    await lena.getByRole('link', { name: 'from lena.txt' }).waitFor();
+    await shot(lena, 'shared-folder');
+    await tom.getByRole('link', { name: 'Holiday' }).click();
+    await tom.getByRole('link', { name: 'from lena.txt' }).waitFor();
+    await tom.getByRole('link', { name: 'Files' }).first().click();
+
+    // One file, for writing
+    await button(tom, 'Share plan.txt').click();
+    const single = tom.getByRole('dialog', { name: 'Share “plan.txt”' });
+    await single.getByLabel('Permission', { exact: true }).selectOption('edit');
+    await single.getByLabel('Name or workspace').fill('lena');
+    await single.getByRole('button', { name: /lena/ }).click();
+    await single.getByText('Shared with lena.').waitFor();
+    await button(tom, 'Done').click();
+    await lena.goto(`${web.url}/shared`);
+    await lena.getByLabel('Choose the new version of plan.txt').setInputFiles(file('something else.txt', 'written by lena'));
+    await lena.getByText('15 B · from tom').waitFor();
+    expect(await downloaded(lena, 'plan.txt')).toBe('written by lena');
+    await button(lena, 'Remove plan.txt from this list').click();
+    await lena.getByText('is no longer in your list').waitFor();
+    await lena.context().close();
+  });
+
+  it('makes a public link that opens without an account, asks for its password, and stops at once', async () => {
+    await tom.goto(`${web.url}/files`);
+    await button(tom, 'Share Holiday').click();
+    const dialog = tom.getByRole('dialog', { name: 'Share “Holiday”' });
+    await dialog.getByRole('switch').check();
+    await dialog.getByText('Your server requires a date, at most 90 days from now').waitFor();
+    expect(await dialog.getByLabel('Expires').inputValue()).toMatch(/^\d{4}-\d\d-\d\d$/);
+    await dialog.getByLabel('Password').fill('sunny beach');
+    await button(tom, 'Create link').click();
+    const address = await dialog.getByLabel('Link', { exact: true }).inputValue();
+    expect(address).toMatch(new RegExp(`^${web.url}/s/[\\w-]{32}$`));
+    await shot(tom, 'share-link');
+    await button(tom, 'Done').click();
+    await tom.getByRole('cell', { name: '1 person, Link' }).waitFor();
+
+    const guest = await visit();
+    await guest.goto(address);
+    await guest.getByRole('heading', { name: 'This link has a password' }).waitFor();
+    expect(await guest.locator('body').innerText()).not.toMatch(/Holiday|tom/);
+    await guest.getByLabel('Password').fill('wrong one');
+    await button(guest, 'Open').click();
+    await guest.getByText('This password is not right.').waitFor();
+    await guest.getByLabel('Password').fill('sunny beach');
+    await button(guest, 'Open').click();
+    await guest.getByRole('heading', { name: 'Holiday' }).waitFor();
+    expect(await downloaded(guest, 'beach.txt')).toBe('sand');
+    expect(await guest.getByRole('navigation').count()).toBe(0); // Nothing of the rest of the server
+    expect(await guest.getByRole('button', { name: /Account menu/ }).count()).toBe(0);
+    await shot(guest, 'public-link');
+    await guest.setViewportSize({ width: 375, height: 700 });
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    await tom.goto(`${web.url}/shared?view=links`);
+    await tom.getByText('with a password').waitFor();
+    await shot(tom, 'shared-links');
+    await button(tom, 'Stop sharing Holiday by link').click();
+    await tom.getByText('no longer works').waitFor();
+    await guest.reload();
+    await guest.getByRole('heading', { name: 'This link does not work' }).waitFor();
+    await guest.context().close();
+  });
+
+  it('follows the rules an administrator sets', async () => {
+    const admin = await visit('admin');
+    await admin.goto(`${web.url}/admin/sharing`);
+    await admin.getByLabel('Links need a password').check();
+    await button(admin, 'Save').click();
+    await admin.getByText('Saved.').waitFor();
+    await shot(admin, 'sharing-rules');
+    await tom.goto(`${web.url}/files`);
+    await button(tom, 'Share plan.txt').click();
+    const dialog = tom.getByRole('dialog', { name: 'Share “plan.txt”' });
+    await dialog.getByRole('switch').check();
+    await dialog.getByText('Required by your server').waitFor();
+    await button(tom, 'Create link').click();
+    expect(await dialog.getByLabel('Password').evaluate((e: HTMLInputElement) => e.validity.valueMissing)).toBe(true); // Refused before anything is sent
+    await button(tom, 'Done').click();
+    await admin.getByLabel('People may make links').uncheck();
+    await button(admin, 'Save').click();
+    await admin.getByText('All existing links stop at once').waitFor();
+    await tom.reload();
+    await button(tom, 'Share plan.txt').click();
+    await dialog.getByText('Turned off on this server').waitFor();
+    await admin.context().close();
+  });
+
+  it('fits on a phone', async () => {
+    await tom.setViewportSize({ width: 375, height: 700 });
+    for (const url of ['/files', '/shared', '/shared?view=by-me']) {
+      await tom.goto(`${web.url}${url}`);
+      await tom.waitForLoadState('networkidle');
+      expect(await tom.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), url).toBe(true);
+    }
+    await tom.goto(`${web.url}/files`);
+    await button(tom, 'Share Holiday').click();
+    await tom.getByRole('dialog').getByText('lena').first().waitFor();
+    await shot(tom, 'share-phone');
+    expect(await tom.getByRole('dialog').evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
+  });
 });

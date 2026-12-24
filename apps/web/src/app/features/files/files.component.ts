@@ -8,11 +8,12 @@ import { formatBytes, formatWhen } from '../../core/format';
 import { type Place, TransfersService } from '../../core/transfers.service';
 import { DetailsComponent } from './details.component';
 import { DialogComponent } from './dialog.component';
+import { ShareDialogComponent } from './share-dialog.component';
 
 @Component({
   selector: 'app-files',
   standalone: true,
-  imports: [FormsModule, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent],
+  imports: [FormsModule, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent, ShareDialogComponent],
   template: `
     <div class="page-stack" (dragover)="onDrag($event, true)" (dragleave)="onDrag($event, false)" (drop)="onDrop($event)">
       <h1 class="sr-only">Files</h1>
@@ -24,12 +25,18 @@ import { DialogComponent } from './dialog.component';
             <a [routerLink]="[top(), part.id]" [attr.aria-current]="last ? 'page' : null">{{ part.name }}</a>
           }
         </nav>
+        @if (canEdit()) {
         <div class="tools">
           <button type="button" class="btn btn-secondary" (click)="open('new-folder')"><dainas-icon name="plus" [size]="18" /> New folder</button>
           <button type="button" class="btn btn-primary" (click)="picker.click()"><dainas-icon name="upload" [size]="18" /> Upload</button>
           <input #picker type="file" multiple hidden aria-label="Choose files to upload" (change)="onPicked(picker)" />
         </div>
+        }
       </div>
+
+      @if (listing()?.share; as s) {
+        <p class="page-subtitle">Shared by {{ s.by }}. {{ s.rights === 'edit' ? 'You can change what is inside. It counts towards their storage, and deleted items go into their trash.' : 'You can look and download.' }}</p>
+      }
 
       <div aria-live="polite">
         @if (error()) {
@@ -49,6 +56,7 @@ import { DialogComponent } from './dialog.component';
           <thead>
             <tr>
               <th scope="col">Name</th>
+              @if (canShare()) { <th scope="col" class="access">Access</th> }
               <th scope="col" class="size">Size</th>
               <th scope="col" class="date">Modified</th>
               <th scope="col"><span class="sr-only">Actions</span></th>
@@ -65,48 +73,57 @@ import { DialogComponent } from './dialog.component';
                     <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
                   }
                 </td>
+                @if (canShare()) { <td class="access">{{ accessOf(item) }}</td> }
                 <td class="size">{{ item.kind === 'file' ? bytes(item.size) : '' }}</td>
                 <td class="date">{{ when(item.modifiedAt) }}</td>
                 <td class="actions">
+                  @if (canShare()) {
+                    <button type="button" class="icon-button" [attr.aria-label]="'Share ' + item.name" title="Share" (click)="sharing.set(item)"><dainas-icon name="share" [size]="18" /></button>
+                  }
                   <button type="button" class="icon-button" [id]="'details-' + item.id" [attr.aria-label]="'Details of ' + item.name" title="Details and versions" [attr.aria-expanded]="detailed()?.id === item.id" (click)="detailsOf.set(item.id)"><dainas-icon name="info" [size]="18" /></button>
+                  @if (canEdit()) {
                   <button type="button" class="icon-button" [attr.aria-label]="'Rename ' + item.name" title="Rename" (click)="open('rename', item)"><dainas-icon name="edit" [size]="18" /></button>
                   <button type="button" class="icon-button" [attr.aria-label]="'Move ' + item.name" title="Move" (click)="open('move', item)"><dainas-icon name="move" [size]="18" /></button>
                   <button type="button" class="icon-button" [attr.aria-label]="'Delete ' + item.name" title="Move to trash" (click)="trash(item)"><dainas-icon name="trash" [size]="18" /></button>
+                  }
                 </td>
               </tr>
             } @empty {
               <tr>
-                <td colspan="4" class="empty">{{ loading() ? 'Loading…' : 'This folder is empty. Drop files here or choose Upload.' }}</td>
+                <td [attr.colspan]="canShare() ? 5 : 4" class="empty">{{ loading() ? 'Loading…' : canEdit() ? 'This folder is empty. Drop files here or choose Upload.' : 'This folder is empty.' }}</td>
               </tr>
             }
           </tbody>
         </table>
       </div>
       @if (detailed(); as item) {
-        <app-details [item]="item" (closed)="closeDetails()" (changed)="load()" />
+        <app-details [item]="item" [withVersions]="!listing()?.share" (closed)="closeDetails()" (changed)="load()" />
       }
       </div>
     </div>
 
+    @if (sharing(); as item) {
+      <app-share-dialog [item]="item" (closed)="sharing.set(null)" (changed)="load()" />
+    }
     @if (dialog(); as d) {
       <app-dialog [heading]="d.kind === 'rename' ? 'Rename' : d.kind === 'move' ? 'Move “' + d.item!.name + '”' : 'New folder'" (closed)="dialog.set(null)">
         @if (d.kind === 'move') {
           @if (moveTarget(); as target) {
           <p class="move-path">To: <strong>{{ pathText(target) }}</strong></p>
           <ul class="move-list">
-            @if (target.path.length) {
-              <li><button type="button" (click)="browse(target.space.id, target.path.at(-2)?.id ?? null)"><dainas-icon name="arrowl" [size]="18" /> Up</button></li>
+            @if (target.path.length > (target.share ? 1 : 0)) {
+              <li><button type="button" (click)="browse(target.space?.id ?? null, target.path.at(-2)?.id ?? null)"><dainas-icon name="arrowl" [size]="18" /> Up</button></li>
             } @else if (canLeaveSpace()) {
               <li><button type="button" (click)="chooseSpace()"><dainas-icon name="arrowl" [size]="18" /> Other spaces</button></li>
             }
             @for (f of moveFolders(); track f.id) {
-              <li><button type="button" (click)="browse(target.space.id, f.id)"><dainas-icon name="folder" [size]="18" /> {{ f.name }}</button></li>
+              <li><button type="button" (click)="browse(target.space?.id ?? null, f.id)"><dainas-icon name="folder" [size]="18" /> {{ f.name }}</button></li>
             } @empty {
               <li class="none">No folders inside.</li>
             }
           </ul>
-          @if (target.space.id !== listing()?.space?.id) {
-            <p>{{ listing()?.space?.kind === 'personal' ? 'Everybody in “' + target.space.name + '” will be able to change it, and see its older versions.' : 'The other members of “' + title() + '” will no longer see it.' }}</p>
+          @if (target.space?.id !== listing()?.space?.id) {
+            <p>{{ listing()?.space?.kind === 'personal' ? 'Everybody in “' + target.space?.name + '” will be able to change it, and see its older versions.' : 'The other members of “' + title() + '” will no longer see it.' }}</p>
           }
           } @else if (choosingSpace()) {
           <ul class="move-list">
@@ -206,13 +223,17 @@ import { DialogComponent } from './dialog.component';
         text-align: right;
         color: var(--dainas-text-secondary);
       }
+      .access {
+        width: 8.5rem;
+        color: var(--dainas-text-secondary);
+      }
       .date {
         width: 9.5rem;
         color: var(--dainas-text-secondary);
       }
       .actions,
       th:last-child {
-        width: 11.5rem;
+        width: 14rem;
         text-align: right;
         white-space: nowrap;
       }
@@ -276,12 +297,27 @@ import { DialogComponent } from './dialog.component';
       }
       @media (max-width: 639px) {
         .size,
+        .access,
         .date {
           display: none;
         }
         .tools,
         .tools .btn {
           flex: 1;
+        }
+        /* The name gets a line of its own, the buttons the next one */
+        tbody tr {
+          display: flex;
+          flex-wrap: wrap;
+          border-top: 1px solid var(--dainas-border-subtle);
+        }
+        tbody td {
+          flex: 1 1 100%;
+          min-width: 0;
+          border: 0;
+        }
+        tbody .actions {
+          padding-top: 0;
         }
       }
     `
@@ -294,8 +330,10 @@ export class FilesComponent {
   /** From the address; missing for the personal space and the top folder. */
   readonly space = input<string>();
   readonly folder = input<string>();
-  readonly top = computed(() => this.state.linkTo(this.space() ?? null));
-  readonly title = computed(() => (this.space() ? (this.listing()?.space.name ?? this.state.space()?.name ?? 'Workspace') : 'Files'));
+  /** From the route: a folder of somebody else. */
+  readonly shared = input(false);
+  readonly top = computed(() => (this.shared() ? '/shared' : this.state.linkTo(this.space() ?? null)));
+  readonly title = computed(() => this.shared() ? 'Shared' : (this.space() ? (this.listing()?.space?.name ?? this.state.space()?.name ?? 'Workspace') : 'Files'));
 
   readonly listing = signal<FolderListing | null>(null);
   readonly items = computed(() => this.listing()?.items ?? []);
@@ -314,12 +352,16 @@ export class FilesComponent {
   readonly moveFolders = computed(() => (this.moveTarget()?.items ?? []).filter((i) => i.kind === 'folder' && i.id !== this.dialog()?.item?.id));
   readonly sameFolder = computed(
     () =>
-      this.moveTarget()?.space.id === this.listing()?.space.id &&
+      this.moveTarget()?.space?.id === this.listing()?.space?.id &&
       (this.moveTarget()?.path.at(-1)?.id ?? null) === (this.dialog()?.item?.parentId ?? null)
   );
   /** Members cannot take files away from the others. */
-  readonly canLeaveSpace = computed(() => this.state.spaces().length > 1 && this.listing()?.space.role !== 'member');
+  readonly canLeaveSpace = computed(() => this.state.spaces().length > 1 && !this.listing()?.share && this.listing()?.space?.role !== 'member');
 
+  readonly sharing = signal<FileItem | null>(null);
+  readonly canEdit = computed(() => this.listing()?.share?.rights !== 'view');
+  /** Owners, in a workspace also managers. */
+  readonly canShare = computed(() => Boolean(this.listing()?.space && this.listing()!.space!.role !== 'member'));
   readonly detailsOf = signal<string | null>(null);
   /** Always as the list shows it now. Gone from the list: gone from here. */
   readonly detailed = computed(() => this.items().find((i) => i.id === this.detailsOf()) ?? null);
@@ -336,6 +378,7 @@ export class FilesComponent {
         this.listing.set(null);
         this.notice.set(null);
         this.detailsOf.set(null);
+        this.sharing.set(null);
         this.dialog.set(null); // It belonged to the other folder
         void this.load();
       });
@@ -378,6 +421,13 @@ export class FilesComponent {
     document.getElementById(`details-${id}`)?.focus();
   }
 
+  accessOf(item: FileItem): string {
+    const { people = 0, link = false } = item.access ?? {};
+    const parts = [...(people ? [people === 1 ? '1 person' : `${people} people`] : []), ...(link ? ['Link'] : [])];
+    if (this.space()) return ['Members', ...parts].join(', ');
+    return parts.join(', ') || 'Only you';
+  }
+
   iconOf(item: FileItem): IconName {
     if (item.kind === 'folder') return 'folder';
     const type = item.mimeType ?? '';
@@ -391,7 +441,7 @@ export class FilesComponent {
   }
 
   pathText(listing: FolderListing): string {
-    const space = listing.space.kind === 'personal' ? 'My files' : listing.space.name;
+    const space = listing.space?.kind === 'personal' ? 'My files' : (listing.space?.name ?? 'Shared');
     return [space, ...listing.path.map((p) => p.name)].join(' / ');
   }
 
@@ -438,8 +488,8 @@ export class FilesComponent {
       }
       else if (d.kind === 'rename') await client.updateItem(d.item!.id, { name: this.nameInput });
       else {
-        await client.updateItem(d.item!.id, { spaceId: target!.space.id, parentId: target!.path.at(-1)?.id ?? null });
-        if (target!.space.id !== this.listing()?.space.id) void this.state.refreshAccount().catch(() => undefined);
+        await client.updateItem(d.item!.id, { spaceId: target!.space!.id, parentId: target!.path.at(-1)?.id ?? null });
+        if (target!.space?.id !== this.listing()?.space?.id) void this.state.refreshAccount().catch(() => undefined);
       }
       this.dialog.set(null);
       await this.load();
@@ -466,13 +516,13 @@ export class FilesComponent {
   }
 
   onDrag(event: DragEvent, over: boolean): void {
-    if (!event.dataTransfer?.types.includes('Files')) return;
+    if (!this.canEdit() || !event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
     this.dragging.set(over);
   }
 
   onDrop(event: DragEvent): void {
-    if (!event.dataTransfer?.types.includes('Files')) return;
+    if (!this.canEdit() || !event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
     this.dragging.set(false);
     const entries = [...event.dataTransfer.items].map((i) => ({ file: i.getAsFile(), folder: i.webkitGetAsEntry()?.isDirectory }));

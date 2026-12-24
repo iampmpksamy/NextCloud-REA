@@ -58,6 +58,12 @@ export const routes: Routes = [
     loadComponent: () => import('./features/start/new-password.component').then((m) => m.NewPasswordComponent)
   },
   {
+    // For everybody who has the link, also while somebody is signed in
+    path: 's/:token',
+    title: title('Shared with you'),
+    loadComponent: () => import('./features/start/public-link.component').then((m) => m.PublicLinkComponent)
+  },
+  {
     path: '',
     canActivate: [signedIn],
     children: [
@@ -67,6 +73,8 @@ export const routes: Routes = [
       { path: 'home', title: title('Home'), loadComponent: () => import('./features/home/home.component').then((m) => m.HomeComponent) },
       { path: 'files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'files/:folder', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
+      { path: 'shared', title: title('Shared'), loadComponent: () => import('./features/files/shared.component').then((m) => m.SharedComponent) },
+      { path: 'shared/:folder', title: title('Shared'), data: { shared: true }, loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'trash', title: title('Trash'), loadComponent: () => import('./features/files/trash.component').then((m) => m.TrashComponent) },
       { path: 'w/:space/files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'w/:space/files/:folder', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
@@ -92,6 +100,7 @@ export const routes: Routes = [
       { path: 'admin/backup', title: title('Backup'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/backup.component').then((m) => m.BackupComponent) },
       { path: 'admin/backup/settings', title: title('Backup disk and recovery key'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/backup-settings.component').then((m) => m.BackupSettingsComponent) },
       { path: 'admin/backup/restores/:id', title: title('Restored copy'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/copy.component').then((m) => m.CopyComponent) },
+      { path: 'admin/sharing', title: title('Sharing'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/sharing.component').then((m) => m.SharingComponent) },
       { path: 'admin/audit', title: title('Audit log'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/audit.component').then((m) => m.AuditComponent) }
     ]
   },

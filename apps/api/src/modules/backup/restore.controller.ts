@@ -147,7 +147,11 @@ export class RestoreService {
     await this.mustBeThisBrowser(req);
     const closed = await this.db.tx((tx) => closedServer(tx));
     if (!closed) conflict('ALREADY_SET_UP', 'This server is open already.');
-    return { backupFrom: closed.backupFrom, people: closed.people.map(({ id: _id, role, ...p }) => ({ ...p, role: role as 'admin' | 'member' })) };
+    const shares = await this.db.query(
+      `SELECT n.name AS item, b.display_name AS by, COALESCE(u.display_name, w.name) AS "to", h.rights FROM shares h JOIN nodes n ON n.id = h.node_id JOIN users b ON b.id = h.created_by
+         LEFT JOIN users u ON u.id = h.user_id LEFT JOIN spaces w ON w.id = h.space_id WHERE h.expires_at IS NULL OR h.expires_at > NOW() ORDER BY LOWER(b.display_name), LOWER(n.name) LIMIT 1000`
+    );
+    return { backupFrom: closed.backupFrom, shares: shares as unknown as RestoredAccess['shares'], people: closed.people.map(({ id: _id, role, ...p }) => ({ ...p, role: role as 'admin' | 'member' })) };
   }
 
   async open(req: Request, res: Response, body: unknown): Promise<void> {

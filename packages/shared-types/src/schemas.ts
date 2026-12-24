@@ -272,6 +272,8 @@ export interface CopyConsequences {
   trash: { added: number; returning: number };
   /** Files that come back to a place where these people were added since. */
   newReaders: Array<{ space: string; files: number; people: string[] }>;
+  /** Public links that end. */
+  links: number;
   /** Names of files that cannot be opened in this copy. */
   missingFiles: string[];
   /** What stays as it is now. */
@@ -344,6 +346,8 @@ export interface RestoreProgress {
 export interface RestoredAccess {
   backupFrom: string;
   people: Array<{ username: string; displayName: string; role: UserRole; disabled: boolean; workspaces: string[] }>;
+  /** Files and folders that are shared with somebody. Public links have ended. */
+  shares: Array<{ item: string; by: string; to: string; rights: 'view' | 'edit' }>;
 }
 export const OpenServerSchema = z.strictObject({
   administrator: z.string().min(1).max(64),
@@ -527,8 +531,10 @@ export const StartUploadSchema = z.object({
     .refine((s) => Date.parse(s) >= Date.UTC(1601, 0, 1), 'This date is too far in the past.')
     .optional(),
   /** Version the uploader last saw. The upload becomes its successor, or is refused if it changed. */
-  replaces: IdSchema.optional()
-});
+  replaces: IdSchema.optional(),
+  /** New content for this file, which keeps its name and place. Needs `replaces`; parentId is not used. */
+  fileId: IdSchema.optional()
+}).refine((u) => !u.fileId || u.replaces, 'Send the version that this file has now.');
 export type StartUpload = z.input<typeof StartUploadSchema>;
 
 export const CompleteUploadSchema = z.object({
@@ -560,13 +566,85 @@ export interface FileItem {
   sha256: string | null;
   createdAt: string;
   modifiedAt: string;
+  /** Only in lists, for those who may share it: who else reaches it, also through a folder above. */
+  access?: { people: number; link: boolean };
 }
 export interface FolderListing {
-  space: Pick<Space, 'id' | 'kind' | 'name' | 'role'>;
+  /** Empty when the folder was shared by somebody else. */
+  space: Pick<Space, 'id' | 'kind' | 'name' | 'role'> | null;
+  share: { id: string; rights: ShareRights; by: string } | null;
   /** From the top folder down to this one, which is last. Empty for the top folder. */
   path: Array<{ id: string; name: string }>;
   items: FileItem[];
 }
+
+// ── Sharing ──
+
+export const ShareRightsSchema = z.enum(['view', 'edit']);
+export type ShareRights = z.infer<typeof ShareRightsSchema>;
+const LinkPasswordSchema = z.string().min(8, 'Use at least 8 characters.').max(200);
+const EndSchema = z.iso.datetime().refine((s) => Date.parse(s) > Date.now(), 'Choose a date in the future.');
+export const CreateShareSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('person'), itemId: IdSchema, userId: IdSchema, rights: ShareRightsSchema, expiresAt: EndSchema.optional() }),
+  z.strictObject({ kind: z.literal('space'), itemId: IdSchema, spaceId: IdSchema, rights: ShareRightsSchema, expiresAt: EndSchema.optional() }),
+  z.strictObject({ kind: z.literal('link'), itemId: IdSchema, expiresAt: EndSchema.optional(), password: LinkPasswordSchema.optional() })
+]);
+export type CreateShare = z.input<typeof CreateShareSchema>;
+/** Null takes the end date or the password away. */
+export const UpdateShareSchema = z
+  .strictObject({ rights: ShareRightsSchema, expiresAt: EndSchema.nullable(), password: LinkPasswordSchema.nullable() })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to change.');
+export type UpdateShare = z.input<typeof UpdateShareSchema>;
+export interface Share {
+  id: string;
+  kind: 'person' | 'space' | 'link';
+  item: { id: string; name: string; kind: 'file' | 'folder'; size: number; versionId: string | null };
+  /** Person or workspace. Empty for a link. */
+  to: { id: string; name: string; detail: string } | null;
+  rights: ShareRights;
+  expiresAt: string | null;
+  /** For links. */
+  hasPassword: boolean;
+  createdAt: string;
+  by: { id: string; displayName: string };
+  /** Asked for one item: this one comes from a folder above it. */
+  through: { id: string; name: string } | null;
+}
+/** The address is given out only now. The server keeps nothing it could be made from again. */
+export interface CreatedShare extends Share {
+  token: string | null;
+}
+export interface Sharee {
+  kind: 'person' | 'space';
+  id: string;
+  name: string;
+  detail: string;
+}
+/** What administrators allow for links to everybody. */
+export const SharePolicySchema = z.strictObject({
+  links: z.boolean(),
+  /** Longest time a link may live. Null: it needs no end date. */
+  maxDays: z.number().int().min(1).max(3650).nullable(),
+  passwordRequired: z.boolean()
+});
+export type SharePolicy = z.infer<typeof SharePolicySchema>;
+export const UnlockLinkSchema = z.strictObject({ password: z.string().min(1).max(200) });
+export type PublicLink =
+  | { locked: true }
+  | { locked: false; item: PublicItem; by: string; expiresAt: string | null };
+export interface PublicItem {
+  id: string;
+  name: string;
+  kind: 'file' | 'folder';
+  size: number;
+  modifiedAt: string;
+}
+export interface PublicListing {
+  path: Array<{ id: string; name: string }>;
+  items: PublicItem[];
+}
+
 export interface FileVersion {
   id: string;
   size: number;

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Lifecycle } from '../../apps/api/src/app.module';
+import { MIGRATIONS, type Migration } from '../../apps/api/src/database/migrations';
 import { codeAt, fromBase32, stepAt } from '../../apps/api/src/common/totp';
 import { closedServer, openServer } from '../../apps/api/src/maintenance/rescue';
 import { Backup } from '../../apps/api/src/modules/backup/backup';
@@ -465,5 +466,38 @@ describe('Backup and restore', () => {
       expect(await open()).toBeLessThanOrEqual(before + 1);
     }
     await fs.rm(target, { recursive: true });
+  });
+
+  it('of an older version is brought to this one when it is restored', async () => {
+    const list = MIGRATIONS as Migration[];
+    const later = list.splice(2); // As the server was before older versions and sharing
+    const [old, storage] = [await createStorage(), await empty()];
+    const target = await folder();
+    let made: { name: string; key: string };
+    try {
+      const before = await startServer({ storage: old, people: ['admin'] });
+      const { backup: own, key: ownKey } = await ready(old, target);
+      const { rows } = await old.pool.query(`SELECT id, space_id FROM (SELECT gen_random_uuid() AS id, s.id AS space_id FROM spaces s LIMIT 1) x`);
+      const hashes = ['old text', 'new text'].map((t) => crypto.createHash('sha256').update(t).digest('hex'));
+      for (const [n, t] of ['old text', 'new text'].entries()) {
+        const at = path.join(old.dataDir, 'blobs', hashes[n]!.slice(0, 2), hashes[n]!.slice(2, 4));
+        await fs.mkdir(at, { recursive: true });
+        await fs.writeFile(path.join(at, hashes[n]!), t);
+      }
+      await old.pool.query(`INSERT INTO blobs (hash, size) SELECT h, 8 FROM unnest($1::text[]) h`, [hashes]);
+      await old.pool.query(`WITH n AS (INSERT INTO nodes (id, space_id, name, name_key, kind, version_id, revision) VALUES ($1, $2, 'a.txt', 'a.txt', 'file', md5('1')::uuid, 1) RETURNING id)
+        INSERT INTO versions (id, node_id, blob_hash, size, mime_type, created_at) SELECT md5(i::text)::uuid, n.id, ($3::text[])[i + 1], 8, 'text/plain', NOW() - make_interval(days => 200 - i) FROM n, generate_series(0, 1) i`, [rows[0].id, rows[0].space_id, hashes]);
+      await old.pool.query('UPDATE spaces SET used_bytes = 16');
+      made = { name: (await own.create()).name, key: ownKey };
+      await before.close();
+    } finally {
+      list.push(...later);
+    }
+    await new Backup(storage.pool, storage.dataDir, target).restore(made.name, made.key);
+    const { rows: versions } = await storage.pool.query('SELECT size, replaced_at FROM versions ORDER BY created_at');
+    expect(versions.map((v) => v.replaced_at === null)).toEqual([false, true]);
+    expect((await storage.pool.query('SELECT COUNT(*) AS n FROM shares')).rows[0].n).toBe('0');
+    expect((await storage.pool.query('SELECT MAX(id) AS v FROM schema_migrations')).rows[0].v).toBe(MIGRATIONS.length);
+    await old.remove();
   });
 });

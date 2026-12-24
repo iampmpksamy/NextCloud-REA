@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -67,5 +67,21 @@ export const CASES = [
   ['a version is deleted because it is old, not because it was replaced', 'apps/api/src/modules/files/files.service.ts', "SELECT v.id FROM versions v JOIN nodes n ON n.id = v.node_id\n               WHERE n.space_id = $1 AND v.replaced_at < NOW()", "SELECT v.id FROM versions v JOIN nodes n ON n.id = v.node_id\n               WHERE n.space_id = $1 AND v.created_at < NOW()", versions],
   ['a version of another file', 'apps/api/src/modules/files/files.service.ts', "mime_type FROM versions WHERE id = $1 AND node_id = $2', [versionId, id]) : [];", "mime_type FROM versions WHERE id = $1 AND $2::uuid IS NOT NULL', [versionId, id]) : [];", versions],
   ['versions that come back from a backup are deleted at once', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`UPDATE ${s}.versions SET replaced_at = NOW() WHERE replaced_at IS NOT NULL`);\n', '', versions],
-  ['trash that comes back on a new machine is deleted at once', 'apps/api/src/modules/backup/backup.ts', "        await client.query('UPDATE nodes SET trashed_at = NOW() WHERE trashed_at IS NOT NULL AND purged_at IS NULL');\n", '', backup]
+  ['trash that comes back on a new machine is deleted at once', 'apps/api/src/modules/backup/backup.ts', "        await client.query('UPDATE nodes SET trashed_at = NOW() WHERE trashed_at IS NOT NULL AND purged_at IS NULL');\n", '', backup],
+  ['viewing also allows changing', 'apps/api/src/modules/spaces/spaces.service.ts', 'if (access.share?.rights === \'view\') fail', 'if (false) fail', shares],
+  ['a share works after its end date', 'apps/api/src/modules/spaces/spaces.service.ts', '         AND (h.expires_at IS NULL OR h.expires_at > NOW()) AND NOT EXISTS', '         AND NOT EXISTS', shares],
+  ['folders above a shared one are named', 'apps/api/src/modules/files/files.service.ts', 'const path = space.share ? whole.slice(', 'const path = false ? whole.slice(', shares],
+  ['the shared folder itself is changed', 'apps/api/src/modules/files/files.service.ts', 'if (access.share?.rootId === id) {\n      fail', 'if (false) {\n      fail', shares],
+  ['something is taken out of a shared folder', 'apps/api/src/modules/files/files.service.ts', 'if (!target || target.spaceId !== access.spaceId || target.share?.rootId !== access.share.rootId)', 'if (false)', shares],
+  ['older versions are shown to others', 'apps/api/src/modules/files/files.service.ts', 'const item = await this.getOwn(userId, id);\n    if (item.kind', 'const item = await this.get(userId, id);\n    if (item.kind', shares],
+  ['an upload goes on after the share ended', 'apps/api/src/modules/files/files.service.ts', 'if (!member) await this.mayUpload(this.db, userId, this.placeOf(upload)).catch(() => notFound(UPLOAD_GONE));', '', shares],
+  ['somebody shares on what was shared with them', 'apps/api/src/modules/shares/shares.service.ts', 'if (access.share || access.role === \'member\') fail(', 'if (false) fail(', shares],
+  ['links of a former manager go on', 'apps/api/src/modules/spaces/spaces.service.ts', '      if (role === \'member\') await endSharesBy(tx, id, memberId);\n', '', shares],
+  ['workspaces of others are found', 'apps/api/src/modules/shares/shares.service.ts', 'JOIN memberships m ON m.space_id = s.id AND m.user_id = $1\n', '\n', shares],
+  ['a public link opens more than its item', 'apps/api/src/modules/files/files.service.ts', 'return from < 0 ? notFound() : { spaceId, path: whole.slice(from) };', 'return { spaceId, path: whole.slice(Math.max(0, from)) };', shares],
+  ['a public link without its password', 'apps/api/src/modules/shares/public.controller.ts', 'if (!this.isOpen(req, share)) fail(', 'if (false) fail(', shares],
+  ['links go on when they are turned off', 'apps/api/src/modules/shares/public.controller.ts', 'if (!r || !(await this.shares.policy()).links) notFound(GONE);', 'if (!r) notFound(GONE);', shares],
+  ['links of a disabled person go on', 'apps/api/src/modules/shares/public.controller.ts', 'u.id = h.created_by AND u.disabled_at IS NULL', 'u.id = h.created_by', shares],
+  ['links go on after going back to a backup', 'apps/api/src/modules/backup/copies.ts', 'AND c.purged_at IS NULL WHERE h.kind <> \'link\'`', 'AND c.purged_at IS NULL`', shares],
+  ['withdrawn shares come back with a backup', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`TRUNCATE ${s}.shares`);\n', '', shares]
 ];

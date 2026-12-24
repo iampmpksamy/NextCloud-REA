@@ -11,7 +11,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 5 | Backup to S3 storage | Open |
 | 6 | Lift the 5 GB limit where a daily backup works | Done, see below |
 | 7 | Older versions of files | Done, see below |
-| 8 | Sharing with people and workspaces, public links | Open |
+| 8 | Sharing with people and workspaces, public links | Done, see below |
 | 9 | File operations, search, previews | Open |
 | 10 | Change feed: server generation, large changes in pages | Open. A restore already sets a new generation; nothing reads it yet |
 
@@ -125,11 +125,34 @@ Memory: the same run with 12 GB passed with 512 MB each for server and worker, a
 |---|---|
 | What is kept | Every content a file had, for 90 days after newer content took its place. The current one always stays, however old it is |
 | Bringing one back | It becomes current as a new version. Nothing is overwritten, so it can be undone the same way |
-| Who | Everybody who may open the file, in a workspace all members. Moving a file into a workspace shows its history to the members; the page says so |
+| Who | The owner, in a workspace all members. Moving a file into a workspace shows its history to the members; the page says so |
 | Storage | They count towards the limit of the space, as before |
 | Going back to a backup, new machine | Older versions and trash get their full time again |
 
+Not for people with whom a file was shared: what it said before is not part of the share.
+
 Different from the design: a tab "Activity" is not there, because there is no activity log for files yet.
+
+## Sharing
+
+| Topic | Behaviour |
+|---|---|
+| Who may share | The owner of the files, in a workspace its owners and managers. Nobody can pass on what was shared with them |
+| With whom | People of this server, and workspaces one is a member of. Whoever joins or leaves the workspace gains or loses access |
+| Can view | Open folders and download. No older versions, no names of folders above |
+| Can edit | Also upload, new folders, rename, move and delete inside the shared folder, or new content for one shared file. Not: the shared item itself, or taking something out of it. It counts towards the owner's storage, and goes into the owner's trash |
+| End | At once, also for an upload that is running. By hand, by a date, when the item is in the trash, deleted or moved to another space. The person can leave too |
+| Former managers | What they shared from the workspace ends together with their role, and does not come back with it |
+| Public link | For looking and downloading only. 192 random bits, stored as a hash, so it is shown once. Not in the log of the web server |
+| Password | In the body, never in the address. Opens this link for an hour in this browser. Changing it locks everybody out. Before it, not even the name is shown |
+| Rules of the server | Links on or off, longest time, password required. At first: on, 90 days, optional. Turned off, all links stop at once |
+| Disabled person | Their public links stop. What they shared with people stays, because the files are still there |
+| Going back to a backup | Shares stay as they are now; ended ones do not come back. Public links end. The page names files that others get to see again |
+| New machine | Public links end. The page "Who may still have access" lists all shares |
+
+Different from the design: "Copy link" works only while the dialog that made the link is open, because the link is not stored; later there is "New link". No preview, "Save to my cloud" and "Report this content" on the public page yet. A folder is downloaded file by file.
+
+Open: devices do not hear about shared folders in the change feed yet (row 10).
 
 ## Review of backup and restore
 

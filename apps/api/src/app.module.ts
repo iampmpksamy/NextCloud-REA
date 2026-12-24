@@ -36,6 +36,9 @@ import { FilesController, SyncController, TrashController, UploadsController } f
 import { FilesService } from './modules/files/files.service';
 import { MailController } from './modules/mail/mail.controller';
 import { MailService } from './modules/mail/mail.service';
+import { PublicController, PublicService } from './modules/shares/public.controller';
+import { SharesController } from './modules/shares/shares.controller';
+import { SharesService } from './modules/shares/shares.service';
 import { AdminSpacesController, SpacesController } from './modules/spaces/spaces.controller';
 import { SpacesService } from './modules/spaces/spaces.service';
 import { AuditService } from './modules/system/audit.service';
@@ -161,7 +164,9 @@ export class AppModule {
         TrashController,
         SyncController,
         SpacesController,
-        AdminSpacesController
+        AdminSpacesController,
+        SharesController,
+        PublicController
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -184,6 +189,8 @@ export class AppModule {
         UsersService,
         AuthService,
         FilesService,
+        SharesService,
+        PublicService,
         SessionGuard,
         AdminGuard,
         RecentSignInGuard,

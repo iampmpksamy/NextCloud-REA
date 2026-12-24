@@ -15,13 +15,13 @@ import { formatBytes, formatFull, formatWhen } from '../../core/format';
         <h2 #heading tabindex="-1">{{ item().name }}</h2>
         <button type="button" class="icon-button" aria-label="Close details" (click)="closed.emit()"><dainas-icon name="close" [size]="18" /></button>
       </div>
-      @if (item().kind === 'file') {
+      @if (item().kind === 'file' && withVersions()) {
         <div class="tabs" role="tablist" aria-label="About this file" (keydown.arrowright)="show('versions', true)" (keydown.arrowleft)="show('details', true)">
           <button type="button" role="tab" id="tab-details" aria-controls="details-panel" [attr.aria-selected]="tab() === 'details'" [tabindex]="tab() === 'details' ? 0 : -1" (click)="show('details')">Details</button>
           <button type="button" role="tab" id="tab-versions" aria-controls="details-panel" [attr.aria-selected]="tab() === 'versions'" [tabindex]="tab() === 'versions' ? 0 : -1" (click)="show('versions')">Versions</button>
         </div>
       }
-      <div id="details-panel" [attr.role]="item().kind === 'file' ? 'tabpanel' : null" [attr.aria-labelledby]="item().kind === 'file' ? 'tab-' + tab() : null">
+      <div id="details-panel" [attr.role]="item().kind === 'file' && withVersions() ? 'tabpanel' : null" [attr.aria-labelledby]="item().kind === 'file' && withVersions() ? 'tab-' + tab() : null">
         @if (tab() === 'details') {
           <dl class="kv-list">
             <div class="kv-item"><dt>Kind</dt><dd>{{ item().kind === 'folder' ? 'Folder' : (item().mimeType ?? 'File') }}</dd></div>
@@ -78,6 +78,8 @@ import { formatBytes, formatFull, formatWhen } from '../../core/format';
 export class DetailsComponent {
   readonly state = inject(CloudStateService);
   readonly item = input.required<FileItem>();
+  /** Not for a shared item: what it said before is not part of the share. */
+  readonly withVersions = input(true);
   readonly closed = output<void>();
   readonly changed = output<void>();
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
@@ -104,7 +106,7 @@ export class DetailsComponent {
           this.notice.set(null);
           this.error.set(null);
           this.versions.set([]);
-          if (kind === 'folder') this.tab.set('details');
+          if (kind === 'folder' || !this.withVersions()) this.tab.set('details');
         }
         if (versionId && this.tab() === 'versions') void this.load();
       });

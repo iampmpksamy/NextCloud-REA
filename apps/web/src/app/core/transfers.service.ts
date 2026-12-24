@@ -21,6 +21,8 @@ export interface Question {
 export interface Place {
   spaceId: string | null;
   folderId: string | null;
+  /** Not into the folder: new content for this one file. */
+  file?: { id: string; versionId: string };
 }
 
 const PARALLEL_UPLOADS = 2;
@@ -54,11 +56,11 @@ export class TransfersService {
     });
   }
 
-  add(files: File[], place: Place): void {
+  add(files: File[], place: Place, done?: () => void): void {
     for (const file of files) {
       const t: Transfer = { id: (this.counter += 1), name: file.name, size: file.size, sent: 0, state: 'waiting', abort: new AbortController() };
       this.transfers.update((all) => [...all, t]);
-      this.queue.push(() => this.send(file, t.id, t.abort.signal, place));
+      this.queue.push(() => this.send(file, t.id, t.abort.signal, place).then(done));
     }
     while (this.running < PARALLEL_UPLOADS && this.queue.length) void this.work();
   }
@@ -92,16 +94,18 @@ export class TransfersService {
       const done = await this.state.client.upload(file, {
         spaceId: place.spaceId,
         parentId: place.folderId,
+        ...(place.file ? { fileId: place.file.id, replaces: place.file.versionId } : {}),
         signal,
         onProgress: (sent) => this.set(id, { sent }),
         onConflict: async (existing) => {
+          if (place.file) throw new Error('Somebody else has changed this file since. Load the page again, then you replace their version.');
           const choice = await this.ask(existing, signal);
           if (choice === 'skip') return null;
           return choice === 'replace' ? { replaces: existing.versionId! } : { name: await this.freeName(file.name, place) };
         }
       });
       this.set(id, { state: done ? 'done' : 'skipped' });
-      if (done) this.arrived.set({ ...place });
+      if (done && !place.file) this.arrived.set({ ...place });
     } catch (err) {
       this.set(id, signal.aborted ? { state: 'skipped' } : { state: 'failed', message: this.state.errorText(err) });
     }

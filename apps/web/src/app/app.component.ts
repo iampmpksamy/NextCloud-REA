@@ -29,6 +29,7 @@ const SETTINGS_NAV: NavItem[] = [
 const ADMIN_NAV: NavItem[] = [
   { icon: 'users', label: 'People', link: '/admin/people' },
   { icon: 'folder', label: 'Workspaces', link: '/admin/workspaces' },
+  { icon: 'share', label: 'Sharing', link: '/admin/sharing' },
   { icon: 'mail', label: 'Outgoing mail', link: '/admin/mail' },
   { icon: 'archive', label: 'Backup', link: '/admin/backup' },
   { icon: 'server', label: 'Server', link: '/admin/server' },
@@ -565,6 +566,7 @@ export class AppComponent {
     const items: NavItem[] = [
       { icon: 'home', label: 'Home', link: '/home' },
       { icon: 'files', label: 'Files', link: this.state.linkTo(id) },
+      { icon: 'share', label: 'Shared', link: '/shared' },
       { icon: 'trash', label: 'Trash', link: this.state.linkTo(id, 'trash') }
     ];
     return { label: 'Workspace', items };

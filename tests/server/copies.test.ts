@@ -88,6 +88,7 @@ describe('Going back to an earlier state on the running server', () => {
       changedBy: 2,
       returning: 5, // b.txt, in.txt, o.txt, x.txt, g.txt
       trash: { added: 0, returning: 0 },
+      links: 0,
       newReaders: [],
       missingFiles: [],
       withdrawn: { disabled: 1, removed: 2, administrators: 1, passwords: 1, memberships: 1 },
@@ -371,7 +372,7 @@ describe('A restored copy', () => {
     const { rows } = await m.server.storage.pool.query(`SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY 1`);
     expect(rows.map((r) => r.relname)).toEqual([
       'audit_events', 'backups', 'blobs', 'deleted_workspaces', 'device_logins', 'jobs', 'memberships', 'nodes', 'passkeys', 'preferences', 'recovery_codes', 'schema_migrations',
-      'second_factors', 'sessions', 'settings', 'spaces', 'tickets', 'uploads', 'users', 'versions'
+      'second_factors', 'sessions', 'settings', 'shares', 'spaces', 'tickets', 'uploads', 'users', 'versions'
     ]);
   });
 });

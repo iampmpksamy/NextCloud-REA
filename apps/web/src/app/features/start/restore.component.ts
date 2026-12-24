@@ -86,6 +86,17 @@ type Step = 'loading' | 'code' | 'choose' | 'running' | 'other-browser' | 'acces
                   </li>
                 }
               </ul>
+              @if (a.shares.length) {
+                <section class="surface-card stack">
+                  <h2>Shared items</h2>
+                  <p class="page-subtitle">These people can open them again as soon as they sign in. Public links have ended.</p>
+                  <ul class="shares">
+                    @for (s of a.shares; track $index) {
+                      <li>“{{ s.item }}” of {{ s.by }}: {{ s.to }}, can {{ s.rights }}</li>
+                    }
+                  </ul>
+                </section>
+              }
               <section class="surface-card stack">
                 <div class="form-field">
                   <label for="open-admin">Your account</label>
@@ -112,7 +123,7 @@ type Step = 'loading' | 'code' | 'choose' | 'running' | 'other-browser' | 'acces
       }
     </div>
   `,
-  styles: ['.wide { max-width: 720px; } .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }']
+  styles: ['.shares { margin: 0; padding-left: 1.2rem; max-height: 14rem; overflow: auto; } h2 { margin: 0; font-size: 1.05rem; } .wide { max-width: 720px; } .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }']
 })
 export class RestoreComponent implements OnDestroy {
   private readonly cloud = inject(CloudStateService);

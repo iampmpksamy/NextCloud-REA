@@ -14,7 +14,9 @@ import type {
   ContinueRestore,
   CopyChange,
   CopyDetails,
+  CreatedShare,
   CreateFolder,
+  CreateShare,
   CreateUser,
   CreateWorkspace,
   DeviceKind,
@@ -36,6 +38,8 @@ import type {
   PasskeySignIn,
   Reach,
   RecoverUser,
+  PublicLink,
+  PublicListing,
   RemoveUser,
   ReplaceServer,
   RestoredAccess,
@@ -49,6 +53,9 @@ import type {
   SetupRequest,
   SetupState,
   SetupStep,
+  Share,
+  Sharee,
+  SharePolicy,
   SignInOptions,
   Space,
   SpaceRole,
@@ -57,6 +64,7 @@ import type {
   StructuredErrorResponse,
   TrashItem,
   UpdateNode,
+  UpdateShare,
   UpdateUser,
   UploadState,
   UserPreferences,
@@ -111,6 +119,8 @@ export interface UploadOptions {
   name?: string;
   /** Version of the file that this upload replaces. */
   replaces?: string;
+  /** New content for exactly this file, together with `replaces`. Name and folder stay. */
+  fileId?: string;
   onProgress?: (sentBytes: number) => void;
   signal?: AbortSignal;
   /** Asked when the name is taken. Return how to settle it, or null to give up. */
@@ -386,6 +396,47 @@ export class DainasCloudClient {
     return this.request(`/trash${inSpace(spaceId)}`, 'DELETE');
   }
 
+  // ── Sharing ──
+  async listShares(view: 'with-me' | 'by-me' | 'links'): Promise<Share[]> {
+    return (await this.request<{ items: Share[] }>(`/shares?view=${view}`)).items;
+  }
+  /** Everything that gives others access to this item, also through a folder above it. */
+  async listSharesOf(itemId: string): Promise<Share[]> {
+    return (await this.request<{ items: Share[] }>(`/shares?item=${encodeURIComponent(itemId)}`)).items;
+  }
+  createShare(input: CreateShare): Promise<CreatedShare> {
+    return this.request('/shares', 'POST', input);
+  }
+  updateShare(id: string, change: UpdateShare): Promise<Share> {
+    return this.request(`/shares/${encodeURIComponent(id)}`, 'PATCH', change);
+  }
+  endShare(id: string): Promise<void> {
+    return this.request(`/shares/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  async findSharees(words: string): Promise<Sharee[]> {
+    return (await this.request<{ items: Sharee[] }>(`/sharees?q=${encodeURIComponent(words)}`)).items;
+  }
+  getSharePolicy(): Promise<SharePolicy> {
+    return this.request('/shares/policy');
+  }
+  saveSharePolicy(policy: SharePolicy): Promise<SharePolicy> {
+    return this.request('/admin/sharing', 'PUT', policy);
+  }
+
+  // ── Public links, without an account ──
+  getPublicLink(token: string): Promise<PublicLink> {
+    return this.request(`/public/${encodeURIComponent(token)}`);
+  }
+  unlockPublicLink(token: string, password: string): Promise<void> {
+    return this.request(`/public/${encodeURIComponent(token)}/unlock`, 'POST', { password });
+  }
+  listPublicFolder(token: string, folderId: string): Promise<PublicListing> {
+    return this.request(`/public/${encodeURIComponent(token)}/files?folder=${encodeURIComponent(folderId)}`);
+  }
+  publicContentUrl(token: string, id: string): string {
+    return `${this.baseUrl}/public/${encodeURIComponent(token)}/files/${encodeURIComponent(id)}/content`;
+  }
+
   // ── Workspaces ──
   async listSpaces(): Promise<Space[]> {
     return (await this.request<{ items: Space[] }>('/spaces')).items;
@@ -425,7 +476,8 @@ export class DainasCloudClient {
       name: options.name ?? file.name,
       size: file.size,
       modifiedAt: new Date(file.lastModified).toISOString(),
-      ...(options.replaces ? { replaces: options.replaces } : {})
+      ...(options.replaces ? { replaces: options.replaces } : {}),
+      ...(options.fileId ? { fileId: options.fileId } : {})
     };
     const upload = await this.request<UploadState>('/uploads', 'POST', start, signal);
     const url = `/uploads/${upload.id}`;

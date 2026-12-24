@@ -17,8 +17,8 @@ export interface RateLimitRule {
   /** Requests allowed per window and client address. */
   max: number;
   windowSeconds: number;
-  /** Body fields that identify the target. Adds a second limit that other addresses share. */
-  sharedBy?: { fields: string[]; max: number };
+  /** Body fields, and parts of the address, that identify the target. Adds a second limit that other addresses share. */
+  sharedBy?: { fields: string[]; params?: string[]; max: number };
   /** The same limit for one session, from whatever address. For guessing a password with a stolen session. */
   perSession?: boolean;
 }
@@ -69,7 +69,10 @@ export class RateLimitGuard implements CanActivate {
     // Refused requests do not count against the target: one address could lock somebody out with them.
     if (rule.sharedBy && wait === 0) {
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const target = rule.sharedBy.fields.map((f) => String(body[f] ?? '').trim().toLowerCase().slice(0, 300));
+      const target = [
+        ...rule.sharedBy.fields.map((f) => String(body[f] ?? '').trim().toLowerCase().slice(0, 300)),
+        ...(rule.sharedBy.params ?? []).map((p) => String(req.params[p] ?? '').slice(0, 300))
+      ];
       wait = this.hit(`${route}|to`, JSON.stringify(target), rule.sharedBy.max, rule.windowSeconds);
     }
     if (wait > 0) {

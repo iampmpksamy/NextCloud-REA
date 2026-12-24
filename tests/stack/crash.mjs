@@ -155,6 +155,11 @@ async function main() {
   const page = await fetch(`http://localhost:${port}/`);
   check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
   check((await call('GET', '/docs')).status === 404, 'the API documentation is off');
+  // The address of a public link is its key
+  for (const url of [`http://localhost:${port}/s/link-${project}`, `${base}/public/link-${project}`, `http://localhost:${port}/seen-${project}`]) await fetch(url);
+  await sleep(500);
+  const log = compose('logs', '--no-color', 'web', 'api');
+  check(log.includes(`/seen-${project}`) && !log.includes(`link-${project}`), 'addresses of public links are not in the log');
 }
 
 async function crashes(pc, laptop) {

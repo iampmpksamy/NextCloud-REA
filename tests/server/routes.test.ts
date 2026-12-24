@@ -9,7 +9,8 @@ const PUBLIC = [
   'POST /api/v1/auth/passkey/start', 'POST /api/v1/auth/passkey/finish', 'POST /api/v1/auth/password-reset',
   'POST /api/v1/auth/password-reset/complete', 'POST /api/v1/auth/logout', 'GET /api/v1/auth/session', 'GET /api/v1/auth/options',
   'POST /api/v1/setup/restore', 'POST /api/v1/setup/restore/look', 'POST /api/v1/setup/restore/continue', 'POST /api/v1/setup/restore/open',
-  'POST /api/v1/devices/login', 'POST /api/v1/devices/login/poll'
+  'POST /api/v1/devices/login', 'POST /api/v1/devices/login/poll',
+  'GET /api/v1/public/:token', 'POST /api/v1/public/:token/unlock', 'GET /api/v1/public/:token/files', 'GET /api/v1/public/:token/files/:id/content'
 ].sort();
 const FOR_ADMINS = /^\w+ \/api\/v1\/(admin\/|setup\/(checks|steps))/;
 
@@ -76,12 +77,13 @@ describe('Every route of the server', () => {
       `INSERT INTO passkeys (user_id, credential_id, public_key, counter, transports, name) VALUES ($1, 'x', 'x', 0, '', 'hers') RETURNING id`,
       [lena.id]
     );
-    const ids = [folder, trashed, upload, workspace, personal, device, String(rows[0].id), lena.id];
+    const shared = await make('/shares', { kind: 'link', itemId: folder, expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+    const ids = [shared, folder, trashed, upload, workspace, personal, device, String(rows[0].id), lena.id];
     const state = async () =>
       JSON.stringify(
         await Promise.all(
           [
-            ...['nodes', 'versions', 'uploads', 'spaces', 'memberships', 'passkeys', 'second_factors', 'users'].map((t) => `SELECT t::text AS row FROM ${t} t`),
+            ...['nodes', 'versions', 'uploads', 'spaces', 'memberships', 'passkeys', 'second_factors', 'users', 'shares'].map((t) => `SELECT t::text AS row FROM ${t} t`),
             'SELECT id::text AS row FROM sessions'
           ].map(async (sql) => (await server.storage.pool.query(`${sql} ORDER BY 1`)).rows)
         )
@@ -90,7 +92,7 @@ describe('Every route of the server', () => {
 
     const targeted = routes.filter((r) => r.includes(':') && !FOR_ADMINS.test(r));
     expect(targeted.length).toBeGreaterThan(20);
-    const body = { name: 'taken', parentId: null, username: 'tom', role: 'owner', sha256: '0'.repeat(64) };
+    const body = { name: 'taken', parentId: null, username: 'tom', role: 'owner', sha256: '0'.repeat(64), rights: 'edit' };
     for (const route of targeted) {
       for (const id of ids) {
         // For members of a workspace: also with Tom's own ID, and with Lena's
@@ -103,7 +105,7 @@ describe('Every route of the server', () => {
     }
     // The same through the address or the body
     for (const id of ids) {
-      for (const url of [`/files?folder=${id}`, `/files?space=${id}`, `/trash?space=${id}`, `/sync/changes?space=${id}`]) {
+      for (const url of [`/shares?item=${id}`, `/files?folder=${id}`, `/files?space=${id}`, `/trash?space=${id}`, `/sync/changes?space=${id}`]) {
         const res = await tom.agent.get(`/api/v1${url}`);
         expect([400, 404], `${url}: ${res.status}`).toContain(res.status);
       }

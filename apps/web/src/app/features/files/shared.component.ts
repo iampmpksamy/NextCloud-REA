@@ -1,0 +1,135 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import type { Share } from '@dainas/shared-types';
+import { DainasIconComponent } from '@dainas/ui';
+import { map } from 'rxjs';
+import { CloudStateService } from '../../core/cloud-state.service';
+import { formatBytes, formatWhen } from '../../core/format';
+import { TransfersService } from '../../core/transfers.service';
+import { ShareDialogComponent } from './share-dialog.component';
+
+type View = 'with-me' | 'by-me' | 'links';
+const VIEWS: Array<{ id: View; label: string; empty: string }> = [
+  { id: 'with-me', label: 'With me', empty: 'Nobody has shared anything with you.' },
+  { id: 'by-me', label: 'By me', empty: 'You have shared nothing with people or workspaces.' },
+  { id: 'links', label: 'Links', empty: 'You have no public links.' }
+];
+
+@Component({
+  selector: 'app-shared',
+  standalone: true,
+  imports: [RouterLink, DainasIconComponent, ShareDialogComponent],
+  template: `
+    <div class="page-stack">
+      <h1>Shared</h1>
+      <nav class="views" aria-label="Which shares">
+        @for (v of views; track v.id) {
+          <a routerLink="/shared" [queryParams]="{ view: v.id }" [attr.aria-current]="view() === v.id ? 'page' : null" (click)="load(v.id)">{{ v.label }}</a>
+        }
+      </nav>
+      <div aria-live="polite">
+        @if (error()) { <div class="alert-banner" data-tone="error"><span>{{ error() }}</span></div> }
+        @else if (notice()) { <div class="alert-banner" data-tone="success"><span>{{ notice() }}</span></div> }
+      </div>
+      <ul class="surface-card rows" aria-label="Shared items">
+        @for (s of items(); track s.id) {
+          <li>
+            <dainas-icon [name]="s.item.kind === 'folder' ? 'folder' : 'file'" />
+            <div class="text">
+              @if (s.item.kind === 'folder') {
+                <a [routerLink]="view() === 'with-me' ? ['/shared', s.item.id] : ['/files', s.item.id]"><strong>{{ s.item.name }}</strong></a>
+              } @else {
+                <a [href]="state.client.downloadUrl(s.item.id)" [attr.download]="s.item.name"><strong>{{ s.item.name }}</strong></a>
+              }
+              <small>{{ about(s) }}</small>
+            </div>
+            @if (view() === 'with-me') {
+              @if (s.item.kind === 'file' && s.rights === 'edit') {
+                <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Upload a new version of ' + s.item.name" (click)="picker.click()">New version</button>
+                <input #picker type="file" hidden [attr.aria-label]="'Choose the new version of ' + s.item.name" (change)="replace(s, picker)" />
+              }
+              @if (s.kind === 'person') {
+                <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Remove ' + s.item.name + ' from this list'" (click)="end(s)">Leave</button>
+              }
+            } @else {
+              <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Change how ' + s.item.name + ' is shared'" (click)="sharing.set(s.item)">Change</button>
+              <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Stop sharing ' + s.item.name + (s.to ? ' with ' + s.to.name : ' by link')" (click)="end(s)">Stop</button>
+            }
+          </li>
+        } @empty {
+          <li class="none">{{ loading() ? 'Loading…' : current().empty }}</li>
+        }
+      </ul>
+    </div>
+    @if (sharing(); as item) {
+      <app-share-dialog [item]="item" (closed)="sharing.set(null)" (changed)="load(view())" />
+    }
+  `,
+  styles: [`
+    .views { display: flex; gap: 0.3rem; border-bottom: 1px solid var(--dainas-border-subtle); }
+    .views a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 0.9rem; color: var(--dainas-text-secondary); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; }
+    .views a[aria-current] { color: var(--dainas-accent-text, var(--dainas-accent)); border-bottom-color: var(--dainas-accent); }
+    .rows li { flex-wrap: wrap; }
+    .rows .text { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+    .rows dainas-icon { color: var(--dainas-accent); }
+  `]
+})
+export class SharedComponent {
+  readonly state = inject(CloudStateService);
+  private readonly router = inject(Router);
+  private readonly transfers = inject(TransfersService);
+  private readonly wanted = toSignal(inject(ActivatedRoute).queryParamMap.pipe(map((q) => q.get('view'))));
+  readonly views = VIEWS;
+  readonly current = computed(() => VIEWS.find((v) => v.id === this.wanted()) ?? VIEWS[0]!);
+  readonly view = computed(() => this.current().id);
+  readonly items = signal<Share[]>([]);
+  readonly loading = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly notice = signal<string | null>(null);
+  readonly sharing = signal<{ id: string; name: string } | null>(null);
+
+  constructor() {
+    void this.load(this.view());
+  }
+
+  about(s: Share): string {
+    const parts = [s.item.kind === 'file' ? formatBytes(s.item.size) : 'Folder'];
+    if (this.view() === 'with-me') parts.push(`from ${s.by.displayName}`, ...(s.kind === 'space' ? [`through ${s.to!.name}`] : []));
+    else if (s.to) parts.push(`with ${s.to.name}`);
+    else parts.push(s.hasPassword ? 'with a password' : 'without a password');
+    if (s.kind !== 'link') parts.push(s.rights === 'edit' ? 'can edit' : 'can view');
+    parts.push(s.expiresAt ? `until ${formatWhen(s.expiresAt)}` : 'no end date');
+    return parts.join(' · ');
+  }
+
+  async load(view: View): Promise<void> {
+    if (view !== this.view()) this.items.set([]);
+    this.loading.set(true);
+    try {
+      const items = await this.state.client.listShares(view);
+      if (view === this.view() || !this.items().length) this.items.set(items);
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(this.state.errorText(err));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  async end(s: Share): Promise<void> {
+    try {
+      await this.state.client.endShare(s.id);
+      await this.load(this.view());
+      this.notice.set(this.view() === 'with-me' ? `“${s.item.name}” is no longer in your list.` : s.to ? `“${s.item.name}” is no longer shared with ${s.to.name}.` : `The link to “${s.item.name}” no longer works.`);
+    } catch (err) {
+      this.error.set(this.state.errorText(err));
+    }
+  }
+
+  replace(s: Share, picker: HTMLInputElement): void {
+    const files = [...(picker.files ?? [])];
+    picker.value = '';
+    if (files.length) this.transfers.add(files, { spaceId: null, folderId: null, file: { id: s.item.id, versionId: s.item.versionId! } }, () => void this.load(this.view()));
+  }
+}

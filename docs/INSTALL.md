@@ -82,6 +82,10 @@ docker compose exec api cat /data/server-key
 
 Set `POSTGRES_PASSWORD` only before the first start. The database keeps the first one.
 
+## Sharing
+
+People can share files with others on this server, and with everybody by a public link. In Administration, Sharing, you decide whether links are allowed, how long they may live, and whether they need a password. For links that work outside your network, the server must be reachable there, with HTTPS.
+
 ## Backup
 
 The backup is encrypted, runs while people work, and copies only what is new.

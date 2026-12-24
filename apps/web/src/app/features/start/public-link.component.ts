@@ -1,0 +1,148 @@
+import { Component, computed, inject, input, signal, effect, untracked } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import type { PublicLink, PublicListing } from '@dainas/shared-types';
+import { DainasIconComponent } from '@dainas/ui';
+import { CloudStateService } from '../../core/cloud-state.service';
+import { formatBytes, formatWhen } from '../../core/format';
+
+/** For people without an account: the shared item, and nothing of the rest of the server. */
+@Component({
+  selector: 'app-public-link',
+  standalone: true,
+  imports: [FormsModule, DainasIconComponent],
+  template: `
+    <div class="start wide">
+      @if (gone()) {
+        <h1>This link does not work</h1>
+        <p class="page-subtitle">{{ gone() }}</p>
+      } @else if (link(); as l) {
+        @if (l.locked) {
+          <h1>This link has a password</h1>
+          <form class="surface-card stack" (ngSubmit)="unlock()">
+            <div class="form-field">
+              <label for="link-password">Password</label>
+              <input id="link-password" name="password" type="password" class="form-input" autocomplete="off" required [(ngModel)]="password" />
+            </div>
+            <button type="submit" class="btn btn-primary" [disabled]="busy() || !password">Open</button>
+          </form>
+        } @else {
+          <section class="surface-card stack">
+            <div class="head">
+              <dainas-icon [name]="l.item.kind === 'folder' ? 'folder' : 'file'" [size]="32" />
+              <div>
+                <h1>{{ l.item.name }}</h1>
+                <p class="page-subtitle">{{ l.item.kind === 'file' ? bytes(l.item.size) + ', shared' : 'Shared' }} by {{ l.by }}</p>
+              </div>
+            </div>
+            @if (l.item.kind === 'file') {
+              <div><a class="btn btn-primary" [href]="address(l.item.id)" [attr.download]="l.item.name"><dainas-icon name="download" [size]="18" /> Download</a></div>
+            } @else if (listing(); as f) {
+              @if (f.path.length > 1) {
+                <nav class="crumbs" aria-label="Folder path">
+                  @for (p of f.path; track p.id; let last = $last) {
+                    @if (!$first) { <dainas-icon name="chevr" [size]="16" /> }
+                    @if (last) { <strong>{{ p.name }}</strong> } @else { <button type="button" class="as-link" (click)="open(p.id)">{{ p.name }}</button> }
+                  }
+                </nav>
+              }
+              <ul class="rows" aria-label="Files">
+                @for (i of f.items; track i.id) {
+                  <li>
+                    <dainas-icon [name]="i.kind === 'folder' ? 'folder' : 'file'" />
+                    <div class="text">
+                      @if (i.kind === 'folder') {
+                        <button type="button" class="as-link" (click)="open(i.id)">{{ i.name }}</button>
+                      } @else {
+                        <a [href]="address(i.id)" [attr.download]="i.name">{{ i.name }}</a>
+                        <small>{{ bytes(i.size) }}</small>
+                      }
+                    </div>
+                  </li>
+                } @empty {
+                  <li class="none">This folder is empty.</li>
+                }
+              </ul>
+            }
+            @if (l.expiresAt) { <p class="page-subtitle">This link stops working on {{ day(l.expiresAt) }}.</p> }
+          </section>
+        }
+      } @else {
+        <p class="page-subtitle" role="status">Loading…</p>
+      }
+      @if (error()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div> }
+    </div>
+  `,
+  styles: [`
+    .wide { max-width: 560px; }
+    .stack { display: flex; flex-direction: column; gap: 1rem; }
+    .head { display: flex; gap: 0.9rem; align-items: center; }
+    .head dainas-icon, .rows dainas-icon { color: var(--dainas-accent); }
+    h1 { margin: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
+    p { margin: 0; }
+    .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+    .as-link { border: 0; background: none; padding: 0; min-height: 28px; font: inherit; color: var(--dainas-accent-text, var(--dainas-accent)); text-decoration: underline; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+    .rows { list-style: none; margin: 0; padding: 0; }
+    .rows .text { min-width: 0; overflow-wrap: anywhere; }
+  `]
+})
+export class PublicLinkComponent {
+  private readonly state = inject(CloudStateService);
+  readonly token = input.required<string>();
+  readonly link = signal<PublicLink | null>(null);
+  readonly listing = signal<PublicListing | null>(null);
+  readonly gone = signal<string | null>(null);
+  readonly error = signal<string | null>(null);
+  readonly busy = signal(false);
+  password = '';
+  readonly bytes = formatBytes;
+  readonly day = formatWhen;
+  readonly folderShown = computed(() => this.listing()?.path.at(-1)?.id ?? null);
+
+  constructor() {
+    effect(() => {
+      this.token();
+      untracked(() => void this.load());
+    });
+  }
+
+  address(id: string): string {
+    return this.state.client.publicContentUrl(this.token(), id);
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const link = await this.state.client.getPublicLink(this.token());
+      this.link.set(link);
+      if (!link.locked && link.item.kind === 'folder') await this.open(link.item.id);
+    } catch (err) {
+      if ((err as { statusCode?: number }).statusCode === 404) this.gone.set(this.state.errorText(err));
+      else this.error.set(this.state.errorText(err));
+    }
+  }
+
+  async open(folder: string): Promise<void> {
+    this.error.set(null);
+    try {
+      this.listing.set(await this.state.client.listPublicFolder(this.token(), folder));
+    } catch (err) {
+      // An hour has passed: the password again. Or the link has ended meanwhile.
+      if ((err as { statusCode?: number }).statusCode === 401) this.link.set({ locked: true });
+      else if (folder === this.folderShown() || !this.listing()) this.gone.set(this.state.errorText(err));
+      else this.error.set(this.state.errorText(err));
+    }
+  }
+
+  async unlock(): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await this.state.client.unlockPublicLink(this.token(), this.password);
+      this.password = '';
+      await this.load();
+    } catch (err) {
+      this.error.set(this.state.errorText(err));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

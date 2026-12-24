@@ -12,7 +12,8 @@ import {
   type SpaceRole,
   type SyncScope,
   type UserRole,
-  type Workspace
+  type Workspace,
+  type ShareRights
 } from '@dainas/shared-types';
 import { conflict, fail, notFound } from '../../common/errors';
 import { Database, type Queryable } from '../../database/database.service';
@@ -27,6 +28,14 @@ const GONE = 'This workspace does not exist, or you are no member of it.';
 const MEMBER_QUOTA_BYTES = 1000 ** 3;
 const MEMBER_MAX_CREATED = 3;
 
+/** A query part: item $1 and everything above it. */
+export const ABOVE = `up AS (SELECT id, parent_id, space_id, trashed_at, purged_at, 0 AS depth FROM nodes WHERE id = $1
+  UNION ALL SELECT p.id, p.parent_id, p.space_id, p.trashed_at, p.purged_at, up.depth + 1 FROM nodes p JOIN up ON p.id = up.parent_id)`;
+/** What somebody shared who may no longer share here. */
+async function endSharesBy(tx: Queryable, spaceId: string, userId: string): Promise<void> {
+  await tx.query('DELETE FROM shares h USING nodes n WHERE n.id = h.node_id AND n.space_id = $1 AND h.created_by = $2', [spaceId, userId]);
+}
+
 /** Bytes of all versions in the space `s`, trash included. Whoever adds, moves or removes versions calls `addUsed`. */
 export const USED_BY_SPACE = 's.used_bytes';
 export async function addUsed(tx: Queryable, spaceId: string, bytes: number): Promise<void> {
@@ -38,6 +47,8 @@ export interface Access {
   kind: SpaceKind;
   name: string;
   role: SpaceRole;
+  /** Not a member: only what lies in this shared item. */
+  share: { id: string; rootId: string; rights: ShareRights; by: string } | null;
 }
 
 const number = (value: unknown) => (value === null ? null : Number(value));
@@ -70,7 +81,50 @@ export class SpacesService {
       spaceId === null ? [userId] : [userId, spaceId]
     );
     if (!r) notFound(GONE);
-    return { spaceId: String(r['id']), kind: r['kind'] as SpaceKind, name: String(r['name']), role: r['role'] as SpaceRole };
+    return { spaceId: String(r['id']), kind: r['kind'] as SpaceKind, name: String(r['name']), role: r['role'] as SpaceRole, share: null };
+  }
+
+  /**
+   * The way to one file or folder: as a member of its space, or because it, or a folder above it, was
+   * shared. The better right counts. Whatever lies in the trash is not reached through a share.
+   */
+  async reach(q: Queryable | Database, userId: string, nodeId: string): Promise<Access> {
+    if (!UUID.test(nodeId)) notFound();
+    const [member] = await rowsOf(q, 'SELECT n.space_id FROM nodes n JOIN memberships m ON m.space_id = n.space_id AND m.user_id = $2 WHERE n.id = $1', [nodeId, userId]);
+    if (member) return this.enter(q, userId, String(member['space_id']));
+    const [r] = await rowsOf(
+      q,
+      `WITH RECURSIVE ${ABOVE}
+       SELECT h.id, h.node_id, h.rights, s.id AS space_id, s.kind, s.name, u.display_name
+       FROM up JOIN shares h ON h.node_id = up.id AND h.kind <> 'link' JOIN spaces s ON s.id = up.space_id JOIN users u ON u.id = h.created_by
+       WHERE (h.user_id = $2 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = h.space_id AND m.user_id = $2))
+         AND (h.expires_at IS NULL OR h.expires_at > NOW()) AND NOT EXISTS (SELECT 1 FROM up WHERE trashed_at IS NOT NULL OR purged_at IS NOT NULL)
+       ORDER BY h.rights = 'edit' DESC, up.depth DESC LIMIT 1`,
+      [nodeId, userId]
+    );
+    if (!r) notFound();
+    return {
+      spaceId: String(r['space_id']),
+      kind: r['kind'] as SpaceKind,
+      name: String(r['name']),
+      role: 'member',
+      share: { id: String(r['id']), rootId: String(r['node_id']), rights: r['rights'] as ShareRights, by: String(r['display_name']) }
+    };
+  }
+
+  /** As `lock`, for a change at one item. Ending a share takes the same lock, so nothing can be finished afterwards. */
+  async lockAt(tx: Queryable, userId: string, nodeId: string): Promise<Access & { revision: string }> {
+    const { spaceId } = await this.reach(tx, userId, nodeId);
+    const { rows } = await tx.query('UPDATE spaces SET revision = revision + 1 WHERE id = $1 RETURNING revision', [spaceId]);
+    if (!rows[0]) notFound();
+    const access = await this.reach(tx, userId, nodeId);
+    if (access.spaceId !== spaceId) notFound(); // Moved to another space at this moment
+    this.mustEdit(access);
+    return { ...access, revision: String(rows[0]['revision']) };
+  }
+
+  mustEdit(access: Access): void {
+    if (access.share?.rights === 'view') fail(HttpStatus.FORBIDDEN, 'VIEW_ONLY', 'This was shared with you for viewing only.');
   }
 
   /** The space of a file or folder, also of one in the trash. */
@@ -247,6 +301,7 @@ export class SpacesService {
       this.mustOwn(access);
       const { username } = await this.findMember(tx, id, memberId);
       await tx.query('UPDATE memberships SET role = $3 WHERE space_id = $1 AND user_id = $2', [id, memberId, role]);
+      if (role === 'member') await endSharesBy(tx, id, memberId);
       await this.audit.record(userId, 'workspace.member_changed', `${access.name}: ${username}, ${role}`, tx);
     });
     return this.get(userId, id);
@@ -262,6 +317,7 @@ export class SpacesService {
       }
       await tx.query('DELETE FROM memberships WHERE space_id = $1 AND user_id = $2', [id, memberId]);
       await tx.query('DELETE FROM uploads WHERE space_id = $1 AND user_id = $2', [id, memberId]);
+      await endSharesBy(tx, id, memberId);
       const action = memberId === userId ? 'workspace.left' : 'workspace.member_removed';
       await this.audit.record(userId, action, `${access.name}: ${person.username}`, tx);
     });
