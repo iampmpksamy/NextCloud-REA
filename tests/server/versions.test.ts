@@ -76,6 +76,8 @@ describe('Older versions', () => {
     expect(await content(id)).toBe('y');
     await sql(`UPDATE spaces SET quota_bytes = $2 WHERE person_id = $1`, [tom.id, quota]);
     await restore(tom, id, big!.id).expect(200);
+    const [now] = await sql('SELECT used_bytes AS used FROM spaces WHERE person_id = $1', [tom.id]);
+    expect(Number(now.used) - Number(used)).toBe(1000 + 1 + 1000);
   });
 
   it('go 90 days after they were replaced, never the current one, however old it is', async () => {

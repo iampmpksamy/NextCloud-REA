@@ -216,6 +216,7 @@ describe('Sharing', () => {
     await sql(`UPDATE shares SET expires_at = NOW() WHERE id = $1`, [s.id]);
     await mine(507);
     const [{ id }] = await sql('SELECT id FROM uploads WHERE user_id = $1 AND result IS NULL', [lena.id]);
+    await call(lena, 'put', `/uploads/${id}?offset=0`).set('Content-Type', 'application/octet-stream').send(Buffer.from('x')).expect(404); // Ended by its date
     await call(mira, 'delete', `/uploads/${id}`).expect(404);
     await call(lena, 'delete', `/uploads/${id}`).expect(204);
     await free();
