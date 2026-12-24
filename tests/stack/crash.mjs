@@ -181,6 +181,7 @@ async function crashes(pc, laptop) {
   await until('half of the chunk arrives', async () => arrived() > CHUNK + CHUNK / 4);
   await kill('api');
   check((await cut).status !== 200, 'the chunk was interrupted by the crash');
+  await fetch(`${base}/public/link-${project}`); // An error of the web server, which must not name the link either
   compose('up', '-d', '--no-build');
   await until('return after a crash', healthy);
   const kept = (await call('GET', `/uploads/${upload.id}`, { as: pc })).json.received;

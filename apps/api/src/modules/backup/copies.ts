@@ -340,27 +340,33 @@ export class Copies {
          SELECT id, space_id FROM past WHERE kind = 'file' AND NOT EXISTS (SELECT 1 FROM present WHERE present.id = past.id AND present.space_id = past.space_id AND present.version_id = past.version_id)
          UNION ALL SELECT id, space_id FROM past_trash
        )
-       (SELECT p.name AS space, COUNT(*) AS files, joined.people FROM coming
+       SELECT p.name AS space, COUNT(*) AS files, joined.people FROM coming
        JOIN public.spaces p ON p.id = coming.space_id
        JOIN LATERAL (SELECT ARRAY(SELECT u.display_name FROM public.memberships l JOIN public.users u ON u.id = l.user_id
          WHERE l.space_id = p.id AND u.disabled_at IS NULL AND NOT EXISTS (SELECT 1 FROM ${s}.memberships c WHERE c.space_id = l.space_id AND c.user_id = l.user_id)
          ORDER BY LOWER(u.display_name)) AS people) joined ON CARDINALITY(joined.people) > 0
-       GROUP BY p.id, p.name, joined.people ORDER BY LOWER(p.name))
-       UNION ALL
-       -- Or somebody with whom a folder above it was shared since
-       (SELECT shared.name, COUNT(*), shared.people FROM (
-          SELECT h.id, i.name, CASE WHEN h.kind = 'person' THEN ARRAY[(SELECT u.display_name FROM public.users u WHERE u.id = h.user_id)]
-            ELSE ARRAY[(SELECT 'everybody in ' || w.name FROM public.spaces w WHERE w.id = h.space_id)] END AS people, h.node_id
-          FROM public.shares h JOIN ${s}.nodes i ON i.id = h.node_id AND i.purged_at IS NULL
-          WHERE h.kind <> 'link' AND (h.expires_at IS NULL OR h.expires_at > NOW()) AND NOT EXISTS (SELECT 1 FROM ${s}.shares o WHERE o.id = h.id)
-        ) shared JOIN LATERAL (
-          WITH RECURSIVE inside AS (SELECT shared.node_id AS id UNION ALL SELECT n.id FROM ${s}.nodes n JOIN inside ON n.parent_id = inside.id WHERE n.trashed_at IS NULL AND n.purged_at IS NULL)
-          SELECT f.id FROM inside JOIN ${s}.nodes f ON f.id = inside.id AND f.kind = 'file'
-          WHERE NOT EXISTS (
-            WITH RECURSIVE above AS (SELECT l.id, l.parent_id, l.trashed_at FROM public.nodes l WHERE l.id = f.id AND l.version_id = f.version_id AND l.purged_at IS NULL
-              UNION ALL SELECT p.id, p.parent_id, p.trashed_at FROM public.nodes p JOIN above ON p.id = above.parent_id)
-            SELECT 1 FROM above WHERE above.id = shared.node_id AND NOT EXISTS (SELECT 1 FROM above WHERE trashed_at IS NOT NULL))
-        ) seen ON TRUE GROUP BY shared.id, shared.name, shared.people)`
+       GROUP BY p.id, p.name, joined.people ORDER BY LOWER(p.name)`
+    );
+    // What people reach through shares then, and do not reach through the same share now: deleted, changed, moved out, or in the trash
+    const shared = await this.pool.query<{ name: string; files: string; people: string[] }>(
+      `WITH RECURSIVE ${open('past', s)}, ${open('present', 'public')}, alive AS (
+         SELECT h.node_id, COALESCE(u.display_name, 'everybody in ' || w.name) AS reader FROM public.shares h
+         JOIN public.nodes l ON l.id = h.node_id JOIN past ON past.id = h.node_id AND past.space_id = l.space_id
+         LEFT JOIN public.users u ON u.id = h.user_id LEFT JOIN public.spaces w ON w.id = h.space_id
+         WHERE h.kind <> 'link' AND (h.expires_at IS NULL OR h.expires_at > NOW()) AND u.disabled_at IS NULL
+       ), later AS (
+         SELECT DISTINCT node_id AS root, node_id AS id FROM alive
+         UNION ALL SELECT later.root, n.id FROM ${s}.nodes n JOIN later ON n.parent_id = later.id WHERE n.trashed_at IS NULL AND n.purged_at IS NULL
+       ), now AS (
+         SELECT DISTINCT alive.node_id AS root, alive.node_id AS id FROM alive JOIN present ON present.id = alive.node_id
+         UNION ALL SELECT now.root, n.id FROM public.nodes n JOIN now ON n.parent_id = now.id WHERE n.trashed_at IS NULL AND n.purged_at IS NULL
+       ), known AS (SELECT now.root, n.id, n.version_id FROM now JOIN public.nodes n ON n.id = now.id AND n.kind = 'file'
+       ), found AS (
+         SELECT later.root, COUNT(*) AS files FROM later JOIN ${s}.nodes f ON f.id = later.id AND f.kind = 'file'
+         LEFT JOIN known ON known.root = later.root AND known.id = f.id AND known.version_id = f.version_id WHERE known.id IS NULL GROUP BY later.root
+       )
+       SELECT i.name, found.files, ARRAY(SELECT a.reader FROM alive a WHERE a.node_id = found.root ORDER BY LOWER(a.reader)) AS people
+       FROM found JOIN ${s}.nodes i ON i.id = found.root ORDER BY LOWER(i.name) LIMIT 200`
     );
     const lost = await this.pool.query<{ name: string }>(
       `SELECT DISTINCT n.name FROM ${s}.nodes n JOIN ${s}.versions v ON v.id = n.version_id WHERE v.blob_hash = ANY($1::text[]) AND n.purged_at IS NULL ORDER BY n.name LIMIT 100`,
@@ -371,6 +377,7 @@ export class Copies {
       links: Number(links.rows[0]!.n),
       trash: { added: Number(trash.rows[0]!.added), returning: Number(trash.rows[0]!.returning) },
       newReaders: readers.rows.map((r) => ({ space: r.space, files: Number(r.files), people: r.people })),
+      sharedAgain: shared.rows.map((r) => ({ item: r.name, files: Number(r.files), people: r.people })),
       missingFiles: lost.rows.map((r) => r.name),
       changes: total,
       changedBy: people,

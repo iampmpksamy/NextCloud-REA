@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FileItem, FolderListing, PublicListing, Share } from '@dainas/shared-types';
+import { Lifecycle } from '../../apps/api/src/app.module';
+import { BlobStore } from '../../apps/api/src/modules/files/blob-store';
 import { call, type Machine, machine, newest, put, sha, text } from '../helpers/machine';
 import type { Person } from '../helpers/test-server';
 
@@ -106,7 +108,9 @@ describe('Sharing', () => {
     const done = (await send('two', { fileId: file.id, replaces: file.versionId }).then((r) => r)).body as FileItem;
     expect(done).toMatchObject({ id: file.id, name: 'single.txt', parentId: null, mimeType: 'text/plain' });
     expect(await text(tom, file.id)).toBe('two');
-    expect((await send('three', { fileId: file.id, replaces: file.versionId })).body.code).toBe('VERSION_CONFLICT');
+    const conflict = (await send('three', { fileId: file.id, replaces: file.versionId })).body;
+    expect(conflict).toMatchObject({ code: 'VERSION_CONFLICT', details: { existing: { id: file.id, parentId: null } } });
+    expect(JSON.stringify(conflict)).not.toContain(parent);
     await call(lena, 'post', '/uploads', { parentId: null, name: 'x', size: 1, fileId: file.id }).expect(400);
     await call(lena, 'post', '/uploads', { parentId: parent, name: 'x', size: 1 }).expect(404);
     await call(mira, 'post', '/uploads', { parentId: null, name: 'x', size: 1, fileId: file.id, replaces: file.versionId }).expect(404);
@@ -188,6 +192,80 @@ describe('Sharing', () => {
     await guest(again.token).expect(404);
   });
 
+  it('leaves nothing behind that takes up storage, and lets everybody cancel their own upload', async () => {
+    const root = await folder(tom, 'full');
+    await sql('DELETE FROM uploads WHERE result IS NULL'); // Of the tests before
+    const [{ used, id: space }] = await sql('SELECT used_bytes AS used, id FROM spaces WHERE person_id = $1', [tom.id]);
+    await sql('UPDATE spaces SET quota_bytes = $2 WHERE id = $1', [space, Number(used) + 1000]);
+    const begin = async () => String((await call(lena, 'post', '/uploads', { parentId: root, name: 'huge.bin', size: 1000 }).expect(201)).body.id);
+    const mine = (status: number) => call(tom, 'post', '/uploads', { parentId: null, name: 'one.txt', size: 1 }).expect(status);
+    const free = async () => call(tom, 'delete', `/uploads/${(await mine(201)).body.id}`).expect(204);
+    let s = await share(tom, root, lena, 'edit');
+    await begin();
+    await mine(507);
+    await call(tom, 'patch', `/shares/${s.id}`, { rights: 'view' }).expect(200);
+    await free();
+    await call(tom, 'patch', `/shares/${s.id}`, { rights: 'edit' }).expect(200);
+    await begin();
+    await call(tom, 'delete', `/shares/${s.id}`).expect(204);
+    await free();
+    s = await share(tom, root, lena, 'edit');
+    await begin();
+    const kept = await begin().catch(() => null);
+    expect(kept).toBeNull();
+    await sql(`UPDATE shares SET expires_at = NOW() WHERE id = $1`, [s.id]);
+    await mine(507);
+    const [{ id }] = await sql('SELECT id FROM uploads WHERE user_id = $1 AND result IS NULL', [lena.id]);
+    await call(mira, 'delete', `/uploads/${id}`).expect(404);
+    await call(lena, 'delete', `/uploads/${id}`).expect(204);
+    await free();
+    // By its date, without anybody doing something
+    s = await share(tom, root, lena, 'edit');
+    await begin();
+    await sql(`UPDATE shares SET expires_at = NOW() WHERE id = $1`, [s.id]);
+    await m.server.app.get(Lifecycle).tidy();
+    await free();
+    await sql('UPDATE spaces SET quota_bytes = NULL WHERE id = $1', [space]);
+  });
+
+  it('lets nobody stay inside after leaving a workspace', async () => {
+    const ws = String((await call(tom, 'post', '/workspaces', { name: 'Left', kind: 'business' }).expect(201)).body.id);
+    const root = await folder(tom, 'project', null, { spaceId: ws });
+    const file = await put(tom, 'p.txt', 'p', inside(root));
+    await share(tom, root, lena, 'edit'); // Before she became a member
+    await call(tom, 'post', `/workspaces/${ws}/members`, { username: 'lena', role: 'member' }).expect(201);
+    await call(tom, 'delete', `/workspaces/${ws}/members/${lena.id}`).expect(204);
+    await call(lena, 'get', `/files/${file.id}`).expect(404);
+
+    // Out of the workspace that something was shared with, while the last step of an upload runs
+    const team = String((await call(mira, 'post', '/workspaces', { name: 'Team', kind: 'business' }).expect(201)).body.id);
+    for (const username of ['lena', 'tom']) await call(mira, 'post', `/workspaces/${team}/members`, { username, role: 'member' }).expect(201);
+    const box = await folder(tom, 'box');
+    await call(tom, 'post', '/shares', { kind: 'space', itemId: box, spaceId: team, rights: 'edit' }).expect(201);
+    const store = m.server.app.get(BlobStore);
+    const adopt = store.adopt.bind(store);
+    let reached: () => void = () => undefined;
+    const waiting = new Promise<void>((r) => (reached = r));
+    let go: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (go = r));
+    const spy = vi.spyOn(store, 'adopt').mockImplementation(async (...a) => {
+      reached();
+      await gate;
+      return adopt(...a);
+    });
+    const order: string[] = [];
+    const upload = put(lena, 'last.txt', 'last', inside(box)).then(() => order.push('saved'));
+    await waiting;
+    const removal = Promise.resolve(call(mira, 'delete', `/workspaces/${team}/members/${lena.id}`).expect(204)).then(() => order.push('removed'));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(order).toEqual([]); // The removal is not confirmed while something of hers is still being written
+    go();
+    await Promise.all([upload, removal]);
+    spy.mockRestore();
+    expect(order.toSorted()).toEqual(['removed', 'saved']);
+    await call(lena, 'post', '/uploads', { parentId: box, name: 'x', size: 1 }).expect(404);
+  });
+
   it('finds people, but only the own workspaces', async () => {
     const find = async (p: Person, q: string) => ((await call(p, 'get', `/sharees?q=${encodeURIComponent(q)}`).expect(200)).body.items as Array<{ name: string }>).map((i) => i.name);
     expect(await find(tom, 'LEN')).toEqual(['lena']);
@@ -231,8 +309,12 @@ describe('Sharing', () => {
       await call(tom, 'delete', `/files/${file.id}`).expect(204);
       await guest(`${l.token}/files/${file.id}/content`).expect(404);
       await call(tom, 'post', `/trash/${file.id}/restore`).expect(200);
-      await call(tom, 'delete', `/shares/${l.id}`).expect(204);
+      // Out of the trash it does not work again by itself: nobody would remember it
+      const inner = await link(tom, file.id);
+      await call(tom, 'delete', `/files/${root}`).expect(204);
+      await call(tom, 'post', `/trash/${root}/restore`).expect(200);
       await guest(l.token).expect(404);
+      await guest(inner.token).expect(404);
       await guest(`${l.token}/files/${file.id}/content`).expect(404);
     });
 
@@ -303,17 +385,31 @@ describe('Sharing', () => {
     const secret = await put(tom, 'moved out later.txt', 'secret', inside(root));
     await put(tom, 'always here.txt', 'here', inside(moved));
     const withdrawn = await share(tom, moved, mira, 'edit');
+    // Shared all the time, but not with everything
+    const always = await folder(tom, 'always shared');
+    const salary = await put(tom, 'salary.txt', 'salary', inside(always));
+    await put(tom, 'normal.txt', 'normal', inside(always));
+    await share(tom, always, mira, 'view');
+    const binned = await folder(tom, 'binned later');
+    await put(tom, 'bin.txt', 'bin', inside(binned));
+    await share(tom, binned, mira, 'view');
     await m.job(m.admin, 'post', '/admin/backups');
     const name = await newest(m);
     // Then Tom takes the secret out, gives the folder to Lena and to everybody, and takes it from Mira
     await call(tom, 'patch', `/files/${secret.id}`, { parentId: null }).expect(200);
+    await call(tom, 'patch', `/files/${salary.id}`, { parentId: null }).expect(200);
+    await call(tom, 'delete', `/files/${binned}`).expect(204);
     await call(tom, 'delete', `/shares/${withdrawn.id}`).expect(204);
     const kept = await share(tom, root, lena, 'view');
     const l = await link(tom, root);
     await m.job(m.admin, 'post', '/admin/restores', { name });
     const { serverName, consequences } = (await call(m.admin, 'get', '/admin/restores/copy').expect(200)).body;
     expect(consequences.links).toBeGreaterThan(0);
-    expect(consequences.newReaders).toContainEqual({ space: 'time travel', files: 1, people: ['lena'] });
+    expect(consequences.sharedAgain).toEqual([
+      { item: 'always shared', files: 1, people: ['mira'] },
+      { item: 'binned later', files: 1, people: ['mira'] },
+      { item: 'time travel', files: 1, people: ['lena'] }
+    ]);
     expect(await m.job(m.admin, 'post', '/admin/restores/copy/promote', { confirm: serverName })).toMatchObject({ state: 'done' });
     await signIn();
     await guest(l.token).expect(404);

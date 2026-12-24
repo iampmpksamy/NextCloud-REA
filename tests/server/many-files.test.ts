@@ -23,6 +23,23 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => server.close());
 
+it('a folder with very many shared items opens without holding up everybody', async () => {
+  await server.storage.pool.query(`INSERT INTO shares (node_id, kind, rights, token_hash, created_by)
+    SELECT md5('n' || i)::uuid, 'link', 'view', md5('t' || i), '${tom.id}' FROM generate_series(1, 20000) i`);
+  let longest = 0;
+  let last = performance.now();
+  const pulse = setInterval(() => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  }, 10);
+  const { items } = (await call(tom, 'get', '/files').expect(200)).body as { items: Array<{ access: { link: boolean } }> };
+  clearInterval(pulse);
+  longest = Math.max(longest, performance.now() - last);
+  expect(items.filter((i) => i.access.link)).toHaveLength(20_000);
+  expect(longest).toBeLessThan(4000); // It was more than eight seconds for 20,000 items alone; these are 200,000
+  await server.storage.pool.query('DELETE FROM shares');
+});
+
 it('many files make neither uploads slow nor others wait', async () => {
   // Compared with somebody who has no files, one after the other: how fast this machine is does not matter
   const took = { admin: 0, tom: 0 };

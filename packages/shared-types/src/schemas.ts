@@ -272,6 +272,8 @@ export interface CopyConsequences {
   trash: { added: number; returning: number };
   /** Files that come back to a place where these people were added since. */
   newReaders: Array<{ space: string; files: number; people: string[] }>;
+  /** Files that people reach through a share then, and do not reach now. */
+  sharedAgain: Array<{ item: string; files: number; people: string[] }>;
   /** Public links that end. */
   links: number;
   /** Names of files that cannot be opened in this copy. */

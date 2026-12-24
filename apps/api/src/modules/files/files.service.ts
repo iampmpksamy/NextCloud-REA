@@ -161,9 +161,11 @@ export class FilesService {
        FROM shares h WHERE h.node_id = ANY($1::uuid[]) AND (h.expires_at IS NULL OR h.expires_at > NOW())`,
       [[...above, ...items.map((i) => i.id)]]
     );
-    const upper = rows.filter((r) => above.includes(String(r['node_id'])));
+    const byNode = new Map<string, Row[]>();
+    for (const r of rows) byNode.set(String(r['node_id']), [...(byNode.get(String(r['node_id'])) ?? []), r]);
+    const upper = above.flatMap((id) => byNode.get(id) ?? []);
     for (const item of items) {
-      const mine = [...upper, ...rows.filter((r) => r['node_id'] === item.id)];
+      const mine = [...upper, ...(byNode.get(item.id) ?? [])];
       const people = new Set(mine.flatMap((r) => r['people'] as string[]));
       people.delete(userId);
       item.access = { people: people.size, link: mine.some((r) => r['link']) };
@@ -623,7 +625,9 @@ export class FilesService {
 
   cancelUpload(userId: string, id: string): Promise<void> {
     return this.blobs.exclusive(id, async () => {
-      const upload = await this.findUpload(userId, id);
+      // Also when the folder is no longer shared: it is still their upload
+      const [upload] = UUID.test(id) ? await this.db.query('SELECT result FROM uploads WHERE id = $1 AND user_id = $2 AND expires_at > NOW()', [id, userId]) : [];
+      if (!upload) notFound(UPLOAD_GONE);
       if (upload['result']) return; // Finished: the file stays
       await this.dropUpload(id);
     });
@@ -672,6 +676,7 @@ export class FilesService {
       await this.folderPath(tx, spaceId, parentId);
 
       const existing = place.fileId ? (await this.pathTo(tx, spaceId, place.fileId)).at(-1)! : await this.childNamed(tx, spaceId, parentId, name);
+      if (existing && share?.rootId === existing['id']) existing['parent_id'] = null; // Not told to others
       if (existing && (existing['kind'] !== 'file' || !replaces || existing['version_id'] !== replaces)) {
         if (existing['kind'] === 'file' && replaces) {
           conflict('VERSION_CONFLICT', 'The file changed on the server in the meantime.', { existing: toItem(existing) });
@@ -720,6 +725,12 @@ export class FilesService {
       this.mustBeInside(access, id);
       const { spaceId, revision } = access;
       await this.pathTo(tx, spaceId, id);
+      // Nobody sees in the trash that there is a link, so it must not begin to work again by itself
+      await tx.query(
+        `WITH RECURSIVE down AS (SELECT $1::uuid AS id UNION ALL SELECT n.id FROM nodes n JOIN down ON n.parent_id = down.id)
+         DELETE FROM shares WHERE kind = 'link' AND node_id IN (SELECT id FROM down)`,
+        [id]
+      );
       await tx.query('UPDATE nodes SET trashed_at = NOW(), revision = $2 WHERE id = $1', [id, revision]);
     });
   }
@@ -891,6 +902,7 @@ export class FilesService {
 
   async cleanUp(): Promise<void> {
     await this.db.query('DELETE FROM uploads WHERE expires_at <= NOW()');
+    await this.db.tx((tx) => this.spaces.dropGuestUploads(tx, null)); // A share ended by its date, or somebody left the workspace it was for
     const known = new Set((await this.db.query('SELECT id FROM uploads WHERE result IS NULL')).map((r) => String(r['id'])));
     for (const part of await this.blobs.listParts()) {
       if (known.has(part) || !UUID.test(part)) continue;

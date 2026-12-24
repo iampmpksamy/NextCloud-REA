@@ -143,14 +143,31 @@ Different from the design: a tab "Activity" is not there, because there is no ac
 | Can edit | Also upload, new folders, rename, move and delete inside the shared folder, or new content for one shared file. Not: the shared item itself, or taking something out of it. It counts towards the owner's storage, and goes into the owner's trash |
 | End | At once, also for an upload that is running. By hand, by a date, when the item is in the trash, deleted or moved to another space. The person can leave too |
 | Former managers | What they shared from the workspace ends together with their role, and does not come back with it |
-| Public link | For looking and downloading only. 192 random bits, stored as a hash, so it is shown once. Not in the log of the web server |
+| Whoever leaves a workspace | Shares of its files with this person end too |
+| Public link | For looking and downloading only. 192 random bits, stored as a hash, so it is shown once. Not in the logs of the web server. Ends when its item goes into the trash |
 | Password | In the body, never in the address. Opens this link for an hour in this browser. Changing it locks everybody out. Before it, not even the name is shown |
 | Rules of the server | Links on or off, longest time, password required. At first: on, 90 days, optional. Turned off, all links stop at once |
 | Disabled person | Their public links stop. What they shared with people stays, because the files are still there |
-| Going back to a backup | Shares stay as they are now; ended ones do not come back. Public links end. The page names files that others get to see again |
+| Going back to a backup | Shares stay as they are now; ended ones do not come back. Public links end. The page names the shared items through which people get to see more files than now |
 | New machine | Public links end. The page "Who may still have access" lists all shares |
 
 Different from the design: "Copy link" works only while the dialog that made the link is open, because the link is not stored; later there is "New link". No preview, "Save to my cloud" and "Report this content" on the public page yet. A folder is downloaded file by file.
+
+Whoever may edit can put things into a folder that is shared with more people, or has a public link. That is not prevented, because the content could be copied there anyway.
+
+An independent reviewer tried to break versions and sharing. No P0; 1 P1, 6 P2, 6 P3. No way was found to files outside a share. All are changed, except that editors can publish, which is described above.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P1 | A backup from before the version history, restored onto a new machine, lost older versions at the first clean-up | Their 90 days begin with the upgrade |
+| P2 | Going back did not name files that had been taken out of a shared folder, or that a new member of a workspace would see | Compares what each share shows then and now |
+| P2 | An unfinished upload of somebody whose share had ended took up the owner's storage for days | It goes with the share, and everybody can cancel their own |
+| P2 | An older share kept somebody inside who was removed from the workspace | It ends with the removal |
+| P2 | Wrong passwords of one person locked a link for others | Counted for each link and address |
+| P2 | A folder with 20,000 shared items stopped the server for 8 s; the page for going back took 1 s more for each share | Both are worked out once |
+| P3 | An upload in its last step after leaving a workspace; a link that came back out of the trash; the ID of a folder in an error; a link in the error log; a list cut at 1,000 | Fixed |
+
+These fixes were checked by tests and by us, not by the reviewer again.
 
 Open: devices do not hear about shared folders in the change feed yet (row 10).
 

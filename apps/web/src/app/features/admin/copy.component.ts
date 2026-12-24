@@ -67,6 +67,9 @@ const WHAT: Record<CopyChange['what'], string> = { new: 'New', changed: 'Changed
               @if (k.links) {
                 <p>{{ k.links === 1 ? 'One public link ends.' : k.links + ' public links end.' }} Other shares stay as they are now.</p>
               }
+              @for (r of k.sharedAgain; track $index) {
+                <div class="alert-banner" data-tone="warning"><span>“{{ r.item }}” is shared with {{ r.people.join(', ') }}. {{ files(r.files) }} in it {{ r.files === 1 ? 'is' : 'are' }} not there for them now, and would be readable again.</span></div>
+              }
               @for (r of k.newReaders; track $index) {
                 <div class="alert-banner" data-tone="warning"><span>{{ files(r.files) }} come{{ r.files === 1 ? 's' : '' }} back into "{{ r.space }}", also as earlier content or in the trash, where {{ r.people.join(', ') }} can read {{ r.files === 1 ? 'it' : 'them' }} now. At that time they could not.</span></div>
               }

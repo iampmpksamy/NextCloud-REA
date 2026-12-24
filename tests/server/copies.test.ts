@@ -89,6 +89,7 @@ describe('Going back to an earlier state on the running server', () => {
       returning: 5, // b.txt, in.txt, o.txt, x.txt, g.txt
       trash: { added: 0, returning: 0 },
       links: 0,
+      sharedAgain: [],
       newReaders: [],
       missingFiles: [],
       withdrawn: { disabled: 1, removed: 2, administrators: 1, passwords: 1, memberships: 1 },

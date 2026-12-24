@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   AddMemberSchema,
   AdminUpdateWorkspaceSchema,
@@ -48,7 +48,7 @@ export interface Access {
   name: string;
   role: SpaceRole;
   /** Not a member: only what lies in this shared item. */
-  share: { id: string; rootId: string; rights: ShareRights; by: string } | null;
+  share: { id: string; rootId: string; rights: ShareRights; by: string; /** The workspace it was shared with. */ through: string | null } | null;
 }
 
 const number = (value: unknown) => (value === null ? null : Number(value));
@@ -95,7 +95,7 @@ export class SpacesService {
     const [r] = await rowsOf(
       q,
       `WITH RECURSIVE ${ABOVE}
-       SELECT h.id, h.node_id, h.rights, s.id AS space_id, s.kind, s.name, u.display_name
+       SELECT h.id, h.node_id, h.rights, h.space_id AS through, s.id AS space_id, s.kind, s.name, u.display_name
        FROM up JOIN shares h ON h.node_id = up.id AND h.kind <> 'link' JOIN spaces s ON s.id = up.space_id JOIN users u ON u.id = h.created_by
        WHERE (h.user_id = $2 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = h.space_id AND m.user_id = $2))
          AND (h.expires_at IS NULL OR h.expires_at > NOW()) AND NOT EXISTS (SELECT 1 FROM up WHERE trashed_at IS NOT NULL OR purged_at IS NOT NULL)
@@ -108,7 +108,7 @@ export class SpacesService {
       kind: r['kind'] as SpaceKind,
       name: String(r['name']),
       role: 'member',
-      share: { id: String(r['id']), rootId: String(r['node_id']), rights: r['rights'] as ShareRights, by: String(r['display_name']) }
+      share: { id: String(r['id']), rootId: String(r['node_id']), rights: r['rights'] as ShareRights, by: String(r['display_name']), through: (r['through'] as string | null) ?? null }
     };
   }
 
@@ -120,7 +120,29 @@ export class SpacesService {
     const access = await this.reach(tx, userId, nodeId);
     if (access.spaceId !== spaceId) notFound(); // Moved to another space at this moment
     this.mustEdit(access);
+    if (access.share?.through) {
+      // Leaving that workspace takes another lock. It waits for this change, or this change notices it.
+      const { rowCount } = await tx.query('SELECT 1 FROM memberships WHERE space_id = $1 AND user_id = $2 FOR SHARE', [access.share.through, userId]);
+      if (!rowCount) notFound();
+    }
     return { ...access, revision: String(rows[0]['revision']) };
+  }
+
+  /** Begun by people who are no members, and may not write there any more. They would take up the owner's storage. */
+  async dropGuestUploads(tx: Queryable, spaceId: string | null): Promise<void> {
+    const { rows } = await tx.query(
+      `SELECT u.id, u.user_id, COALESCE(u.node_id, u.parent_id) AS at, u.space_id FROM uploads u WHERE u.result IS NULL AND ($1::uuid IS NULL OR u.space_id = $1)
+         AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = u.space_id AND m.user_id = u.user_id)`,
+      [spaceId]
+    );
+    for (const r of rows as Row[]) {
+      const access = r['at'] ? await this.reach(tx, String(r['user_id']), String(r['at'])).catch((err: unknown) => {
+        if (err instanceof HttpException && err.getStatus() === 404) return null;
+        throw err;
+      }) : null;
+      if (access?.spaceId === r['space_id'] && access?.share?.rights !== 'view') continue;
+      await tx.query('DELETE FROM uploads WHERE id = $1 AND result IS NULL', [r['id']]);
+    }
   }
 
   mustEdit(access: Access): void {
@@ -318,6 +340,8 @@ export class SpacesService {
       await tx.query('DELETE FROM memberships WHERE space_id = $1 AND user_id = $2', [id, memberId]);
       await tx.query('DELETE FROM uploads WHERE space_id = $1 AND user_id = $2', [id, memberId]);
       await endSharesBy(tx, id, memberId);
+      // Otherwise somebody who was removed would still be inside through an older share
+      await tx.query('DELETE FROM shares h USING nodes n WHERE n.id = h.node_id AND n.space_id = $1 AND h.user_id = $2', [id, memberId]);
       const action = memberId === userId ? 'workspace.left' : 'workspace.member_removed';
       await this.audit.record(userId, action, `${access.name}: ${person.username}`, tx);
     });

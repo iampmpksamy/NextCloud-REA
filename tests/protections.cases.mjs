@@ -83,5 +83,9 @@ export const CASES = [
   ['links go on when they are turned off', 'apps/api/src/modules/shares/public.controller.ts', 'if (!r || !(await this.shares.policy()).links) notFound(GONE);', 'if (!r) notFound(GONE);', shares],
   ['links of a disabled person go on', 'apps/api/src/modules/shares/public.controller.ts', 'u.id = h.created_by AND u.disabled_at IS NULL', 'u.id = h.created_by', shares],
   ['links go on after going back to a backup', 'apps/api/src/modules/backup/copies.ts', 'AND c.purged_at IS NULL WHERE h.kind <> \'link\'`', 'AND c.purged_at IS NULL`', shares],
-  ['withdrawn shares come back with a backup', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`TRUNCATE ${s}.shares`);\n', '', shares]
+  ['withdrawn shares come back with a backup', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`TRUNCATE ${s}.shares`);\n', '', shares],
+  ['an ended share leaves uploads in the way', 'apps/api/src/modules/shares/shares.service.ts', '      await this.spaces.dropGuestUploads(tx, String(share[\'item_space\']));\n      await this.audit', '      await this.audit', shares],
+  ['an older share survives being removed', 'apps/api/src/modules/spaces/spaces.service.ts', '      await tx.query(\'DELETE FROM shares h USING nodes n WHERE n.id = h.node_id AND n.space_id = $1 AND h.user_id = $2\', [id, memberId]);\n', '', shares],
+  ['links work again out of the trash', 'apps/api/src/modules/files/files.service.ts', 'DELETE FROM shares WHERE kind = \'link\' AND node_id IN', 'DELETE FROM shares WHERE kind = \'none\' AND node_id IN', shares],
+  ['removal is confirmed while something is still written', 'apps/api/src/modules/spaces/spaces.service.ts', 'AND user_id = $2 FOR SHARE\'', 'AND user_id = $2\'', shares]
 ];

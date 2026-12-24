@@ -117,7 +117,8 @@ export class PublicController {
   @Post('unlock')
   @HttpCode(204)
   @BeforeSignIn()
-  @RateLimit({ max: 10, windowSeconds: 60, sharedBy: { params: ['token'], fields: [], max: 60 } })
+  /** For each link and address. The limit for all addresses together is high, so that nobody can lock out the others. */
+  @RateLimit({ max: 20, windowSeconds: 60, apart: ['token'], sharedBy: { params: ['token'], fields: [], max: 1000 } })
   async unlock(@Res({ passthrough: true }) res: Response, @Param('token') token: string, @Body() body: unknown): Promise<void> {
     await this.links.unlock(res, token, body);
   }

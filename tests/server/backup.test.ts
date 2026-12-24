@@ -494,8 +494,12 @@ describe('Backup and restore', () => {
       list.push(...later);
     }
     await new Backup(storage.pool, storage.dataDir, target).restore(made.name, made.key);
-    const { rows: versions } = await storage.pool.query('SELECT size, replaced_at FROM versions ORDER BY created_at');
-    expect(versions.map((v) => v.replaced_at === null)).toEqual([false, true]);
+    const { rows: versions } = await storage.pool.query(`SELECT replaced_at IS NULL AS current, replaced_at > NOW() - INTERVAL '1 day' AS fresh FROM versions ORDER BY created_at`);
+    expect(versions).toEqual([{ current: false, fresh: true }, { current: true, fresh: null }]);
+    const restored = await startServer({ storage });
+    await restored.app.get(Lifecycle).tidy();
+    expect((await storage.pool.query('SELECT 1 FROM versions')).rowCount).toBe(2);
+    await restored.close();
     expect((await storage.pool.query('SELECT COUNT(*) AS n FROM shares')).rows[0].n).toBe('0');
     expect((await storage.pool.query('SELECT MAX(id) AS v FROM schema_migrations')).rows[0].v).toBe(MIGRATIONS.length);
     await old.remove();

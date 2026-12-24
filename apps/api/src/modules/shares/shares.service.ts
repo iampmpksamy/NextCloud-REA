@@ -216,7 +216,7 @@ export class SharesService {
   }
 
   private async find(q: Queryable | Database, id: string): Promise<Row> {
-    const res: unknown = UUID.test(id) ? await (q as Queryable).query('SELECT h.*, n.name FROM shares h JOIN nodes n ON n.id = h.node_id WHERE h.id = $1', [id]) : [];
+    const res: unknown = UUID.test(id) ? await (q as Queryable).query('SELECT h.*, n.name, n.space_id AS item_space FROM shares h JOIN nodes n ON n.id = h.node_id WHERE h.id = $1', [id]) : [];
     const [r] = Array.isArray(res) ? (res as Row[]) : (res as { rows: Row[] }).rows;
     return r ?? notFound(GONE);
   }
@@ -242,6 +242,7 @@ export class SharesService {
       };
       if (link) this.mustFollow(await this.policy(tx), { expiresAt: next.expiresAt, password: next.password !== null });
       await tx.query('UPDATE shares SET rights = $2, expires_at = $3, password_hash = $4 WHERE id = $1', [id, next.rights, next.expiresAt, next.password]);
+      if (change.rights === 'view') await this.spaces.dropGuestUploads(tx, String(share['item_space']));
       const what = [change.rights && `can ${change.rights}`, change.expiresAt !== undefined && 'end date', change.password !== undefined && 'password'].filter(Boolean).join(', ');
       await this.audit.record(userId, 'share.changed', `${String(share['name'])}: ${what}`, tx);
     });
@@ -262,6 +263,7 @@ export class SharesService {
         share = await this.find(tx, id);
       }
       await tx.query('DELETE FROM shares WHERE id = $1', [id]);
+      await this.spaces.dropGuestUploads(tx, String(share['item_space']));
       await this.audit.record(userId, share['user_id'] === userId ? 'share.left' : 'share.ended', String(share['name']), tx);
     });
   }

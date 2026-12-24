@@ -19,6 +19,8 @@ export interface RateLimitRule {
   windowSeconds: number;
   /** Body fields, and parts of the address, that identify the target. Adds a second limit that other addresses share. */
   sharedBy?: { fields: string[]; params?: string[]; max: number };
+  /** Parts of the address that are counted apart, for example each link. */
+  apart?: string[];
   /** The same limit for one session, from whatever address. For guessing a password with a stolen session. */
   perSession?: boolean;
 }
@@ -61,7 +63,8 @@ export class RateLimitGuard implements CanActivate {
     if (!rule) return true;
 
     const route = own ? `${context.getClass().name}.${context.getHandler().name}` : 'write';
-    let wait = this.hit(`${route}|ip`, clientKey(req.ip), rule.max, rule.windowSeconds);
+    const apart = (rule.apart ?? []).map((p) => ` ${String(req.params[p] ?? '').slice(0, 100)}`).join('');
+    let wait = this.hit(`${route}|ip`, clientKey(req.ip) + apart, rule.max, rule.windowSeconds);
     const credential = rule.perSession && wait === 0 ? readSessionCredential(req, this.config) : undefined;
     // By its ID: the token changes when the person switches between accounts.
     const session = credential && (await this.sessions.find(credential.token, credential.source));

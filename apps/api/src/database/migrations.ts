@@ -291,7 +291,8 @@ DROP TABLE deleted_workspaces, backups, jobs;
     up: `
 -- When newer content took its place. Empty for the current version. Older ones are kept for a time from then on.
 ALTER TABLE versions ADD COLUMN replaced_at TIMESTAMPTZ;
-UPDATE versions v SET replaced_at = COALESCE((SELECT MIN(w.created_at) FROM versions w WHERE w.node_id = v.node_id AND w.created_at > v.created_at), NOW())
+-- Their time begins now: until now nobody could see them, so nobody could miss them. Also after restoring an old backup.
+UPDATE versions v SET replaced_at = NOW()
   WHERE NOT EXISTS (SELECT 1 FROM nodes n WHERE n.version_id = v.id);
 CREATE INDEX versions_replaced ON versions (replaced_at) WHERE replaced_at IS NOT NULL;
 `,
