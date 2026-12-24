@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Inject, Injectable, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { type CopyChange, type CopyDetails, type Job, ReplaceServerSchema, StartCopySchema } from '@dainas/shared-types';
+import { type CopyChange, type CopyDetails, type Job, DeleteCopySchema, ReplaceServerSchema, StartCopySchema } from '@dainas/shared-types';
 import { conflict, fail, notFound } from '../../common/errors';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
@@ -8,7 +8,7 @@ import { AdminGuard, type AuthenticatedRequest, RecentSignInGuard, SessionGuard 
 import type { ActiveSession } from '../auth/sessions.service';
 import { AuditService } from '../system/audit.service';
 import { BackupsService, EVERY_JOB } from './backups.service';
-import { Copies } from './copies';
+import { Copies, type SideNote } from './copies';
 import { JobsService } from './jobs.service';
 import type { Side } from './sides';
 
@@ -38,7 +38,8 @@ export class RestoresService {
   async start(admin: ActiveSession, body: unknown): Promise<Job> {
     const { name } = StartCopySchema.parse(body);
     await this.backups.mustBeKnown(name);
-    if ((await this.copies.note('copy'))?.state === 'ready') conflict('COPY_EXISTS', 'There is a restored copy already. Delete it first.');
+    const there = await this.copies.note('copy');
+    if (there?.state === 'ready' && !there.test) conflict('COPY_EXISTS', 'There is a restored copy already. Delete it first.');
     return this.jobs.add('copy', { name }, admin.userId);
   }
 
@@ -58,20 +59,30 @@ export class RestoresService {
 
   async replace(admin: ActiveSession, id: string, body: unknown): Promise<Job> {
     const side = this.side(id);
-    const { confirm } = ReplaceServerSchema.parse(body);
+    const { confirm, madeAt, acceptMissing } = ReplaceServerSchema.parse(body);
     if (confirm.trim().toLowerCase() !== this.serverName.toLowerCase()) fail(HttpStatus.BAD_REQUEST, 'NOT_CONFIRMED', `Type ${this.serverName} to replace the server.`);
-    if ((await this.copies.note(side))?.state !== 'ready') conflict('COPY_NOT_READY', 'There is no checked copy.');
+    const note = await this.copies.note(side);
+    if (note?.state !== 'ready') conflict('COPY_NOT_READY', 'There is no checked copy.');
+    this.mustBeSeen(note, madeAt);
+    if (side === 'copy' && note.missing.length !== acceptMissing) conflict('FILES_MISSING', `${note.missing.length} files of this copy cannot be opened. Confirm that first.`);
     if (side === 'copy' && (await this.copies.note('replaced'))) conflict('REPLACED_EXISTS', 'The server that was replaced last time is still kept. Delete it first.');
     // It must happen now or not at all, never by surprise after hours
     if (await this.jobs.active(EVERY_JOB)) conflict('ALREADY_RUNNING', 'Something else is running. Try again when it is finished.');
-    return this.jobs.add('replace', { side }, admin.userId);
+    return this.jobs.add('replace', { side, madeAt }, admin.userId);
   }
 
-  async remove(admin: ActiveSession, id: string): Promise<Job> {
+  /** A page that was open for long may show another one than the one that is there. */
+  private mustBeSeen(note: SideNote, madeAt: string | null): void {
+    if ((note.madeAt || null) !== madeAt) conflict('COPY_CHANGED', 'Something else is there now. Load this page again.');
+  }
+
+  async remove(admin: ActiveSession, id: string, body: unknown): Promise<Job> {
     const side = this.side(id);
-    if (!(await this.copies.note(side))) notFound('There is no such copy.');
+    const { madeAt } = DeleteCopySchema.parse(body);
+    const note = (await this.copies.note(side)) ?? notFound('There is no such copy.');
+    this.mustBeSeen(note, madeAt);
     if (await this.jobs.active(['copy', 'test_copy', 'replace'])) conflict('ALREADY_RUNNING', 'Something else is running. Try again when it is finished.');
-    return this.jobs.add('delete_copy', { side }, admin.userId);
+    return this.jobs.add('delete_copy', { side, madeAt: note.madeAt }, admin.userId);
   }
 }
 
@@ -109,7 +120,7 @@ export class RestoresController {
   @Delete(':id')
   @HttpCode(202)
   @UseGuards(RecentSignInGuard)
-  remove(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<Job> {
-    return this.restores.remove(req.auth!, id);
+  remove(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: unknown): Promise<Job> {
+    return this.restores.remove(req.auth!, id, body);
   }
 }

@@ -18,7 +18,11 @@ const WORKER_LOCK = 620_114_006;
 /** Longer than the slowest piece of 1 MiB can take. */
 const STUCK = 10 * 60_000;
 /** Somebody pressed the button and waits. Later it would come as a surprise. */
+/** Tolerates a clock that is a little off. */
+const SOON = (now: Date) => new Date(now.getTime() + 5 * 60_000);
 const REPLACE_WITHIN = 2 * 60_000;
+
+const known = (err: unknown) => err instanceof BackupError || err instanceof DamagedBackupError || err instanceof WrongKeyError;
 
 /** Does the slow work, one job after the other. The only part that reaches the backup disk. */
 @Injectable()
@@ -68,6 +72,9 @@ export class WorkerService {
       if ((await this.interruptions(new Date())) >= MANY_INTERRUPTIONS) {
         await this.backups.tellAdministrators('interrupted', 'Backup is interrupted again and again', 'Something ends every backup before it is finished. Perhaps the memory of the server is too small. Look at: docker compose logs worker');
       }
+      // A test that was finished, but not cleared away
+      const left = await this.copies.note('copy').catch(() => null);
+      if (left?.test && left.state !== 'making') await this.copies.remove('copy').catch((err: unknown) => this.logger.warn(`A test copy was not deleted: ${err instanceof Error ? err.message : 'unknown error'}`));
       const beat = setInterval(() => void alive().catch(() => undefined), 10_000);
       try {
         await alive();
@@ -135,7 +142,7 @@ export class WorkerService {
     const known = (await this.db.query('SELECT * FROM backups ORDER BY created_at DESC')).map(toSummary);
     const newest = known.find(isComplete);
     const checked = Math.max(0, ...known.map((b) => (b.checkedAt && isPast(new Date(b.checkedAt), now) ? Date.parse(b.checkedAt) : 0)));
-    const [tried] = await this.db.query(`SELECT 1 FROM jobs WHERE kind = 'check' AND created_at > $1`, [new Date(now.getTime() - DAY)]);
+    const [tried] = await this.db.query(`SELECT 1 FROM jobs WHERE kind = 'check' AND created_at > $1 AND created_at <= $2`, [new Date(now.getTime() - DAY), SOON(now)]);
     if (newest && !tried && now.getTime() - checked > CHECK_EVERY) {
       await this.jobs.add('check', { name: newest.name });
       return true;
@@ -155,8 +162,8 @@ export class WorkerService {
     if (tested?.ok && isPast(new Date(tested.at), now) && now.getTime() - Date.parse(tested.at) < TEST_EVERY) return false;
     // It reads everything. After a failure once a week is enough, after an interruption once a day.
     const [tried] = await this.db.query(
-      `SELECT 1 FROM jobs WHERE kind IN ('copy', 'test_copy') AND created_at > CASE WHEN COALESCE(error, '') LIKE 'Interrupted%' THEN $1::timestamptz ELSE $2::timestamptz END`,
-      [new Date(now.getTime() - DAY), new Date(now.getTime() - 7 * DAY)]
+      `SELECT 1 FROM jobs WHERE kind IN ('copy', 'test_copy') AND created_at > CASE WHEN COALESCE(error, '') LIKE 'Interrupted%' THEN $1::timestamptz ELSE $2::timestamptz END AND created_at <= $3`,
+      [new Date(now.getTime() - DAY), new Date(now.getTime() - 7 * DAY), SOON(now)]
     );
     return !tried;
   }
@@ -165,7 +172,7 @@ export class WorkerService {
   private lastTries(now: Date, count: number): Promise<Row[]> {
     return this.db.query(
       `SELECT started_at, state, error FROM jobs WHERE kind = 'create' AND started_at IS NOT NULL AND started_at <= $1 ORDER BY started_at DESC LIMIT $2`,
-      [new Date(now.getTime() + 5 * 60_000), count]
+      [SOON(now), count]
     );
   }
 
@@ -182,14 +189,13 @@ export class WorkerService {
     const by = (job['created_by'] as string | null) ?? null;
     const say = (text: string) => void this.db.query('UPDATE jobs SET progress = $2 WHERE id = $1', [id, text]).catch(() => undefined);
     try {
-      const result = await this.work(kind, input, by, say, job['created_at'] as Date);
+      const result = await this.work(kind, input, by, say, job);
       // After a restore this row is gone together with the old tables.
-      await this.db.query(`UPDATE jobs SET state = 'done', result = $2, input = '{}', finished_at = NOW() WHERE id = $1`, [id, result]);
+      await this.db.query(`UPDATE jobs SET state = 'done', result = $2, input = '{}', finished_at = NOW() WHERE id = $1 AND state = 'running'`, [id, result]);
     } catch (err) {
-      const known = err instanceof BackupError || err instanceof DamagedBackupError || err instanceof WrongKeyError;
-      const text = known ? (err as Error).message : 'Something unexpected went wrong. The log of the worker says more.';
+      const text = known(err) ? (err as Error).message : 'Something unexpected went wrong. The log of the worker says more.';
       this.logger.error(`${kind}: ${err instanceof Error ? err.message : 'unknown error'}`);
-      await this.db.query(`UPDATE jobs SET state = 'failed', error = $2, input = '{}', finished_at = NOW() WHERE id = $1`, [id, text]).catch(() => undefined);
+      await this.db.query(`UPDATE jobs SET state = 'failed', error = $2, input = '{}', finished_at = NOW() WHERE id = $1 AND state = 'running'`, [id, text]).catch(() => undefined);
       if ((kind === 'create' || kind === 'check' || kind === 'test_copy') && !(err instanceof InterruptedError)) {
         await this.audit.record(by, kind === 'create' ? 'backup.failed' : kind === 'check' ? 'backup.check.failed' : 'restore.test.failed', text.slice(0, 300)).catch(() => undefined);
         await this.backups
@@ -200,7 +206,7 @@ export class WorkerService {
     await this.db.query(`DELETE FROM jobs WHERE finished_at < NOW() - INTERVAL '90 days'`).catch(() => undefined);
   }
 
-  private async work(kind: string, input: Record<string, unknown>, by: string | null, say: (text: string) => void, askedAt: Date): Promise<Record<string, unknown>> {
+  private async work(kind: string, input: Record<string, unknown>, by: string | null, say: (text: string) => void, job: Row): Promise<Record<string, unknown>> {
     switch (kind) {
       case 'use_disk': {
         await this.backup.useTarget(process.env['BACKUP_ON_SAME_DISK'] === 'true', input['continueOld'] === true);
@@ -259,35 +265,48 @@ export class WorkerService {
       case 'copy':
       case 'test_copy': {
         const name = String(input['name']);
+        await this.tellRepairs(by); // Of a worker that was killed
         const note = await this.copies.make(this.backup, name, kind === 'test_copy', say).catch(async (err: unknown) => {
+          await this.tellRepairs(by).catch(() => undefined);
+          if (kind === 'test_copy' && !(err instanceof InterruptedError)) await this.copies.remove('copy').catch(() => undefined);
           // A copy made by hand says something about the backup only if that is damaged
-          if (err instanceof DamagedBackupError || (kind === 'test_copy' && err instanceof BackupError && !(err instanceof InterruptedError))) await this.noteTest(false, err.message);
+          if (err instanceof DamagedBackupError || (kind === 'test_copy' && !(err instanceof InterruptedError))) await this.noteTest(false, known(err) ? (err as Error).message : null);
           throw err;
         });
         await this.countDamage(); // What was damaged on the backup disk was set aside
-        await this.noteTest(true, null);
+        await this.tellRepairs(by);
+        await this.noteTest(!note.missing.length, note.missing.length ? `${note.missing.length} files are damaged both in the backup and on the server.` : null);
         await this.audit.record(by, kind === 'copy' ? 'restore.copy_made' : 'restore.tested', `${name}: ${note.files} files`);
-        if (note.repaired) {
-          await this.audit.record(by, 'files.repaired', `${note.repaired} files, from the backup ${name}`);
-          await this.backups.tellAdministrators('repaired', 'Damaged files were repaired', `${note.repaired} files on the server were damaged or missing. They were brought back from the backup. The disk of the server may be failing.`);
+        if (kind === 'test_copy') {
+          await this.copies.remove('copy');
+          await this.copies.clearParts();
         }
-        if (kind === 'test_copy') await this.copies.remove('copy');
         return { name, files: note.files, repaired: note.repaired };
       }
       case 'delete_copy': {
         const side = input['side'] as Side;
+        const note = await this.copies.note(side);
+        if ((note?.madeAt ?? '') !== String(input['madeAt'])) throw new BackupError('Something else is there now. Nothing was deleted.');
+        if (side === 'copy') await this.tellRepairs(by);
         await this.copies.remove(side);
         await this.audit.record(by, side === 'copy' ? 'restore.copy_deleted' : 'restore.replaced_deleted');
         return {};
       }
       case 'replace': {
-        if (Date.now() - askedAt.getTime() > REPLACE_WITHIN) throw new BackupError('The worker was busy for too long, so nothing was changed. Try again.');
-        await this.copies.replace(input['side'] as Side, String(by));
+        if (Date.now() - (job['created_at'] as Date).getTime() > REPLACE_WITHIN) throw new BackupError('The worker was busy for too long, so nothing was changed. Try again.');
+        await this.copies.replace(input['side'] as Side, String(by), String(input['madeAt']), String(job['id']));
         return {};
       }
       default:
         throw new Error(`Unknown job: ${kind}`);
     }
+  }
+
+  private async tellRepairs(by: string | null): Promise<void> {
+    const count = await this.copies.takeUntold();
+    if (!count) return;
+    await this.audit.record(by, 'files.repaired', `${count} files, from a backup`);
+    await this.backups.tellAdministrators('repaired', 'Damaged files were repaired', `${count} files on the server were damaged or missing. They were brought back from the backup. The disk of the server may be failing.`);
   }
 
   private async noteTest(ok: boolean, text: string | null): Promise<void> {

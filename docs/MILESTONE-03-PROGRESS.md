@@ -7,7 +7,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 1 | Backup engine: encrypted, while people work, only what is new, checked; restore onto an empty machine; server closed after a restore | Done |
 | 2 | Worker with schedule (daily), how long backups are kept, weekly check, warning after 48 hours | Done. Every file on the server is read again by the monthly restore test |
 | 3 | Pages: backup, disk and recovery key, restore onto a new server, who may still have access | Done |
-| 4 | Restore to a copy on the running server, check it, then replace; rights withdrawn since stay withdrawn; monthly restore test | Done, review pending |
+| 4 | Restore to a copy on the running server, check it, then replace; rights withdrawn since stay withdrawn; monthly restore test | Done, reviewed |
 | 5 | Backup to S3 storage | Open |
 | 6 | Lift the 5 GB limit | Open, after 2 to 4 and an independent review |
 | 7 | File operations, versions, sharing, search, previews | Open |
@@ -44,17 +44,36 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | Topic | Behaviour |
 |---|---|
 | Copy | A second schema in the same database. The server keeps running. Content is stored once for both, so only what the server lacks needs space |
-| Check | Every file is read from the backup to its end and compared on the server. What is damaged or missing on the server is repaired from the backup, logged and mailed. If a file is right in neither place, the copy is deleted |
+| Check | Every file is read from the backup to its end and compared on the server. What is damaged or missing on the server is repaired from the backup, logged and mailed. If a file is right in neither place, it is named, and replacing needs an extra confirmation |
 | Before replacing | Number and list of changes that would be gone, files that come back, deleted workspaces that come back, rights that stay withdrawn |
 | Replacing | One database transaction. Files come from the copy. People, roles, passwords, second factors, passkeys, memberships, settings and the audit log stay as they are now. Everybody signs in again |
 | Needs | A passed check, the typed server name, a recent sign-in, an administrator who still is one when it happens, and a worker that is free within two minutes |
 | Removed people | If their files were deleted with them, the files come back under a disabled account that no password opens. Files that were given to somebody stay with that person |
-| Deleted workspaces | Come back to their earlier owners who are still here, otherwise to the administrator who replaces the server. Other members are invited again |
+| Deleted workspaces | Come back to those who owned them when they were deleted, otherwise to the administrator who replaces the server. Other members are invited again |
 | The replaced server | Kept in its own schema until it is deleted. It can be put back the same way |
+| Trash | Comes back too, and stays for another 30 days |
+| New readers | If files come back into a place where people were added since, the page names both |
 | Deleting content | Only when neither the server, nor the copy, nor the replaced server names it |
-| Monthly test | The newest complete backup is restored into a copy by the clock and deleted again. After a failure: a mail, a note on the home page, again after a week |
+| Monthly test | The newest complete backup is restored into a copy by the clock and deleted again. After a failure: a mail, a note on the home page, again after a week. No passed test for 40 days: a warning |
 
-Known limits: a renamed or moved folder counts as one change, not the files in it. The copy cannot be browsed. The list of changes shows names of files of other people to administrators, as designed; looking at it is logged.
+An independent reviewer looked for lost data and returned rights. No P0; 3 P1, 8 P2 and smaller points.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P1 | One lost file made "put it back" impossible, and the message advised deleting the kept server | It is put back anyway, and the number of missing files is logged |
+| P1 | An owner who had been thrown out got a deleted workspace back | The owners at the moment of deletion are recorded and used |
+| P1 | What came back in the trash was deleted for good minutes later | It gets 30 new days |
+| P2 | A leftover test copy, or a clock that was once ahead, stopped the monthly test | Leftovers are removed, the future is ignored, 40 days without a test are told |
+| P2 | Repairs before an interruption were not reported | Kept in the note until they are told |
+| P2 | A long audit log made everybody wait | The table moves instead of being copied |
+| P2 | A running clean-up of the database stopped the replacement | It is ended first, while nobody waits |
+| P2 | Files came back in front of new members, and lost trash was not named | Both are shown before |
+| P2 | One file damaged everywhere blocked every backup | Named, and accepted by hand |
+| P3 | Success told as failure after a crash; parts of files left behind; acting on an old page; notes left after undoing an upgrade | Fixed |
+
+These fixes were checked by tests and by us, not by the reviewer again.
+
+Known limits: content whose row was never saved because of a crash at one moment stays on the disk unused; nothing deletes files that it does not know. After putting the server back, workspaces and disabled accounts that came with the copy stay, empty. A renamed or moved folder counts as one change, not the files in it. The copy cannot be browsed. The list of changes shows names of files of other people to administrators, as designed; looking at it is logged.
 
 ## Review of backup and restore
 

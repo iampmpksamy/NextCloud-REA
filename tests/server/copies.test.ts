@@ -1,93 +1,17 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import type { INestApplicationContext } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Lifecycle } from '../../apps/api/src/app.module';
-import { loadConfig } from '../../apps/api/src/config';
 import { SCHEMA } from '../../apps/api/src/modules/backup/sides';
-import { WorkerService } from '../../apps/api/src/modules/backup/worker.service';
-import { createWorker } from '../../apps/api/src/worker';
-import { PASSWORD, type Person, startServer, type TestServer } from '../helpers/test-server';
-
-const call = (p: Person, method: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, body?: object) => {
-  const r = p.agent[method](`/api/v1${url}`).set('X-CSRF-Token', p.csrf);
-  return body === undefined ? r : r.send(body);
-};
-const sha = (data: Buffer) => crypto.createHash('sha256').update(data).digest('hex');
-async function put(p: Person, name: string, text: string, more: object = {}): Promise<{ id: string; versionId: string }> {
-  const data = Buffer.from(text);
-  const { id } = (await call(p, 'post', '/uploads', { parentId: null, name, size: data.length, ...more }).expect(201)).body;
-  await p.agent.put(`/api/v1/uploads/${id}?offset=0`).set('X-CSRF-Token', p.csrf).set('Content-Type', 'application/octet-stream').send(data).expect(200);
-  return (await call(p, 'post', `/uploads/${id}/complete`, { sha256: sha(data) }).expect(200)).body;
-}
-const names = async (p: Person, query = '') => ((await call(p, 'get', `/files${query}`).expect(200)).body.items as Array<{ name: string }>).map((i) => i.name).sort();
-const read = async (p: Person, id: string) => Buffer.from((await call(p, 'get', `/files/${id}/content`).buffer(true).expect(200)).body as Buffer).toString();
-/** The text of a file, whatever its type is. */
-const text = async (p: Person, id: string) => {
-  const res = await call(p, 'get', `/files/${id}/content`).expect(200);
-  return res.text ?? (await read(p, id));
-};
-
-interface Machine {
-  server: TestServer;
-  disk: string;
-  admin: Person;
-  worker: WorkerService;
-  work(now?: Date): Promise<void>;
-  /** Asks for something, lets the worker do it, and gives back how it ended. */
-  job(p: Person, method: 'post' | 'delete', url: string, body?: object): Promise<{ state: string; error: string | null; result: Record<string, unknown> | null }>;
-  onDisk(): Promise<string[]>;
-  close(): Promise<void>;
-}
-/** With a backup disk and a key. */
-async function machine(people: string[]): Promise<Machine> {
-  const server = await startServer({ people });
-  const disk = await fs.mkdtemp(path.join(os.tmpdir(), 'dainas-disk-'));
-  process.env['BACKUP_FOLDER'] = disk;
-  process.env['BACKUP_ON_SAME_DISK'] = 'true';
-  const app: INestApplicationContext = await createWorker(loadConfig({ nodeEnv: 'test', databaseUrl: server.storage.databaseUrl, dataDir: server.storage.dataDir, reservedDiskBytes: 0 }));
-  await app.init();
-  const worker = app.get(WorkerService);
-  const admin = await server.signIn(people[0]!);
-  const m: Machine = {
-    server, disk, admin, worker,
-    async work(now = new Date()) {
-      for (let i = 0; i < 20; i += 1) if (!(await worker.step(now))) return;
-      throw new Error('The worker does not come to rest.');
-    },
-    async job(p, method, url, body) {
-      const { id } = (await call(p, method, url, body).expect(202)).body;
-      await m.work();
-      return (await server.storage.pool.query('SELECT state, error, result FROM jobs WHERE id = $1', [id])).rows[0];
-    },
-    async onDisk() {
-      return (await fs.readdir(path.join(server.storage.dataDir, 'blobs'), { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name).sort();
-    },
-    async close() {
-      await app.close();
-      await server.close();
-      await fs.rm(disk, { recursive: true, force: true });
-    }
-  };
-  await m.job(admin, 'post', '/admin/backups/disk');
-  const { key } = (await call(admin, 'post', '/admin/backups/recovery-key').expect(201)).body;
-  await call(admin, 'post', '/admin/backups/recovery-key/confirm', { code: key.slice(-4) }).expect(204);
-  return m;
-}
-const newest = async (m: Machine, p = m.admin) => ((await call(p, 'get', '/admin/backups').expect(200)).body.backups as Array<{ name: string }>)[0]!.name;
-const blobFile = (m: Machine, data: string) => {
-  const hash = sha(Buffer.from(data));
-  return path.join(m.server.storage.dataDir, 'blobs', hash.slice(0, 2), hash.slice(2, 4), hash);
-};
+import { blobFile, call, machine, type Machine, names, newest, put, sha, text } from '../helpers/machine';
+import { PASSWORD, type Person } from '../helpers/test-server';
 
 describe('Going back to an earlier state on the running server', () => {
   let m: Machine;
   let ids: Record<string, string>;
   const people: Record<string, Person> = {};
   let spaces: Record<string, string>;
-  const confirm = { confirm: 'localhost' };
+  const confirm: { confirm: string; madeAt: string | null } = { confirm: 'localhost', madeAt: null };
   const users = async () =>
     (await m.server.storage.pool.query('SELECT username, role, disabled_at IS NOT NULL AS off FROM users ORDER BY username')).rows as Array<{ username: string; role: string; off: boolean }>;
 
@@ -163,11 +87,14 @@ describe('Going back to an earlier state on the running server', () => {
       changes: 3,
       changedBy: 2,
       returning: 5, // b.txt, in.txt, o.txt, x.txt, g.txt
+      trash: { added: 0, returning: 0 },
+      newReaders: [],
+      missingFiles: [],
       withdrawn: { disabled: 1, removed: 2, administrators: 1, passwords: 1, memberships: 1 },
       workspaces: [{ name: 'Old', owners: ['lena'] }, { name: 'Orphan', owners: [] }],
       removedPeople: ['gone']
     });
-    confirm.confirm = body.serverName;
+    Object.assign(confirm, { confirm: body.serverName, madeAt: body.madeAt });
     const list = (await call(m.admin, 'get', '/admin/restores/copy/changes').expect(200)).body;
     expect(list.items.map((i: { path: string; what: string; person: string }) => [i.path, i.what, i.person])).toEqual([['n.txt', 'new', 'New nina'], ['a.txt', 'changed', 'tom'], ['new.txt', 'new', 'tom']]);
     await call(people['tom']!, 'get', '/admin/restores/copy/changes').expect(403);
@@ -185,7 +112,7 @@ describe('Going back to an earlier state on the running server', () => {
   });
 
   it('replaces only with the typed name, a recent sign-in, and an administrator who still is one', async () => {
-    await call(m.admin, 'post', '/admin/restores/copy/promote', { confirm: 'something else' }).expect(400);
+    await call(m.admin, 'post', '/admin/restores/copy/promote', { ...confirm, confirm: 'something else' }).expect(400);
     await call(m.admin, 'post', '/admin/restores/other/promote', confirm).expect(404);
     await call(m.admin, 'post', '/admin/restores/replaced/promote', confirm).expect(409);
     const { pool } = m.server.storage;
@@ -195,6 +122,8 @@ describe('Going back to an earlier state on the running server', () => {
     }
     await pool.query('UPDATE sessions SET confirmed_at = NOW()');
 
+    expect((await call(m.admin, 'post', '/admin/restores/copy/promote', { ...confirm, madeAt: new Date().toISOString() }).expect(409)).body.code).toBe('COPY_CHANGED');
+    expect((await call(m.admin, 'delete', '/admin/restores/copy', { madeAt: null }).expect(409)).body.code).toBe('COPY_CHANGED');
     const generation = async () => (await pool.query(`SELECT value FROM settings WHERE key = 'generation'`)).rows[0]?.value;
     const before = await generation();
     await call(m.admin, 'post', '/admin/restores/copy/promote', confirm).expect(202);
@@ -273,7 +202,8 @@ describe('Going back to an earlier state on the running server', () => {
     for (const t of ['written since', 'a, second', 'of somebody new', 'of the team']) expect(await fs.readFile(blobFile(m, t), 'utf8')).toBe(t);
     // Another copy may be made, but not put in place while this one is kept
     expect(await m.job(m.admin, 'post', '/admin/restores', { name: await newest(m) })).toMatchObject({ state: 'done' });
-    expect((await call(m.admin, 'post', '/admin/restores/copy/promote', confirm).expect(409)).body.code).toBe('REPLACED_EXISTS');
+    const { madeAt } = (await call(m.admin, 'get', '/admin/restores/copy').expect(200)).body;
+    expect((await call(m.admin, 'post', '/admin/restores/copy/promote', { ...confirm, madeAt }).expect(409)).body.code).toBe('REPLACED_EXISTS');
 
     expect(await m.job(m.admin, 'post', '/admin/restores/replaced/promote', confirm)).toMatchObject({ state: 'done' });
     tom = people['tom'] = await m.server.signIn('tom', 'a new password since');
@@ -355,9 +285,13 @@ describe('A restored copy', () => {
     await fs.rename(`${file}.damaged`, file!);
     const { id } = (await call(tom, 'get', '/files').expect(200)).body.items[0];
     await fs.rename(blobFile(m, 'kept'), path.join(m.server.storage.dataDir, 'aside'));
-    expect(await m.job(m.admin, 'post', '/admin/restores', { name })).toMatchObject({ state: 'failed', error: expect.stringContaining('1 of 1 files') });
-    const overview = (await call(m.admin, 'get', '/admin/backups').expect(200)).body;
-    expect(overview).toMatchObject({ copy: null, restoreTest: { ok: false } });
+    expect(await m.job(m.admin, 'post', '/admin/restores', { name })).toMatchObject({ state: 'done' });
+    // Named, and not to be used without saying so
+    const { serverName, madeAt, missing, consequences } = (await call(m.admin, 'get', '/admin/restores/copy').expect(200)).body;
+    expect({ missing, names: consequences.missingFiles }).toEqual({ missing: 1, names: ['kept.txt'] });
+    expect((await call(m.admin, 'post', '/admin/restores/copy/promote', { confirm: serverName, madeAt }).expect(409)).body.code).toBe('FILES_MISSING');
+    expect((await call(m.admin, 'get', '/admin/backups').expect(200)).body).toMatchObject({ restoreTest: { ok: false }, problem: expect.stringContaining('damaged') });
+    expect(await m.job(m.admin, 'delete', '/admin/restores/copy')).toMatchObject({ state: 'done' });
     await fs.rename(path.join(m.server.storage.dataDir, 'aside'), blobFile(m, 'kept'));
     expect(await text(tom, id)).toBe('kept');
     await m.job(m.admin, 'post', '/admin/backups');
@@ -384,7 +318,7 @@ describe('A restored copy', () => {
     copies.stopping = false;
     copies.bring = bring;
     expect((await call(m.admin, 'get', '/admin/restores/copy').expect(200)).body).toMatchObject({ state: 'making', consequences: null });
-    await call(m.admin, 'post', '/admin/restores/copy/promote', { confirm: 'localhost:4200' }).expect(409);
+    await call(m.admin, 'post', '/admin/restores/copy/promote', { confirm: 'localhost:4200', madeAt: null }).expect(409);
     await m.server.app.get(Lifecycle).tidy();
     expect(await m.job(m.admin, 'post', '/admin/restores', { name })).toMatchObject({ state: 'done' });
     expect(await m.onDisk()).toEqual([sha(Buffer.from('extra')), sha(Buffer.from('kept'))].sort());
@@ -398,7 +332,7 @@ describe('A restored copy', () => {
 
   it('replaces a busy server without a single broken answer or half-written file', async () => {
     await m.job(m.admin, 'post', '/admin/restores', { name: await newest(m) });
-    const { serverName } = (await call(m.admin, 'get', '/admin/restores/copy').expect(200)).body;
+    const { serverName, madeAt } = (await call(m.admin, 'get', '/admin/restores/copy').expect(200)).body;
     const seen: number[] = [];
     let on = true;
     const busy = Array.from({ length: 6 }, async (_, i) => {
@@ -417,7 +351,7 @@ describe('A restored copy', () => {
     });
     await new Promise((r) => setTimeout(r, 300));
     const asked = Date.now();
-    const { id } = (await call(m.admin, 'post', '/admin/restores/copy/promote', { confirm: serverName }).expect(202)).body;
+    const { id } = (await call(m.admin, 'post', '/admin/restores/copy/promote', { confirm: serverName, madeAt }).expect(202)).body;
     await m.work();
     on = false;
     await Promise.all(busy);
@@ -436,7 +370,7 @@ describe('A restored copy', () => {
     // A new table is taken over from the running server. If it is about files, copies.ts has to know it.
     const { rows } = await m.server.storage.pool.query(`SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY 1`);
     expect(rows.map((r) => r.relname)).toEqual([
-      'audit_events', 'backups', 'blobs', 'device_logins', 'jobs', 'memberships', 'nodes', 'passkeys', 'preferences', 'recovery_codes', 'schema_migrations',
+      'audit_events', 'backups', 'blobs', 'deleted_workspaces', 'device_logins', 'jobs', 'memberships', 'nodes', 'passkeys', 'preferences', 'recovery_codes', 'schema_migrations',
       'second_factors', 'sessions', 'settings', 'spaces', 'tickets', 'uploads', 'users', 'versions'
     ]);
   });

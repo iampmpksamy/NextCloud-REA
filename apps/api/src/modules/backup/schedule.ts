@@ -16,6 +16,7 @@ export const DAY = 24 * HOUR;
 export const WARN_AFTER = 48 * HOUR;
 /** A complete restore into a copy, which also reads every file of the server. */
 export const TEST_EVERY = 30 * DAY;
+export const TEST_LATE = 40 * DAY;
 export const CHECK_EVERY = 7 * DAY;
 const RETRY_AFTER = HOUR;
 

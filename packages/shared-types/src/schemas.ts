@@ -258,13 +258,22 @@ export interface BackupOverview {
 
 // ── A backup beside the running server ──
 export const StartCopySchema = z.strictObject({ name: z.string().max(60) });
-export const ReplaceServerSchema = z.strictObject({ confirm: z.string().max(260) });
+/** `madeAt` as the page showed it, so that nobody acts on another copy than the one they saw. */
+export const ReplaceServerSchema = z.strictObject({ confirm: z.string().max(260), madeAt: z.string().max(40).nullable(), acceptMissing: z.number().int().min(0).default(0) });
+export type ReplaceServer = z.input<typeof ReplaceServerSchema>;
+export const DeleteCopySchema = z.strictObject({ madeAt: z.string().max(40).nullable() });
 export interface CopyConsequences {
   /** Files and folders added, changed or moved since. They would be gone from the server. */
   changes: number;
   changedBy: number;
   /** Files that were deleted since and come back. */
   returning: number;
+  /** Items in the trash: added since, so they would be gone, and those that come back into the trash. */
+  trash: { added: number; returning: number };
+  /** Files that come back to a place where these people were added since. */
+  newReaders: Array<{ space: string; files: number; people: string[] }>;
+  /** Names of files that cannot be opened in this copy. */
+  missingFiles: string[];
   /** What stays as it is now. */
   withdrawn: { disabled: number; removed: number; administrators: number; passwords: number; memberships: number };
   /** Workspaces that were deleted since. Without an owner, whoever replaces the server becomes it. */
@@ -283,6 +292,10 @@ export interface CopyDetails {
   people: number;
   seconds: number;
   repaired: number;
+  /** Files of this state that cannot be opened, because they are damaged everywhere. */
+  missing: number;
+  /** The same for the running server, when this copy was made. */
+  missingOnServer: number;
   consequences: CopyConsequences | null;
   /** To be typed before the server is replaced. */
   serverName: string;

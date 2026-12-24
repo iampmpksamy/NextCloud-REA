@@ -27,8 +27,10 @@ const WHAT: Record<CopyChange['what'], string> = { new: 'New', changed: 'Changed
         }
         @if (job(); as j) {
           <div class="alert-banner" data-tone="warning"><span>{{ doing[j.kind] ?? 'Working' }}{{ j.progress ? ': ' + j.progress : '…' }}{{ j.kind === 'replace' ? ' You will be asked to sign in again.' : '' }}</span></div>
+        } @else if (copy()?.state === 'ready' && copy()!.missing) {
+          <div class="alert-banner" data-tone="error"><span>{{ files(copy()!.missing) }} of this state cannot be opened: damaged {{ side === 'copy' ? 'both in the backup and on the server' : 'or missing on the disk' }}. {{ copy()!.consequences?.missingFiles?.join(', ') }}</span></div>
         } @else if (copy()?.state === 'ready' && side === 'copy') {
-          <div class="alert-banner" data-tone="success"><span>Check passed: {{ files(copy()!.files) }}, every checksum matches, the database opens.{{ copy()!.repaired ? ' ' + files(copy()!.repaired) + ' on the server were damaged and are repaired now.' : '' }}</span></div>
+          <div class="alert-banner" data-tone="success"><span>Check passed: {{ files(copy()!.files) }}, every checksum matches, the database opens. Checked {{ when(copy()!.madeAt!) }}.{{ copy()!.repaired ? ' ' + files(copy()!.repaired) + ' on the server were damaged and are repaired now.' : '' }}</span></div>
         } @else if (copy() && copy()!.state !== 'ready') {
           <div class="alert-banner" data-tone="error"><span>This was interrupted. {{ copy()!.state === 'making' ? 'Start the same restore again to go on, or delete the copy.' : 'Delete it once more.' }}</span></div>
         }
@@ -53,8 +55,20 @@ const WHAT: Record<CopyChange['what'], string> = { new: 'New', changed: 'Changed
               @if (k.returning) {
                 <p>{{ files(k.returning) }} that {{ k.returning === 1 ? 'was' : 'were' }} deleted since come back.</p>
               }
+              @if (c.missingOnServer) {
+                <p>{{ files(c.missingOnServer) }} of the running server cannot be opened even now, and would be missing if you put it back later.</p>
+              }
+              @if (k.trash.added) {
+                <p>{{ k.trash.added === 1 ? 'One item' : k.trash.added + ' items' }} in the trash {{ k.trash.added === 1 ? 'was' : 'were' }} added since and would be gone too.</p>
+              }
+              @if (k.trash.returning) {
+                <p>The trash of that time comes back, with {{ k.trash.returning === 1 ? 'one item' : k.trash.returning + ' items' }}. It is kept for another 30 days.</p>
+              }
+              @for (r of k.newReaders; track $index) {
+                <div class="alert-banner" data-tone="warning"><span>{{ files(r.files) }} come{{ r.files === 1 ? 's' : '' }} back into "{{ r.space }}", where {{ r.people.join(', ') }} can read {{ r.files === 1 ? 'it' : 'them' }} now. At that time they could not.</span></div>
+              }
               @for (w of k.workspaces; track $index) {
-                <p>The deleted workspace "{{ w.name }}" comes back. {{ w.owners.length ? 'Owner: ' + w.owners.join(', ') + '.' : 'It has no owner any more, so you become its owner.' }} Other members have to be invited again.</p>
+                <p>The deleted workspace "{{ w.name }}" comes back. {{ w.owners.length ? 'Owner: ' + w.owners.join(', ') + '.' : 'Nobody who owned it is left, so you become its owner.' }} Other members have to be invited again.</p>
               }
               @if (k.removedPeople.length) {
                 <p>Files of removed people come back: {{ k.removedPeople.join(', ') }}. Their accounts stay disabled.</p>
@@ -92,8 +106,11 @@ const WHAT: Record<CopyChange['what'], string> = { new: 'New', changed: 'Changed
                 <span class="field-hint" id="server-name-hint">{{ c.serverName }}</span>
               </div>
             }
+            @if (side === 'copy' && c.missing) {
+              <label class="check"><input type="checkbox" name="accept-missing" [(ngModel)]="acceptMissing" /> I know that {{ files(c.missing) }} cannot be opened afterwards</label>
+            }
             <div class="buttons">
-              <button type="submit" class="btn btn-danger" [disabled]="blocked() || typed.trim().toLowerCase() !== c.serverName.toLowerCase() || (side === 'copy' && replacedExists())">{{ side === 'copy' ? 'Replace the server' : 'Put it back' }}</button>
+              <button type="submit" class="btn btn-danger" [disabled]="blocked() || (side === 'copy' && c.missing > 0 && !acceptMissing) || typed.trim().toLowerCase() !== c.serverName.toLowerCase() || (side === 'copy' && replacedExists())">{{ side === 'copy' ? 'Replace the server' : 'Put it back' }}</button>
               <a routerLink="/admin/backup" class="btn btn-secondary">{{ side === 'copy' ? 'Keep only as a copy' : 'Keep it for now' }}</a>
               @if (!deleting()) {
                 <button type="button" class="btn btn-secondary" [disabled]="blocked()" (click)="deleting.set(true)">{{ side === 'copy' ? 'Delete the copy' : 'Delete it' }}</button>
@@ -161,6 +178,7 @@ export class CopyComponent implements OnDestroy {
   readonly people = (n: number) => count(n, 'person', 'people');
   readonly changesText = (n: number) => count(n, 'file or folder', 'files and folders');
   typed = '';
+  acceptMissing = false;
   private left = false;
 
   constructor() {
@@ -227,12 +245,12 @@ export class CopyComponent implements OnDestroy {
   }
 
   replace(): Promise<void> {
-    return this.run(async () => this.follow((await this.cloud.client.replaceServer(this.side, this.typed)).id));
+    return this.run(async () => this.follow((await this.cloud.client.replaceServer(this.side, { confirm: this.typed, madeAt: this.copy()!.madeAt, acceptMissing: this.acceptMissing ? this.copy()!.missing : 0 })).id));
   }
 
   remove(): Promise<void> {
     return this.run(async () => {
-      const job = await this.cloud.client.deleteCopy(this.side);
+      const job = await this.cloud.client.deleteCopy(this.side, this.copy()!.madeAt);
       this.deleting.set(false);
       await this.follow(job.id);
     });

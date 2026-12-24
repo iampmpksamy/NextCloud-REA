@@ -305,6 +305,11 @@ export class SpacesService {
       this.mustOwn(access);
       const { rowCount } = await tx.query('SELECT 1 FROM nodes WHERE space_id = $1 AND purged_at IS NULL LIMIT 1', [id]);
       if (rowCount) conflict('WORKSPACE_NOT_EMPTY', 'Delete the files first, and empty the trash of this workspace.');
+      await tx.query(
+        `INSERT INTO deleted_workspaces (space_id, owners) SELECT $1, ARRAY(SELECT user_id FROM memberships WHERE space_id = $1 AND role = 'owner')
+         ON CONFLICT (space_id) DO UPDATE SET owners = EXCLUDED.owners, deleted_at = NOW()`,
+        [id]
+      );
       await tx.query('DELETE FROM nodes WHERE space_id = $1', [id]); // Only traces of deleted items are left
       await tx.query('DELETE FROM spaces WHERE id = $1', [id]);
       await this.audit.record(userId, 'workspace.deleted', access.name, tx);

@@ -265,7 +265,14 @@ CREATE TABLE backups (
   checked_at TIMESTAMPTZ,
   damaged INTEGER
 );
+
+-- Who owned a workspace when it was deleted. Going back to a backup gives it to them, not to earlier owners.
+CREATE TABLE deleted_workspaces (
+  space_id UUID PRIMARY KEY,
+  owners UUID[] NOT NULL,
+  deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `,
-    down: 'DROP TABLE backups, jobs;'
+    down: 'DROP TABLE deleted_workspaces, backups, jobs;'
   }
 ];

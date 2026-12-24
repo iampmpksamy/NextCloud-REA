@@ -36,6 +36,7 @@ import type {
   Reach,
   RecoverUser,
   RemoveUser,
+  ReplaceServer,
   RestoredAccess,
   RestoreProgress,
   RoadmapItem,
@@ -540,11 +541,11 @@ export class DainasCloudClient {
     return this.request(`/admin/restores/${side}/changes`);
   }
   /** `confirm` is the name of the server, typed by the person. */
-  replaceServer(side: 'copy' | 'replaced', confirm: string): Promise<Job> {
-    return this.request(`/admin/restores/${side}/promote`, 'POST', { confirm });
+  replaceServer(side: 'copy' | 'replaced', input: ReplaceServer): Promise<Job> {
+    return this.request(`/admin/restores/${side}/promote`, 'POST', input);
   }
-  deleteCopy(side: 'copy' | 'replaced'): Promise<Job> {
-    return this.request(`/admin/restores/${side}`, 'DELETE');
+  deleteCopy(side: 'copy' | 'replaced', madeAt: string | null): Promise<Job> {
+    return this.request(`/admin/restores/${side}`, 'DELETE', { madeAt });
   }
   saveBackupSettings(input: BackupSettings): Promise<BackupOverview> {
     return this.request('/admin/backups/settings', 'PUT', input);

@@ -9,7 +9,7 @@ import { AuditService } from '../system/audit.service';
 import { Backup, BackupError, KEY_SETTING, PREVIOUS_OWNER_SETTING, type StoredKeys, TARGET_SETTING } from './backup';
 import { type SideNote, SIDE_SETTING, TESTED_SETTING } from './copies';
 import { JobsService } from './jobs.service';
-import { DAY, isPast, nextSlot, type Schedule, WARN_AFTER } from './schedule';
+import { DAY, isPast, nextSlot, type Schedule, TEST_LATE, WARN_AFTER } from './schedule';
 
 export const SCHEDULE_SETTING = 'backup_schedule';
 /** When the worker last did something. */
@@ -89,6 +89,8 @@ export class BackupsService {
       await this.read<SideNote>(SIDE_SETTING.replaced),
       await this.read<NonNullable<BackupOverview['restoreTest']>>(TESTED_SETTING)
     ];
+    const testedAt = tested?.ok && isPast(new Date(tested.at), now) ? Date.parse(tested.at) : 0;
+    const untested = Boolean(schedule?.enabled) && now.getTime() - Math.max(since, testedAt) > TEST_LATE;
     const cause =
       schedule?.enabled && lastError
         ? `The last backup did not work. ${lastError}`
@@ -98,7 +100,9 @@ export class BackupsService {
             ? 'Files on the server could not be read, so the last backup is not complete. The disk of the server may be failing.'
             : tested && !tested.ok
               ? `The last restore test did not work. ${tested.text ?? ''}`.trim()
-              : null;
+              : untested
+                ? `No restore was tested for more than 40 days.${copy && !copy.test ? ' The test waits until the restored copy is deleted.' : ''}`
+                : null;
     const problem = workerDown
       ? 'The worker does not run, so there are no backups. Is the backup disk connected? Look at: docker compose ps, docker compose logs worker'
       : late

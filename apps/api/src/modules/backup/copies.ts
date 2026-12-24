@@ -43,7 +43,20 @@ export interface SideNote {
   seconds: number;
   /** Damaged or missing on the running server, and brought back from the backup. */
   repaired: number;
+  /** Of those, not told to anybody yet. Survives an interruption. */
+  untold: number;
+  /** Content of this state that is right neither here nor in the backup. */
+  missing: string[];
+  /** Files that the running server itself lacks, seen when this was made. */
+  missingOnServer: number;
 }
+/** With more, the backup is not worth looking at. */
+const MOST_MISSING = 1000;
+
+/** A query part: what people see in this state. What lies in a folder in the trash is not marked itself. */
+const open = (name: string, schema: string) =>
+  `${name} AS (SELECT id, kind, space_id FROM ${schema}.nodes WHERE parent_id IS NULL AND trashed_at IS NULL AND purged_at IS NULL
+     UNION ALL SELECT n.id, n.kind, n.space_id FROM ${schema}.nodes n JOIN ${name} ON n.parent_id = ${name}.id WHERE n.trashed_at IS NULL AND n.purged_at IS NULL)`;
 
 /** Restores a backup beside the running server, and puts it in its place. */
 export class Copies {
@@ -115,9 +128,9 @@ export class Copies {
     const started = Date.now();
     const { repo, contents, head, rest } = await backup.source(name);
     const old = await this.note('copy');
-    if (old?.state === 'ready') throw new BackupError('There is a restored copy already. Delete it first.');
+    if (old?.state === 'ready' && !old.test) throw new BackupError('There is a restored copy already. Delete it first.');
     // The same one goes on after an interruption. Another one is cleared away, with what it brought.
-    if (old && (old.name !== name || old.state === 'deleting')) await this.remove('copy');
+    if (old && (old.name !== name || old.state !== 'making')) await this.remove('copy');
 
     let need = 0;
     for (const c of contents) {
@@ -128,7 +141,8 @@ export class Copies {
     const free = disk.bavail * disk.bsize - this.reservedBytes;
     if (free < need * 1.05) throw new BackupError(`Not enough space: ${(need / 1e9).toFixed(1)} GB are needed, ${(Math.max(0, free) / 1e9).toFixed(1)} GB are free.`);
 
-    const note: SideNote = { state: 'making', name, backupFrom: head.createdAt, test, madeAt: '', files: contents.length, bytes: contents.reduce((sum, c) => sum + c.size, 0), people: 0, seconds: 0, repaired: 0 };
+    const note: SideNote = { state: 'making', name, backupFrom: head.createdAt, test, madeAt: '', files: contents.length, bytes: contents.reduce((sum, c) => sum + c.size, 0), people: 0, seconds: 0, repaired: 0, untold: 0, missing: [], missingOnServer: 0 };
+    if (old && old.name === name && old.state === 'making') Object.assign(note, { repaired: old.repaired, untold: old.untold });
     await this.save('copy', note);
     if (!(await this.hasRows(contents.length))) {
       say('Reading the database of the backup');
@@ -142,6 +156,8 @@ export class Copies {
       });
     }
     await this.within('copy', (pool) => migrateUp(pool)); // The backup may come from an older version
+    // Without this, PostgreSQL knows nothing about the new tables and may take the longest way
+    for (const table of FILE_TABLES) await this.pool.query(`ANALYZE ${SCHEMA.copy}.${table}`);
 
     const missing: string[] = [];
     let last = Date.now();
@@ -155,7 +171,11 @@ export class Copies {
         if (!(await this.bring(repo.readContent(hash), hash))) {
           if (!(await backup.stillThere())) throw new BackupError('The backup disk went away. Connect it and start again.');
           missing.push(hash);
-        } else if (rowCount) note.repaired += 1;
+        } else if (rowCount) {
+          note.repaired += 1;
+          note.untold += 1;
+          await this.save('copy', note); // Told also if this is interrupted now
+        }
       }
       if (Date.now() - last > 5000) {
         last = Date.now();
@@ -163,14 +183,43 @@ export class Copies {
       }
     }
     if (contents.length) await syncDirectory(path.join(this.dataDir, 'blobs'));
-    if (missing.length) {
-      await this.remove('copy');
-      throw new DamagedBackupError(`${missing.length} of ${contents.length} files are damaged or missing in this backup, and are not on the server either. The copy was deleted. Try another backup.`);
+    if (missing.length && (test || missing.length > MOST_MISSING)) {
+      throw new DamagedBackupError(`${missing.length} of ${contents.length} files are damaged or missing in this backup, and are not right on the server either. Try another backup.`);
     }
     const { rows } = await this.pool.query<{ n: string }>(`SELECT COUNT(*) AS n FROM ${SCHEMA.copy}.users`);
-    Object.assign(note, { state: 'ready', madeAt: new Date().toISOString(), people: Number(rows[0]!.n), seconds: Math.round((Date.now() - started) / 1000) });
+    Object.assign(note, { state: 'ready', madeAt: new Date().toISOString(), people: Number(rows[0]!.n), missing, missingOnServer: (await this.missingFrom('public')).length, seconds: Math.round((Date.now() - started) / 1000) });
     await this.save('copy', note);
     return note;
+  }
+
+  /** Told once, however this ended. */
+  async takeUntold(): Promise<number> {
+    const note = await this.note('copy');
+    if (!note?.untold) return 0;
+    await this.save('copy', { ...note, untold: 0 });
+    return note.untold;
+  }
+
+  /** Content that is not there, or too short or long. */
+  private async missingFrom(schema: string): Promise<string[]> {
+    const { rows } = await this.pool.query<{ hash: string; size: string }>(`SELECT hash, size FROM ${schema}.blobs`);
+    const missing: string[] = [];
+    for (const { hash, size } of rows) {
+      this.goOn();
+      if (!(await fs.stat(this.file(hash)).then((f) => f.size === Number(size), () => false))) missing.push(hash);
+    }
+    return missing;
+  }
+
+  /** What an interrupted repair left. Uploads never have such a name. */
+  async clearParts(): Promise<void> {
+    const root = path.join(this.dataDir, 'blobs');
+    for (const file of await fs.readdir(root, { recursive: true })) {
+      if (!file.endsWith('.part')) continue;
+      this.goOn();
+      const old = await fs.stat(path.join(root, file)).then((f) => Date.now() - f.mtimeMs > 24 * 60 * 60_000, () => false);
+      if (old) await fs.rm(path.join(root, file), { force: true });
+    }
   }
 
   /** All rows come in one transaction, so either all are there or none. */
@@ -257,11 +306,11 @@ export class Copies {
     const note = await this.note(side);
     if (!note) return null;
     const ready = note.state === 'ready' && (await this.exists(side));
-    const { state, backupFrom, madeAt, files, bytes, people, seconds, repaired } = note;
-    return { side, state, backupFrom, madeAt: madeAt || null, files, bytes, people, seconds, repaired, consequences: ready ? await this.consequences(side) : null };
+    const { state, backupFrom, madeAt, files, bytes, people, seconds, repaired, missing, missingOnServer } = note;
+    return { side, state, backupFrom, madeAt: madeAt || null, files, bytes, people, seconds, repaired, missing: missing.length, missingOnServer, consequences: ready ? await this.consequences(side, missing) : null };
   }
 
-  private async consequences(side: Side): Promise<CopyConsequences> {
+  private async consequences(side: Side, missing: string[]): Promise<CopyConsequences> {
     const s = SCHEMA[side];
     const { total, people, returning } = await this.changes(side, 0);
     const { rows } = await this.pool.query<Record<string, string>>(
@@ -275,12 +324,34 @@ export class Copies {
     );
     const n = (key: string) => Number(rows[0]![key]);
     const back = await this.pool.query<{ name: string; owners: string[] }>(
-      `SELECT c.name, ARRAY(SELECT u.display_name FROM ${s}.memberships m JOIN public.users u ON u.id = m.user_id
-           WHERE m.space_id = c.id AND m.role = 'owner' AND u.disabled_at IS NULL ORDER BY LOWER(u.display_name)) AS owners
+      `SELECT c.name, ARRAY(SELECT u.display_name FROM public.deleted_workspaces d JOIN public.users u ON u.id = ANY(d.owners)
+           WHERE d.space_id = c.id AND u.disabled_at IS NULL ORDER BY LOWER(u.display_name)) AS owners
        FROM ${s}.spaces c WHERE c.kind <> 'personal' AND NOT EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = c.id) ORDER BY LOWER(c.name)`
     );
     const kept = await this.pool.query<{ name: string }>(`SELECT u.display_name AS name FROM ${s}.users u WHERE ${this.withFilesOfTheirOwn(s)} ORDER BY LOWER(u.display_name)`);
+    const trash = await this.pool.query<{ added: string; returning: string }>(
+      `SELECT (SELECT COUNT(*) FROM public.nodes n WHERE n.trashed_at IS NOT NULL AND n.purged_at IS NULL AND NOT EXISTS (SELECT 1 FROM ${s}.nodes o WHERE o.id = n.id AND o.purged_at IS NULL)) AS added,
+         (SELECT COUNT(*) FROM ${s}.nodes WHERE trashed_at IS NOT NULL AND purged_at IS NULL) AS returning`
+    );
+    // Whoever joined a space since can read what comes back into it
+    const readers = await this.pool.query<{ space: string; files: string; people: string[] }>(
+      `WITH RECURSIVE ${open('past', s)}, ${open('present', 'public')}
+       SELECT p.name AS space, COUNT(*) AS files, joined.people FROM past
+       JOIN public.spaces p ON p.id = past.space_id
+       JOIN LATERAL (SELECT ARRAY(SELECT u.display_name FROM public.memberships l JOIN public.users u ON u.id = l.user_id
+         WHERE l.space_id = p.id AND u.disabled_at IS NULL AND NOT EXISTS (SELECT 1 FROM ${s}.memberships c WHERE c.space_id = l.space_id AND c.user_id = l.user_id)
+         ORDER BY LOWER(u.display_name)) AS people) joined ON CARDINALITY(joined.people) > 0
+       WHERE past.kind = 'file' AND NOT EXISTS (SELECT 1 FROM present WHERE present.id = past.id AND present.space_id = past.space_id)
+       GROUP BY p.id, p.name, joined.people ORDER BY LOWER(p.name)`
+    );
+    const lost = await this.pool.query<{ name: string }>(
+      `SELECT DISTINCT n.name FROM ${s}.nodes n JOIN ${s}.versions v ON v.id = n.version_id WHERE v.blob_hash = ANY($1::text[]) AND n.purged_at IS NULL ORDER BY n.name LIMIT 100`,
+      [missing]
+    );
     return {
+      trash: { added: Number(trash.rows[0]!.added), returning: Number(trash.rows[0]!.returning) },
+      newReaders: readers.rows.map((r) => ({ space: r.space, files: Number(r.files), people: r.people })),
+      missingFiles: lost.rows.map((r) => r.name),
       changes: total,
       changedBy: people,
       returning,
@@ -306,17 +377,13 @@ export class Copies {
          SELECT id AS item, parent_id, name AS path FROM start
          UNION ALL SELECT up.item, p.parent_id, p.name || '/' || up.path FROM up JOIN public.nodes p ON p.id = up.parent_id WHERE p.trashed_at IS NULL
        ), whole AS (SELECT item, path FROM up WHERE parent_id IS NULL)`;
-    // What lies in a folder in the trash is not marked itself
-    const open = (name: string, schema: string) =>
-      `${name} AS (SELECT id, kind FROM ${schema}.nodes WHERE parent_id IS NULL AND trashed_at IS NULL AND purged_at IS NULL
-         UNION ALL SELECT n.id, n.kind FROM ${schema}.nodes n JOIN ${name} ON n.parent_id = ${name}.id WHERE n.trashed_at IS NULL AND n.purged_at IS NULL)`;
     const { rows } = await this.pool.query<{ path: string; kind: 'file' | 'folder'; what: CopyChange['what']; at: Date; person: string | null; space: string | null; total: string; people: string }>(
       `${withPaths(
         `SELECT n.id, n.parent_id, n.name, n.space_id, n.kind, COALESCE(v.created_at, n.modified_at) AS at, v.created_by,
            CASE WHEN o.id IS NULL OR o.purged_at IS NOT NULL THEN 'new' WHEN o.version_id IS DISTINCT FROM n.version_id THEN 'changed' ELSE 'moved' END AS what
          FROM public.nodes n LEFT JOIN public.versions v ON v.id = n.version_id LEFT JOIN ${s}.nodes o ON o.id = n.id
          WHERE n.trashed_at IS NULL AND n.purged_at IS NULL AND (o.id IS NULL OR o.purged_at IS NOT NULL OR o.trashed_at IS NOT NULL
-           OR o.version_id IS DISTINCT FROM n.version_id OR o.name <> n.name OR o.parent_id IS DISTINCT FROM n.parent_id)`
+           OR o.version_id IS DISTINCT FROM n.version_id OR o.name <> n.name OR o.parent_id IS DISTINCT FROM n.parent_id OR o.space_id <> n.space_id)`
       )}, listed AS (
          SELECT whole.path, start.kind, start.what, start.at, start.created_by, u.display_name AS person, CASE WHEN p.kind = 'personal' THEN NULL ELSE p.name END AS space
          FROM whole JOIN start ON start.id = whole.item JOIN public.spaces p ON p.id = start.space_id
@@ -344,26 +411,29 @@ export class Copies {
    * withdrawn since the backup does not come back. One transaction, so there is no state in between.
    * What was the server until now is kept beside it.
    */
-  async replace(side: Side, administrator: string): Promise<void> {
+  async replace(side: Side, administrator: string, madeAt: string, jobId: string): Promise<void> {
     const note = await this.note(side);
-    if (note?.state !== 'ready') throw new BackupError('There is no checked copy.');
+    if (note?.state !== 'ready' || note.madeAt !== madeAt) throw new BackupError('There is no checked copy.');
     if (side === 'copy' && (await this.note('replaced'))) throw new BackupError('The server that was replaced last time is still kept. Delete it first.');
     await this.within(side, (pool) => migrateUp(pool)); // The server may have been updated since
     const locked = await hashPassword(newToken('sid')); // Known to nobody
     await this.locked(async (client) => {
-      const { rows } = await client.query<{ hash: string; size: string }>(`SELECT hash, size FROM ${SCHEMA[side]}.blobs`);
-      for (const { hash, size } of rows) {
-        this.goOn();
-        const there = await fs.stat(this.file(hash)).then((f) => f.size === Number(size), () => false);
-        if (!there) throw new BackupError('Files of the copy are missing on the disk of the server. Nothing was changed. Delete the copy and make it again.');
+      const missing = await this.missingFrom(SCHEMA[side]);
+      // A copy can be made again. The replaced server exists only once, so missing files must not lock it out.
+      if (side === 'copy' && missing.some((hash) => !note.missing.includes(hash))) {
+        throw new BackupError('Files of the copy are missing on the disk of the server since it was checked. Nothing was changed. Delete the copy and make it again.');
       }
+      const missingNow = await this.missingFrom('public');
       for (let attempt = 1; ; attempt += 1) {
         await client.query('BEGIN');
         try {
+          // Nobody else waits for this one. It ends a clean-up of the database that runs by itself, and keeps the next away.
+          await client.query(`SET LOCAL lock_timeout = '10s'`);
+          await client.query(`LOCK TABLE ${(await tablesInOrder(client)).map((t) => `public.${quote(t)}`).join(', ')} IN SHARE UPDATE EXCLUSIVE MODE`);
           await client.query(`SET LOCAL lock_timeout = '2s'`); // Others wait meanwhile, and give up after four seconds
-          await this.swap(client, side, note, administrator, locked);
+          await this.swap(client, side, { note, administrator, unusableHash: locked, missingNow, missing: missing.length, jobId });
           await client.query('COMMIT');
-          return;
+          break;
         } catch (err) {
           await client.query('ROLLBACK').catch(() => undefined);
           const busy = ['55P03', '40P01'].includes((err as { code?: string }).code ?? '');
@@ -372,6 +442,9 @@ export class Copies {
           await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
         }
       }
+      // It holds already for new rows. Looking at the old ones may take a moment, and disturbs nobody.
+      await client.query(`SET lock_timeout = '5s'`);
+      await client.query('ALTER TABLE public.audit_events VALIDATE CONSTRAINT audit_events_user_id_fkey').catch(() => undefined);
     });
   }
 
@@ -396,7 +469,11 @@ export class Copies {
     }
   }
 
-  private async swap(tx: PoolClient, side: Side, note: SideNote, administrator: string, unusableHash: string): Promise<void> {
+  private async swap(
+    tx: PoolClient,
+    side: Side,
+    { note, administrator, unusableHash, missingNow, missing, jobId }: { note: SideNote; administrator: string; unusableHash: string; missingNow: string[]; missing: number; jobId: string }
+  ): Promise<void> {
     const s = SCHEMA[side];
     const live = await tablesInOrder(tx);
     await this.stopTheServer(tx, live);
@@ -441,10 +518,15 @@ export class Copies {
     // Who may open what: as it is now
     await tx.query(`DELETE FROM ${s}.memberships m WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = m.space_id)`);
     await tx.query(`INSERT INTO ${s}.memberships SELECT * FROM public.memberships`);
-    // Workspaces that were deleted since come back to their owners, who invite the others again
+    // Workspaces that were deleted since come back to those who owned them at the end, who invite the others again
     await tx.query(
       `DELETE FROM ${s}.memberships m USING ${s}.spaces p WHERE p.id = m.space_id AND p.kind <> 'personal' AND NOT EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = p.id)
-         AND (m.role <> 'owner' OR NOT EXISTS (SELECT 1 FROM public.users l WHERE l.id = m.user_id AND l.disabled_at IS NULL))`
+`
+    );
+    await tx.query(
+      `INSERT INTO ${s}.memberships (space_id, user_id, role) SELECT p.id, u.id, 'owner' FROM ${s}.spaces p
+         JOIN public.deleted_workspaces d ON d.space_id = p.id JOIN public.users u ON u.id = ANY(d.owners) AND u.disabled_at IS NULL
+       WHERE p.kind <> 'personal' AND NOT EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = p.id)`
     );
     await tx.query(
       `INSERT INTO ${s}.memberships (space_id, user_id, role) SELECT p.id, $1, 'owner' FROM ${s}.spaces p
@@ -453,26 +535,40 @@ export class Copies {
     );
 
     // Settings, second factors, passkeys, the audit log and whatever else is not about files
-    const others = live.filter((t) => ![...FILE_TABLES, ...SHORT_LIVED, ...PEOPLE_TABLES].includes(t));
+    const others = live.filter((t) => t !== 'audit_events' && ![...FILE_TABLES, ...SHORT_LIVED, ...PEOPLE_TABLES].includes(t));
     await tx.query(`TRUNCATE ${[...others, ...SHORT_LIVED].map((t) => `${s}.${quote(t)}`).join(', ')}`);
     for (const table of others) {
       const all = (await columns(table)).join(', ');
       await tx.query(`INSERT INTO ${s}.${quote(table)} (${all}) OVERRIDING SYSTEM VALUE SELECT ${all} FROM public.${quote(table)}`);
     }
-    await tx.query(`SELECT setval(pg_get_serial_sequence('${s}.audit_events', 'id'), (SELECT COALESCE(MAX(id), 0) + 1 FROM ${s}.audit_events), false)`);
+    // A year of history is too long to be copied while everybody waits. The table itself moves over.
+    await tx.query(`TRUNCATE ${s}.audit_events`);
+    await tx.query('CREATE SCHEMA between_servers');
+    await tx.query('ALTER TABLE public.audit_events SET SCHEMA between_servers');
+    await tx.query(`ALTER TABLE ${s}.audit_events SET SCHEMA public`);
+    await tx.query(`ALTER TABLE between_servers.audit_events SET SCHEMA ${s}`);
+    await tx.query('DROP SCHEMA between_servers');
+    for (const [schema, trusted] of [['public', ''], [s, 'NOT VALID']]) {
+      await tx.query(`ALTER TABLE ${schema}.audit_events DROP CONSTRAINT audit_events_user_id_fkey,
+        ADD CONSTRAINT audit_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES ${schema}.users ON DELETE SET NULL ${trusted}`);
+    }
+    // Thirty days from now. Otherwise the next clean-up would delete for good what somebody went back for.
+    await tx.query(`UPDATE ${s}.nodes SET trashed_at = NOW() WHERE trashed_at IS NOT NULL AND purged_at IS NULL`);
     // Everybody signs in again. Nothing old may open the replaced server either, should it come back.
     await tx.query(`TRUNCATE ${SHORT_LIVED.map((t) => `public.${quote(t)}`).join(', ')}`);
 
     const now = new Date().toISOString();
-    const before: SideNote = { state: 'ready', name: '', backupFrom: now, test: false, madeAt: now, files: Number(numbers[0]!.files), bytes: Number(numbers[0]!.bytes), people: Number(numbers[0]!.people), seconds: 0, repaired: 0 };
+    const before: SideNote = { state: 'ready', name: '', backupFrom: now, test: false, madeAt: now, files: Number(numbers[0]!.files), bytes: Number(numbers[0]!.bytes), people: Number(numbers[0]!.people), seconds: 0, repaired: 0, untold: 0, missing: missingNow.slice(0, MOST_MISSING), missingOnServer: 0 };
     await tx.query(`DELETE FROM ${s}.settings WHERE key = $1`, [SIDE_SETTING[side]]);
     for (const [key, value] of [['generation', crypto.randomUUID()], [SIDE_SETTING.replaced, JSON.stringify(before)]]) {
       await tx.query(`INSERT INTO ${s}.settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [key, value]);
     }
     await tx.query(`INSERT INTO ${s}.audit_events (user_id, username, action, target) SELECT id, username, 'server.replaced', $2 FROM ${s}.users WHERE id = $1`, [
       administrator,
-      `${side === 'copy' ? 'by the backup of' : 'by the kept server of'} ${note.backupFrom}`
+      `${side === 'copy' ? 'by the backup of' : 'by the kept server of'} ${note.backupFrom}${missing ? `, ${missing} files missing` : ''}`
     ]);
+    // Here, so that nobody reads "failed" when the worker ends a moment later
+    await tx.query(`UPDATE ${s}.jobs SET state = 'done', result = '{}', input = '{}', finished_at = NOW() WHERE id = $1`, [jobId]);
 
     await tx.query('ALTER SCHEMA public RENAME TO leaving_server');
     await tx.query(`ALTER SCHEMA ${s} RENAME TO public`);

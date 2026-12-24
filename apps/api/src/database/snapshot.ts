@@ -200,6 +200,8 @@ export async function restoreRows(
     await client.query('DELETE FROM device_logins');
     await client.query('DELETE FROM tickets');
     await client.query('DELETE FROM sessions');
+    // What was beside that server is not part of a copy of its database
+    await client.query(`DELETE FROM settings WHERE key IN ('restored_copy', 'replaced_server', 'restore_tested')`);
     await after?.(client);
     await client.query('COMMIT');
     return count;

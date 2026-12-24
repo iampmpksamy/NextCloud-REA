@@ -401,7 +401,8 @@ async function replacements(owner, pc) {
   let now = later;
   let side = 'copy';
   for (const [i, wait] of [0, 250, 500, 800, 1100, 1500, 2000, 4500].entries()) {
-    const asked = await call('POST', `/admin/restores/${side}/promote`, { as: me, body: { confirm: `localhost:${port}` } });
+    const { madeAt } = (await call('GET', `/admin/restores/${side}`, { as: me })).json;
+    const asked = await call('POST', `/admin/restores/${side}/promote`, { as: me, body: { confirm: `localhost:${port}`, madeAt } });
     if (asked.status !== 202) return check(false, `asked for the replacement: ${asked.status} ${JSON.stringify(asked.json)}`);
     // Counted from the moment when the worker takes the job
     const running = `SELECT state FROM jobs WHERE id = '${asked.json.id}'`;

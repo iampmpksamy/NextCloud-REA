@@ -26,8 +26,6 @@ export const OWNER_SETTING = 'backup_owner';
 /** The server that this one was restored from. */
 export const PREVIOUS_OWNER_SETTING = 'backup_previous_owner';
 export const RESTORING = 'restore-in-progress';
-/** About things that were beside the old server, not in the backup. */
-const ONLY_HERE = ['restored_copy', 'replaced_server', 'restore_tested'];
 const WAIT_FOR_CLEANUP = '10min';
 type Say = (text: string) => void;
 interface NumberedKey {
@@ -525,7 +523,7 @@ export class Backup {
       MIGRATIONS,
       async (client) => {
         await client.query('DELETE FROM uploads'); // Their bytes are not part of a backup
-        await client.query(`DELETE FROM settings WHERE key = ANY($1::text[])`, [[TARGET_SETTING, OWNER_SETTING, ...ONLY_HERE]]);
+        await client.query(`DELETE FROM settings WHERE key = ANY($1::text[])`, [[TARGET_SETTING, OWNER_SETTING]]);
         for (const [key, value] of [
           [CLOSED_SETTING, head.createdAt],
           ['generation', crypto.randomUUID()],
