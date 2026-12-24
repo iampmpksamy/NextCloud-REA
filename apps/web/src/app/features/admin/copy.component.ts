@@ -65,7 +65,7 @@ const WHAT: Record<CopyChange['what'], string> = { new: 'New', changed: 'Changed
                 <p>The trash of that time comes back, with {{ k.trash.returning === 1 ? 'one item' : k.trash.returning + ' items' }}. It is kept for another 30 days.</p>
               }
               @for (r of k.newReaders; track $index) {
-                <div class="alert-banner" data-tone="warning"><span>{{ files(r.files) }} come{{ r.files === 1 ? 's' : '' }} back into "{{ r.space }}", where {{ r.people.join(', ') }} can read {{ r.files === 1 ? 'it' : 'them' }} now. At that time they could not.</span></div>
+                <div class="alert-banner" data-tone="warning"><span>{{ files(r.files) }} come{{ r.files === 1 ? 's' : '' }} back into "{{ r.space }}", also as earlier content or in the trash, where {{ r.people.join(', ') }} can read {{ r.files === 1 ? 'it' : 'them' }} now. At that time they could not.</span></div>
               }
               @for (w of k.workspaces; track $index) {
                 <p>The deleted workspace "{{ w.name }}" comes back. {{ w.owners.length ? 'Owner: ' + w.owners.join(', ') + '.' : 'Nobody who owned it is left, so you become its owner.' }} Other members have to be invited again.</p>

@@ -16,11 +16,11 @@ import { formatBytes, formatWhen } from '../../core/format';
         <a routerLink="/files" class="btn btn-primary">Open files</a>
       </div>
       <div class="alert-banner" data-tone="warning">
-        <span>This is a test version. Use it for test files only.</span>
+        <span>This is a test version. Keep a copy of your files somewhere else as well.</span>
       </div>
       @if (noBackup() && !setupOpen()) {
         <div class="alert-banner" data-tone="warning">
-          <span>There is no daily backup yet.</span>
+          <span>There is no daily backup yet. Until it works, the server stores only a small amount.</span>
           <a routerLink="/admin/backup" class="btn btn-secondary btn-sm">Set up the backup</a>
         </div>
       }

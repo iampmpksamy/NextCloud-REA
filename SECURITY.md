@@ -24,7 +24,7 @@
 
 ## Known limits
 
-- There is no backup yet. The version therefore stores at most 5 GB.
+- Version 0.2.0 has no backup and stores at most 5 GB. From 0.3.0 on this limit holds only while no daily backup works.
 - Files and the database are not encrypted on the disk. Encrypt the disk if somebody could take it.
 - Whoever controls the server machine controls the server.
 - The audit log holds network addresses for one year.

@@ -17,8 +17,9 @@ import {
 import { conflict, fail, notFound } from '../../common/errors';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database, type Queryable } from '../../database/database.service';
-import { type Access, rowsOf, SpacesService, USED_BY_SPACE, UUID } from '../spaces/spaces.service';
+import { type Access, addUsed, rowsOf, SpacesService, USED_BY_SPACE, UUID } from '../spaces/spaces.service';
 import { AuditService } from '../system/audit.service';
+import { backupWorks } from '../backup/limit';
 import { BACKUP_LOCK } from '../backup/lock';
 import { lockHash, neededElsewhere } from '../backup/sides';
 import { BlobStore } from './blob-store';
@@ -254,7 +255,8 @@ export class FilesService {
       );
       const pairs = [rows.map((r) => r['id'] as string), rows.map((r) => r['new_id'] as string)];
       const size = await tx.query('SELECT COALESCE(SUM(size), 0) AS bytes FROM versions WHERE node_id = ANY($1::uuid[])', [pairs[0]]);
-      await this.checkSpace(tx, to, Number(size.rows[0]!['bytes']) + (await this.openBytes(tx, to)));
+      const moved = Number(size.rows[0]!['bytes']);
+      await this.checkSpace(tx, to, moved + (await this.openBytes(tx, to)));
 
       // Parents and children in one statement, because they refer to each other
       await tx.query(
@@ -273,6 +275,8 @@ export class FilesService {
         'UPDATE versions v SET node_id = m.new_id FROM unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) WHERE v.node_id = m.old_id',
         pairs
       );
+      await addUsed(tx, from, -moved);
+      await addUsed(tx, to, moved);
       const label = (space: Access) => (space.kind === 'personal' ? 'personal files' : space.name);
       await this.audit.record(userId, 'files.moved', `${String(node['name'])}: from ${label(source)} to ${label(target)}`, tx);
       return this.load(tx, pairs[1]![pairs[0]!.indexOf(id)]!);
@@ -331,26 +335,33 @@ export class FilesService {
     return { id, received: 0, size: u.size, maxChunkBytes: MAX_CHUNK_BYTES };
   }
 
-  /** Is there room for this many more bytes: in the space, in this version, and on the disk? */
+  /** Is there room for this many more bytes: in the space, without a working backup, and on the disk? */
   private async reserve(tx: Queryable, spaceId: string, bytes: number): Promise<void> {
     await tx.query('SELECT pg_advisory_xact_lock($1)', [SPACE_LOCK]);
     await this.checkSpace(tx, spaceId, bytes + (await this.openBytes(tx, spaceId)));
     const { rows } = await tx.query(
-      `SELECT COALESCE(SUM(${TAKEN}), 0) AS taken, (SELECT COALESCE(SUM(size), 0) FROM blobs) AS stored
+      `SELECT COALESCE(SUM(${TAKEN}), 0) AS taken, (SELECT COALESCE(SUM(used_bytes), 0) FROM spaces) AS used
        FROM uploads WHERE result IS NULL AND expires_at > NOW()`
     );
     const taken = Number(rows[0]!['taken']);
-    if (Number(rows[0]!['stored']) + taken + bytes > this.config.storageLimitBytes) {
+    const limit = this.config.storageLimitBytes - taken - bytes;
+    // Adding up all content takes a moment with many files, so it comes last. Stored once, it can be less than what is used.
+    if (Number(rows[0]!['used']) > limit && !(await backupWorks(tx)) && (await this.storedBytes(tx)) > limit) {
       fail(
         HttpStatus.INSUFFICIENT_STORAGE,
-        'TEST_VERSION_FULL',
-        'This test version stores only a small amount in total, because it has no backup yet.'
+        'NEEDS_BACKUP',
+        'The server takes no more files, because its daily backup does not work. Please tell an administrator.'
       );
     }
     const stillToCome = Math.max(0, taken - (await this.blobs.partBytes()));
     if ((await this.blobs.freeBytes()) - stillToCome - bytes < this.config.reservedDiskBytes) {
       fail(HttpStatus.INSUFFICIENT_STORAGE, 'DISK_FULL', 'The server has not enough free disk space.');
     }
+  }
+
+  private async storedBytes(q: Queryable): Promise<number> {
+    const { rows } = await q.query('SELECT COALESCE(SUM(size), 0) AS stored FROM blobs');
+    return Number(rows[0]!['stored']);
   }
 
   /** After a long pause the space may have been given to others: ask for it again. */
@@ -481,6 +492,7 @@ export class FilesService {
         'INSERT INTO versions (id, node_id, blob_hash, size, mime_type, created_by) VALUES ($1, $2, $3, $4, $5, $6)',
         [versionId, nodeId, hash, size, mimeTypeOf(name), userId]
       );
+      await addUsed(tx, spaceId, size);
       const item = await this.load(tx, nodeId);
       await tx.query('UPDATE uploads SET result = $2 WHERE id = $1', [id, JSON.stringify(item)]);
       // Last step before the commit: the database never points at content that is not on disk.
@@ -585,10 +597,10 @@ export class FilesService {
       `SELECT id FROM nodes WHERE space_id = $1 AND trashed_at IS NOT NULL AND purged_at IS NULL AND ($2::uuid IS NULL OR id = $2)`,
       [spaceId, id]
     );
-    return { count: roots.rows.length, hashes: await this.purgeNodes(tx, roots.rows.map((r) => r['id'] as string), revision) };
+    return { count: roots.rows.length, hashes: await this.purgeNodes(tx, spaceId, roots.rows.map((r) => r['id'] as string), revision) };
   }
 
-  private async purgeNodes(tx: Queryable, roots: string[], revision: string): Promise<string[]> {
+  private async purgeNodes(tx: Queryable, spaceId: string, roots: string[], revision: string): Promise<string[]> {
     const { rows } = await tx.query(
       `WITH RECURSIVE down AS (
          SELECT id FROM nodes WHERE id = ANY($1::uuid[])
@@ -598,9 +610,10 @@ export class FilesService {
        WHERE id IN (SELECT id FROM down) AND purged_at IS NULL RETURNING id`,
       [roots, revision]
     );
-    const gone = await tx.query('DELETE FROM versions WHERE node_id = ANY($1::uuid[]) RETURNING blob_hash', [
+    const gone = await tx.query('DELETE FROM versions WHERE node_id = ANY($1::uuid[]) RETURNING blob_hash, size', [
       rows.map((r) => r['id'])
     ]);
+    await addUsed(tx, spaceId, -gone.rows.reduce((sum, r) => sum + Number(r['size']), 0));
     return [...new Set(gone.rows.map((r) => String(r['blob_hash'])))];
   }
 

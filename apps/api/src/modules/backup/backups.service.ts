@@ -7,11 +7,11 @@ import { type ActiveSession, CLOSED_SETTING, SessionsService } from '../auth/ses
 import { MailService } from '../mail/mail.service';
 import { AuditService } from '../system/audit.service';
 import { Backup, BackupError, KEY_SETTING, PREVIOUS_OWNER_SETTING, type StoredKeys, TARGET_SETTING } from './backup';
-import { type SideNote, SIDE_SETTING, TESTED_SETTING } from './copies';
+import { type SideNote, SIDE_SETTING } from './copies';
 import { JobsService } from './jobs.service';
-import { DAY, isPast, nextSlot, type Schedule, TEST_LATE, WARN_AFTER } from './schedule';
+import { backupWorks } from './limit';
+import { DAY, isPast, nextSlot, type RestoreTest, type Schedule, SCHEDULE_SETTING, TEST_LATE, TESTED_SETTING, WARN_AFTER } from './schedule';
 
-export const SCHEDULE_SETTING = 'backup_schedule';
 /** When the worker last did something. */
 export const ALIVE_SETTING = 'worker_alive';
 export const EVERY_JOB: JobKind[] = ['use_disk', 'list', 'create', 'check', 'restore', 'copy', 'test_copy', 'delete_copy', 'replace'];
@@ -87,7 +87,7 @@ export class BackupsService {
     const [copy, replaced, tested] = [
       await this.read<SideNote>(SIDE_SETTING.copy),
       await this.read<SideNote>(SIDE_SETTING.replaced),
-      await this.read<NonNullable<BackupOverview['restoreTest']>>(TESTED_SETTING)
+      await this.read<RestoreTest>(TESTED_SETTING)
     ];
     const testedAt = tested?.ok && isPast(new Date(tested.at), now) ? Date.parse(tested.at) : 0;
     const untested = Boolean(schedule?.enabled) && now.getTime() - Math.max(since, testedAt) > TEST_LATE;
@@ -97,17 +97,23 @@ export class BackupsService {
         : damaged
           ? 'A backup is damaged. The backup disk may be failing.'
           : backups[0]?.unreadable
-            ? 'Files on the server could not be read, so the last backup is not complete. The disk of the server may be failing.'
+            ? 'Files on the server could not be read, so the last backup is not complete. The audit log names them. The disk of the server may be failing.'
             : tested && !tested.ok
               ? `The last restore test did not work. ${tested.text ?? ''}`.trim()
               : untested
                 ? `No restore was tested for more than 40 days.${copy && !copy.test ? ' The test waits until the restored copy is deleted.' : ''}`
                 : null;
-    const problem = workerDown
+    const trouble = workerDown
       ? 'The worker does not run, so there are no backups. Is the backup disk connected? Look at: docker compose ps, docker compose logs worker'
       : late
         ? ['There has been no complete backup for more than two days.', cause].filter(Boolean).join(' ')
         : cause;
+    const [full] = schedule?.enabled && !(await backupWorks(this.db, now))
+      ? await this.db.query('SELECT 1 FROM (SELECT SUM(size) AS stored FROM blobs) b WHERE stored >= $1', [this.config.storageLimitBytes * 0.8])
+      : [];
+    const problem = full
+      ? `${trouble ?? 'The daily backup is on, but there is no recent one that is complete and was tested.'} Until then the server takes only a few new files, or none. "Back up now" is the fastest way.`
+      : trouble;
     return {
       enabled: schedule?.enabled ?? false,
       hour: schedule?.hour ?? 2,
@@ -124,7 +130,7 @@ export class BackupsService {
       backups,
       copy: copy && { state: copy.state, backupFrom: copy.backupFrom },
       replaced: replaced && { state: replaced.state, at: replaced.backupFrom },
-      restoreTest: tested
+      restoreTest: tested && { at: tested.at, ok: tested.ok, text: tested.text }
     };
   }
 

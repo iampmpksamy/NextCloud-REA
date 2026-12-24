@@ -109,8 +109,12 @@ export async function startServer(
     http,
     signIn,
     async close() {
+      const wrong = await storage.pool.query(
+        `SELECT s.id, s.used_bytes, x.really FROM spaces s, LATERAL (SELECT COALESCE(SUM(v.size), 0) AS really FROM versions v JOIN nodes n ON n.id = v.node_id WHERE n.space_id = s.id) x WHERE x.really <> s.used_bytes`
+      ).catch(() => ({ rows: [] })); // Some tests take the tables away
       await app.close();
       if (!options.storage) await storage.remove();
+      if (wrong.rows.length) throw new Error(`The used space is counted wrongly: ${JSON.stringify(wrong.rows)}`);
     }
   };
 }

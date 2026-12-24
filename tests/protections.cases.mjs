@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker, copies, limits] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -37,7 +37,7 @@ export const CASES = [
   ['a damaged proof locks out good backups', 'apps/api/src/modules/backup/repository.ts', 'right = await this.opens(', 'right = false && await this.opens(', backup],
   ['a backup during an update of the server', 'apps/api/src/modules/backup/backup.ts', "if (Number(version[0]!.v) !== MIGRATIONS.length) throw new InterruptedError('Interrupted because the server is being updated.');", '', backup],
   ['nobody hears that a list is damaged', 'apps/api/src/modules/backup/worker.service.ts', 'const bad = listDamaged || damaged.length > 0;', 'const bad = damaged.length > 0;', worker],
-  ['a worker that does not run goes unnoticed', 'apps/api/src/modules/backup/backups.service.ts', 'const problem = workerDown', 'const problem = false', worker],
+  ['a worker that does not run goes unnoticed', 'apps/api/src/modules/backup/backups.service.ts', 'const trouble = workerDown', 'const trouble = false', worker],
   ['a backup from the future counts as good', 'apps/api/src/modules/backup/backups.service.ts', 'isComplete(b) && isPast(new Date(b.createdAt), now)', 'isComplete(b)', worker],
   ['another browser opens a restored server', 'apps/api/src/modules/backup/restore.controller.ts', '!safeEqual(hashToken(token), wanted)', 'false', worker],
   ['content of a copy is deleted by the clean-up', 'apps/api/src/modules/files/files.service.ts', 'if (rowCount && !(await neededElsewhere(tx, hash)))', 'if (rowCount)', copies],
@@ -57,5 +57,11 @@ export const CASES = [
   ['repairs before an interruption are forgotten', 'apps/api/src/modules/backup/copies.ts', "Object.assign(note, { repaired: old.repaired, untold: old.untold });", ";", limits],
   ['a leftover stops the monthly test', 'apps/api/src/modules/backup/copies.ts', "if (old?.state === 'ready' && !old.test)", "if (old?.state === 'ready')", limits],
   ['a clean-up of the database stops the replacement', 'apps/api/src/modules/backup/copies.ts', 'IN SHARE UPDATE EXCLUSIVE MODE`', 'IN ACCESS SHARE MODE`', limits],
-  ['acting on another copy than the one shown', 'apps/api/src/modules/backup/restores.controller.ts', 'if ((note.madeAt || null) !== madeAt)', 'if (false)', copies]
+  ['acting on another copy than the one shown', 'apps/api/src/modules/backup/restores.controller.ts', 'if ((note.madeAt || null) !== madeAt)', 'if (false)', copies],
+  ['many files without a backup', 'apps/api/src/modules/files/files.service.ts', ' && !(await backupWorks(tx))', ' && false', uploads],
+  ['many files with a backup that was never restored', 'apps/api/src/modules/backup/limit.ts', 'if (!passedAt(read<RestoreTest>(TESTED_SETTING))) return false;', '', amount],
+  ['many files with an old backup', 'apps/api/src/modules/backup/limit.ts', 'now.getTime() - LIMIT_AFTER', '0', amount],
+  ['many files with a damaged backup', 'apps/api/src/modules/backup/limit.ts', 'AND COALESCE(damaged, 0) = 0', '', amount],
+  ['earlier content in front of new members', 'apps/api/src/modules/backup/copies.ts', 'present.space_id = past.space_id AND present.version_id = past.version_id', 'present.space_id = past.space_id', limits],
+  ['the used space is not counted', 'apps/api/src/modules/files/files.service.ts', '      await addUsed(tx, spaceId, size);\n', '', spaces]
 ];

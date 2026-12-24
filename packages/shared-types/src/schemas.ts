@@ -608,8 +608,8 @@ export interface ServerStatus {
   users: number;
   storedBytes: number;
   freeBytes: number;
-  /** Most that this version stores in total. */
-  limitBytes: number;
+  /** Most that the server stores in total while its daily backup does not work. Empty: no limit. */
+  limitBytes: number | null;
 }
 
 export interface RoadmapItem {

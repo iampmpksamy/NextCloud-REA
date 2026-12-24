@@ -141,8 +141,8 @@ export class SetupStepsController {
       {
         step: 'storage',
         result: 'warning',
-        title: 'Test version',
-        detail: `At most ${gb(this.config.storageLimitBytes)} in total, because there is no backup yet. Use test files only.`
+        title: 'Backup',
+        detail: `At most ${gb(this.config.storageLimitBytes)} in total until a daily backup to another disk works and was restored once as a test.`
       }
     ];
   }

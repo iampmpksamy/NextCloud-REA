@@ -4,7 +4,7 @@
 
 A cloud server of your own: accounts, files and devices on your own machine, without any other cloud server.
 
-**State:** version 0.2.0, a test version. **For test files only.** There is no backup yet, so this version refuses to store more than 5 GB in total. What works and what is planned: [release notes](docs/RELEASE.md), [progress](docs/MILESTONE-02-PROGRESS.md), [roadmap](design/07-implementation-plan/MASTER-ROADMAP.md).
+**State:** a test version, 0.3.0 in development. **Keep a copy of your files somewhere else as well.** Until a daily backup works, the server refuses to store more than 5 GB in total. What works and what is planned: [release notes](docs/RELEASE.md), [progress](docs/MILESTONE-03-PROGRESS.md), [roadmap](design/07-implementation-plan/MASTER-ROADMAP.md).
 
 ## Install
 

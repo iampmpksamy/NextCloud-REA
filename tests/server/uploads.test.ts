@@ -139,7 +139,7 @@ describe('Uploads under attack and after accidents', () => {
 
   it('counts announced uploads, so that one person cannot fill the disk with unfinished ones', async () => {
     const full = await start(tom, 'huge.bin', 60_000_000).expect(507);
-    expect(full.body.code).toBe('TEST_VERSION_FULL');
+    expect(full.body.code).toBe('NEEDS_BACKUP');
     const first = await begin(tom, 'half.bin', 30_000_000);
     await start(lena, 'other-half.bin', 30_000_000).expect(507); // Reserved, though nothing has arrived
     await call(tom, 'delete', `/uploads/${first}`).expect(204);
@@ -162,11 +162,11 @@ describe('Uploads under attack and after accidents', () => {
     const data = Buffer.alloc(100, 'a');
     const id = await begin(tom, 'forgotten.bin', 40_000_000);
     await send(tom, id, 0, data).expect(200);
-    expect((await start(lena, 'waiting.bin', 40_000_000).expect(507)).body.code).toBe('TEST_VERSION_FULL');
+    expect((await start(lena, 'waiting.bin', 40_000_000).expect(507)).body.code).toBe('NEEDS_BACKUP');
     await server.storage.pool.query(`UPDATE uploads SET touched_at = NOW() - INTERVAL '61 minutes' WHERE id = $1`, [id]);
     const hers = await begin(lena, 'waiting.bin', 40_000_000);
     // Coming back while somebody else uses the space
-    expect((await send(tom, id, 100, data).expect(507)).body.code).toBe('TEST_VERSION_FULL');
+    expect((await send(tom, id, 100, data).expect(507)).body.code).toBe('NEEDS_BACKUP');
     await call(lena, 'delete', `/uploads/${hers}`).expect(204);
     expect((await send(tom, id, 100, data).expect(200)).body.received).toBe(200);
     await start(lena, 'waiting.bin', 40_000_000).expect(507); // Reserved again

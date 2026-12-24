@@ -22,8 +22,8 @@ export interface AppConfig {
   /** Uploads are refused when less than this would stay free on the disk. */
   reservedDiskBytes: number;
   /**
-   * Most that this version stores in total. There is no backup yet, so it must not become the only
-   * home of real files. Not a setting on purpose; it goes when a restore has been proved (M03).
+   * Most that the server stores in total while its daily backup does not work, so that it never becomes
+   * the only home of many files. Not a setting on purpose.
    */
   storageLimitBytes: number;
 }

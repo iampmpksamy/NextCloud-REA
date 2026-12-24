@@ -9,7 +9,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 3 | Pages: backup, disk and recovery key, restore onto a new server, who may still have access | Done |
 | 4 | Restore to a copy on the running server, check it, then replace; rights withdrawn since stay withdrawn; monthly restore test | Done, reviewed |
 | 5 | Backup to S3 storage | Open |
-| 6 | Lift the 5 GB limit | Open, after 2 to 4 and an independent review |
+| 6 | Lift the 5 GB limit where a daily backup works | Done, see below |
 | 7 | File operations, versions, sharing, search, previews | Open |
 | 8 | Change feed: server generation, large changes in pages | Open. A restore already sets a new generation; nothing reads it yet |
 
@@ -75,6 +75,48 @@ These fixes were checked by tests and by us, not by the reviewer again.
 
 Known limits: content whose row was never saved because of a crash at one moment stays on the disk unused; nothing deletes files that it does not know. After putting the server back, workspaces and disabled accounts that came with the copy stay, empty. A renamed or moved folder counts as one change, not the files in it. The copy cannot be browsed. The list of changes shows names of files of other people to administrators, as designed; looking at it is logged.
 
+## More than 5 GB
+
+| Topic | Behaviour |
+|---|---|
+| No limit | Daily backup turned on, disk and confirmed key, a backup that ended in the last 72 hours, one passed restore test with this backup disk |
+| Limit of 5 GB | In every other case, also after a restore onto a new machine until its backup works |
+| One bad night | A warning only, also while the backup of the next night still runs |
+| Damage on the backup disk, or more than 10 files that the server cannot read | Does not count. Fewer are named in the audit log and the mail, and stop nobody |
+| Limit returns while more is stored | No new files and no new versions. Reading, renaming, deleting and going back still work. The warning says so |
+
+An independent reviewer looked at this and at the fixes of the last review. No P0 or P1; 4 P2 and smaller points, all changed. Of the 11 earlier fixes 10 were right, one was only half done.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P2 | One unreadable file of one person stopped the uploads of everybody after two days | Up to 10 count as a warning, are named, and can be repaired by uploading again |
+| P2 | After one missed night uploads stopped until the next backup had ended | 72 hours, counted from the end of a backup |
+| P2 | Each upload added up all files of the server, while all others waited: 0.4 s with 200,000 files, and refused requests when many came at once | A running total for each space; every server test compares it with the files at its end |
+| P2 | Earlier content and trash came back in front of new members without being named | Counted too |
+| P3 | Limit without a reason on the page; a test without any file, or on another disk, counted; a false alarm about the worker with very many files; a test that failed when two backups fell into one second | Fixed |
+
+These fixes were checked by tests and by us, not by the reviewer again.
+
+Measured with `npm run test:large` on 24 December 2026, real containers, files and backup on two SSDs. 24.4 GB in 100,526 files: 100,000 small ones, 525 of 20 MB, one of 8 GB. All made up, and deleted afterwards.
+
+| Step | Time |
+|---|---|
+| First backup, 16.4 GB | 10 min |
+| Check and restore test, by themselves | 7.5 min |
+| One file of 8 GB: sending, finishing | 48 s, 21 s |
+| Second backup, only the new file | 59 s |
+| Backup without changes | 18 s |
+| A copy beside the server | 6 min |
+| Replacing the server | 7 s |
+| Machine lost: everything back and running, each file compared | 10.5 min |
+| Longest wait for somebody who opens a folder meanwhile | 0.1 s |
+
+Small files set the pace, about 160 to 170 a second: an earlier run with 200,000 of them needed 20 minutes for the first backup. With a million, expect about two hours for the first one, on a hard disk more. This is calculated, not tried.
+
+A backup disk that fills up: 15 tries with 0 to 200 KB of room. Each backup was either complete or refused with the reason, the newest good one always stayed whole, and the next one worked when there was room again.
+
+Memory: the same run with 12 GB passed with 512 MB each for server and worker, at the same speed. Not tried: hundreds of GB, a million files, a hard disk, a real power cut.
+
 ## Review of backup and restore
 
 An independent reviewer looked for ways to lose data. No P0 for one server with one disk. 7 P1, 10 P2, 10 smaller points; all are changed.
@@ -94,6 +136,6 @@ These fixes were checked by tests and by us, not by the reviewer again.
 
 Different from the design: daily only, no hourly backup; what stays is fixed; the disk is always `/backup` inside the container, so there is no field for the folder.
 
-Without a test of their own: a full backup disk, the third interruption in a row, a job that hangs on a dead disk.
+Without a test of their own: the third interruption in a row, a job that hangs on a dead disk.
 
 Known limits: only one disk, no S3.

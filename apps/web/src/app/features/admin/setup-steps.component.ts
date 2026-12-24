@@ -63,7 +63,7 @@ const WAYS: Array<{ id: Reach; title: string; text: string }> = [
               </fieldset>
             }
             @if (step() === 'finish') {
-              <p>Your server is ready for test files. This version stores only a small amount.</p>
+              <p>Your server is ready. It stores only a small amount until its daily backup works.</p>
               <ul class="plain">
                 <li><a routerLink="/admin/backup/settings">Set up the backup</a> on another disk</li>
                 <li><a routerLink="/settings/security/second-factor">Turn on your second factor</a></li>

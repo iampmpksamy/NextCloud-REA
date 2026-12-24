@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Lifecycle } from '../../apps/api/src/app.module';
 import { SCHEMA } from '../../apps/api/src/modules/backup/sides';
 import { blobFile, call, machine, type Machine, names, newest, put, text } from '../helpers/machine';
@@ -42,6 +42,12 @@ describe('Going back does not', () => {
     await again();
   });
   afterAll(() => m.close());
+  // A test that failed must not take the others with it
+  afterEach(async ({ task }) => {
+    if (task.result?.state !== 'fail') return;
+    const rows = await sql(`SELECT key FROM settings WHERE key IN ('restored_copy', 'replaced_server')`);
+    for (const { key } of rows) await forget(key === 'restored_copy' ? 'copy' : 'replaced');
+  });
 
   it('bring back an owner who was removed before the workspace was deleted', async () => {
     const plan = await workspace(tom, 'Plan');
@@ -81,6 +87,19 @@ describe('Going back does not', () => {
     await purge(tom, id);
     await call(tom, 'post', `/workspaces/${pay}/members`, { username: 'lena', role: 'member' }).expect(201);
     expect((await copyOf(name)).consequences.newReaders).toEqual([{ space: 'Pay', files: 1, people: ['lena'] }]);
+    await forget('copy');
+
+    // Earlier content of a file that is still there, and what comes back in the trash
+    const plans = await workspace(tom, 'Plans');
+    const kept = await put(tom, 'plan.txt', 'secret plan', { spaceId: plans });
+    const binned = await put(tom, 'binned.txt', 'binned secret', { spaceId: plans });
+    await put(tom, 'same.txt', 'the same all the time', { spaceId: plans });
+    await call(tom, 'delete', `/files/${binned.id}`).expect(204);
+    const before = await backUp();
+    await put(tom, 'plan.txt', 'harmless', { spaceId: plans, replaces: kept.versionId });
+    await call(tom, 'delete', `/trash/${binned.id}`).expect(200);
+    await call(tom, 'post', `/workspaces/${plans}/members`, { username: 'lena', role: 'member' }).expect(201);
+    expect((await copyOf(before)).consequences.newReaders).toContainEqual({ space: 'Plans', files: 2, people: ['lena'] });
     await forget('copy');
   });
 

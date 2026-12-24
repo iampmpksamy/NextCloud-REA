@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { INestApplicationContext } from '@nestjs/common';
-import { loadConfig } from '../../apps/api/src/config';
+import { type AppConfig, loadConfig } from '../../apps/api/src/config';
 import { WorkerService } from '../../apps/api/src/modules/backup/worker.service';
 import { createWorker } from '../../apps/api/src/worker';
 import { type Person, startServer, type TestServer } from './test-server';
@@ -39,12 +39,12 @@ export interface Machine {
   close(): Promise<void>;
 }
 /** With a backup disk and a key. */
-export async function machine(people: string[]): Promise<Machine> {
-  const server = await startServer({ people });
+export async function machine(people: string[], config: Partial<AppConfig> = {}): Promise<Machine> {
+  const server = await startServer({ people, config });
   const disk = await fs.mkdtemp(path.join(os.tmpdir(), 'dainas-disk-'));
   process.env['BACKUP_FOLDER'] = disk;
   process.env['BACKUP_ON_SAME_DISK'] = 'true';
-  const app: INestApplicationContext = await createWorker(loadConfig({ nodeEnv: 'test', databaseUrl: server.storage.databaseUrl, dataDir: server.storage.dataDir, reservedDiskBytes: 0 }));
+  const app: INestApplicationContext = await createWorker(loadConfig({ nodeEnv: 'test', databaseUrl: server.storage.databaseUrl, dataDir: server.storage.dataDir, reservedDiskBytes: 0, ...config }));
   await app.init();
   const worker = app.get(WorkerService);
   const admin = await server.signIn(people[0]!);

@@ -1,6 +1,6 @@
 # Install and look after 6DAiNAS Cloud
 
-**A test version. Use test files only.** The server stores at most 5 GB.
+**A test version. Keep a copy of your files somewhere else as well.** The server stores at most 5 GB until its [daily backup](#backup) works.
 
 ## What you need
 
@@ -95,6 +95,8 @@ The backup is encrypted, runs while people work, and copies only what is new.
 From then on a backup runs every day. The newest of the last 7 days, 4 weeks and 12 months stay. Once a week every file of the newest one is read again and compared. If a backup fails, or none succeeded for two days, administrators see it on the home page and get a mail, if mail is set up.
 
 Once a month the newest backup is restored completely into a copy and deleted again, to prove that it works. This also reads every file on the server; damaged ones are repaired from the backup.
+
+**More than 5 GB.** The server takes more only while people can rely on the backup: it is turned on for every day, one was finished in the last 72 hours, and one on this backup disk was restored completely as a test. The first test runs by itself after the first backup with files. If none succeeds for 72 hours, the server refuses new files and new versions until one does. Everything that is there can still be opened, renamed and deleted. Up to 10 files that the server itself cannot read do not count against a backup; the audit log and the mail name them, and uploading the same file again repairs it. After a restore onto a new machine, set up the backup there first. The backup disk needs at least as much room as your files, better twice as much. A folder on the same disk does not protect you if that disk fails.
 
 **Going back to an earlier state.** For example after many files were deleted or overwritten by mistake. In Administration, Backup, press "Restore" beside a backup. It is restored into a separate copy while everybody goes on working. You then see what would be gone and what comes back. Tell the people concerned. Only when you type the name of the server does the copy replace it. People, passwords and rights stay as they are now; only files go back, and everybody signs in again. The state before is kept until you delete it, and can be put back. It needs space until then.
 

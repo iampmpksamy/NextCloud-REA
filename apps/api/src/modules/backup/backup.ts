@@ -15,6 +15,7 @@ import { restoreRows, snapshotLines, tablesInOrder } from '../../database/snapsh
 import { CLOSED_SETTING } from '../auth/sessions.service';
 import { DamagedBackupError, newRecoveryKey, UnreadableBackupError } from './format';
 import { BACKUP_LOCK, BACKUP_RUNNING } from './lock';
+import { TESTED_SETTING } from './schedule';
 import { BackupFolder, highestKey, listBackups, newServerId, prepareFolder, readMarker, removeBackupFiles, type Report, takeOver } from './repository';
 
 export const KEY_SETTING = 'backup_key';
@@ -161,6 +162,8 @@ export class Backup {
       await takeOver(this.folder, previous, await this.owner());
       await this.pool.query('DELETE FROM settings WHERE key = $1', [PREVIOUS_OWNER_SETTING]);
     }
+    // What was restored from another disk proves nothing about this one
+    if ((await this.target())?.id !== id) await this.pool.query('DELETE FROM settings WHERE key = $1', [TESTED_SETTING]);
     await this.save(TARGET_SETTING, JSON.stringify({ id } satisfies Target));
   }
 
@@ -271,6 +274,8 @@ export class Backup {
   private async checkEverythingIsThere(repo: BackupFolder, name: string, report: Report): Promise<void> {
     const { contents, rest } = await openBackup(repo, name, true);
     for (const c of contents) {
+      this.goOn();
+      this.tick();
       if (!report.unreadable.includes(c.hash) && !(await repo.hasContent(c.hash, c.size))) {
         throw new BackupError('The backup disk lost something that was just written. Check the disk.');
       }
@@ -349,6 +354,8 @@ export class Backup {
         const repo = await this.openFor(name);
         let missing = 0;
         for (const c of await readWhole(repo, name)) {
+          this.goOn();
+          this.tick();
           const key = `${repo.keyNumber}:${c.hash}`;
           if (!there.has(key)) there.set(key, await repo.hasContent(c.hash, c.size));
           if (!there.get(key)) missing += 1;

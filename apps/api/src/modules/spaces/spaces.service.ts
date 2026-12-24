@@ -27,8 +27,11 @@ const GONE = 'This workspace does not exist, or you are no member of it.';
 const MEMBER_QUOTA_BYTES = 1000 ** 3;
 const MEMBER_MAX_CREATED = 3;
 
-/** Bytes of all versions in the space `s`, trash included. */
-export const USED_BY_SPACE = `(SELECT COALESCE(SUM(v.size), 0) FROM versions v JOIN nodes n ON n.id = v.node_id WHERE n.space_id = s.id)`;
+/** Bytes of all versions in the space `s`, trash included. Whoever adds, moves or removes versions calls `addUsed`. */
+export const USED_BY_SPACE = 's.used_bytes';
+export async function addUsed(tx: Queryable, spaceId: string, bytes: number): Promise<void> {
+  await tx.query('UPDATE spaces SET used_bytes = used_bytes + $2 WHERE id = $1', [spaceId, bytes]);
+}
 
 export interface Access {
   spaceId: string;

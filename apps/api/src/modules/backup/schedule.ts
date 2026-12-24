@@ -1,5 +1,17 @@
 /** When backups run, and which ones stay. Pure functions, so that every odd date can be tested. */
 
+export const SCHEDULE_SETTING = 'backup_schedule';
+/** How the last restore into a copy ended. Forgotten when another backup disk is chosen. */
+export const TESTED_SETTING = 'restore_tested';
+export interface RestoreTest {
+  at: string;
+  ok: boolean;
+  text: string | null;
+  /** The last one that worked, also after others failed. Missing in notes of earlier versions. */
+  passedAt?: string | null;
+}
+export const passedAt = (t: RestoreTest | null) => t?.passedAt ?? (t?.ok ? t.at : null);
+
 export interface Schedule {
   enabled: boolean;
   /** Hour of the day in this time zone, 0 to 23. */
@@ -14,6 +26,8 @@ export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 /** No complete backup for this long is worth a warning. */
 export const WARN_AFTER = 48 * HOUR;
+/** Longer than the warning, so that one missed night, and a slow backup after it, never stop anybody. */
+export const LIMIT_AFTER = 72 * HOUR;
 /** A complete restore into a copy, which also reads every file of the server. */
 export const TEST_EVERY = 30 * DAY;
 export const TEST_LATE = 40 * DAY;

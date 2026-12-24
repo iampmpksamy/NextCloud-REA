@@ -17,8 +17,6 @@ import { lockHash, neededElsewhere, SCHEMA, type Side } from './sides';
 
 type Say = (text: string) => void;
 export const SIDE_SETTING: Record<Side, string> = { copy: 'restored_copy', replaced: 'replaced_server' };
-/** How the last restore into a copy ended. */
-export const TESTED_SETTING = 'restore_tested';
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** The files of the server. They come from the copy. */
@@ -55,8 +53,8 @@ const MOST_MISSING = 1000;
 
 /** A query part: what people see in this state. What lies in a folder in the trash is not marked itself. */
 const open = (name: string, schema: string) =>
-  `${name} AS (SELECT id, kind, space_id FROM ${schema}.nodes WHERE parent_id IS NULL AND trashed_at IS NULL AND purged_at IS NULL
-     UNION ALL SELECT n.id, n.kind, n.space_id FROM ${schema}.nodes n JOIN ${name} ON n.parent_id = ${name}.id WHERE n.trashed_at IS NULL AND n.purged_at IS NULL)`;
+  `${name} AS (SELECT id, kind, space_id, version_id FROM ${schema}.nodes WHERE parent_id IS NULL AND trashed_at IS NULL AND purged_at IS NULL
+     UNION ALL SELECT n.id, n.kind, n.space_id, n.version_id FROM ${schema}.nodes n JOIN ${name} ON n.parent_id = ${name}.id WHERE n.trashed_at IS NULL AND n.purged_at IS NULL)`;
 
 /** Restores a backup beside the running server, and puts it in its place. */
 export class Copies {
@@ -333,15 +331,20 @@ export class Copies {
       `SELECT (SELECT COUNT(*) FROM public.nodes n WHERE n.trashed_at IS NOT NULL AND n.purged_at IS NULL AND NOT EXISTS (SELECT 1 FROM ${s}.nodes o WHERE o.id = n.id AND o.purged_at IS NULL)) AS added,
          (SELECT COUNT(*) FROM ${s}.nodes WHERE trashed_at IS NOT NULL AND purged_at IS NULL) AS returning`
     );
-    // Whoever joined a space since can read what comes back into it
+    // Whoever joined a space since can read what comes back into it: deleted files, earlier content, and the trash
     const readers = await this.pool.query<{ space: string; files: string; people: string[] }>(
-      `WITH RECURSIVE ${open('past', s)}, ${open('present', 'public')}
-       SELECT p.name AS space, COUNT(*) AS files, joined.people FROM past
-       JOIN public.spaces p ON p.id = past.space_id
+      `WITH RECURSIVE ${open('past', s)}, ${open('present', 'public')}, past_trash AS (
+         SELECT n.id, n.kind, n.space_id, n.version_id FROM ${s}.nodes n WHERE n.kind = 'file' AND n.purged_at IS NULL AND NOT EXISTS (SELECT 1 FROM past WHERE past.id = n.id)
+           AND NOT EXISTS (SELECT 1 FROM public.nodes o WHERE o.id = n.id AND o.space_id = n.space_id AND o.version_id = n.version_id AND o.purged_at IS NULL)
+       ), coming AS (
+         SELECT id, space_id FROM past WHERE kind = 'file' AND NOT EXISTS (SELECT 1 FROM present WHERE present.id = past.id AND present.space_id = past.space_id AND present.version_id = past.version_id)
+         UNION ALL SELECT id, space_id FROM past_trash
+       )
+       SELECT p.name AS space, COUNT(*) AS files, joined.people FROM coming
+       JOIN public.spaces p ON p.id = coming.space_id
        JOIN LATERAL (SELECT ARRAY(SELECT u.display_name FROM public.memberships l JOIN public.users u ON u.id = l.user_id
          WHERE l.space_id = p.id AND u.disabled_at IS NULL AND NOT EXISTS (SELECT 1 FROM ${s}.memberships c WHERE c.space_id = l.space_id AND c.user_id = l.user_id)
          ORDER BY LOWER(u.display_name)) AS people) joined ON CARDINALITY(joined.people) > 0
-       WHERE past.kind = 'file' AND NOT EXISTS (SELECT 1 FROM present WHERE present.id = past.id AND present.space_id = past.space_id)
        GROUP BY p.id, p.name, joined.people ORDER BY LOWER(p.name)`
     );
     const lost = await this.pool.query<{ name: string }>(
@@ -497,9 +500,10 @@ export class Copies {
     await tx.query(`CREATE TEMP TABLE removed ON COMMIT DROP AS SELECT u.id, u.username, ${this.withFilesOfTheirOwn(s)} AS kept FROM ${s}.users u WHERE NOT EXISTS (SELECT 1 FROM public.users l WHERE l.id = u.id)`);
     await tx.query(`UPDATE ${s}.users SET username = id::text, email = NULL`);
     await bringById('users');
-    await tx.query(`CREATE TEMP TABLE revisions ON COMMIT DROP AS SELECT id, revision FROM ${s}.spaces`);
+    await tx.query(`CREATE TEMP TABLE revisions ON COMMIT DROP AS SELECT id, revision, used_bytes FROM ${s}.spaces`);
     await bringById('spaces');
     await tx.query(`UPDATE ${s}.spaces p SET revision = GREATEST(p.revision, r.revision) + 1 FROM revisions r WHERE r.id = p.id`);
+    await tx.query(`UPDATE ${s}.spaces p SET used_bytes = COALESCE((SELECT r.used_bytes FROM revisions r WHERE r.id = p.id), 0)`);
 
     // Removed since. Whoever has files here that exist nowhere else stays as a disabled account that no password opens.
     await tx.query(`CREATE TEMP TABLE empty ON COMMIT DROP AS SELECT p.id FROM ${s}.spaces p JOIN removed r ON r.id = p.person_id AND NOT r.kept`);

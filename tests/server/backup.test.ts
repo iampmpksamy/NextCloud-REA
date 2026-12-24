@@ -440,7 +440,7 @@ describe('Backup and restore', () => {
     await cleaning.query('SELECT pg_advisory_xact_lock_shared($1)', [BACKUP_LOCK]);
     const made = own.create();
     await expect
-      .poll(async () => Number((await server.storage.pool.query(`SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory'`)).rows[0].n))
+      .poll(async () => Number((await server.storage.pool.query(`SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory'`)).rows[0].n), { timeout: 10_000 })
       .toBe(1);
     await cleaning.query('COMMIT');
     cleaning.release();

@@ -181,10 +181,10 @@ describe('Backups in the browser and by the clock', () => {
   it('are tidied up without touching content that a remaining one needs', async () => {
     const count = async () => (await fs.readdir(path.join(disk, (await fs.readdir(disk)).find((d) => d.startsWith('server-'))!, 'content'), { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).length;
     const gone = await put(tom, 'only today.txt', Buffer.from('only in one backup'));
-    await call(admin, 'post', '/admin/backups').expect(202);
+    const { id } = (await call(admin, 'post', '/admin/backups').expect(202)).body;
     await work(w.worker);
-    const all = (await overview()).backups as Array<{ name: string }>;
-    const withFile = all[0]!.name;
+    // Not the first of the list: two backups of the same second have no order
+    const withFile = (await call(admin, 'get', `/admin/backups/jobs/${id}`).expect(200)).body.result.name as string;
     await call(tom, 'delete', `/files/${gone.id}`).expect(204);
     await call(tom, 'delete', `/trash/${gone.id}`).expect(200);
     const before = await count();

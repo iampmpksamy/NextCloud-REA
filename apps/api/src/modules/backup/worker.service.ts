@@ -5,13 +5,13 @@ import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
 import { AuditService } from '../system/audit.service';
 import { Backup, BackupError, InterruptedError, markInterrupted } from './backup';
-import { ALIVE_SETTING, BackupsService, isComplete, SCHEDULE_SETTING, toSummary } from './backups.service';
-import { Copies, TESTED_SETTING } from './copies';
+import { ALIVE_SETTING, BackupsService, isComplete, toSummary } from './backups.service';
+import { Copies } from './copies';
 import { DamagedBackupError, WrongKeyError } from './format';
 import { JobsService } from './jobs.service';
 import { listBackups } from './repository';
 import type { Side } from './sides';
-import { CHECK_EVERY, DAY, isDue, isPast, MANY_INTERRUPTIONS, type Schedule, TEST_EVERY, toRemove } from './schedule';
+import { CHECK_EVERY, DAY, isDue, isPast, MANY_INTERRUPTIONS, passedAt, type RestoreTest, type Schedule, SCHEDULE_SETTING, TEST_EVERY, TESTED_SETTING, toRemove } from './schedule';
 
 type Row = Record<string, unknown>;
 const WORKER_LOCK = 620_114_006;
@@ -147,7 +147,8 @@ export class WorkerService {
       await this.jobs.add('check', { name: newest.name });
       return true;
     }
-    if (newest && (await this.testIsDue(now))) {
+    // Without a single file it would prove nothing
+    if (newest?.files && (await this.testIsDue(now))) {
       await this.jobs.add('test_copy', { name: newest.name });
       return true;
     }
@@ -162,7 +163,8 @@ export class WorkerService {
     if (tested?.ok && isPast(new Date(tested.at), now) && now.getTime() - Date.parse(tested.at) < TEST_EVERY) return false;
     // It reads everything. After a failure once a week is enough, after an interruption once a day.
     const [tried] = await this.db.query(
-      `SELECT 1 FROM jobs WHERE kind IN ('copy', 'test_copy') AND created_at > CASE WHEN COALESCE(error, '') LIKE 'Interrupted%' THEN $1::timestamptz ELSE $2::timestamptz END AND created_at <= $3`,
+      `SELECT 1 FROM jobs WHERE kind IN ('copy', 'test_copy') AND created_at > CASE WHEN COALESCE(error, '') LIKE 'Interrupted%' THEN $1::timestamptz ELSE $2::timestamptz END AND created_at <= $3
+         AND created_at > COALESCE((SELECT MAX(finished_at) FROM jobs WHERE kind = 'use_disk' AND state = 'done'), '-infinity')`,
       [new Date(now.getTime() - DAY), new Date(now.getTime() - 7 * DAY), SOON(now)]
     );
     return !tried;
@@ -232,7 +234,9 @@ export class WorkerService {
         await this.readDisk();
         await this.countDamage(); // What was damaged may have been copied again
         if (report.unreadable.length) {
-          await this.backups.tellAdministrators('unreadable', 'Backup not complete', `${report.unreadable.length} files could not be read on the server. Its disk may be failing. All other files are in the backup.`);
+          const names = await this.namesOf(report.unreadable);
+          await this.audit.record(by, 'backup.unreadable', names.slice(0, 300));
+          await this.backups.tellAdministrators('unreadable', 'Backup not complete', `${report.unreadable.length} files could not be read on the server. Its disk may be failing. All other files are in the backup.\n\n${names}\n\nUploading the same file again repairs it.`);
         } else {
           await this.backups.allWell();
         }
@@ -275,7 +279,7 @@ export class WorkerService {
         });
         await this.countDamage(); // What was damaged on the backup disk was set aside
         await this.tellRepairs(by);
-        await this.noteTest(!note.missing.length, note.missing.length ? `${note.missing.length} files are damaged both in the backup and on the server.` : null);
+        if (note.files) await this.noteTest(!note.missing.length, note.missing.length ? `${note.missing.length} files are damaged both in the backup and on the server.` : null);
         await this.audit.record(by, kind === 'copy' ? 'restore.copy_made' : 'restore.tested', `${name}: ${note.files} files`);
         if (kind === 'test_copy') {
           await this.copies.remove('copy');
@@ -302,6 +306,16 @@ export class WorkerService {
     }
   }
 
+  /** Which files somebody has to look after, with the person or workspace they belong to. */
+  private async namesOf(hashes: string[]): Promise<string> {
+    const rows = await this.db.query(
+      `SELECT DISTINCT n.name, COALESCE(u.display_name, s.name) AS place FROM versions v JOIN nodes n ON n.id = v.node_id
+         JOIN spaces s ON s.id = n.space_id LEFT JOIN users u ON u.id = s.person_id WHERE v.blob_hash = ANY($1::text[]) ORDER BY place, name LIMIT 21`,
+      [hashes]
+    );
+    return rows.slice(0, 20).map((r) => `${String(r['place'])}: ${String(r['name'])}`).join('\n') + (rows.length > 20 ? '\nand more' : '');
+  }
+
   private async tellRepairs(by: string | null): Promise<void> {
     const count = await this.copies.takeUntold();
     if (!count) return;
@@ -310,7 +324,11 @@ export class WorkerService {
   }
 
   private async noteTest(ok: boolean, text: string | null): Promise<void> {
-    await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [TESTED_SETTING, JSON.stringify({ at: new Date().toISOString(), ok, text })]);
+    const at = new Date().toISOString();
+    const [r] = await this.db.query('SELECT value FROM settings WHERE key = $1', [TESTED_SETTING]);
+    const before = r ? passedAt(JSON.parse(String(r['value'])) as RestoreTest) : null;
+    const note: RestoreTest = { at, ok, text, passedAt: ok ? at : before };
+    await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [TESTED_SETTING, JSON.stringify(note)]);
   }
 
   /** Brings the table in line with the disk, which may have been used by another server before. */

@@ -30,7 +30,8 @@ const GROUPS = [
     ['Real containers: empty machine, crashes, restart', 'STACK_SUBNET=10.213.78.0/28 node tests/stack/crash.mjs crash'],
     ['Real containers: instructions for bad days', 'STACK_SUBNET=10.213.80.0/28 node tests/stack/crash.mjs rescue'],
     ['Real containers: machine lost, restored from the backup', 'STACK_SUBNET=10.213.81.0/28 node tests/stack/crash.mjs backup'],
-    ['Real containers: killed while a copy replaces the server', 'STACK_SUBNET=10.213.82.0/28 node tests/stack/crash.mjs replace']
+    ['Real containers: killed while a copy replaces the server', 'STACK_SUBNET=10.213.82.0/28 node tests/stack/crash.mjs replace'],
+    ['Real containers: the backup disk fills up', 'STACK_SUBNET=10.213.83.0/28 node tests/stack/crash.mjs full']
   ]
 ];
 const LAST = /Tests\s+.*(passed|failed)|test result: ok\. [1-9]\d* passed|\d+ of \d+ noticed|found \d+ vulnerabilities|All passed|\d+ failed|added \d+ packages/;

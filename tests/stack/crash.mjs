@@ -1,11 +1,13 @@
 /**
  * Runs the real Docker Compose project, kills it at bad moments and checks that nothing is lost.
- *   node tests/stack/crash.mjs crash|rescue|backup|replace [--no-build]
+ *   node tests/stack/crash.mjs crash|rescue|backup|replace|full|large [--no-build]
  * crash:  killed while files arrive and while they are saved, database gone, everything started again.
  * rescue: every instruction of docs/INSTALL.md for bad days.
  * backup: backup while files are saved, machine lost, everything back onto an empty one.
  * replace: the database or the worker killed while a restored copy replaces the server.
- * The parts can run at the same time.
+ * full:   the backup disk fills up, at any point of a backup.
+ * large:  LARGE_GB (default 50, at least 12) in total on the disk, half files and half backup, then the machine is lost. Takes long.
+ * The parts can run at the same time, except large.
  * Uses its own project name, volumes and port, and removes all of them at the end.
  * STACK_SUBNET: a free subnet, needed only where Docker has no address pool left, e.g. 10.213.78.0/28
  */
@@ -20,11 +22,12 @@ import { promisify } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const part = process.argv[2];
-const PORTS = { crash: '14210', rescue: '14211', backup: '14212', replace: '14213' };
-if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup|replace [--no-build]');
+const PORTS = { crash: '14210', rescue: '14211', backup: '14212', replace: '14213', full: '14214', large: '14215' };
+if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup|replace|full|large [--no-build]');
 const project = `dainas-stack-test-${part}`;
 const port = process.env.STACK_PORT ?? PORTS[part];
 const base = `http://localhost:${port}/api/v1`;
+const SMALL_DISK = 120_000_000;
 const CHUNK = 32 * 1024 * 1024;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dainas-stack-'));
 const run = promisify(execFile);
@@ -38,11 +41,15 @@ fs.mkdirSync(path.join(tmp, 'disk'));
 const subnet = process.env.STACK_SUBNET;
 fs.writeFileSync(
   path.join(tmp, 'net.yml'),
-  subnet ? `networks:\n  dainas:\n    ipam:\n      config:\n        - subnet: ${subnet}\n` : 'services: {}\n'
+  [
+    subnet ? `networks:\n  dainas:\n    ipam:\n      config:\n        - subnet: ${subnet}\n` : 'services: {}\n',
+    // A small disk of its own. It lives as long as the worker, so the worker is never restarted here.
+    part === 'full' ? `${subnet ? 'services:' : ''}\n  worker:\n    volumes: ["small_disk:/backup"]\nvolumes:\n  small_disk:\n    driver_opts: { type: tmpfs, device: tmpfs, o: "size=${SMALL_DISK},uid=1000" }\n` : ''
+  ].join('').replace('services: {}\n\n', 'services:\n')
 );
 const composeArgs = (...args) => [
   'compose', '-p', project, '--env-file', `${tmp}/env`, '-f', 'docker-compose.yml', '-f', `${tmp}/net.yml`,
-  ...(['backup', 'replace'].includes(part) ? ['-f', 'infrastructure/docker/backup.yml'] : []), ...args
+  ...(['backup', 'replace', 'large'].includes(part) ? ['-f', 'infrastructure/docker/backup.yml'] : []), ...args
 ];
 const compose = (...args) =>
   execFileSync('docker', composeArgs(...args), { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
@@ -126,7 +133,10 @@ function audit() {
 }
 
 async function main() {
-  compose('down', '-v'); // What an interrupted run may have left
+  // What an interrupted run may have left. A single command of it can still be running.
+  const old = execFileSync('docker', ['ps', '-aq', '--filter', `label=com.docker.compose.project=${project}`], { encoding: 'utf8' }).split('\n').filter(Boolean);
+  if (old.length) execFileSync('docker', ['rm', '-f', ...old], { stdio: 'ignore' });
+  compose('down', '-v');
   compose('up', '-d', ...(process.argv.includes('--no-build') ? [] : ['--build']));
   if (!(await until('first start', healthy, 120))) return;
 
@@ -140,7 +150,7 @@ async function main() {
   const owner = { Cookie: /dainas_sid=[^;]+/.exec(cookie)?.[0] ?? '', 'X-CSRF-Token': setup.json.csrfToken };
   const [pc, laptop] = [await connect(owner, 'windows', 'OFFICE-PC'), await connect(owner, 'linux', 'laptop')];
 
-  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(owner, pc), replace: () => replacements(owner, pc) }[part]();
+  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(owner, pc), replace: () => replacements(owner, pc), full: () => fullDisk(owner, pc), large: () => large(owner, pc) }[part]();
 
   const page = await fetch(`http://localhost:${port}/`);
   check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
@@ -432,6 +442,254 @@ async function replacements(owner, pc) {
   let wrong = 0;
   for (const i of (await call('GET', '/files', { as: me })).json.items) if ((await download(me, i.id)) !== i.sha256) wrong += 1;
   check(!wrong, 'every file can be read');
+}
+
+const backupTool = (...args) => compose('exec', '-T', 'worker', 'node', 'apps/api/dist/backup.js', ...args);
+/** Disk and key. Gives back the recovery key. */
+function prepareBackup() {
+  backupTool('use-disk', '--same-disk');
+  const key = /^ {2}(([A-Z0-9]{4}-){5}[A-Z0-9]{4})$/m.exec(backupTool('new-key'))[1];
+  backupTool('confirm-key', key.slice(-4));
+  return key;
+}
+async function jobDone(owner, id, seconds) {
+  let job;
+  await until('the worker finishes', async () => !['queued', 'running'].includes((job = (await call('GET', `/admin/backups/jobs/${id}`, { as: owner })).json).state), seconds);
+  return job;
+}
+
+/** The backup disk fills up: at every point the backup before stays whole, and the next one works again. */
+async function fullDisk(owner, pc) {
+  const inWorker = (script) => compose('exec', '-T', 'worker', 'sh', '-c', script).trim();
+  const backUp = async () => jobDone(owner, (await call('POST', '/admin/backups', { as: owner })).json.id, 60);
+  const overview = async () => (await call('GET', '/admin/backups', { as: owner })).json;
+  const save = async (name, size) => {
+    const data = crypto.randomBytes(size);
+    const u = await begin(pc, name, data);
+    await send(pc, u.id, data);
+    return (await complete(pc, u.id, data)).json;
+  };
+  prepareBackup();
+  for (let i = 0; i < 5; i += 1) await save(`first-${i}.bin`, 10_000_000);
+  check((await backUp()).state === 'done', 'a backup while there is room');
+  const [good] = (await overview()).backups;
+  const used = () => Number(inWorker('du -sk /backup | cut -f1'));
+
+  // Far too much
+  const large = [];
+  for (let i = 0; i < 10; i += 1) large.push(await save(`too-much-${i}.bin`, 10_000_000));
+  const refused = await backUp();
+  check(refused.state === 'failed' && /disk is full/.test(refused.error), `the backup says why: ${refused.error}`);
+  const now = await overview();
+  check(now.lastGood === good.createdAt && now.backups.length === 1 && /full/.test(now.lastError), 'the backup before is still there, and the trouble is shown');
+  check(/is complete/.test(backupTool('check')), 'and every file of it is whole');
+  check((await call('GET', '/files', { as: pc })).status === 200 && Boolean((await save('meanwhile.txt', 1000)).id), 'people go on working');
+  for (const f of large) {
+    await call('DELETE', `/files/${f.id}`, { as: pc });
+    await call('DELETE', `/trash/${f.id}`, { as: pc });
+  }
+  check((await backUp()).state === 'done' && (await overview()).lastError === null, 'with less to copy, the next backup works by itself');
+
+  // Hardly any room: it ends while the list, a file or the report is written
+  const outcomes = [];
+  await save('small.bin', 100_000);
+  for (const room of [0, 4, 8, 12, 16, 60, 100, 104, 108, 112, 116, 120, 128, 160, 200]) {
+    inWorker(`rm -f /backup/filler; free=$(df -k /backup | tail -1 | awk '{print $4}'); dd if=/dev/zero of=/backup/filler bs=1024 count=$((free - ${room})) 2>/dev/null`);
+    const before = (await overview()).lastGood;
+    const { state, error } = await backUp();
+    if (state === 'failed' && !/disk is full/.test(error)) check(false, `with ${room} KB the reason is wrong: ${error}`);
+    if (!/is complete/.test(backupTool('check'))) check(false, `with ${room} KB the newest backup is not whole`);
+    if (state === 'failed' && (await overview()).lastGood !== before) check(false, `with ${room} KB a good backup was lost`);
+    outcomes.push(`${room} KB ${state}`);
+    if (state === 'done') await save(`small-${room}.bin`, 100_000); // Something new for the next one
+  }
+  console.log(`     ${outcomes.join(', ')}`);
+  check(outcomes.some((o) => o.endsWith('failed')) && outcomes.some((o) => o.endsWith('done')), `${outcomes.length} nearly full disks: the newest backup is always whole`);
+  inWorker('rm -f /backup/filler');
+  check((await backUp()).state === 'done', 'with room again, the next backup works');
+  const left = inWorker(`find /backup -name '*.part' -o -name '*.unfinished' | wc -l`);
+  check(left === '0', `no halves are left (${used()} KB used)`);
+}
+
+/** Runs inside the API container: many files straight into the storage, as uploads would leave them. */
+const FILL = `
+const { Pool } = require('pg'); const fs = require('fs'); const path = require('path'); const crypto = require('crypto');
+(async () => {
+  const [small, smallBytes, middle, middleBytes] = process.argv.slice(1).map(Number);
+  const pool = new Pool({ max: 4 });
+  const { rows: [{ id: space, person_id: person }] } = await pool.query('SELECT id, person_id FROM spaces WHERE person_id IS NOT NULL LIMIT 1');
+  const { rows: [{ revision }] } = await pool.query('UPDATE spaces SET revision = revision + 1 WHERE id = $1 RETURNING revision', [space]);
+  const folders = [];
+  for (let i = 0; i < Math.ceil((small + middle) / 1000); i += 1) folders.push((await pool.query("INSERT INTO nodes (space_id, name, name_key, kind, revision) VALUES ($1, $2, $2, 'folder', $3) RETURNING id", [space, 'folder ' + i, revision])).rows[0].id);
+  const pieces = crypto.randomBytes(64 * 1024 * 1024);
+  let next = 0;
+  await Promise.all([0, 1, 2, 3].map(async () => {
+    while (next < small + middle) {
+      const from = next; const to = Math.min(from + (from < small ? 500 : 20), small + middle); next = to;
+      const batch = [];
+      for (let i = from; i < to; i += 1) {
+        // From 1 KB to twice the average, and none equal to another
+        const size = i < small ? 1024 + Math.floor(Math.random() * 2 * smallBytes) : middleBytes;
+        const start = Math.floor(Math.random() * (pieces.length - size));
+        const data = Buffer.concat([crypto.randomBytes(16), pieces.subarray(start, start + size)]);
+        const hash = crypto.createHash('sha256').update(data).digest('hex');
+        const dir = path.join('/data/blobs', hash.slice(0, 2), hash.slice(2, 4));
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        await fs.promises.writeFile(path.join(dir, hash), data, { mode: 0o600 });
+        batch.push({ hash, size: data.length, node: crypto.randomUUID(), version: crypto.randomUUID(), name: 'file ' + i + '.bin', folder: folders[Math.floor(i / 1000)] });
+      }
+      const col = (k) => batch.map((b) => b[k]);
+      const c = await pool.connect();
+      await c.query('BEGIN');
+      await c.query('INSERT INTO blobs (hash, size) SELECT * FROM unnest($1::text[], $2::bigint[])', [col('hash'), col('size')]);
+      await c.query("INSERT INTO nodes (id, space_id, parent_id, name, name_key, kind, version_id, revision) SELECT n, $5, f, t, t, 'file', v, $6 FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::uuid[]) AS x(n, f, t, v)", [col('node'), col('folder'), col('name'), col('version'), space, revision]);
+      await c.query("INSERT INTO versions (id, node_id, blob_hash, size, mime_type, created_by) SELECT v, n, h, s, 'application/octet-stream', $5 FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::bigint[]) AS x(v, n, h, s)", [col('version'), col('node'), col('hash'), col('size'), person]);
+      await c.query('COMMIT');
+      c.release();
+    }
+  }));
+  await pool.query('UPDATE spaces SET used_bytes = (SELECT SUM(size) FROM blobs) WHERE id = $1', [space]);
+  await pool.end();
+})().catch((err) => { console.error(err); process.exit(1); });`;
+
+async function large(owner, pc) {
+  const total = Number(process.env.LARGE_GB ?? 50) * 1e9;
+  const free = () => { const s = fs.statfsSync(tmp); return s.bavail * s.bsize; };
+  // The files and their backup, never more than the total, and a reserve for whatever else runs here
+  if (free() < total + 30e9) return check(false, `${Math.round((total + 30e9) / 1e9)} GB of free space are needed`);
+  const [film, small, middle] = [0.32, 0.24, 0.42].map((part) => (total / 2) * part);
+  const smallCount = Math.round(small / 60_000);
+  const middleCount = Math.round(middle / 20_000_000);
+  let lowest = free();
+  const seconds = (from) => Math.round((Date.now() - from) / 1000);
+  const speed = (bytes, s) => `${s} s, ${Math.round(bytes / 1e6 / Math.max(1, s))} MB/s`;
+  const memory = {};
+  let slow = 0;
+  let asked = 0;
+  let refused = 0;
+  /** Meanwhile somebody opens a folder every quarter of a second, and the memory is watched. */
+  const watching = async (what, work) => {
+    let busy = true;
+    [slow, asked, refused] = [0, 0, 0];
+    const person = (async () => {
+      while (busy) {
+        const from = performance.now();
+        const { status } = await call('GET', '/files', { as: pc }).catch(() => ({ status: 0 }));
+        asked += 1;
+        if (status !== 200) refused += 1;
+        slow = Math.max(slow, performance.now() - from);
+        lowest = Math.min(lowest, free());
+        await sleep(250);
+      }
+    })();
+    const meter = (async () => {
+      while (busy) {
+        for (const s of ['api', 'worker', 'postgres']) {
+          const { stdout } = await run('docker', ['stats', '--no-stream', '--format', '{{.MemUsage}}', `${project}-${s}-1`]).catch(() => ({ stdout: '' }));
+          const [, n, unit] = /^([\d.]+)(\w+)/.exec(stdout) ?? [];
+          if (n) memory[s] = Math.max(memory[s] ?? 0, Math.round(Number(n) * ({ GiB: 1024, MiB: 1, KiB: 1 / 1024 }[unit] ?? 0)));
+        }
+        await sleep(2000);
+      }
+    })();
+    const from = Date.now();
+    const result = await work().finally(() => (busy = false));
+    const took = seconds(from);
+    await Promise.all([person, meter]);
+    check(!refused, `${what}: a folder was opened ${asked} times meanwhile, at most ${(slow / 1000).toFixed(1)} s`);
+    return { result, took };
+  };
+  const signIn = async (password) => {
+    const res = await call('POST', '/auth/login', { body: { username: 'meera', password } });
+    return res.status === 200 && res.json.csrfToken ? { Cookie: /dainas_sid=[^;]+/.exec(res.headers.get('set-cookie') ?? '')[0], 'X-CSRF-Token': res.json.csrfToken } : null;
+  };
+  /** Important actions need a sign-in of the last ten minutes, and the steps here take longer. */
+  const important = async (method, url, body) => {
+    Object.assign(owner, await signIn('correct horse battery'));
+    const res = await call(method, url, { as: owner, body });
+    if (res.status >= 300) throw new Error(`${method} ${url}: ${res.status} ${JSON.stringify(res.json)}`);
+    return res;
+  };
+  const status = async () => (await call('GET', '/admin/status', { as: owner })).json;
+  const backUp = async () => jobDone(owner, (await important('POST', '/admin/backups')).json.id, 7200);
+  const overview = async () => (await call('GET', '/admin/backups', { as: owner })).json;
+  const rest = () => until('the worker comes to rest', async () => { const o = await overview(); return o.running === null && o.restoreTest !== null; }, 7200);
+
+  const recovery = prepareBackup();
+  let from = Date.now();
+  await run('docker', composeArgs('exec', '-T', 'api', 'node', '-e', FILL, String(smallCount), '58000', String(middleCount), '20000000'), { cwd: root, maxBuffer: 1e8 });
+  compose('exec', '-T', 'api', 'sync');
+  const filled = await status();
+  console.log(`     ${smallCount} small and ${middleCount} middle files, ${(filled.storedBytes / 1e9).toFixed(1)} GB, in ${seconds(from)} s`);
+  const early = await call('POST', '/uploads', { as: pc, body: { parentId: null, name: 'film.bin', size: Math.round(film) } });
+  check(early.status === 507 && early.json.code === 'NEEDS_BACKUP' && filled.limitBytes !== null, 'without a working backup no more files are taken');
+
+  const first = await watching('first backup', backUp);
+  check(first.result.state === 'done' && first.result.result.copied === smallCount + middleCount, `the first backup: ${speed(filled.storedBytes, first.took)}`);
+  await important('PUT', '/admin/backups/settings', { enabled: true, hour: (new Date().getUTCHours() + 12) % 24, timeZone: 'UTC' });
+  await sleep(4000);
+  const tested = await watching('check and restore test', async () => { await rest(); return overview(); });
+  check(tested.result.restoreTest?.ok === true && tested.result.problem === null, `every file read again twice and restored into a copy, by itself: ${tested.took} s ${tested.result.problem ?? ''}`);
+  check((await status()).limitBytes === null, 'the limit is gone');
+
+  // One very large file, through the web server
+  from = Date.now();
+  const u = (await call('POST', '/uploads', { as: pc, body: { parentId: null, name: 'film.bin', size: Math.round(film) } })).json;
+  const digest = crypto.createHash('sha256');
+  for (let at = 0; at < Math.round(film); ) {
+    const data = crypto.randomBytes(Math.min(CHUNK, Math.round(film) - at));
+    digest.update(data);
+    const res = await call('PUT', `/uploads/${u.id}?offset=${at}`, { as: pc, body: data });
+    if (res.status !== 200) return check(false, `a chunk was refused: ${res.status} ${JSON.stringify(res.json)}`);
+    at = res.json.received;
+  }
+  const filmHash = digest.digest('hex');
+  const sent = seconds(from);
+  from = Date.now();
+  const saved = await call('POST', `/uploads/${u.id}/complete`, { as: pc, body: { sha256: filmHash }, timeout: 900_000 });
+  check(saved.status === 200 && saved.json.sha256 === filmHash, `one file of ${(film / 1e9).toFixed(1)} GB: sent in ${sent} s, finished in ${seconds(from)} s (${saved.status} ${saved.json.code ?? ''})`);
+
+  const second = await watching('second backup', backUp);
+  check(second.result.state === 'done' && second.result.result.copied === 1, `the second backup copies only the new file: ${second.took} s`);
+  const third = await watching('backup without changes', backUp);
+  check(third.result.state === 'done' && third.result.result.copied === 0, `and without any change: ${third.took} s`);
+
+  // Going back while everything is there
+  const [{ name }] = (await overview()).backups;
+  const made = await watching('restored copy', async () => jobDone(owner, (await important('POST', '/admin/restores', { name })).json.id, 7200));
+  check(made.result.state === 'done', `a copy beside the server: ${made.took} s ${made.result.error ?? ''}`);
+  from = Date.now();
+  const copy = await call('GET', '/admin/restores/copy', { as: owner, timeout: 120_000 });
+  check(copy.status === 200, `what would change is shown after ${((Date.now() - from) / 1000).toFixed(1)} s`);
+  from = Date.now();
+  const swap = await important('POST', '/admin/restores/copy/promote', { confirm: copy.json.serverName, madeAt: copy.json.madeAt });
+  let me = null;
+  if (swap.status === 202) await until('everybody has to sign in again', async () => (await call('GET', '/files', { as: owner })).status === 401, 300);
+  const swapped = seconds(from);
+  await until('sign in after replacing', async () => Boolean((me = await signIn('correct horse battery'))), 60);
+  const afterSwap = (await call('GET', '/admin/status', { as: me })).json;
+  check(swap.status === 202 && afterSwap.storedBytes === filled.storedBytes + Math.round(film), `the server was replaced by the copy within ${swapped} s`);
+  from = Date.now();
+  const gone = await call('DELETE', '/admin/restores/replaced', { as: me, body: { madeAt: (await call('GET', '/admin/restores/replaced', { as: me, timeout: 120_000 })).json.madeAt } });
+  check((await jobDone(me, gone.json.id, 3600)).state === 'done', `the state before is deleted: ${seconds(from)} s`);
+
+  // The machine is lost. Its files go first, so the total is never exceeded.
+  compose('down', '-v');
+  from = Date.now();
+  compose('up', '-d', '--wait', 'postgres');
+  const said = await new Promise((resolve, reject) => {
+    const child = execFile('docker', composeArgs('run', '--rm', '-T', '--no-deps', 'worker', 'node', 'apps/api/dist/backup.js', 'restore'), { cwd: root, maxBuffer: 1e8 }, (err, out) => (err ? reject(err) : resolve(out)));
+    child.stdin.end(`${recovery}\n`);
+  });
+  lowest = Math.min(lowest, free());
+  compose('up', '-d', '--no-build');
+  await until('start of the restored server', healthy, 180);
+  const back = seconds(from);
+  check(said.includes(`Restored ${smallCount + middleCount + 1} files`), `the lost machine runs again: ${speed(filled.storedBytes + film, back)}`);
+  const left = audit();
+  check(left === 0, 'nothing too much and nothing too little on the disk');
+  check((await call('GET', '/files', { as: pc })).status === 401, 'nobody comes in before the server is opened');
+  console.log(`     most memory: ${Object.entries(memory).map(([k, v]) => `${k} ${v} MB`).join(', ')}; least free space ${Math.round(lowest / 1e9)} GB`);
 }
 
 async function rescues(owner, pc) {

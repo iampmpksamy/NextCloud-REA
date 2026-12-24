@@ -272,7 +272,17 @@ CREATE TABLE deleted_workspaces (
   owners UUID[] NOT NULL,
   deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Bytes of all versions in the space, trash included. Kept with every change, because adding them up for
+-- each upload takes too long with many files.
+ALTER TABLE spaces ADD COLUMN used_bytes BIGINT NOT NULL DEFAULT 0;
+UPDATE spaces s SET used_bytes = (SELECT COALESCE(SUM(v.size), 0) FROM versions v JOIN nodes n ON n.id = v.node_id WHERE n.space_id = s.id);
+CREATE INDEX uploads_open ON uploads (space_id) WHERE result IS NULL;
 `,
-    down: 'DROP TABLE deleted_workspaces, backups, jobs;'
+    down: `
+DROP INDEX uploads_open;
+ALTER TABLE spaces DROP COLUMN used_bytes;
+DROP TABLE deleted_workspaces, backups, jobs;
+`
   }
 ];

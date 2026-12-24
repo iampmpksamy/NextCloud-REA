@@ -15,6 +15,7 @@ import { APP_CONFIG, APP_VERSION, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
 import { IdPipe } from '../../common/id.pipe';
 import { AdminGuard, type AuthenticatedRequest, RecentSignInGuard, SessionGuard } from '../auth/session.guard';
+import { backupWorks } from '../backup/limit';
 import { BlobStore } from '../files/blob-store';
 import { AuditService } from '../system/audit.service';
 import { UsersService } from './users.service';
@@ -117,7 +118,7 @@ export class AdminController {
       users: Number(r!['users']),
       storedBytes: Number(r!['stored']),
       freeBytes: await this.blobs.freeBytes(),
-      limitBytes: this.config.storageLimitBytes
+      limitBytes: (await backupWorks(this.db)) ? null : this.config.storageLimitBytes
     };
   }
 }
