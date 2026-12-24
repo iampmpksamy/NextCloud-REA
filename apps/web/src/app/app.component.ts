@@ -1,5 +1,6 @@
 import { Component, ElementRef, HostListener, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { DainasBrandMarkComponent, DainasIconComponent, type IconName, StatusBadgeComponent } from '@dainas/ui';
 import type { OtherAccount } from '@dainas/shared-types';
@@ -40,6 +41,7 @@ const ADMIN_NAV: NavItem[] = [
   selector: 'app-root',
   standalone: true,
   imports: [
+    FormsModule,
     RouterOutlet,
     RouterLink,
     RouterLinkActive,
@@ -79,6 +81,13 @@ const ADMIN_NAV: NavItem[] = [
             <span class="brand-text"><strong>6DAiNAS Cloud</strong></span>
           </a>
         </div>
+
+        @if (state.isAuthenticated()) {
+          <form class="search" role="search" (ngSubmit)="find()">
+            <dainas-icon name="search" [size]="18" />
+            <input type="search" name="q" aria-label="Search files" placeholder="Search files" maxlength="200" autocomplete="off" [(ngModel)]="words" />
+          </form>
+        }
 
         <div class="topbar-right">
           @if (state.isOffline()) {
@@ -254,13 +263,41 @@ const ADMIN_NAV: NavItem[] = [
         align-items: center;
         gap: 0.65rem;
         min-width: 0;
-        flex: 1 1 auto;
+        flex: 1 1 0;
+      }
+      .search {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex: 0 1 360px;
+        min-width: 0;
+        height: 40px;
+        padding: 0 0.75rem;
+        border: 1px solid var(--dainas-border-control);
+        border-radius: var(--dainas-radius-sm);
+        background: var(--dainas-bg-canvas);
+        color: var(--dainas-text-secondary);
+      }
+      .search:focus-within {
+        outline: 2px solid var(--dainas-accent-neon);
+        border-color: var(--dainas-accent);
+      }
+      .search input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        outline: 0;
+        background: none;
+        color: var(--dainas-text-primary);
+        font: inherit;
+        font-size: 0.9rem;
       }
       .topbar-right {
         display: flex;
         align-items: center;
         gap: 0.65rem;
-        flex-shrink: 0;
+        flex: 1 0 0; /* As wide as the left side, so that the search is in the middle */
+        justify-content: flex-end;
         white-space: nowrap;
       }
       .other {
@@ -522,8 +559,18 @@ const ADMIN_NAV: NavItem[] = [
         .brand-link {
           gap: 0.3rem;
         }
-        .brand-text strong {
-          font-size: 0.78rem;
+        /* Here the search needs the room */
+        .brand-text {
+          display: none;
+        }
+        .topbar-left,
+        .topbar-right {
+          flex: 0 0 auto;
+        }
+        .search {
+          flex: 1 1 auto;
+          height: 36px;
+          padding: 0 0.5rem;
         }
         .topbar-right .btn-sm {
           padding: 0.34rem 0.52rem;
@@ -546,6 +593,7 @@ export class AppComponent {
   private readonly transfers = inject(TransfersService);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
+  words = '';
   readonly mobileNavOpen = signal(false);
   readonly others = signal<OtherAccount[]>([]);
   readonly accountMenuOpen = signal(false);
@@ -571,6 +619,11 @@ export class AppComponent {
     ];
     return { label: 'Workspace', items };
   });
+
+  find(): void {
+    const q = this.words.trim();
+    if (q) void this.router.navigate(['/search'], { queryParams: { q } });
+  }
 
   toggleMobileNav(): void {
     this.mobileNavOpen.update((v) => !v);

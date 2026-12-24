@@ -1,4 +1,5 @@
 import { Component, inject } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { DainasIconComponent } from '@dainas/ui';
 import { formatWhen } from '../../core/format';
 import { TransfersService } from '../../core/transfers.service';
@@ -8,18 +9,21 @@ import { DialogComponent } from './dialog.component';
 @Component({
   selector: 'app-transfers',
   standalone: true,
-  imports: [DainasIconComponent, DialogComponent],
+  imports: [FormsModule, DainasIconComponent, DialogComponent],
   template: `
     @if (service.transfers().length) {
       <section class="surface-card transfers" aria-label="Uploads">
         <div class="head">
           <h2>Uploads</h2>
+          @if (service.transfers().length > 1) { <small>{{ service.finished() }} of {{ service.transfers().length }}</small> }
           @if (!service.busy()) {
             <button type="button" class="btn btn-secondary btn-sm" (click)="service.clear()">Clear</button>
+          } @else if (service.transfers().length > 1) {
+            <button type="button" class="btn btn-secondary btn-sm" (click)="service.cancelAll()">Cancel all</button>
           }
         </div>
         <div class="list">
-          @for (t of service.transfers(); track t.id) {
+          @for (t of service.shown(); track t.id) {
             <div class="transfer">
               <span class="name">{{ t.name }}</span>
               @switch (t.state) {
@@ -41,11 +45,14 @@ import { DialogComponent } from './dialog.component';
     @if (service.question(); as q) {
       <app-dialog heading="This name is already used" (closed)="q.answer('skip')">
         <p>“{{ q.existing.name }}” is already in this folder, changed {{ when(q.existing.modifiedAt) }}.</p>
+        @if (service.transfers().length > 1) {
+          <label class="check"><input type="checkbox" [(ngModel)]="forAll" /> Do the same for all others that are already there</label>
+        }
         <div class="dialog-actions">
-          <button type="button" class="btn btn-secondary" (click)="q.answer('skip')">Skip</button>
-          <button type="button" class="btn btn-secondary" (click)="q.answer('both')">Keep both</button>
+          <button type="button" class="btn btn-secondary" (click)="q.answer('skip', forAll)">Skip</button>
+          <button type="button" class="btn btn-secondary" (click)="q.answer('both', forAll)">Keep both</button>
           @if (q.existing.kind === 'file') {
-            <button type="button" class="btn btn-primary" (click)="q.answer('replace')">Replace</button>
+            <button type="button" class="btn btn-primary" (click)="q.answer('replace', forAll)">Replace</button>
           }
         </div>
       </app-dialog>
@@ -103,4 +110,5 @@ import { DialogComponent } from './dialog.component';
 export class TransfersComponent {
   readonly service = inject(TransfersService);
   readonly when = formatWhen;
+  forAll = false;
 }

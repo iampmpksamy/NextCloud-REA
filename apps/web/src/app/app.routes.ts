@@ -75,6 +75,7 @@ export const routes: Routes = [
       { path: 'files/:folder', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'shared', title: title('Shared'), loadComponent: () => import('./features/files/shared.component').then((m) => m.SharedComponent) },
       { path: 'shared/:folder', title: title('Shared'), data: { shared: true }, loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
+      { path: 'search', title: title('Search'), loadComponent: () => import('./features/files/search.component').then((m) => m.SearchComponent) },
       { path: 'trash', title: title('Trash'), loadComponent: () => import('./features/files/trash.component').then((m) => m.TrashComponent) },
       { path: 'w/:space/files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'w/:space/files/:folder', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },

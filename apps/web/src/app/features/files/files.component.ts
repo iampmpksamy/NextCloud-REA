@@ -1,19 +1,22 @@
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, HostListener, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import type { FileItem, FolderListing } from '@dainas/shared-types';
-import { DainasIconComponent, type IconName } from '@dainas/ui';
+import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
-import { type Place, TransfersService } from '../../core/transfers.service';
+import { iconOf, viewOf } from '../../core/kinds';
+import { droppedFiles, pickedFolder, type Place, TransfersService } from '../../core/transfers.service';
 import { DetailsComponent } from './details.component';
 import { DialogComponent } from './dialog.component';
+import { MoveDialogComponent, items as countItems } from './move-dialog.component';
 import { ShareDialogComponent } from './share-dialog.component';
+import { ViewerComponent } from './viewer.component';
 
 @Component({
   selector: 'app-files',
   standalone: true,
-  imports: [FormsModule, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent, ShareDialogComponent],
+  imports: [FormsModule, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent, MoveDialogComponent, ShareDialogComponent, ViewerComponent],
   template: `
     <div class="page-stack" (dragover)="onDrag($event, true)" (dragleave)="onDrag($event, false)" (drop)="onDrop($event)">
       <h1 class="sr-only">Files</h1>
@@ -28,8 +31,10 @@ import { ShareDialogComponent } from './share-dialog.component';
         @if (canEdit()) {
         <div class="tools">
           <button type="button" class="btn btn-secondary" (click)="open('new-folder')"><dainas-icon name="plus" [size]="18" /> New folder</button>
+          <button type="button" class="btn btn-secondary for-folders" (click)="folderPicker.click()"><dainas-icon name="folder" [size]="18" /> Upload folder</button>
           <button type="button" class="btn btn-primary" (click)="picker.click()"><dainas-icon name="upload" [size]="18" /> Upload</button>
           <input #picker type="file" multiple hidden aria-label="Choose files to upload" (change)="onPicked(picker)" />
+          <input #folderPicker type="file" webkitdirectory hidden aria-label="Choose a folder to upload" (change)="onFolderPicked(folderPicker)" />
         </div>
         }
       </div>
@@ -47,7 +52,19 @@ import { ShareDialogComponent } from './share-dialog.component';
       </div>
 
       @if (dragging()) {
-        <div class="drop-hint">Drop files to upload them here</div>
+        <div class="drop-hint">Drop files or folders to upload them here</div>
+      }
+
+      <p class="sr-only" role="status">{{ chosen().length ? countItems(chosen().length) + ' selected' : '' }}</p>
+      @if (chosen().length) {
+        <div class="selection" role="toolbar" aria-label="Selected items">
+          <button type="button" class="icon-button" aria-label="Clear selection" title="Clear selection" (click)="selected.set([])"><dainas-icon name="close" [size]="18" /></button>
+          <strong>{{ chosen().length }} selected</strong>
+          <span class="space"></span>
+          <button type="button" class="btn btn-sm" (click)="moving.set(chosen())"><dainas-icon [name]="canEdit() ? 'move' : 'copy'" [size]="18" /> {{ canEdit() ? 'Move or copy' : 'Copy' }}</button>
+          <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="download(chosen())"><dainas-icon name="download" [size]="18" /> Download</button>
+          @if (canEdit()) { <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="trash(chosen())"><dainas-icon name="trash" [size]="18" /> Delete</button> }
+        </div>
       }
 
       <div class="beside" [class.with-details]="detailed()">
@@ -55,6 +72,7 @@ import { ShareDialogComponent } from './share-dialog.component';
         <table>
           <thead>
             <tr>
+              <th scope="col" class="pick"><input type="checkbox" aria-label="Select all" [checked]="chosen().length > 0 && chosen().length === items().length" [indeterminate]="chosen().length > 0 && chosen().length < items().length" [disabled]="!items().length" (change)="selectAll(chosen().length < items().length)" /></th>
               <th scope="col">Name</th>
               @if (canShare()) { <th scope="col" class="access">Access</th> }
               <th scope="col" class="size">Size</th>
@@ -64,14 +82,19 @@ import { ShareDialogComponent } from './share-dialog.component';
           </thead>
           <tbody>
             @for (item of items(); track item.id) {
-              <tr>
-                <td class="name">
-                  <dainas-icon [name]="iconOf(item)" />
-                  @if (item.kind === 'folder') {
-                    <a [routerLink]="[top(), item.id]">{{ item.name }}</a>
-                  } @else {
-                    <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
-                  }
+              <tr [class.selected]="isSelected(item.id)">
+                <td class="pick"><input type="checkbox" [attr.aria-label]="'Select ' + item.name" [checked]="isSelected(item.id)" (click)="select(item.id, $event)" /></td>
+                <td>
+                  <div class="name">
+                    <dainas-icon [name]="iconOf(item)" />
+                    @if (item.kind === 'folder') {
+                      <a [routerLink]="[top(), item.id]">{{ item.name }}</a>
+                    } @else if (viewOf(item)) {
+                      <a [routerLink]="[]" [queryParams]="{ open: item.id }">{{ item.name }}</a>
+                    } @else {
+                      <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
+                    }
+                  </div>
                 </td>
                 @if (canShare()) { <td class="access">{{ accessOf(item) }}</td> }
                 <td class="size">{{ item.kind === 'file' ? bytes(item.size) : '' }}</td>
@@ -81,16 +104,23 @@ import { ShareDialogComponent } from './share-dialog.component';
                     <button type="button" class="icon-button" [attr.aria-label]="'Share ' + item.name" title="Share" (click)="sharing.set(item)"><dainas-icon name="share" [size]="18" /></button>
                   }
                   <button type="button" class="icon-button" [id]="'details-' + item.id" [attr.aria-label]="'Details of ' + item.name" title="Details and versions" [attr.aria-expanded]="detailed()?.id === item.id" (click)="detailsOf.set(item.id)"><dainas-icon name="info" [size]="18" /></button>
-                  @if (canEdit()) {
+                  @if (item.kind === 'file') {
+                    <a class="icon-button" [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name" [attr.aria-label]="'Download ' + item.name" title="Download"><dainas-icon name="download" [size]="18" /></a>
+                  } @else {
+                    <button type="button" class="icon-button" [disabled]="busy()" [attr.aria-label]="'Download ' + item.name" title="Download as a ZIP file" (click)="download([item])"><dainas-icon name="download" [size]="18" /></button>
+                  }
+                  @if (!canEdit()) {
+                  <button type="button" class="icon-button" [attr.aria-label]="'Copy ' + item.name" title="Copy to my files" (click)="moving.set([item])"><dainas-icon name="copy" [size]="18" /></button>
+                  } @else {
                   <button type="button" class="icon-button" [attr.aria-label]="'Rename ' + item.name" title="Rename" (click)="open('rename', item)"><dainas-icon name="edit" [size]="18" /></button>
-                  <button type="button" class="icon-button" [attr.aria-label]="'Move ' + item.name" title="Move" (click)="open('move', item)"><dainas-icon name="move" [size]="18" /></button>
-                  <button type="button" class="icon-button" [attr.aria-label]="'Delete ' + item.name" title="Move to trash" (click)="trash(item)"><dainas-icon name="trash" [size]="18" /></button>
+                  <button type="button" class="icon-button" [attr.aria-label]="'Move ' + item.name" title="Move or copy" (click)="moving.set([item])"><dainas-icon name="move" [size]="18" /></button>
+                  <button type="button" class="icon-button" [attr.aria-label]="'Delete ' + item.name" title="Move to trash" [disabled]="busy()" (click)="trash([item])"><dainas-icon name="trash" [size]="18" /></button>
                   }
                 </td>
               </tr>
             } @empty {
               <tr>
-                <td [attr.colspan]="canShare() ? 5 : 4" class="empty">{{ loading() ? 'Loading…' : canEdit() ? 'This folder is empty. Drop files here or choose Upload.' : 'This folder is empty.' }}</td>
+                <td [attr.colspan]="canShare() ? 6 : 5" class="empty">{{ loading() ? 'Loading…' : canEdit() ? 'This folder is empty. Drop files or folders here, or choose Upload.' : 'This folder is empty.' }}</td>
               </tr>
             }
           </tbody>
@@ -105,41 +135,14 @@ import { ShareDialogComponent } from './share-dialog.component';
     @if (sharing(); as item) {
       <app-share-dialog [item]="item" (closed)="sharing.set(null)" (changed)="load()" />
     }
+    @if (moving(); as chosen) {
+      <app-move-dialog [chosen]="chosen" [from]="listing()!" [copyOnly]="!canEdit()" (closed)="moved()" (changed)="notice.set($event || null)" />
+    }
+    @if (viewing(); as file) {
+      <app-viewer [files]="files()" [current]="file.id" [address]="contentOf" [pdfAddress]="pdfOf" (moved)="view($event)" (closed)="view(null)" />
+    }
     @if (dialog(); as d) {
-      <app-dialog [heading]="d.kind === 'rename' ? 'Rename' : d.kind === 'move' ? 'Move “' + d.item!.name + '”' : 'New folder'" (closed)="dialog.set(null)">
-        @if (d.kind === 'move') {
-          @if (moveTarget(); as target) {
-          <p class="move-path">To: <strong>{{ pathText(target) }}</strong></p>
-          <ul class="move-list">
-            @if (target.path.length > (target.share ? 1 : 0)) {
-              <li><button type="button" (click)="browse(target.space?.id ?? null, target.path.at(-2)?.id ?? null)"><dainas-icon name="arrowl" [size]="18" /> Up</button></li>
-            } @else if (canLeaveSpace()) {
-              <li><button type="button" (click)="chooseSpace()"><dainas-icon name="arrowl" [size]="18" /> Other spaces</button></li>
-            }
-            @for (f of moveFolders(); track f.id) {
-              <li><button type="button" (click)="browse(target.space?.id ?? null, f.id)"><dainas-icon name="folder" [size]="18" /> {{ f.name }}</button></li>
-            } @empty {
-              <li class="none">No folders inside.</li>
-            }
-          </ul>
-          @if (target.space?.id !== listing()?.space?.id) {
-            <p>{{ listing()?.space?.kind === 'personal' ? 'Everybody in “' + target.space?.name + '” will be able to change it, and see its older versions.' : 'The other members of “' + title() + '” will no longer see it.' }}</p>
-          }
-          } @else if (choosingSpace()) {
-          <ul class="move-list">
-            @for (s of state.spaces(); track s.id) {
-              <li><button type="button" (click)="browse(s.id, null)"><dainas-icon [name]="s.kind === 'personal' ? 'user' : 'users'" [size]="18" /> {{ s.kind === 'personal' ? 'My files' : s.name }}</button></li>
-            }
-          </ul>
-          } @else if (!dialogError()) {
-            <p>Loading…</p>
-          }
-          @if (dialogError()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ dialogError() }}</span></div> }
-          <div class="dialog-actions">
-            <button type="button" class="btn btn-secondary" (click)="dialog.set(null)">Cancel</button>
-            <button type="button" class="btn btn-primary" [disabled]="!moveTarget() || sameFolder()" (click)="submitDialog()">Move here</button>
-          </div>
-        } @else {
+      <app-dialog [heading]="d.kind === 'rename' ? 'Rename' : 'New folder'" (closed)="dialog.set(null)">
           <form (ngSubmit)="submitDialog()">
             <div class="form-field">
               <label for="item-name">Name</label>
@@ -151,12 +154,20 @@ import { ShareDialogComponent } from './share-dialog.component';
               <button type="submit" class="btn btn-primary">{{ d.kind === 'rename' ? 'Rename' : 'Create' }}</button>
             </div>
           </form>
-        }
       </app-dialog>
     }
   `,
   styles: [
     `
+      /* Down to the end of the page, so that files can be dropped below a short list too */
+      :host {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      .page-stack {
+        flex: 1;
+      }
       .crumbs {
         display: flex;
         flex-wrap: wrap;
@@ -233,7 +244,7 @@ import { ShareDialogComponent } from './share-dialog.component';
       }
       .actions,
       th:last-child {
-        width: 14rem;
+        width: 15.6rem;
         text-align: right;
         white-space: nowrap;
       }
@@ -252,6 +263,10 @@ import { ShareDialogComponent } from './share-dialog.component';
         .with-details {
           grid-template-columns: minmax(0, 1fr) 21rem;
         }
+        .with-details .size,
+        .with-details .access {
+          display: none;
+        }
       }
       @media (max-width: 1099px) {
         .with-details app-details {
@@ -265,35 +280,40 @@ import { ShareDialogComponent } from './share-dialog.component';
         background: var(--dainas-accent-tint);
         text-align: center;
       }
-      .move-list {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-        max-height: 40vh;
-        overflow-y: auto;
-        border: 1px solid var(--dainas-border-subtle);
-        border-radius: var(--dainas-radius-sm);
+      .pick {
+        width: 2.75rem;
+        padding-right: 0;
       }
-      .move-list button {
+      .pick input {
+        width: 18px;
+        height: 18px;
+        vertical-align: middle;
+        accent-color: var(--dainas-accent);
+      }
+      .selected td {
+        background: var(--dainas-accent-tint);
+      }
+      .selection {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 0.6rem;
-        width: 100%;
-        min-height: 44px;
-        padding: 0 0.8rem;
-        border: 0;
+        gap: 0.35rem 0.5rem;
+        padding: 0.35rem 0.6rem;
+        border-radius: var(--dainas-radius-md);
+        background: var(--dainas-accent-tint);
+        position: sticky;
+        top: 66px;
+        z-index: 5;
+      }
+      .selection .space {
+        flex: 1;
+      }
+      .selection .btn {
         background: none;
-        color: inherit;
-        font: inherit;
-        text-align: left;
-        cursor: pointer;
+        color: var(--dainas-accent-text, var(--dainas-accent));
       }
-      .move-list button:hover {
+      .selection .btn:hover {
         background: var(--dainas-bg-hover);
-      }
-      .move-list .none {
-        padding: 0.8rem;
-        color: var(--dainas-text-muted);
       }
       @media (max-width: 639px) {
         .size,
@@ -305,7 +325,20 @@ import { ShareDialogComponent } from './share-dialog.component';
         .tools .btn {
           flex: 1;
         }
-        /* The name gets a line of its own, the buttons the next one */
+        .tools .for-folders {
+          display: none; /* Phones cannot choose folders */
+        }
+        thead,
+        tbody {
+          display: block;
+        }
+        thead tr {
+          display: flex;
+        }
+        thead th:last-child {
+          display: none;
+        }
+        /* Checkbox and name on one line, the buttons on the next one */
         tbody tr {
           display: flex;
           flex-wrap: wrap;
@@ -315,6 +348,16 @@ import { ShareDialogComponent } from './share-dialog.component';
           flex: 1 1 100%;
           min-width: 0;
           border: 0;
+        }
+        tbody .pick {
+          flex: 0 0 2.75rem;
+          padding-top: 0.85rem;
+        }
+        tbody .pick + td {
+          flex: 1 1 calc(100% - 2.75rem);
+        }
+        thead {
+          background: var(--dainas-bg-subtle);
         }
         tbody .actions {
           padding-top: 0;
@@ -343,20 +386,27 @@ export class FilesComponent {
   readonly notice = signal<string | null>(null);
   readonly dragging = signal(false);
 
-  readonly dialog = signal<{ kind: 'new-folder' | 'rename' | 'move'; item?: FileItem } | null>(null);
+  /** From the address: the file that is shown over the page. */
+  readonly openFile = input<string>(undefined, { alias: 'open' });
+  readonly files = computed(() => this.items().filter((i) => i.kind === 'file'));
+  readonly viewing = computed(() => this.files().find((i) => i.id === this.openFile()) ?? null);
+  readonly contentOf = (id: string) => this.state.client.downloadUrl(id);
+  readonly pdfOf = (id: string) => this.state.client.pdfUrl(id);
+
+  readonly selected = signal<string[]>([]);
+  /** In the order of the list, and only what is still there. */
+  readonly chosen = computed(() => {
+    const ids = new Set(this.selected());
+    return this.items().filter((i) => ids.has(i.id));
+  });
+  private lastPicked: string | null = null;
+  readonly moving = signal<FileItem[] | null>(null);
+  /** Several items are being deleted, or packed. */
+  readonly busy = signal(false);
+
+  readonly dialog = signal<{ kind: 'new-folder' | 'rename'; item?: FileItem } | null>(null);
   readonly dialogError = signal<string | null>(null);
   nameInput = '';
-  readonly moveTarget = signal<FolderListing | null>(null);
-  readonly choosingSpace = signal(false);
-  private browsing = 0;
-  readonly moveFolders = computed(() => (this.moveTarget()?.items ?? []).filter((i) => i.kind === 'folder' && i.id !== this.dialog()?.item?.id));
-  readonly sameFolder = computed(
-    () =>
-      this.moveTarget()?.space?.id === this.listing()?.space?.id &&
-      (this.moveTarget()?.path.at(-1)?.id ?? null) === (this.dialog()?.item?.parentId ?? null)
-  );
-  /** Members cannot take files away from the others. */
-  readonly canLeaveSpace = computed(() => this.state.spaces().length > 1 && !this.listing()?.share && this.listing()?.space?.role !== 'member');
 
   readonly sharing = signal<FileItem | null>(null);
   readonly canEdit = computed(() => this.listing()?.share?.rights !== 'view');
@@ -368,6 +418,11 @@ export class FilesComponent {
 
   readonly bytes = formatBytes;
   readonly when = formatWhen;
+  readonly iconOf = iconOf;
+  readonly viewOf = viewOf;
+  readonly countItems = countItems;
+  private readonly router = inject(Router);
+  private reload: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     effect(() => {
@@ -379,14 +434,24 @@ export class FilesComponent {
         this.notice.set(null);
         this.detailsOf.set(null);
         this.sharing.set(null);
+        this.selected.set([]);
+        this.moving.set(null);
         this.dialog.set(null); // It belonged to the other folder
         void this.load();
       });
     });
+    const before = this.transfers.arrived(); // The first loading shows it already
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.reload ?? undefined));
     effect(() => {
       const arrived = this.transfers.arrived();
+      if (arrived === before) return;
       untracked(() => {
-        if (arrived && arrived.folderId === this.folderId && arrived.spaceId === this.place.spaceId) void this.load();
+        if (!arrived || arrived.folderId !== this.folderId || arrived.spaceId !== this.place.spaceId || this.reload) return;
+        // With many small files, once for all that arrive in this moment
+        this.reload = setTimeout(() => {
+          this.reload = null;
+          void this.load();
+        }, 300);
       });
     });
   }
@@ -428,69 +493,81 @@ export class FilesComponent {
     return parts.join(', ') || 'Only you';
   }
 
-  iconOf(item: FileItem): IconName {
-    if (item.kind === 'folder') return 'folder';
-    const type = item.mimeType ?? '';
-    if (type.startsWith('image/')) return 'image';
-    if (type.startsWith('video/')) return 'video';
-    if (type.startsWith('audio/')) return 'music';
-    if (/zip|compressed|tar|gzip/.test(type)) return 'archive';
-    if (/sheet|excel|csv/.test(type)) return 'sheet';
-    if (/^text\/|pdf|word|document/.test(type)) return 'filetext';
-    return 'file';
+  // ── Selection ──
+
+  isSelected(id: string): boolean {
+    return this.selected().includes(id);
   }
 
-  pathText(listing: FolderListing): string {
-    const space = listing.space?.kind === 'personal' ? 'My files' : (listing.space?.name ?? 'Shared');
-    return [space, ...listing.path.map((p) => p.name)].join(' / ');
+  /** With Shift: everything from the last one to this one. */
+  select(id: string, event: MouseEvent): void {
+    const on = (event.target as HTMLInputElement).checked;
+    const all = this.items().map((i) => i.id);
+    const [a, b] = [event.shiftKey && this.lastPicked ? all.indexOf(this.lastPicked) : -1, all.indexOf(id)];
+    const ids = a < 0 ? [id] : all.slice(Math.min(a, b), Math.max(a, b) + 1);
+    this.selected.update((now) => (on ? [...new Set([...now, ...ids])] : now.filter((x) => !ids.includes(x))));
+    this.lastPicked = id;
+  }
+
+  selectAll(on: boolean): void {
+    this.selected.set(on ? this.items().map((i) => i.id) : []);
+  }
+
+  @HostListener('document:keydown.escape', ['$event.target'])
+  onEscape(target: EventTarget | null): void {
+    // Escape belongs to whatever is open in front
+    if (document.querySelector('dialog[open]') || (target instanceof Element && target.closest('app-details, .account'))) return;
+    this.selected.set([]);
+  }
+
+  // ── Viewer. Its file stands in the address, so that "back" closes it. ──
+
+  view(id: string | null): void {
+    void this.router.navigate([], { queryParams: { open: id }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
+  moved(): void {
+    this.moving.set(null);
+    this.selected.set([]);
+    void this.load();
+  }
+
+  async download(chosen: FileItem[]): Promise<void> {
+    this.error.set(null);
+    this.busy.set(true);
+    try {
+      const { client } = this.state;
+      const only = chosen.length === 1 && chosen[0]!.kind === 'file' ? chosen[0]! : null;
+      const a = document.createElement('a');
+      a.href = only ? client.downloadUrl(only.id) : client.archiveUrl((await client.startArchive(chosen.map((i) => i.id))).token);
+      a.download = only?.name ?? '';
+      a.click();
+    } catch (err) {
+      this.error.set(this.state.errorText(err));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   // ── New folder, rename, move, delete ──
 
-  open(kind: 'new-folder' | 'rename' | 'move', item?: FileItem): void {
+  open(kind: 'new-folder' | 'rename', item?: FileItem): void {
     this.nameInput = item?.name ?? '';
     this.dialogError.set(null);
-    this.moveTarget.set(null);
-    this.choosingSpace.set(false);
     this.dialog.set({ kind, ...(item ? { item } : {}) });
-    if (kind === 'move') void this.browse(this.place.spaceId, this.folderId);
-  }
-
-  async browse(spaceId: string | null, id: string | null): Promise<void> {
-    const request = (this.browsing += 1);
-    this.moveTarget.set(null); // Nothing can be moved to a place that is not shown
-    this.choosingSpace.set(false);
-    this.dialogError.set(null);
-    try {
-      const listing = await this.state.client.listFolder(id, spaceId);
-      if (request === this.browsing) this.moveTarget.set(listing);
-    } catch (err) {
-      if (request === this.browsing) this.dialogError.set(this.state.errorText(err));
-    }
-  }
-
-  chooseSpace(): void {
-    this.browsing += 1;
-    this.moveTarget.set(null);
-    this.choosingSpace.set(true);
   }
 
   async submitDialog(): Promise<void> {
     const d = this.dialog();
     const place = this.place;
-    const target = this.moveTarget();
-    if (!d || (d.kind === 'move' && !target)) return;
+    if (!d) return;
     try {
       const client = this.state.client;
       if (d.kind === 'new-folder') {
         const { spaceId, folderId } = place;
         await client.createFolder({ ...(spaceId ? { spaceId } : {}), parentId: folderId, name: this.nameInput });
       }
-      else if (d.kind === 'rename') await client.updateItem(d.item!.id, { name: this.nameInput });
-      else {
-        await client.updateItem(d.item!.id, { spaceId: target!.space!.id, parentId: target!.path.at(-1)?.id ?? null });
-        if (target!.space?.id !== this.listing()?.space?.id) void this.state.refreshAccount().catch(() => undefined);
-      }
+      else await client.updateItem(d.item!.id, { name: this.nameInput });
       this.dialog.set(null);
       await this.load();
     } catch (err) {
@@ -498,13 +575,24 @@ export class FilesComponent {
     }
   }
 
-  async trash(item: FileItem): Promise<void> {
+  async trash(chosen: FileItem[]): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    this.notice.set(null);
     try {
-      await this.state.client.trashItem(item.id);
+      const results = await this.state.client.batch({ action: 'trash', ids: chosen.map((i) => i.id) });
+      const wrong = results.filter((r) => r.error);
+      const done = results.length - wrong.length;
       await this.load();
-      this.notice.set(`“${item.name}” is in the trash. You can restore it for 30 days.`);
+      if (wrong.length) {
+        const named = wrong.slice(0, 5).map((r) => `“${chosen.find((i) => i.id === r.id)!.name}”: ${r.error!.message}`);
+        this.error.set([`${countItems(wrong.length)} could not be deleted.`, ...named, ...(wrong.length > 5 ? [`And ${wrong.length - 5} more.`] : [])].join(' '));
+      } else this.notice.set(`${chosen.length === 1 ? `“${chosen[0]!.name}” is` : `${countItems(done)} are`} in the trash. You can restore ${done === 1 ? 'it' : 'them'} for 30 days.`);
     } catch (err) {
       this.error.set(this.state.errorText(err));
+      await this.load(); // Some may be gone already
+    } finally {
+      this.busy.set(false);
     }
   }
 
@@ -512,6 +600,11 @@ export class FilesComponent {
 
   onPicked(picker: HTMLInputElement): void {
     this.transfers.add([...(picker.files ?? [])], this.place);
+    picker.value = '';
+  }
+
+  onFolderPicked(picker: HTMLInputElement): void {
+    this.transfers.addTree(pickedFolder([...(picker.files ?? [])]), this.place);
     picker.value = '';
   }
 
@@ -525,11 +618,10 @@ export class FilesComponent {
     if (!this.canEdit() || !event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
     this.dragging.set(false);
-    const entries = [...event.dataTransfer.items].map((i) => ({ file: i.getAsFile(), folder: i.webkitGetAsEntry()?.isDirectory }));
-    if (entries.some((e) => e.folder)) this.error.set('Whole folders cannot be uploaded yet. Create the folder here and upload its files.');
-    this.transfers.add(
-      entries.filter((e) => !e.folder && e.file).map((e) => e.file!),
-      this.place
+    const { place } = this; // Reading folders takes a moment, and another one may be open then
+    void droppedFiles(event.dataTransfer).then(
+      (tree) => this.transfers.addTree(tree, place),
+      () => this.error.set('This could not be read. Try the button “Upload folder”.')
     );
   }
 }

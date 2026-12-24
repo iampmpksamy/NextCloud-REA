@@ -5,9 +5,12 @@ import type {
   AdminUpdateWorkspace,
   AdminUser,
   AdminWorkspace,
+  Archive,
   AuditEvent,
   BackupOverview,
   BackupSettings,
+  Batch,
+  BatchResult,
   ChangePassword,
   CompleteUpload,
   Confirm,
@@ -45,6 +48,8 @@ import type {
   RestoredAccess,
   RestoreProgress,
   RoadmapItem,
+  Search,
+  SearchResults,
   SecondFactor,
   SecondFactorSetup,
   ServerStatus,
@@ -87,6 +92,8 @@ export class CloudApiError extends Error {
 }
 
 const CHUNK_BYTES = 8 * 1024 * 1024;
+/** Most that the server takes in one request, see BatchSchema. */
+const ITEMS_AT_ONCE = 100;
 const RETRY_DELAYS_MS = [1000, 3000, 8000, 20_000];
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -370,6 +377,31 @@ export class DainasCloudClient {
   trashItem(id: string): Promise<void> {
     return this.request(`/files/${encodeURIComponent(id)}`, 'DELETE');
   }
+  /** Any number of items. `onProgress` tells how many are done. */
+  async batch(input: Batch, onProgress?: (done: number) => void): Promise<BatchResult[]> {
+    const results: BatchResult[] = [];
+    for (let i = 0; i < input.ids.length; i += ITEMS_AT_ONCE) {
+      const part = { ...input, ids: input.ids.slice(i, i + ITEMS_AT_ONCE) };
+      results.push(...(await this.request<{ items: BatchResult[] }>('/files/batch', 'POST', part)).items);
+      onProgress?.(results.length);
+    }
+    return results;
+  }
+  /** Several items, or a folder with everything inside, as one ZIP file. Open `archiveUrl` with the answer. */
+  startArchive(ids: string[]): Promise<Archive> {
+    return this.request('/files/archive', 'POST', { ids });
+  }
+  archiveUrl(token: string): string {
+    return `${this.baseUrl}/files/archive/${encodeURIComponent(token)}`;
+  }
+  search(query: Search): Promise<SearchResults> {
+    const given = Object.entries(query).filter(([, value]) => value !== undefined && value !== '');
+    return this.request(`/search?${new URLSearchParams(given.map(([name, value]): [string, string] => [name, String(value)])).toString()}`);
+  }
+  /** For showing it inside a page. */
+  pdfUrl(id: string): string {
+    return `${this.baseUrl}/files/${encodeURIComponent(id)}/pdf`;
+  }
   downloadUrl(id: string): string {
     return `${this.baseUrl}/files/${encodeURIComponent(id)}/content`;
   }
@@ -435,6 +467,12 @@ export class DainasCloudClient {
   }
   publicContentUrl(token: string, id: string): string {
     return `${this.baseUrl}/public/${encodeURIComponent(token)}/files/${encodeURIComponent(id)}/content`;
+  }
+  publicPdfUrl(token: string, id: string): string {
+    return `${this.baseUrl}/public/${encodeURIComponent(token)}/files/${encodeURIComponent(id)}/pdf`;
+  }
+  publicArchiveUrl(token: string, id: string): string {
+    return `${this.baseUrl}/public/${encodeURIComponent(token)}/files/${encodeURIComponent(id)}/archive`;
   }
 
   // ── Workspaces ──

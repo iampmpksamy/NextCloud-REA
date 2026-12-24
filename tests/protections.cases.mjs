@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -88,5 +88,17 @@ export const CASES = [
   ['an ended share leaves uploads in the way', 'apps/api/src/modules/shares/shares.service.ts', '      await this.spaces.dropGuestUploads(tx, String(share[\'item_space\']));\n      await this.audit', '      await this.audit', shares],
   ['an older share survives being removed', 'apps/api/src/modules/spaces/spaces.service.ts', '      await tx.query(\'DELETE FROM shares h USING nodes n WHERE n.id = h.node_id AND n.space_id = $1 AND h.user_id = $2\', [id, memberId]);\n', '', shares],
   ['links work again out of the trash', 'apps/api/src/modules/files/files.service.ts', 'DELETE FROM shares WHERE kind = \'link\' AND node_id IN', 'DELETE FROM shares WHERE kind = \'none\' AND node_id IN', shares],
-  ['removal is confirmed while something is still written', 'apps/api/src/modules/spaces/spaces.service.ts', 'AND user_id = $2 FOR SHARE\'', 'AND user_id = $2\'', shares]
+  ['removal is confirmed while something is still written', 'apps/api/src/modules/spaces/spaces.service.ts', 'AND user_id = $2 FOR SHARE\'', 'AND user_id = $2\'', shares],
+  ['search finds what lies in the trash', 'apps/api/src/modules/files/search.service.ts', ' AND n.id NOT IN (SELECT id FROM dead)', '', several],
+  ['search names the folders above a shared one', 'apps/api/src/modules/files/search.service.ts', 'folders: path.slice(from, -1)', 'folders: path.slice(0, -1)', several],
+  ['search goes on after a share has ended', 'apps/api/src/modules/files/search.service.ts', "WHERE h.kind <> 'link' AND (h.expires_at IS NULL OR h.expires_at > NOW())", "WHERE h.kind <> 'link'", several],
+  ['search through a share finds its trash', 'apps/api/src/modules/files/search.service.ts', 'JOIN lent ON c.parent_id = lent.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL', 'JOIN lent ON c.parent_id = lent.id', several],
+  ['a taken name is replaced without asking', 'apps/api/src/modules/files/files.service.ts', "if (taken === 'ask') this.nameTaken(existing);", '', several],
+  ['a folder goes to the trash together with what should replace it', 'apps/api/src/modules/files/files.service.ts', "if (path.some((r) => r['id'] === existing['id'])) {", 'if (false) {', several],
+  ['a copy is not counted', 'apps/api/src/modules/files/files.service.ts', '      await addUsed(tx, target.spaceId, bytes);\n', '', several],
+  ['a copy ignores the limit', 'apps/api/src/modules/files/files.service.ts', '      await this.checkSpace(tx, target.spaceId, bytes +', '      if (false) await this.checkSpace(tx, target.spaceId, bytes +', several],
+  ['trash is packed into a download', 'apps/api/src/modules/files/files.service.ts', 'JOIN down ON c.parent_id = down.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL\n       ) SELECT down.path', 'JOIN down ON c.parent_id = down.id\n       ) SELECT down.path', several],
+  ['any file opens as if it were a PDF', 'apps/api/src/modules/files/content.ts', 'if (asPdf && item.mimeType !== PDF) fail', 'if (false) fail', several],
+  ['other pages show our PDF files', 'apps/api/src/modules/files/content.ts', "res.setHeader('X-Frame-Options', 'SAMEORIGIN');", "res.removeHeader('X-Frame-Options');", several],
+  ['nobody notices that a download was cut off', 'apps/api/src/modules/files/archive.service.ts', "    res.setHeader('Content-Length', String(zip.size));\n", '', several]
 ];

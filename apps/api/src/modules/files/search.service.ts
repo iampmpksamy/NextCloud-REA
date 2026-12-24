@@ -1,0 +1,94 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { type SearchHit, type SearchResults, SearchSchema, type SearchType, type SpaceKind } from '@dainas/shared-types';
+import { Database } from '../../database/database.service';
+import { ITEM_COLUMNS, ITEM_FROM, toItem } from './files.service';
+
+type Row = Record<string, unknown>;
+const PAGE = 50;
+/** Fixed parts of the query, never something that was sent. */
+const TYPES: Record<SearchType, string> = {
+  folder: "n.kind = 'folder'",
+  document: "v.mime_type ~ '^text/|pdf|word|document|presentation|powerpoint|excel'",
+  image: "v.mime_type LIKE 'image/%'",
+  video: "v.mime_type LIKE 'video/%'",
+  audio: "v.mime_type LIKE 'audio/%'",
+  archive: "v.mime_type ~ 'zip|compressed|x-tar'"
+};
+const UP = `SELECT p.id, p.parent_id, p.trashed_at, p.purged_at FROM nodes p JOIN up ON p.id = up.parent_id`;
+
+/** By name, in everything a person can open: their own files, their workspaces, and what was shared with them. */
+@Injectable()
+export class SearchService {
+  constructor(@Inject(Database) private readonly db: Database) {}
+
+  async search(userId: string, query: unknown): Promise<SearchResults> {
+    const { q, type, days, where, offset } = SearchSchema.parse(query);
+    const spaces = await this.db.query(
+      `SELECT s.id, s.kind, s.name FROM memberships m JOIN spaces s ON s.id = m.space_id WHERE m.user_id = $1
+         AND ($2::text IS NULL OR ($2 = 'mine' AND s.person_id = $1) OR s.id::text = $2)`,
+      [userId, where ?? null]
+    );
+    const roots = !where || where === 'shared' ? await this.sharedWith(userId) : [];
+    const words = [...new Set(q.toLowerCase().split(/\s+/))];
+    const rows = await this.db.query(
+      // First what is out of reach: whatever lies in the trash, or in a folder there
+      `WITH RECURSIVE dead AS (
+         SELECT id FROM nodes WHERE space_id = ANY($1::uuid[]) AND trashed_at IS NOT NULL AND purged_at IS NULL
+         UNION SELECT c.id FROM nodes c JOIN dead ON c.parent_id = dead.id
+       ), lent AS (
+         SELECT unnest($2::uuid[]) AS id
+         UNION SELECT c.id FROM nodes c JOIN lent ON c.parent_id = lent.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
+       )
+       SELECT ${ITEM_COLUMNS}, n.space_id ${ITEM_FROM}
+       WHERE n.trashed_at IS NULL AND n.purged_at IS NULL
+         AND ((n.space_id = ANY($1::uuid[]) AND n.id NOT IN (SELECT id FROM dead)) OR n.id IN (SELECT id FROM lent))
+         AND (SELECT bool_and(position(w IN n.name_key) > 0) FROM unnest($3::text[]) AS w)
+         AND ($4::int IS NULL OR n.modified_at > NOW() - make_interval(days => $4)) ${type ? `AND ${TYPES[type]}` : ''}
+       ORDER BY n.modified_at DESC, n.id LIMIT ${PAGE + 1} OFFSET $5`,
+      [spaces.map((s) => s['id']), roots.map((r) => r['id']), words, days ?? null, offset]
+    );
+    const found = rows.slice(0, PAGE);
+    const above = await this.above(found.map((r) => String(r['id'])));
+    const own = new Map(spaces.map((s) => [String(s['id']), s]));
+    const lent = new Map(roots.map((r) => [String(r['id']), String(r['by_name'])]));
+    return { items: found.map((r) => this.toHit(r, above.get(String(r['id']))!, own, lent)), hasMore: rows.length > PAGE };
+  }
+
+  /** What others have shared with this person, as far as it can be reached. */
+  private sharedWith(userId: string): Promise<Row[]> {
+    return this.db.query(
+      `SELECT DISTINCT ON (n.id) n.id, u.display_name AS by_name FROM shares h JOIN nodes n ON n.id = h.node_id JOIN users u ON u.id = h.created_by
+       WHERE h.kind <> 'link' AND (h.expires_at IS NULL OR h.expires_at > NOW())
+         AND (h.user_id = $1 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = h.space_id AND m.user_id = $1))
+         AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = n.space_id AND m.user_id = $1)
+         AND NOT EXISTS (WITH RECURSIVE up AS (SELECT n.id, n.parent_id, n.trashed_at, n.purged_at UNION ALL ${UP})
+           SELECT 1 FROM up WHERE up.trashed_at IS NOT NULL OR up.purged_at IS NOT NULL)
+       ORDER BY n.id, h.created_at`,
+      [userId]
+    );
+  }
+
+  /** The item and its folders, from the top down. */
+  private async above(ids: string[]): Promise<Map<string, Array<{ id: string; name: string }>>> {
+    const rows = ids.length
+      ? await this.db.query(
+          `WITH RECURSIVE up AS (SELECT id AS item, id, parent_id, name, 0 AS depth FROM nodes WHERE id = ANY($1::uuid[])
+             UNION ALL SELECT up.item, p.id, p.parent_id, p.name, up.depth + 1 FROM nodes p JOIN up ON p.id = up.parent_id)
+           SELECT item, id, name FROM up ORDER BY depth DESC`,
+          [ids]
+        )
+      : [];
+    const paths = new Map<string, Array<{ id: string; name: string }>>(ids.map((id) => [id, []]));
+    for (const r of rows) paths.get(String(r['item']))!.push({ id: String(r['id']), name: String(r['name']) });
+    return paths;
+  }
+
+  private toHit(r: Row, path: Array<{ id: string; name: string }>, own: Map<string, Row>, lent: Map<string, string>): SearchHit {
+    const item = toItem(r);
+    const space = own.get(String(r['space_id']));
+    if (space) return { ...item, space: { id: String(space['id']), kind: space['kind'] as SpaceKind, name: String(space['name']) }, by: null, folders: path.slice(0, -1) };
+    // What lies above a shared folder is nobody else's business
+    const from = path.findIndex((p) => lent.has(p.id));
+    return { ...item, parentId: from === path.length - 1 ? null : item.parentId, space: null, by: lent.get(path[from]!.id)!, folders: path.slice(from, -1) };
+  }
+}

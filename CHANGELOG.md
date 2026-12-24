@@ -10,6 +10,10 @@
 - A restore test every month. It also reads every file on the server and repairs damaged ones from the backup.
 - After a restore onto a new machine nobody can sign in until an administrator has looked at who has access and opened the server.
 - Sharing with people and workspaces, for viewing or editing, and public links with end date and password. Administrators set the rules for links.
+- Several items at once: move, copy, download, delete. Nothing is replaced without asking.
+- Folders as a whole: upload by choosing or dropping, download as a ZIP file, also through a public link.
+- Search by name in everything a person can open, with filters.
+- A viewer for pictures, video, sound, text and PDF, also on the page of a public link.
 - Older versions of a file: see them, download one, bring it back. They stay for 90 days after they were replaced.
 ### Changed
 - The limit of 5 GB ends when a daily backup works and one was restored as a test. It returns when none was made for 72 hours; files that are there stay usable.

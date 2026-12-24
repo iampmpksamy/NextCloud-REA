@@ -32,8 +32,11 @@ import { JobsService } from './modules/backup/jobs.service';
 import { RestoreController, RestoreService } from './modules/backup/restore.controller';
 import { RestoresController, RestoresService } from './modules/backup/restores.controller';
 import { BlobStore } from './modules/files/blob-store';
-import { FilesController, SyncController, TrashController, UploadsController } from './modules/files/files.controller';
+import { ArchiveService } from './modules/files/archive.service';
+import { BatchService } from './modules/files/batch.service';
+import { FilesController, SearchController, SyncController, TrashController, UploadsController } from './modules/files/files.controller';
 import { FilesService } from './modules/files/files.service';
+import { SearchService } from './modules/files/search.service';
 import { MailController } from './modules/mail/mail.controller';
 import { MailService } from './modules/mail/mail.service';
 import { PublicController, PublicService } from './modules/shares/public.controller';
@@ -163,6 +166,7 @@ export class AppModule {
         UploadsController,
         TrashController,
         SyncController,
+        SearchController,
         SpacesController,
         AdminSpacesController,
         SharesController,
@@ -189,6 +193,9 @@ export class AppModule {
         UsersService,
         AuthService,
         FilesService,
+        BatchService,
+        ArchiveService,
+        SearchService,
         SharesService,
         PublicService,
         SessionGuard,

@@ -523,6 +523,62 @@ export const UpdateNodeSchema = z
   .refine((v) => v.name !== undefined || v.parentId !== undefined, 'Nothing to change.');
 export type UpdateNode = z.input<typeof UpdateNodeSchema>;
 
+/** When the name is taken: refuse, so that somebody can be asked; put a number behind it; or send the other one to the trash. */
+export const TakenSchema = z.enum(['ask', 'number', 'replace']);
+export type Taken = z.infer<typeof TakenSchema>;
+export const MOST_PER_BATCH = 100;
+export const BatchSchema = z
+  .strictObject({
+    action: z.enum(['move', 'copy', 'trash']),
+    ids: z.array(IdSchema).min(1).max(MOST_PER_BATCH).transform((ids) => [...new Set(ids)]),
+    /** Where to. With parentId null: the top folder of this space, or of the personal one. */
+    parentId: ParentSchema.optional(),
+    spaceId: SpaceIdSchema,
+    taken: TakenSchema.default('ask')
+  })
+  .refine((b) => b.action === 'trash' || b.parentId !== undefined, 'Say where to.');
+export type Batch = z.input<typeof BatchSchema>;
+/** For each item: what became of it, or why nothing happened. The others are not held up. */
+export interface BatchResult {
+  id: string;
+  item: FileItem | null;
+  error: { code: string; message: string } | null;
+}
+
+export const StartArchiveSchema = z.strictObject({ ids: z.array(IdSchema).min(1).max(1000).transform((ids) => [...new Set(ids)]) });
+/** Fetch it with a GET within ten minutes. */
+export interface Archive {
+  token: string;
+  name: string;
+  files: number;
+  bytes: number;
+}
+
+export const SearchTypeSchema = z.enum(['folder', 'document', 'image', 'video', 'audio', 'archive']);
+export type SearchType = z.infer<typeof SearchTypeSchema>;
+export const SearchSchema = z.object({
+  /** All of these words have to be in the name. */
+  q: z.string().trim().min(1, 'Type what you look for.').max(200).transform((s) => s.normalize('NFC')),
+  type: SearchTypeSchema.optional(),
+  /** Changed within this many days. */
+  days: z.coerce.number().int().min(1).max(36_500).optional(),
+  /** `mine`: the personal files, `shared`: what others have shared, or the ID of a workspace. */
+  where: z.union([z.enum(['mine', 'shared']), IdSchema]).optional(),
+  offset: z.coerce.number().int().min(0).max(10_000).default(0)
+});
+export type Search = z.input<typeof SearchSchema>;
+export interface SearchHit extends FileItem {
+  /** Empty when it was shared by somebody else. */
+  space: Pick<Space, 'id' | 'kind' | 'name'> | null;
+  by: string | null;
+  /** From the top down, as far as this person may see. The item itself is not among them. */
+  folders: Array<{ id: string; name: string }>;
+}
+export interface SearchResults {
+  items: SearchHit[];
+  hasMore: boolean;
+}
+
 export const StartUploadSchema = z.object({
   spaceId: SpaceIdSchema,
   parentId: ParentSchema,

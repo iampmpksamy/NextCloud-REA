@@ -21,7 +21,7 @@
 - **Public links** hold 192 random bits, show one item for reading, and can have an end date and a password. The database holds only hashes.
 - **Secrets** that the server must read again are encrypted with the file `server-key` in the data folder.
 - **Outgoing calls** never reach private addresses, except hosts named in `ALLOWED_PRIVATE_HOSTS`. Encryption cannot be turned off.
-- **Files** are compared with their SHA-256 when they arrive.
+- **Files** are compared with their SHA-256 when they arrive. They are given out as downloads, never as pages. Only PDF files open inside a page, with a fixed type and only in our own pages.
 
 ## Known limits
 

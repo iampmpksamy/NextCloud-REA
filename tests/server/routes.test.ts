@@ -10,7 +10,8 @@ const PUBLIC = [
   'POST /api/v1/auth/password-reset/complete', 'POST /api/v1/auth/logout', 'GET /api/v1/auth/session', 'GET /api/v1/auth/options',
   'POST /api/v1/setup/restore', 'POST /api/v1/setup/restore/look', 'POST /api/v1/setup/restore/continue', 'POST /api/v1/setup/restore/open',
   'POST /api/v1/devices/login', 'POST /api/v1/devices/login/poll',
-  'GET /api/v1/public/:token', 'POST /api/v1/public/:token/unlock', 'GET /api/v1/public/:token/files', 'GET /api/v1/public/:token/files/:id/content'
+  'GET /api/v1/public/:token', 'POST /api/v1/public/:token/unlock', 'GET /api/v1/public/:token/files', 'GET /api/v1/public/:token/files/:id/content',
+  'GET /api/v1/public/:token/files/:id/pdf', 'GET /api/v1/public/:token/files/:id/archive'
 ].sort();
 const FOR_ADMINS = /^\w+ \/api\/v1\/(admin\/|setup\/(checks|steps))/;
 

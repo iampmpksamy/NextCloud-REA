@@ -4,12 +4,14 @@ import type { PublicLink, PublicListing } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
+import { viewOf } from '../../core/kinds';
+import { ViewerComponent } from '../files/viewer.component';
 
 /** For people without an account: the shared item, and nothing of the rest of the server. */
 @Component({
   selector: 'app-public-link',
   standalone: true,
-  imports: [FormsModule, DainasIconComponent],
+  imports: [FormsModule, DainasIconComponent, ViewerComponent],
   template: `
     <div class="start wide">
       @if (gone()) {
@@ -35,8 +37,13 @@ import { formatBytes, formatWhen } from '../../core/format';
               </div>
             </div>
             @if (l.item.kind === 'file') {
-              <div><a class="btn btn-primary" [href]="address(l.item.id)" [attr.download]="l.item.name"><dainas-icon name="download" [size]="18" /> Download</a></div>
+              <div class="buttons">
+                @if (viewOf(l.item)) { <button type="button" class="btn btn-secondary" (click)="viewing.set(l.item.id)">View</button> }
+                <a class="btn btn-primary" [href]="address(l.item.id)" [attr.download]="l.item.name"><dainas-icon name="download" [size]="18" /> Download</a></div>
             } @else if (listing(); as f) {
+              @if (f.items.length) {
+                <div><a class="btn btn-primary" [href]="archive(f.path.at(-1)!.id)" [attr.download]="f.path.at(-1)!.name + '.zip'"><dainas-icon name="download" [size]="18" /> Download this folder</a></div>
+              }
               @if (f.path.length > 1) {
                 <nav class="crumbs" aria-label="Folder path">
                   @for (p of f.path; track p.id; let last = $last) {
@@ -53,10 +60,14 @@ import { formatBytes, formatWhen } from '../../core/format';
                       @if (i.kind === 'folder') {
                         <button type="button" class="as-link" (click)="open(i.id)">{{ i.name }}</button>
                       } @else {
-                        <a [href]="address(i.id)" [attr.download]="i.name">{{ i.name }}</a>
+                        @if (viewOf(i)) { <button type="button" class="as-link" (click)="viewing.set(i.id)">{{ i.name }}</button> }
+                        @else { <a [href]="address(i.id)" [attr.download]="i.name">{{ i.name }}</a> }
                         <small>{{ bytes(i.size) }}</small>
                       }
                     </div>
+                    @if (i.kind === 'file') {
+                      <a class="icon-button" [href]="address(i.id)" [attr.download]="i.name" [attr.aria-label]="'Download ' + i.name" title="Download"><dainas-icon name="download" [size]="18" /></a>
+                    }
                   </li>
                 } @empty {
                   <li class="none">This folder is empty.</li>
@@ -71,6 +82,9 @@ import { formatBytes, formatWhen } from '../../core/format';
       }
       @if (error()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div> }
     </div>
+    @if (viewing(); as id) {
+      <app-viewer [files]="files()" [current]="id" [address]="address" [pdfAddress]="pdf" (moved)="viewing.set($event)" (closed)="viewing.set(null)" />
+    }
   `,
   styles: [`
     .wide { max-width: 560px; }
@@ -79,6 +93,7 @@ import { formatBytes, formatWhen } from '../../core/format';
     .head dainas-icon, .rows dainas-icon { color: var(--dainas-accent); }
     h1 { margin: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
     p { margin: 0; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
     .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
     .as-link { border: 0; background: none; padding: 0; min-height: 28px; font: inherit; color: var(--dainas-accent-text, var(--dainas-accent)); text-decoration: underline; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
     .rows { list-style: none; margin: 0; padding: 0; }
@@ -105,9 +120,16 @@ export class PublicLinkComponent {
     });
   }
 
-  address(id: string): string {
-    return this.state.client.publicContentUrl(this.token(), id);
-  }
+  readonly viewOf = viewOf;
+  readonly viewing = signal<string | null>(null);
+  readonly files = computed(() => {
+    const l = this.link();
+    if (!l || l.locked) return [];
+    return l.item.kind === 'file' ? [l.item] : (this.listing()?.items ?? []).filter((i) => i.kind === 'file');
+  });
+  readonly address = (id: string) => this.state.client.publicContentUrl(this.token(), id);
+  readonly pdf = (id: string) => this.state.client.publicPdfUrl(this.token(), id);
+  readonly archive = (id: string) => this.state.client.publicArchiveUrl(this.token(), id);
 
   private async load(): Promise<void> {
     try {

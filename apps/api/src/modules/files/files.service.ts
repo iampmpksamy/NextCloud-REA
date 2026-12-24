@@ -12,6 +12,7 @@ import {
   type FolderListing,
   type SyncChange,
   type SyncChanges,
+  type Taken,
   type TrashItem,
   type UpdateNode,
   type UploadState
@@ -33,6 +34,8 @@ const TRASH_LIFETIME = "INTERVAL '30 days'";
 /** From the moment when newer content took its place. */
 const VERSION_LIFETIME = "INTERVAL '90 days'";
 const MAX_OPEN_UPLOADS = 200;
+/** Most items that are copied, or packed for a download, at once. */
+export const MOST_ITEMS = 50_000;
 /** Space that open uploads take: all of it while they are active, otherwise what has arrived. */
 const ACTIVE = "touched_at > NOW() - INTERVAL '1 hour'";
 const TAKEN = `CASE WHEN ${ACTIVE} THEN size ELSE received END`;
@@ -44,12 +47,20 @@ export interface Content {
   item: FileItem;
   read(start: number, end: number): Promise<Readable>;
 }
+/** One line of a folder with everything inside, for packing. Folders end with a slash. */
+export interface TreeEntry {
+  path: string;
+  hash: string | null;
+  size: number;
+  modifiedAt: Date;
+}
 const UPLOAD_GONE = 'This upload does not exist or has expired.';
 const VERSION_GONE = 'This version does not exist any more.';
 
 const ITEM = `n.id, n.parent_id, n.name, n.kind, n.version_id, n.created_at, n.modified_at, n.revision,
   n.trashed_at, n.purged_at, v.size, v.mime_type, v.blob_hash`;
-const FROM = 'FROM nodes n LEFT JOIN versions v ON v.id = n.version_id';
+export const ITEM_COLUMNS = ITEM;
+export const ITEM_FROM = 'FROM nodes n LEFT JOIN versions v ON v.id = n.version_id';
 
 const iso = (value: unknown) => (value as Date).toISOString();
 const nameKey = (name: string) => name.toLowerCase();
@@ -69,7 +80,7 @@ export function numberedName(name: string, n: number, isFile: boolean): string {
   return kept + tail;
 }
 
-function toItem(r: Row): FileItem {
+export function toItem(r: Row): FileItem {
   return {
     id: String(r['id']),
     parentId: (r['parent_id'] as string | null) ?? null,
@@ -137,7 +148,7 @@ export class FilesService {
     // What lies above a shared folder is nobody else's business
     const path = space.share ? whole.slice(whole.findIndex((r) => r['id'] === space.share!.rootId)) : whole;
     const rows = await this.db.query(
-      `SELECT ${ITEM} ${FROM}
+      `SELECT ${ITEM} ${ITEM_FROM}
        WHERE n.space_id = $1 AND n.parent_id IS NOT DISTINCT FROM $2 AND n.trashed_at IS NULL AND n.purged_at IS NULL
        ORDER BY n.kind = 'file', n.name_key`,
       [space.spaceId, folderId]
@@ -189,6 +200,34 @@ export class FilesService {
     return { item, read: (start, end) => this.blobs.open(item.sha256!, item.size, start, end) };
   }
 
+  /** An item with everything inside it that is not in the trash. The paths begin with its own name. */
+  private async treeOf(root: Row): Promise<TreeEntry[]> {
+    const rows = await this.db.query(
+      `WITH RECURSIVE down AS (
+         SELECT id, name AS path FROM nodes WHERE id = $1
+         UNION ALL SELECT c.id, down.path || '/' || c.name FROM nodes c JOIN down ON c.parent_id = down.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
+       ) SELECT down.path, n.kind, n.modified_at, v.blob_hash, v.size FROM down JOIN nodes n ON n.id = down.id LEFT JOIN versions v ON v.id = n.version_id LIMIT $2`,
+      [root['id'], MOST_ITEMS + 1]
+    );
+    if (rows.length > MOST_ITEMS) this.tooMany();
+    return rows
+      .map((r) => ({ path: r['kind'] === 'folder' ? `${String(r['path'])}/` : String(r['path']), hash: (r['blob_hash'] as string | null) ?? null, size: Number(r['size'] ?? 0), modifiedAt: r['modified_at'] as Date }))
+      .sort((a, b) => (a.path < b.path ? -1 : 1));
+  }
+
+  tooMany(): never {
+    fail(HttpStatus.UNPROCESSABLE_ENTITY, 'TOO_MANY_ITEMS', `At most ${MOST_ITEMS.toLocaleString('en')} items at once. Take the folders inside one after the other.`);
+  }
+
+  async tree(userId: string, id: string): Promise<TreeEntry[]> {
+    const { spaceId } = await this.spaces.reach(this.db, userId, id);
+    return this.treeOf((await this.pathTo(this.db, spaceId, id)).at(-1)!);
+  }
+
+  async publicTree(rootId: string, id: string): Promise<TreeEntry[]> {
+    return this.treeOf((await this.insideOf(rootId, id)).path.at(-1)!);
+  }
+
   // ── Through a public link ──
 
   /** One item inside the shared one, as a path that begins there. */
@@ -215,7 +254,7 @@ export class FilesService {
     const { spaceId, path } = await this.insideOf(rootId, id);
     if (path.at(-1)!['kind'] !== 'folder') fail(HttpStatus.BAD_REQUEST, 'NOT_A_FOLDER', 'This is not a folder.');
     const rows = await this.db.query(
-      `SELECT ${ITEM} ${FROM} WHERE n.space_id = $1 AND n.parent_id = $2 AND n.trashed_at IS NULL AND n.purged_at IS NULL ORDER BY n.kind = 'file', n.name_key`,
+      `SELECT ${ITEM} ${ITEM_FROM} WHERE n.space_id = $1 AND n.parent_id = $2 AND n.trashed_at IS NULL AND n.purged_at IS NULL ORDER BY n.kind = 'file', n.name_key`,
       [spaceId, id]
     );
     return { path: path.map(toItem), items: rows.map(toItem) };
@@ -327,7 +366,7 @@ export class FilesService {
 
   private async childNamed(tx: Queryable, spaceId: string, parentId: string | null, name: string): Promise<Row | null> {
     const { rows } = await tx.query(
-      `SELECT ${ITEM} ${FROM} WHERE n.space_id = $1 AND n.parent_id IS NOT DISTINCT FROM $2 AND n.name_key = $3
+      `SELECT ${ITEM} ${ITEM_FROM} WHERE n.space_id = $1 AND n.parent_id IS NOT DISTINCT FROM $2 AND n.name_key = $3
          AND n.trashed_at IS NULL AND n.purged_at IS NULL`,
       [spaceId, parentId, nameKey(name)]
     );
@@ -338,8 +377,29 @@ export class FilesService {
     return conflict('NAME_TAKEN', `"${String(existing['name'])}" already exists here.`, { existing: toItem(existing) });
   }
 
+  /** The name to use at the new place. Whatever was there before stays, unless `taken` says otherwise. */
+  private async settleName(tx: Queryable, space: Access & { revision: string }, parentId: string | null, path: Row[], name: string, taken: Taken, copying = false): Promise<string> {
+    const node = path.at(-1)!;
+    const existing = await this.childNamed(tx, space.spaceId, parentId, name);
+    if (!existing) return name;
+    const itself = existing['id'] === node['id'];
+    if (itself && !copying) return name;
+    if (taken === 'number' || itself) {
+      for (let n = 2; ; n += 1) {
+        const next = numberedName(name, n, node['kind'] === 'file');
+        if (!(await this.childNamed(tx, space.spaceId, parentId, next))) return next;
+      }
+    }
+    if (taken === 'ask') this.nameTaken(existing);
+    if (path.some((r) => r['id'] === existing['id'])) {
+      conflict('REPLACES_ITS_FOLDER', `"${String(existing['name'])}" cannot be replaced, because this item lies inside it.`);
+    }
+    await this.toTrash(tx, String(existing['id']), space.revision);
+    return name;
+  }
+
   private async load(tx: Queryable, id: string): Promise<FileItem> {
-    return toItem((await tx.query(`SELECT ${ITEM} ${FROM} WHERE n.id = $1`, [id])).rows[0] as Row);
+    return toItem((await tx.query(`SELECT ${ITEM} ${ITEM_FROM} WHERE n.id = $1`, [id])).rows[0] as Row);
   }
 
   async createFolder(userId: string, body: unknown): Promise<FileItem> {
@@ -363,43 +423,43 @@ export class FilesService {
   }
 
   /** Renames, moves, or both. */
-  async update(userId: string, id: string, body: unknown): Promise<FileItem> {
+  async update(userId: string, id: string, body: unknown, taken: Taken = 'ask'): Promise<FileItem> {
     const wanted = UpdateNodeSchema.parse(body);
     const here = await this.spaces.reach(this.db, userId, id);
-    if (here.share) return this.updateShared(userId, id, wanted);
+    if (here.share) return this.updateShared(userId, id, wanted, taken);
     const from = here.spaceId;
     const to =
       wanted.parentId === undefined || (wanted.parentId === null && wanted.spaceId === undefined)
         ? from
         : await this.spaceFor(userId, wanted.spaceId ?? null, wanted.parentId);
-    if (from !== to) return this.moveToSpace(userId, id, from, to, wanted.parentId ?? null, wanted.name);
+    if (from !== to) return this.moveToSpace(userId, id, from, to, wanted.parentId ?? null, taken, wanted.name);
     return this.change(userId, from, async (tx, space) => {
-      const node = (await this.pathTo(tx, from, id)).at(-1)!;
-      const name = wanted.name ?? String(node['name']);
+      const path = await this.pathTo(tx, from, id);
+      const node = path.at(-1)!;
       const parentId = wanted.parentId === undefined ? (node['parent_id'] as string | null) : wanted.parentId;
-      return this.rename(tx, space, node, name, parentId);
+      return this.rename(tx, space, path, wanted.name ?? String(node['name']), parentId, taken);
     });
   }
 
   /** Under the lock of the space. */
-  private async rename(tx: Queryable, space: Access & { revision: string }, node: Row, name: string, parentId: string | null): Promise<FileItem> {
-    const id = String(node['id']);
+  private async rename(tx: Queryable, space: Access & { revision: string }, path: Row[], wanted: string, parentId: string | null, taken: Taken): Promise<FileItem> {
+    const id = String(path.at(-1)!['id']);
     const target = await this.folderPath(tx, space.spaceId, parentId);
     if (target.some((r) => r['id'] === id)) {
       fail(HttpStatus.BAD_REQUEST, 'MOVE_INTO_ITSELF', 'A folder cannot be moved into itself.');
     }
-    const taken = await this.childNamed(tx, space.spaceId, parentId, name);
-    if (taken && taken['id'] !== id) this.nameTaken(taken);
+    const name = await this.settleName(tx, space, parentId, path, wanted, taken);
     await tx.query('UPDATE nodes SET name = $2, name_key = $3, parent_id = $4, revision = $5 WHERE id = $1', [id, name, nameKey(name), parentId, space.revision]);
     return this.load(tx, id);
   }
 
   /** Within the folder that was shared. Nothing is taken out of it, and nobody learns what lies beside it. */
-  private updateShared(userId: string, id: string, wanted: UpdateNode): Promise<FileItem> {
+  private updateShared(userId: string, id: string, wanted: UpdateNode, taken: Taken): Promise<FileItem> {
     return this.changeAt(userId, id, async (tx, access) => {
       if (!access.share) conflict('ACCESS_CHANGED', 'Your access to this item has changed. Load the page again.');
       this.mustBeInside(access, id);
-      const node = (await this.pathTo(tx, access.spaceId, id)).at(-1)!;
+      const path = await this.pathTo(tx, access.spaceId, id);
+      const node = path.at(-1)!;
       const parentId = wanted.parentId === undefined ? String(node['parent_id']) : wanted.parentId;
       if (parentId !== node['parent_id'] || wanted.spaceId) {
         const target = parentId === null || wanted.spaceId ? null : await this.spaces.reach(tx, userId, parentId);
@@ -407,7 +467,7 @@ export class FilesService {
           fail(HttpStatus.FORBIDDEN, 'LEAVES_SHARE', 'This can only be moved inside the folder that was shared with you.');
         }
       }
-      return this.rename(tx, access, node, wanted.name ?? String(node['name']), parentId);
+      return this.rename(tx, access, path, wanted.name ?? String(node['name']), parentId, taken);
     });
   }
 
@@ -421,6 +481,7 @@ export class FilesService {
     from: string,
     to: string,
     parentId: string | null,
+    taken: Taken,
     newName?: string
   ): Promise<FileItem> {
     return this.db.tx(async (tx) => {
@@ -430,11 +491,10 @@ export class FilesService {
       const [source, target] = [locked.get(from)!, locked.get(to)!];
       this.spaces.mustManage(source); // For the others the files are gone
 
-      const node = (await this.pathTo(tx, from, id)).at(-1)!;
-      const name = newName ?? String(node['name']);
+      const path = await this.pathTo(tx, from, id);
+      const node = path.at(-1)!;
       await this.folderPath(tx, to, parentId);
-      const taken = await this.childNamed(tx, to, parentId, name);
-      if (taken) this.nameTaken(taken);
+      const name = await this.settleName(tx, target, parentId, path, newName ?? String(node['name']), taken);
 
       const { rows } = await tx.query(
         `WITH RECURSIVE down AS (
@@ -472,6 +532,57 @@ export class FilesService {
       const label = (space: Access) => (space.kind === 'personal' ? 'personal files' : space.name);
       await this.audit.record(userId, 'files.moved', `${String(node['name'])}: from ${label(source)} to ${label(target)}`, tx);
       return this.load(tx, pairs[1]![pairs[0]!.indexOf(id)]!);
+    });
+  }
+
+  /**
+   * A second item with the same content, which is stored only once. Looking at something is enough to copy it.
+   * Older versions and shares stay with the original: they are not for whoever sees the copy.
+   */
+  async copy(userId: string, id: string, to: { parentId: string | null; spaceId?: string | undefined }, taken: Taken): Promise<FileItem> {
+    const from = (await this.spaces.reach(this.db, userId, id)).spaceId;
+    const aim = to.parentId === null ? await this.spaces.enter(this.db, userId, to.spaceId ?? null) : await this.spaces.reach(this.db, userId, to.parentId);
+    return this.db.tx(async (tx) => {
+      // Both, always in the same order: nothing of the original can be deleted meanwhile
+      await tx.query('SELECT 1 FROM spaces WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE', [[from, aim.spaceId]]);
+      const target = to.parentId === null ? await this.spaces.lock(tx, userId, aim.spaceId) : await this.spaces.lockAt(tx, userId, to.parentId);
+      const source = await this.spaces.reach(tx, userId, id);
+      const path = await this.pathTo(tx, source.spaceId, id);
+      const node = path.at(-1)!;
+      if ((await this.folderPath(tx, target.spaceId, to.parentId)).some((r) => r['id'] === id)) {
+        fail(HttpStatus.BAD_REQUEST, 'COPY_INTO_ITSELF', 'A folder cannot be copied into itself.');
+      }
+      const { rows } = await tx.query(
+        `WITH RECURSIVE down AS (
+           SELECT id FROM nodes WHERE id = $1
+           UNION ALL SELECT c.id FROM nodes c JOIN down ON c.parent_id = down.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
+         ) SELECT n.id, gen_random_uuid() AS new_id, CASE WHEN v.id IS NULL THEN NULL ELSE gen_random_uuid() END AS new_version, v.size
+           FROM down JOIN nodes n ON n.id = down.id LEFT JOIN versions v ON v.id = n.version_id LIMIT $2`,
+        [id, MOST_ITEMS + 1]
+      );
+      if (rows.length > MOST_ITEMS) this.tooMany();
+      const bytes = rows.reduce((sum, r) => sum + Number(r['size'] ?? 0), 0);
+      await this.checkSpace(tx, target.spaceId, bytes + (await this.openBytes(tx, target.spaceId)), target.share !== null);
+      const name = await this.settleName(tx, target, to.parentId, path, String(node['name']), taken, true);
+
+      const [ids, newIds, newVersions] = ['id', 'new_id', 'new_version'].map((c) => rows.map((r) => r[c] as string | null));
+      // Parents and children in one statement, because they refer to each other
+      await tx.query(
+        `INSERT INTO nodes (id, space_id, parent_id, name, name_key, kind, version_id, revision, modified_at)
+         SELECT m.new_id, $4, COALESCE(p.new_id, $5), CASE WHEN n.id = $6 THEN $7 ELSE n.name END,
+           CASE WHEN n.id = $6 THEN $8 ELSE n.name_key END, n.kind, m.new_version, $9, n.modified_at
+         FROM unnest($1::uuid[], $2::uuid[], $3::uuid[]) AS m(old_id, new_id, new_version) JOIN nodes n ON n.id = m.old_id
+           LEFT JOIN unnest($1::uuid[], $2::uuid[]) AS p(old_id, new_id) ON p.old_id = n.parent_id AND n.id <> $6`,
+        [ids, newIds, newVersions, target.spaceId, to.parentId, id, name, nameKey(name), target.revision]
+      );
+      await tx.query(
+        `INSERT INTO versions (id, node_id, blob_hash, size, mime_type, created_by)
+         SELECT m.new_version, m.new_id, v.blob_hash, v.size, v.mime_type, $4
+         FROM unnest($1::uuid[], $2::uuid[], $3::uuid[]) AS m(old_id, new_id, new_version) JOIN nodes n ON n.id = m.old_id JOIN versions v ON v.id = n.version_id`,
+        [ids, newIds, newVersions, userId]
+      );
+      await addUsed(tx, target.spaceId, bytes);
+      return this.load(tx, newIds![ids!.indexOf(id)]!);
     });
   }
 
@@ -717,7 +828,6 @@ export class FilesService {
     return member || at === null ? this.change(userId, place.spaceId, finish) : this.changeAt(userId, at, finish);
   }
 
-  /** Storing and removing the same content must not overlap. Held until the transaction ends. */
   // ── Trash ──
 
   async trash(userId: string, id: string): Promise<void> {
@@ -725,14 +835,18 @@ export class FilesService {
       this.mustBeInside(access, id);
       const { spaceId, revision } = access;
       await this.pathTo(tx, spaceId, id);
-      // Nobody sees in the trash that there is a link, so it must not begin to work again by itself
-      await tx.query(
-        `WITH RECURSIVE down AS (SELECT $1::uuid AS id UNION ALL SELECT n.id FROM nodes n JOIN down ON n.parent_id = down.id)
-         DELETE FROM shares WHERE kind = 'link' AND node_id IN (SELECT id FROM down)`,
-        [id]
-      );
-      await tx.query('UPDATE nodes SET trashed_at = NOW(), revision = $2 WHERE id = $1', [id, revision]);
+      await this.toTrash(tx, id, revision);
     });
+  }
+
+  private async toTrash(tx: Queryable, id: string, revision: string): Promise<void> {
+    // Nobody sees in the trash that there is a link, so it must not begin to work again by itself
+    await tx.query(
+      `WITH RECURSIVE down AS (SELECT $1::uuid AS id UNION ALL SELECT n.id FROM nodes n JOIN down ON n.parent_id = down.id)
+       DELETE FROM shares WHERE kind = 'link' AND node_id IN (SELECT id FROM down)`,
+      [id]
+    );
+    await tx.query('UPDATE nodes SET trashed_at = NOW(), revision = $2 WHERE id = $1', [id, revision]);
   }
 
   async listTrash(userId: string, wantedSpace: string | null): Promise<TrashItem[]> {
@@ -744,7 +858,7 @@ export class FilesService {
            UNION ALL SELECT p.parent_id, p.name, up.depth + 1 FROM nodes p JOIN up ON p.id = up.parent_id
          ) SELECT string_agg(name, '/' ORDER BY depth DESC) FROM up
        ) AS location
-       ${FROM} WHERE n.space_id = $1 AND n.trashed_at IS NOT NULL AND n.purged_at IS NULL ORDER BY n.trashed_at DESC`,
+       ${ITEM_FROM} WHERE n.space_id = $1 AND n.trashed_at IS NOT NULL AND n.purged_at IS NULL ORDER BY n.trashed_at DESC`,
       [spaceId]
     );
     return rows.map((r) => ({
@@ -874,7 +988,7 @@ export class FilesService {
     const { spaceId } = await this.spaces.enter(this.db, userId, wantedSpace);
     const read = (extra: string, params: unknown[]) =>
       this.db.query(
-        `SELECT ${ITEM} ${FROM} WHERE n.space_id = $1 AND n.revision > $2 ${extra} ORDER BY n.revision, n.id LIMIT $3`,
+        `SELECT ${ITEM} ${ITEM_FROM} WHERE n.space_id = $1 AND n.revision > $2 ${extra} ORDER BY n.revision, n.id LIMIT $3`,
         [spaceId, since, ...params]
       );
     let rows = await read('', [limit + 1]);

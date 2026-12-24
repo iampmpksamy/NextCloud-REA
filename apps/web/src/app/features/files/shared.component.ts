@@ -6,8 +6,10 @@ import { DainasIconComponent } from '@dainas/ui';
 import { map } from 'rxjs';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
+import { viewOf } from '../../core/kinds';
 import { TransfersService } from '../../core/transfers.service';
 import { ShareDialogComponent } from './share-dialog.component';
+import { type Viewable, ViewerComponent } from './viewer.component';
 
 type View = 'with-me' | 'by-me' | 'links';
 const VIEWS: Array<{ id: View; label: string; empty: string }> = [
@@ -19,7 +21,7 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
 @Component({
   selector: 'app-shared',
   standalone: true,
-  imports: [RouterLink, DainasIconComponent, ShareDialogComponent],
+  imports: [RouterLink, DainasIconComponent, ShareDialogComponent, ViewerComponent],
   template: `
     <div class="page-stack">
       <h1>Shared</h1>
@@ -39,11 +41,16 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
             <div class="text">
               @if (s.item.kind === 'folder') {
                 <a [routerLink]="view() === 'with-me' ? ['/shared', s.item.id] : ['/files', s.item.id]"><strong>{{ s.item.name }}</strong></a>
+              } @else if (viewOf(s.item)) {
+                <button type="button" class="as-link" (click)="viewing.set(s.item)"><strong>{{ s.item.name }}</strong></button>
               } @else {
                 <a [href]="state.client.downloadUrl(s.item.id)" [attr.download]="s.item.name"><strong>{{ s.item.name }}</strong></a>
               }
               <small>{{ about(s) }}</small>
             </div>
+            @if (s.item.kind === 'file') {
+              <a class="btn btn-secondary btn-sm" [href]="state.client.downloadUrl(s.item.id)" [attr.download]="s.item.name" [attr.aria-label]="'Download ' + s.item.name">Download</a>
+            }
             @if (view() === 'with-me') {
               @if (s.item.kind === 'file' && s.rights === 'edit') {
                 <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Upload a new version of ' + s.item.name" (click)="picker.click()">New version</button>
@@ -62,6 +69,9 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
         }
       </ul>
     </div>
+    @if (viewing(); as file) {
+      <app-viewer [files]="[file]" [current]="file.id" [address]="contentOf" [pdfAddress]="pdfOf" (closed)="viewing.set(null)" />
+    }
     @if (sharing(); as item) {
       <app-share-dialog [item]="item" (closed)="sharing.set(null)" (changed)="load(view())" />
     }
@@ -70,6 +80,7 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
     .views { display: flex; gap: 0.3rem; border-bottom: 1px solid var(--dainas-border-subtle); }
     .views a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 0.9rem; color: var(--dainas-text-secondary); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; }
     .views a[aria-current] { color: var(--dainas-accent-text, var(--dainas-accent)); border-bottom-color: var(--dainas-accent); }
+    .as-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
     .rows li { flex-wrap: wrap; }
     .rows .text { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
     .rows dainas-icon { color: var(--dainas-accent); }
@@ -87,6 +98,10 @@ export class SharedComponent {
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
+  readonly viewing = signal<Viewable | null>(null);
+  readonly viewOf = viewOf;
+  readonly contentOf = (id: string) => this.state.client.downloadUrl(id);
+  readonly pdfOf = (id: string) => this.state.client.pdfUrl(id);
   readonly sharing = signal<{ id: string; name: string } | null>(null);
 
   constructor() {

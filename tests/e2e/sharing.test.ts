@@ -43,8 +43,8 @@ describe('Versions and sharing in the browser', () => {
     await page.getByLabel('Choose files to upload').setInputFiles(from);
     if (replace) await button(page, 'Replace').click();
   };
-  const downloaded = async (page: Page, name: string | RegExp) => {
-    const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name }).click()]);
+  const downloaded = async (page: Page, name: string) => {
+    const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: `Download ${name}` }).click()]);
     return fs.readFileSync(await d.path(), 'utf8');
   };
 
@@ -66,7 +66,7 @@ describe('Versions and sharing in the browser', () => {
   it('shows older versions, downloads one, and brings it back', async () => {
     const plan = file('plan.txt', 'first plan');
     await upload(tom, plan);
-    await tom.getByRole('link', { name: 'plan.txt' }).waitFor();
+    await tom.getByRole('link', { name: 'plan.txt', exact: true }).waitFor();
     file('plan.txt', 'the second plan');
     await upload(tom, plan, true);
     await tom.getByRole('cell', { name: '15 B' }).waitFor();
@@ -96,7 +96,7 @@ describe('Versions and sharing in the browser', () => {
     await tom.getByRole('link', { name: 'Holiday' }).click();
     await tom.getByText('This folder is empty').waitFor();
     await upload(tom, file('beach.txt', 'sand'));
-    await tom.getByRole('link', { name: 'beach.txt' }).waitFor();
+    await tom.getByRole('link', { name: 'beach.txt', exact: true }).waitFor();
     await tom.getByRole('link', { name: 'Files' }).first().click();
     await button(tom, 'Share Holiday').click();
     const dialog = tom.getByRole('dialog', { name: 'Share “Holiday”' });
@@ -125,10 +125,10 @@ describe('Versions and sharing in the browser', () => {
     await button(tom, 'Done').click();
     await lena.reload();
     await upload(lena, file('from lena.txt', 'hello tom'));
-    await lena.getByRole('link', { name: 'from lena.txt' }).waitFor();
+    await lena.getByRole('link', { name: 'from lena.txt', exact: true }).waitFor();
     await shot(lena, 'shared-folder');
     await tom.getByRole('link', { name: 'Holiday' }).click();
-    await tom.getByRole('link', { name: 'from lena.txt' }).waitFor();
+    await tom.getByRole('link', { name: 'from lena.txt', exact: true }).waitFor();
     await tom.getByRole('link', { name: 'Files' }).first().click();
 
     // One file, for writing

@@ -11,7 +11,8 @@ import { ServerKey } from '../../common/server-key';
 import { readCookie } from '../../common/session-credential';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
-import { sendContent } from '../files/files.controller';
+import { ArchiveService } from '../files/archive.service';
+import { sendContent } from '../files/content';
 import { type Content, FilesService } from '../files/files.service';
 import { SharesService } from './shares.service';
 
@@ -34,6 +35,7 @@ export class PublicService {
     @Inject(Database) private readonly db: Database,
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(SharesService) private readonly shares: SharesService,
+    @Inject(ArchiveService) private readonly archives: ArchiveService,
     @Inject(ServerKey) private readonly key: ServerKey,
     @Inject(APP_CONFIG) private readonly config: AppConfig
   ) {}
@@ -97,6 +99,10 @@ export class PublicService {
   async content(req: Request, token: string, id: string): Promise<Content> {
     return this.files.publicContent(String((await this.open(req, token))['node_id']), id);
   }
+
+  async archive(req: Request, res: Response, token: string, id: string): Promise<void> {
+    await this.archives.sendPublic(req, res, String((await this.open(req, token))['node_id']), id);
+  }
 }
 
 const READ = { max: 600, windowSeconds: 60 };
@@ -135,5 +141,21 @@ export class PublicController {
     const content = await this.links.content(req, token, id);
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     await sendContent(req, res, content);
+  }
+
+  @Get('files/:id/pdf')
+  @RateLimit(READ)
+  async pdf(@Req() req: Request, @Res() res: Response, @Param('token') token: string, @Param('id', IdPipe) id: string): Promise<void> {
+    const content = await this.links.content(req, token, id);
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    await sendContent(req, res, content, true);
+  }
+
+  /** The item with everything inside, as a ZIP file. */
+  @Get('files/:id/archive')
+  @RateLimit({ max: 30, windowSeconds: 60 })
+  async archive(@Req() req: Request, @Res() res: Response, @Param('token') token: string, @Param('id', IdPipe) id: string): Promise<void> {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    await this.links.archive(req, res, token, id);
   }
 }

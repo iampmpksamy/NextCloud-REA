@@ -16,14 +16,21 @@ import {
   UseGuards
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { Request, Response } from 'express';
-import { pipeline } from 'node:stream/promises';
-import type { FileItem, FileVersion, FolderListing, SyncChanges, TrashItem, UploadState } from '@dainas/shared-types';
+import type { Response } from 'express';
+import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, SearchResults, SyncChanges, TrashItem, UploadState } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
 import { IdPipe } from '../../common/id.pipe';
+import { RateLimit } from '../../common/rate-limit.guard';
 import { type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
 import { AuditService } from '../system/audit.service';
-import { type Content, FilesService } from './files.service';
+import { ArchiveService } from './archive.service';
+import { BatchService } from './batch.service';
+import { sendContent } from './content';
+import { FilesService } from './files.service';
+import { SearchService } from './search.service';
+
+/** Thousands of small files at once are normal, and each one needs three requests. */
+const MANY = { max: 6000, windowSeconds: 60 };
 
 function wholeNumber(value: unknown, name: string): number {
   if (typeof value !== 'string' || !/^\d{1,15}$/.test(value)) {
@@ -34,59 +41,15 @@ function wholeNumber(value: unknown, name: string): number {
 
 const optional = (value: unknown) => (value === undefined || value === '' ? null : String(value).toLowerCase());
 
-/** First byte and last byte, both included. Null: send everything. */
-export function parseRange(header: string | undefined, size: number): { start: number; end: number } | null | 'invalid' {
-  const m = /^bytes=(\d*)-(\d*)$/.exec(header ?? '');
-  if (!m || (!m[1] && !m[2])) return null; // Unknown or several ranges may be ignored
-  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
-  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-  return start > end || start >= size ? 'invalid' : { start, end };
-}
-
-/** Also parts of a file, and nothing if the reader has it already. */
-export async function sendContent(req: Request, res: Response, { item, read }: Content): Promise<void> {
-  const etag = `"${item.sha256!}"`;
-  const ifRange = req.headers['if-range'];
-  const range = ifRange && ifRange !== etag ? null : parseRange(req.headers.range, item.size);
-  if (range === 'invalid') {
-    res.setHeader('Content-Range', `bytes */${item.size}`);
-    fail(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, 'INVALID_RANGE', 'This part of the file does not exist.');
-  }
-  const { start, end } = range ?? { start: 0, end: item.size - 1 };
-  const unchanged = req.headers['if-none-match'] === etag;
-  // Opened before any header is set: an error must not look like the file.
-  const source = unchanged || req.method === 'HEAD' || item.size === 0 ? null : await read(start, end);
-
-  res.setHeader('ETag', etag);
-  res.setHeader('Accept-Ranges', 'bytes');
-  res.setHeader('Cache-Control', 'private, no-cache');
-  if (unchanged) {
-    res.status(HttpStatus.NOT_MODIFIED).end();
-    return;
-  }
-  // Always a download, never a page: an uploaded HTML file must not run on this address.
-  res.setHeader('Content-Type', item.mimeType ?? 'application/octet-stream');
-  res.setHeader(
-    'Content-Disposition',
-    `attachment; filename*=UTF-8''${encodeURIComponent(item.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`
-  );
-  if (range) {
-    res.status(HttpStatus.PARTIAL_CONTENT);
-    res.setHeader('Content-Range', `bytes ${start}-${end}/${item.size}`);
-  }
-  res.setHeader('Content-Length', String(Math.max(0, end - start + 1)));
-  if (!source) {
-    res.end();
-    return;
-  }
-  await pipeline(source, res).catch(() => res.destroy()); // The reader left, or the disk failed
-}
-
 @ApiTags('Files')
 @UseGuards(SessionGuard)
 @Controller('api/v1/files')
 export class FilesController {
-  constructor(@Inject(FilesService) private readonly files: FilesService) {}
+  constructor(
+    @Inject(FilesService) private readonly files: FilesService,
+    @Inject(BatchService) private readonly batches: BatchService,
+    @Inject(ArchiveService) private readonly archives: ArchiveService
+  ) {}
 
   @Get()
   list(
@@ -97,7 +60,27 @@ export class FilesController {
     return this.files.list(req.auth!.userId, optional(space), optional(folder));
   }
 
+  /** Moves, copies or deletes several items. Always 200: the answer says for each one what happened. */
+  @Post('batch')
+  @HttpCode(200)
+  async batch(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<{ items: BatchResult[] }> {
+    return { items: await this.batches.run(req.auth!.userId, body) };
+  }
+
+  @Post('archive')
+  @RateLimit({ max: 60, windowSeconds: 60 })
+  startArchive(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<Archive> {
+    return this.archives.start(req.auth!.userId, body);
+  }
+
+  @Get('archive/:token')
+  @RateLimit({ max: 60, windowSeconds: 60 })
+  archive(@Req() req: AuthenticatedRequest, @Param('token') token: string, @Res() res: Response): Promise<void> {
+    return this.archives.send(req, res, req.auth!.userId, token);
+  }
+
   @Post('folders')
+  @RateLimit(MANY)
   createFolder(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<FileItem> {
     return this.files.createFolder(req.auth!.userId, body);
   }
@@ -110,6 +93,12 @@ export class FilesController {
   @Get(':id/content')
   async content(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Res() res: Response): Promise<void> {
     await sendContent(req, res, await this.files.openContent(req.auth!.userId, id));
+  }
+
+  /** For the viewer in our own pages. Everything else is a download. */
+  @Get(':id/pdf')
+  async pdf(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Res() res: Response): Promise<void> {
+    await sendContent(req, res, await this.files.openContent(req.auth!.userId, id), true);
   }
 
   @Get(':id/versions')
@@ -156,6 +145,7 @@ export class UploadsController {
   constructor(@Inject(FilesService) private readonly files: FilesService) {}
 
   @Post()
+  @RateLimit(MANY)
   start(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<UploadState> {
     return this.files.startUpload(req.auth!.userId, body);
   }
@@ -167,6 +157,7 @@ export class UploadsController {
 
   /** Body: raw bytes, Content-Type application/octet-stream. */
   @Put(':id')
+  @RateLimit(MANY)
   append(
     @Req() req: AuthenticatedRequest,
     @Param('id', IdPipe) id: string,
@@ -179,6 +170,7 @@ export class UploadsController {
   }
 
   @Post(':id/complete')
+  @RateLimit(MANY)
   @HttpCode(200)
   complete(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<FileItem> {
     return this.files.completeUpload(req.auth!.userId, id, body);
@@ -246,5 +238,18 @@ export class SyncController {
     @Query('space') space?: string
   ): Promise<SyncChanges> {
     return this.files.changesSince(req.auth!.userId, optional(space), wholeNumber(since, 'since'));
+  }
+}
+
+@ApiTags('Search')
+@UseGuards(SessionGuard)
+@Controller('api/v1/search')
+export class SearchController {
+  constructor(@Inject(SearchService) private readonly finder: SearchService) {}
+
+  @Get()
+  @RateLimit({ max: 120, windowSeconds: 60 })
+  search(@Req() req: AuthenticatedRequest, @Query() query: unknown): Promise<SearchResults> {
+    return this.finder.search(req.auth!.userId, query);
   }
 }

@@ -12,7 +12,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 6 | Lift the 5 GB limit where a daily backup works | Done, see below |
 | 7 | Older versions of files | Done, see below |
 | 8 | Sharing with people and workspaces, public links | Done, see below |
-| 9 | File operations, search, previews | Open |
+| 9 | Several items at once, copy, folders as a whole, search, viewer | Done, see below. Open: search inside files, small pictures in a grid, favourites and tags |
 | 10 | Change feed: server generation, large changes in pages | Open. A restore already sets a new generation; nothing reads it yet |
 
 ## Backup engine
@@ -151,7 +151,7 @@ Different from the design: a tab "Activity" is not there, because there is no ac
 | Going back to a backup | Shares stay as they are now; ended ones do not come back. Public links end. The page names the shared items through which people get to see more files than now |
 | New machine | Public links end. The page "Who may still have access" lists all shares |
 
-Different from the design: "Copy link" works only while the dialog that made the link is open, because the link is not stored; later there is "New link". No preview, "Save to my cloud" and "Report this content" on the public page yet. A folder is downloaded file by file.
+Different from the design: "Copy link" works only while the dialog that made the link is open, because the link is not stored; later there is "New link". No "Save to my cloud" and "Report this content" on the public page yet.
 
 Whoever may edit can put things into a folder that is shared with more people, or has a public link. That is not prevented, because the content could be copied there anyway.
 
@@ -170,6 +170,31 @@ An independent reviewer tried to break versions and sharing. No P0; 1 P1, 6 P2, 
 These fixes were checked by tests and by us, not by the reviewer again.
 
 Open: devices do not hear about shared folders in the change feed yet (row 10).
+
+## Several items, folders, search and viewer
+
+| Topic | Behaviour |
+|---|---|
+| Several items | Select with checkboxes, Shift or "all"; Escape lets go. Move, copy, download, delete. Each item is a change of its own: if one fails, the page names it with the reason, and the others are done |
+| Taken name | Nothing is replaced without asking. Skip, keep both (with a number), or replace: then the item that was there goes to the trash |
+| Copy | Content is stored once, but counts towards the storage of the place it goes to. Without older versions and shares. Whoever may look at something may also copy it. At most 50,000 items at once |
+| Download | A folder or a selection as one ZIP file, made while it is sent, without a copy on the disk. Not compressed, so the length is known, and a download that was cut off is noticed. Access is checked again when it begins. Also on the page of a public link |
+| Unreadable file | The ZIP download fails instead of looking complete. The log of the server says why |
+| Upload | Whole folders, chosen or dropped, also empty ones. A folder that is there is used, not doubled. "Do the same for all others" answers the question about taken names once |
+| Search | By all words of the name, everywhere the person may go: own files, workspaces, shared items. Not in the trash. Filters: type, date, place. They stand in the address |
+| Viewer | Pictures, video, sound, plain text (the first 512 KB) and PDF. Arrow keys go on, Escape closes. Everything else offers the download |
+| Harmful files | HTML is shown as text, SVG only as a picture. Only PDF files open inside a page, with a fixed type, and only inside our own pages. A file is never opened as a page |
+
+Measured with 200,000 files of one person on this machine: a search took 0.2 to 1.1 s. Copying a folder with 40,000 files took 5 s, and changes in the same space wait for that long. A ZIP file of more than 4 GB was opened with two other programs (`unzip` and Python).
+
+Different from the design:
+- Search looks at names only, not into the files. There is no filter for the owner; "Where" has "Shared with me" instead.
+- No small preview pictures, and so no grid. They need a library that reads pictures on the server.
+- The viewer keeps the address of the folder and adds the file (`?open=`), instead of an address of its own. It has no separate origin; the rules above take its place. Office files are not shown.
+- No "New folder" inside the box for moving, no shares or tags for several items at once.
+- Phones cannot choose whole folders.
+
+Not tried: Safari, Firefox, and opening the ZIP files on Windows and macOS.
 
 ## Review of backup and restore
 
