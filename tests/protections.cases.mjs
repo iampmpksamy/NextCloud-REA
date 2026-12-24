@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -32,12 +32,23 @@ export const CASES = [
   ['checksums readable on the backup disk', 'apps/api/src/modules/backup/repository.ts', "const name = crypto.createHmac('sha256', this.nameKey).update(hash).digest('hex');", 'const name = hash;', backup],
   ['sign-in before a restored server is opened', 'apps/api/src/modules/auth/sessions.service.ts', "const { rowCount } = await tx.query('SELECT 1 FROM settings WHERE key = $1', [CLOSED_SETTING]);", 'const rowCount = 0;', backup],
   ['a server removes backups of another one', 'apps/api/src/modules/backup/backup.ts', '(await listBackups(this.folder)).filter((b) => b.server === owner);', 'await listBackups(this.folder);', backup],
-  ['a restored server writes into the folder of the original', 'apps/api/src/modules/backup/backup.ts', '[[TARGET_SETTING, OWNER_SETTING]]', '[[TARGET_SETTING]]', backup],
+  ['a restored server writes into the folder of the original', 'apps/api/src/modules/backup/backup.ts', '[[TARGET_SETTING, OWNER_SETTING, ...ONLY_HERE]]', '[[TARGET_SETTING]]', backup],
   ['a newer backup is noticed only half way', 'apps/api/src/modules/backup/backup.ts', "if (version > MIGRATIONS.length) throw new BackupError('This backup was made by a newer version. Install that version first.');", '', backup],
   ['a damaged proof locks out good backups', 'apps/api/src/modules/backup/repository.ts', 'right = await this.opens(', 'right = false && await this.opens(', backup],
   ['a backup during an update of the server', 'apps/api/src/modules/backup/backup.ts', "if (Number(version[0]!.v) !== MIGRATIONS.length) throw new InterruptedError('Interrupted because the server is being updated.');", '', backup],
   ['nobody hears that a list is damaged', 'apps/api/src/modules/backup/worker.service.ts', 'const bad = listDamaged || damaged.length > 0;', 'const bad = damaged.length > 0;', worker],
   ['a worker that does not run goes unnoticed', 'apps/api/src/modules/backup/backups.service.ts', 'const problem = workerDown', 'const problem = false', worker],
   ['a backup from the future counts as good', 'apps/api/src/modules/backup/backups.service.ts', 'isComplete(b) && isPast(new Date(b.createdAt), now)', 'isComplete(b)', worker],
-  ['another browser opens a restored server', 'apps/api/src/modules/backup/restore.controller.ts', '!safeEqual(hashToken(token), wanted)', 'false', worker]
+  ['another browser opens a restored server', 'apps/api/src/modules/backup/restore.controller.ts', '!safeEqual(hashToken(token), wanted)', 'false', worker],
+  ['content of a copy is deleted by the clean-up', 'apps/api/src/modules/files/files.service.ts', 'if (rowCount && !(await neededElsewhere(tx, hash)))', 'if (rowCount)', copies],
+  ['deleting a copy takes content of the server', 'apps/api/src/modules/backup/copies.ts', 'if (!used) await fs.rm(', 'await fs.rm(', copies],
+  ['a withdrawn membership comes back', 'apps/api/src/modules/backup/copies.ts', 'await tx.query(`DELETE FROM ${s}.memberships m WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = m.space_id)`);', '', copies],
+  ['an old password works after going back', 'apps/api/src/modules/backup/copies.ts', "await bringById('users');", "await tx.query(`UPDATE ${s}.users c SET username = l.username, role = l.role, disabled_at = l.disabled_at FROM public.users l WHERE l.id = c.id`); await tx.query(`INSERT INTO ${s}.users SELECT * FROM public.users l WHERE NOT EXISTS (SELECT 1 FROM ${s}.users c WHERE c.id = l.id)`);", copies],
+  ['a removed person can sign in again', 'apps/api/src/modules/backup/copies.ts', "SET role = 'member', disabled_at = NOW(), password_hash = $1", "SET role = 'member', disabled_at = NULL, password_hash = COALESCE(u.password_hash, $1)", copies],
+  ['a former administrator replaces the server', 'apps/api/src/modules/backup/copies.ts', "if (!allowed) throw", "if (false) throw", copies],
+  ['sessions survive the replacement', 'apps/api/src/modules/backup/copies.ts', '![...FILE_TABLES, ...SHORT_LIVED, ...PEOPLE_TABLES]', '![...FILE_TABLES, ...PEOPLE_TABLES]', copies],
+  ['a copy with missing files counts as checked', 'apps/api/src/modules/backup/copies.ts', 'if (missing.length) {', 'if (false) {', copies],
+  ['the server is replaced without its name', 'apps/api/src/modules/backup/restores.controller.ts', 'if (confirm.trim().toLowerCase() !== this.serverName.toLowerCase())', 'if (false)', copies],
+  ['the server is replaced long after the click', 'apps/api/src/modules/backup/worker.service.ts', 'if (Date.now() - askedAt.getTime() > REPLACE_WITHIN)', 'if (false)', copies],
+  ['requests and the replacement block each other', 'apps/api/src/modules/backup/copies.ts', 'await this.stopTheServer(tx, live);', 'await tx.query(`LOCK TABLE ${live.map((t) => `public.${quote(t)}`).join(\', \')} IN ACCESS EXCLUSIVE MODE`);', copies]
 ];

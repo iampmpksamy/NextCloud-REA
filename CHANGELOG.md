@@ -5,7 +5,9 @@
 - Encrypted backup to another disk: every day by itself, while people work, only what is new, with a recovery key. Old backups are tidied up, the newest is checked every week, and problems are reported.
 - Restore onto a new machine in the browser, with a review of who may still come in.
 - A worker for slow work, in its own container.
-- After a restore nobody can sign in until an administrator has looked at who has access and opened the server.
+- Going back to an earlier state on the running server: first into a copy that is checked, with a list of what would be gone. Rights that were withdrawn since stay withdrawn, and the state before can be put back.
+- A restore test every month. It also reads every file on the server and repairs damaged ones from the backup.
+- After a restore onto a new machine nobody can sign in until an administrator has looked at who has access and opened the server.
 ### Changed
 - Content is not deleted for good while a backup copies it.
 

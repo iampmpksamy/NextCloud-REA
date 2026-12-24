@@ -235,7 +235,7 @@ DROP TABLE uploads, versions, nodes, blobs, memberships, spaces, audit_events, p
 -- Work for the worker, one after the other. The pages read the progress here.
 CREATE TABLE jobs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  kind TEXT NOT NULL CHECK (kind IN ('use_disk', 'list', 'create', 'check', 'restore')),
+  kind TEXT NOT NULL CHECK (kind IN ('use_disk', 'list', 'create', 'check', 'restore', 'copy', 'test_copy', 'delete_copy', 'replace')),
   state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'failed')),
   -- Secrets in here are encrypted with the server key
   input JSONB NOT NULL DEFAULT '{}',

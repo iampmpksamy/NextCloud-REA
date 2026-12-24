@@ -119,12 +119,61 @@ describe('Backup and restore in the browser', () => {
     await list.getByRole('button', { name: /^Check the backup/ }).click();
     await list.getByText('· checked').waitFor();
     await shot(page, 'backup');
+
     await page.setViewportSize({ width: 360, height: 740 });
     for (const address of ['/admin/backup', '/admin/backup/settings']) {
       await page.goto(web.url + address);
       await page.locator('h1').waitFor();
       expect(await page.evaluate(() => document.documentElement.scrollWidth), address).toBeLessThanOrEqual(360);
     }
+    await page.context().close();
+  });
+
+  it('goes back to that state on the running server, and shows first what would be gone', async () => {
+    const { web } = machines[0]!;
+    const page = await visit(`${web.url}/sign-in`);
+    await field(page, 'Username').fill('meera');
+    await field(page, 'Password').fill(PASSWORD);
+    await button(page, 'Sign in').click();
+    await heading(page, 'Hello, meera').waitFor();
+    await page.goto(`${web.url}/files`);
+    await page.getByLabel('Choose files to upload').setInputFiles({ name: 'later.txt', mimeType: 'text/plain', buffer: Buffer.from('later') });
+    await page.getByRole('link', { name: 'later.txt', exact: true }).waitFor();
+    await page.goto(`${web.url}/admin/backup`);
+    const restore = page.getByRole('list', { name: 'Backups' }).getByRole('button', { name: /^Restore the backup/ });
+    await expect.poll(() => restore.isEnabled(), { timeout: 15_000 }).toBe(true); // The first restore test runs by itself
+    await page.getByText('Passed. Repeated every month').waitFor();
+    await restore.click();
+    await page.getByText('Check passed: 1 file, every checksum matches').waitFor({ timeout: 15_000 });
+    await page.getByText('1 file or folder by 1 person').waitFor();
+    await button(page, 'Show the change').click();
+    await page.getByRole('list', { name: 'Changes since the backup' }).getByText('later.txt').waitFor();
+    const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Download the list').click()]);
+    expect(await fs.readFile(await download.path(), 'utf8')).toContain('"meera","","later.txt","New"');
+    expect(await button(page, 'Replace the server').isDisabled()).toBe(true);
+    await shot(page, 'copy');
+    const copyAddress = page.url();
+    await field(page, 'Type the server name to confirm').fill(await page.locator('#server-name-hint').innerText());
+    await button(page, 'Replace the server').click();
+    const again = page.getByRole('dialog');
+    await again.getByLabel('Password', { exact: true }).fill(PASSWORD, { timeout: 15_000 });
+    await shot(page, 'copy-sign-in');
+    await again.getByRole('button', { name: 'Sign in again' }).click();
+    await page.getByText('is still kept, and needs space').waitFor({ timeout: 15_000 });
+    await shot(page, 'backup-replaced');
+    await page.goto(`${web.url}/files`);
+    await page.getByRole('link', { name: 'kept.txt', exact: true }).waitFor();
+    expect(await page.getByRole('link', { name: 'later.txt', exact: true }).count()).toBe(0);
+    await page.goto(`${web.url}/admin/backup/restores/replaced`);
+    await button(page, 'Put it back').waitFor();
+    await shot(page, 'replaced');
+    await page.setViewportSize({ width: 360, height: 740 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), copyAddress).toBeLessThanOrEqual(360);
+    await shot(page, 'replaced-phone');
+    await button(page, 'Delete it').click();
+    await button(page, 'Delete now').click();
+    await heading(page, 'Backup and restore').waitFor({ timeout: 15_000 });
+    await expect.poll(() => page.getByText('is still kept').count()).toBe(0);
     await page.context().close();
   });
 

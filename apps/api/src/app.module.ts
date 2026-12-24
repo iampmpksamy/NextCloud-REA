@@ -30,6 +30,7 @@ import { BackupsController } from './modules/backup/backups.controller';
 import { BackupsService } from './modules/backup/backups.service';
 import { JobsService } from './modules/backup/jobs.service';
 import { RestoreController, RestoreService } from './modules/backup/restore.controller';
+import { RestoresController, RestoresService } from './modules/backup/restores.controller';
 import { BlobStore } from './modules/files/blob-store';
 import { FilesController, SyncController, TrashController, UploadsController } from './modules/files/files.controller';
 import { FilesService } from './modules/files/files.service';
@@ -153,6 +154,7 @@ export class AppModule {
         MailController,
         BackupsController,
         RestoreController,
+        RestoresController,
         AdminController,
         FilesController,
         UploadsController,
@@ -174,6 +176,7 @@ export class AppModule {
         JobsService,
         BackupsService,
         RestoreService,
+        RestoresService,
         SecurityService,
         AccountService,
         SessionsService,

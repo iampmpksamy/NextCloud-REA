@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { BackupSettingsSchema, CodeOnlySchema, UseDiskSchema, type BackupOverview, type BackupSummary, type Job } from '@dainas/shared-types';
+import { BackupSettingsSchema, CodeOnlySchema, UseDiskSchema, type BackupOverview, type BackupSummary, type Job, type JobKind } from '@dainas/shared-types';
 import { conflict, notFound } from '../../common/errors';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
@@ -7,12 +7,14 @@ import { type ActiveSession, CLOSED_SETTING, SessionsService } from '../auth/ses
 import { MailService } from '../mail/mail.service';
 import { AuditService } from '../system/audit.service';
 import { Backup, BackupError, KEY_SETTING, PREVIOUS_OWNER_SETTING, type StoredKeys, TARGET_SETTING } from './backup';
+import { type SideNote, SIDE_SETTING, TESTED_SETTING } from './copies';
 import { JobsService } from './jobs.service';
 import { DAY, isPast, nextSlot, type Schedule, WARN_AFTER } from './schedule';
 
 export const SCHEDULE_SETTING = 'backup_schedule';
 /** When the worker last did something. */
 export const ALIVE_SETTING = 'worker_alive';
+export const EVERY_JOB: JobKind[] = ['use_disk', 'list', 'create', 'check', 'restore', 'copy', 'test_copy', 'delete_copy', 'replace'];
 const WARNED_SETTING = 'backup_warned';
 const WORKER_QUIET = 15 * 60_000;
 type Row = Record<string, unknown>;
@@ -82,6 +84,11 @@ export class BackupsService {
     const workerDown = (Boolean(schedule?.enabled) || Boolean(waiting)) && quiet;
     const lastError = failed?.['error'] ? String(failed['error']) : null;
     const damaged = backups.find((b) => b.damaged);
+    const [copy, replaced, tested] = [
+      await this.read<SideNote>(SIDE_SETTING.copy),
+      await this.read<SideNote>(SIDE_SETTING.replaced),
+      await this.read<NonNullable<BackupOverview['restoreTest']>>(TESTED_SETTING)
+    ];
     const cause =
       schedule?.enabled && lastError
         ? `The last backup did not work. ${lastError}`
@@ -89,7 +96,9 @@ export class BackupsService {
           ? 'A backup is damaged. The backup disk may be failing.'
           : backups[0]?.unreadable
             ? 'Files on the server could not be read, so the last backup is not complete. The disk of the server may be failing.'
-            : null;
+            : tested && !tested.ok
+              ? `The last restore test did not work. ${tested.text ?? ''}`.trim()
+              : null;
     const problem = workerDown
       ? 'The worker does not run, so there are no backups. Is the backup disk connected? Look at: docker compose ps, docker compose logs worker'
       : late
@@ -107,8 +116,11 @@ export class BackupsService {
       lastGood: good?.createdAt ?? null,
       lastError,
       late,
-      running: await this.jobs.active(['create', 'check', 'use_disk']),
-      backups
+      running: await this.jobs.active(EVERY_JOB),
+      backups,
+      copy: copy && { state: copy.state, backupFrom: copy.backupFrom },
+      replaced: replaced && { state: replaced.state, at: replaced.backupFrom },
+      restoreTest: tested
     };
   }
 
@@ -122,9 +134,13 @@ export class BackupsService {
     return (/^[0-9a-f-]{36}$/.test(id) ? await this.jobs.get(id) : null) ?? notFound('This job does not exist.');
   }
 
-  async check(admin: ActiveSession, name: string): Promise<Job> {
+  async mustBeKnown(name: string): Promise<void> {
     const [known] = await this.db.query('SELECT 1 FROM backups WHERE name = $1', [name]);
     if (!known) notFound('This backup does not exist.');
+  }
+
+  async check(admin: ActiveSession, name: string): Promise<Job> {
+    await this.mustBeKnown(name);
     return this.jobs.add('check', { name }, admin.userId);
   }
 

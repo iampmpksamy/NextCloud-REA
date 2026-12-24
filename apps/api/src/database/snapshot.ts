@@ -25,16 +25,16 @@ const PENDING = '.pending';
 const BATCH = 2000;
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
-/** Tables in an order in which rows can be inserted. Deferred references do not matter here. */
+/** Tables of the schema this connection works in, in an order in which rows can be inserted. Deferred references do not matter here. */
 export async function tablesInOrder(client: PoolClient): Promise<string[]> {
   const { rows: tables } = await client.query<{ name: string }>(
-    `SELECT relname AS name FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+    `SELECT relname AS name FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relkind = 'r'
        AND relname <> 'schema_migrations' ORDER BY relname`
   );
   const { rows: refs } = await client.query<{ child: string; parent: string }>(
     `SELECT c.relname AS child, p.relname AS parent FROM pg_constraint k
        JOIN pg_class c ON c.oid = k.conrelid JOIN pg_class p ON p.oid = k.confrelid
-     WHERE k.contype = 'f' AND NOT k.condeferrable AND k.conrelid <> k.confrelid AND c.relnamespace = 'public'::regnamespace`
+     WHERE k.contype = 'f' AND NOT k.condeferrable AND k.conrelid <> k.confrelid AND c.relnamespace = current_schema()::regnamespace`
   );
   const ordered: string[] = [];
   let left = tables.map((t) => t.name);

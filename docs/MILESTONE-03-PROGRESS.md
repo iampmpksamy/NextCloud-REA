@@ -5,9 +5,9 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | # | Work | State |
 |---:|---|---|
 | 1 | Backup engine: encrypted, while people work, only what is new, checked; restore onto an empty machine; server closed after a restore | Done |
-| 2 | Worker with schedule (daily), how long backups are kept, weekly check, warning after 48 hours | Done. Reading every file on the server again within 30 days is open |
+| 2 | Worker with schedule (daily), how long backups are kept, weekly check, warning after 48 hours | Done. Every file on the server is read again by the monthly restore test |
 | 3 | Pages: backup, disk and recovery key, restore onto a new server, who may still have access | Done |
-| 4 | Restore to a copy on the running server, check it, then replace; rights withdrawn since stay withdrawn | Open |
+| 4 | Restore to a copy on the running server, check it, then replace; rights withdrawn since stay withdrawn; monthly restore test | Done, review pending |
 | 5 | Backup to S3 storage | Open |
 | 6 | Lift the 5 GB limit | Open, after 2 to 4 and an independent review |
 | 7 | File operations, versions, sharing, search, previews | Open |
@@ -39,6 +39,23 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | Warnings | On the home page and by mail: failed, not complete, damaged, no complete backup for 48 hours, or a worker that does not run. Sent by the API, so also when the worker is dead. The same kind once a day |
 | Restore onto a new server | Setup code and recovery key. Only the browser that entered them can look at who has access and open the server; another one can take over with a new code and the key |
 
+## Going back on the running server
+
+| Topic | Behaviour |
+|---|---|
+| Copy | A second schema in the same database. The server keeps running. Content is stored once for both, so only what the server lacks needs space |
+| Check | Every file is read from the backup to its end and compared on the server. What is damaged or missing on the server is repaired from the backup, logged and mailed. If a file is right in neither place, the copy is deleted |
+| Before replacing | Number and list of changes that would be gone, files that come back, deleted workspaces that come back, rights that stay withdrawn |
+| Replacing | One database transaction. Files come from the copy. People, roles, passwords, second factors, passkeys, memberships, settings and the audit log stay as they are now. Everybody signs in again |
+| Needs | A passed check, the typed server name, a recent sign-in, an administrator who still is one when it happens, and a worker that is free within two minutes |
+| Removed people | If their files were deleted with them, the files come back under a disabled account that no password opens. Files that were given to somebody stay with that person |
+| Deleted workspaces | Come back to their earlier owners who are still here, otherwise to the administrator who replaces the server. Other members are invited again |
+| The replaced server | Kept in its own schema until it is deleted. It can be put back the same way |
+| Deleting content | Only when neither the server, nor the copy, nor the replaced server names it |
+| Monthly test | The newest complete backup is restored into a copy by the clock and deleted again. After a failure: a mail, a note on the home page, again after a week |
+
+Known limits: a renamed or moved folder counts as one change, not the files in it. The copy cannot be browsed. The list of changes shows names of files of other people to administrators, as designed; looking at it is logged.
+
 ## Review of backup and restore
 
 An independent reviewer looked for ways to lose data. No P0 for one server with one disk. 7 P1, 10 P2, 10 smaller points; all are changed.
@@ -60,4 +77,4 @@ Different from the design: daily only, no hourly backup; what stays is fixed; th
 
 Without a test of their own: a full backup disk, the third interruption in a row, a job that hangs on a dead disk.
 
-Known limits: a restore onto the running server is not possible yet; the monthly restore into a copy is missing; only one disk, no S3.
+Known limits: only one disk, no S3.

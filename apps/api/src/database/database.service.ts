@@ -13,6 +13,8 @@ import { migrateUp } from './migrator';
 import { copyBeforeUpgrade } from './snapshot';
 
 const START_ATTEMPTS = 15;
+/** Shared by every transaction. Whoever replaces the whole server holds it alone, after all others have finished. */
+export const SERVER_GATE = 620_114_008;
 
 /** Pool or open transaction. */
 export type Queryable = Pick<PoolClient, 'query'>;
@@ -88,7 +90,7 @@ export class Database implements OnApplicationShutdown {
     };
     client.on('error', onError);
     try {
-      await client.query('BEGIN');
+      await client.query(`BEGIN; SELECT pg_advisory_xact_lock_shared(${SERVER_GATE})`);
       const result = await work(client);
       await client.query('COMMIT');
       return result;

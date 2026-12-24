@@ -91,6 +91,7 @@ export const routes: Routes = [
       { path: 'admin/server', title: title('Server'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/server.component').then((m) => m.ServerComponent) },
       { path: 'admin/backup', title: title('Backup'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/backup.component').then((m) => m.BackupComponent) },
       { path: 'admin/backup/settings', title: title('Backup disk and recovery key'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/backup-settings.component').then((m) => m.BackupSettingsComponent) },
+      { path: 'admin/backup/restores/:id', title: title('Restored copy'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/copy.component').then((m) => m.CopyComponent) },
       { path: 'admin/audit', title: title('Audit log'), canActivate: [adminOnly], loadComponent: () => import('./features/admin/audit.component').then((m) => m.AuditComponent) }
     ]
   },

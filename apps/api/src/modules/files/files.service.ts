@@ -20,6 +20,7 @@ import { Database, type Queryable } from '../../database/database.service';
 import { type Access, rowsOf, SpacesService, USED_BY_SPACE, UUID } from '../spaces/spaces.service';
 import { AuditService } from '../system/audit.service';
 import { BACKUP_LOCK } from '../backup/lock';
+import { lockHash, neededElsewhere } from '../backup/sides';
 import { BlobStore } from './blob-store';
 import { mimeTypeOf } from './mime';
 
@@ -454,7 +455,7 @@ export class FilesService {
       }
       await this.checkSpace(tx, spaceId, size);
 
-      await this.lockHash(tx, hash);
+      await lockHash(tx, hash);
       await tx.query('INSERT INTO blobs (hash, size) VALUES ($1, $2) ON CONFLICT DO NOTHING', [hash, size]);
       const versionId = crypto.randomUUID();
       const modifiedAt = (upload['modified_at'] as Date | null) ?? new Date();
@@ -489,12 +490,6 @@ export class FilesService {
   }
 
   /** Storing and removing the same content must not overlap. Held until the transaction ends. */
-  private async lockHash(tx: Queryable, hash: string): Promise<void> {
-    await tx.query('SELECT pg_advisory_xact_lock($1::bit(64)::bigint)', [
-      BigInt(`0x${hash.slice(0, 16)}`).toString(2).padStart(64, '0')
-    ]);
-  }
-
   // ── Trash ──
 
   async trash(userId: string, id: string): Promise<void> {
@@ -617,12 +612,13 @@ export class FilesService {
         // A backup is copying: it needs everything that was there when it began.
         const { rows } = await tx.query('SELECT pg_try_advisory_xact_lock_shared($1) AS free', [BACKUP_LOCK]);
         if (!rows[0]!['free']) return false;
-        await this.lockHash(tx, hash);
+        await lockHash(tx, hash);
         const { rowCount } = await tx.query(
           'DELETE FROM blobs WHERE hash = $1 AND NOT EXISTS (SELECT 1 FROM versions WHERE blob_hash = $1)',
           [hash]
         );
-        if (rowCount) await this.blobs.remove(hash);
+        // A restored copy, or the server that one replaced, may still name it
+        if (rowCount && !(await neededElsewhere(tx, hash))) await this.blobs.remove(hash);
         return true;
       });
       if (!allowed) return false;

@@ -14,6 +14,8 @@ export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 /** No complete backup for this long is worth a warning. */
 export const WARN_AFTER = 48 * HOUR;
+/** A complete restore into a copy, which also reads every file of the server. */
+export const TEST_EVERY = 30 * DAY;
 export const CHECK_EVERY = 7 * DAY;
 const RETRY_AFTER = HOUR;
 

@@ -1,9 +1,10 @@
 /**
  * Runs the real Docker Compose project, kills it at bad moments and checks that nothing is lost.
- *   node tests/stack/crash.mjs crash|rescue|backup [--no-build]
+ *   node tests/stack/crash.mjs crash|rescue|backup|replace [--no-build]
  * crash:  killed while files arrive and while they are saved, database gone, everything started again.
  * rescue: every instruction of docs/INSTALL.md for bad days.
  * backup: backup while files are saved, machine lost, everything back onto an empty one.
+ * replace: the database or the worker killed while a restored copy replaces the server.
  * The parts can run at the same time.
  * Uses its own project name, volumes and port, and removes all of them at the end.
  * STACK_SUBNET: a free subnet, needed only where Docker has no address pool left, e.g. 10.213.78.0/28
@@ -19,8 +20,8 @@ import { promisify } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const part = process.argv[2];
-const PORTS = { crash: '14210', rescue: '14211', backup: '14212' };
-if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup [--no-build]');
+const PORTS = { crash: '14210', rescue: '14211', backup: '14212', replace: '14213' };
+if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup|replace [--no-build]');
 const project = `dainas-stack-test-${part}`;
 const port = process.env.STACK_PORT ?? PORTS[part];
 const base = `http://localhost:${port}/api/v1`;
@@ -41,7 +42,7 @@ fs.writeFileSync(
 );
 const composeArgs = (...args) => [
   'compose', '-p', project, '--env-file', `${tmp}/env`, '-f', 'docker-compose.yml', '-f', `${tmp}/net.yml`,
-  ...(part === 'backup' ? ['-f', 'infrastructure/docker/backup.yml'] : []), ...args
+  ...(['backup', 'replace'].includes(part) ? ['-f', 'infrastructure/docker/backup.yml'] : []), ...args
 ];
 const compose = (...args) =>
   execFileSync('docker', composeArgs(...args), { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
@@ -139,7 +140,7 @@ async function main() {
   const owner = { Cookie: /dainas_sid=[^;]+/.exec(cookie)?.[0] ?? '', 'X-CSRF-Token': setup.json.csrfToken };
   const [pc, laptop] = [await connect(owner, 'windows', 'OFFICE-PC'), await connect(owner, 'linux', 'laptop')];
 
-  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(owner, pc) }[part]();
+  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(owner, pc), replace: () => replacements(owner, pc) }[part]();
 
   const page = await fetch(`http://localhost:${port}/`);
   check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
@@ -342,6 +343,94 @@ async function backups(owner, pc) {
   let wrong = 0;
   for (const i of have) if (want.get(i.id) !== i.sha256 || (await download(again, i.id)) !== i.sha256) wrong += 1;
   check(have.length === want.size && have.length > 20 && !wrong, `all ${have.length} files are back, each compared with its checksum`);
+}
+
+async function replacements(owner, pc) {
+  const tool = (...args) => compose('exec', '-T', 'worker', 'node', 'apps/api/dist/backup.js', ...args);
+  const sql = (text) => compose('exec', '-T', 'postgres', 'psql', '-U', 'dainas', '-d', 'dainas', '-Atc', text).trim();
+  let me = owner;
+  const signIn = async () => {
+    for (;;) {
+      const res = await call('POST', '/auth/login', { body: { username: 'meera', password: 'correct horse battery' } });
+      if (res.status === 200) return (me = { Cookie: /dainas_sid=[^;]+/.exec(res.headers.get('set-cookie') ?? '')[0], 'X-CSRF-Token': res.json.csrfToken });
+      await sleep(2000); // Starting, or asked too often
+    }
+  };
+  const finish = async (id) => {
+    let job;
+    await until('the worker finishes', async () => !['queued', 'running'].includes((job = (await call('GET', `/admin/backups/jobs/${id}`, { as: me })).json).state), 60);
+    return job;
+  };
+  const save = async (name) => {
+    const data = crypto.randomBytes(300_000);
+    const u = await begin(pc, name, data);
+    await send(pc, u.id, data);
+    return (await complete(pc, u.id, data)).json;
+  };
+  const state = async () => (await call('GET', '/files', { as: me })).json.items.map((i) => `${i.id} ${i.sha256}`).sort().join();
+
+  tool('use-disk', '--same-disk');
+  tool('confirm-key', /^ {2}(([A-Z0-9]{4}-){5}[A-Z0-9]{4})$/m.exec(tool('new-key'))[1].slice(-4));
+  const files = [];
+  for (let i = 0; i < 8; i += 1) files.push(await save(`first-${i}.bin`));
+  const backedUp = await state();
+  const { json: job } = await call('POST', '/admin/backups', { as: me });
+  await finish(job.id);
+  for (const f of files.slice(0, 3)) {
+    await call('DELETE', `/files/${f.id}`, { as: pc });
+    await call('DELETE', `/trash/${f.id}`, { as: pc });
+  }
+  for (let i = 0; i < 5; i += 1) await save(`later-${i}.bin`);
+  const later = await state();
+  const name = (await call('GET', '/admin/backups', { as: me })).json.backups[0].name;
+
+  // Killed while the copy is made: the same restore goes on
+  const first = (await call('POST', '/admin/restores', { as: me, body: { name } })).json;
+  await until('the worker begins', async () => (await call('GET', `/admin/backups/jobs/${first.id}`, { as: me })).json.state !== 'queued', 20);
+  await kill('worker');
+  compose('up', '-d', '--no-build');
+  const ended = await finish(first.id);
+  if (ended.state === 'failed') await finish((await call('POST', '/admin/restores', { as: me, body: { name } })).json.id);
+  const copy = (await call('GET', '/admin/restores/copy', { as: me })).json;
+  check(copy.state === 'ready' && copy.files === 8 && copy.consequences.changes === 5 && copy.consequences.returning === 3, `a copy beside the server, after the worker was killed (${ended.state})`);
+  check((await state()) === later, 'the server did not change');
+
+  // A long history makes the decisive moment long enough to be hit
+  sql(`INSERT INTO audit_events (action, target) SELECT 'test.filled', repeat('x', 100) FROM generate_series(1, 150000)`);
+  const outcomes = [];
+  let now = later;
+  let side = 'copy';
+  for (const [i, wait] of [0, 250, 500, 800, 1100, 1500, 2000, 4500].entries()) {
+    const asked = await call('POST', `/admin/restores/${side}/promote`, { as: me, body: { confirm: `localhost:${port}` } });
+    if (asked.status !== 202) return check(false, `asked for the replacement: ${asked.status} ${JSON.stringify(asked.json)}`);
+    // Counted from the moment when the worker takes the job
+    const running = `SELECT state FROM jobs WHERE id = '${asked.json.id}'`;
+    for (const end = Date.now() + 15_000; Date.now() < end && sql(running) === 'queued'; );
+    await sleep(wait);
+    const victim = i % 3 === 2 ? 'worker' : 'postgres';
+    await kill(victim);
+    compose('up', '-d', '--no-build');
+    if (!(await until('return after a crash', healthy, 90))) return;
+    await signIn();
+    // A killed worker leaves the job; the next one notes that it was interrupted
+    await finish(asked.json.id);
+    const after = await state();
+    if (after !== backedUp && after !== later) return check(false, `after ${wait} ms the files are neither the old nor the new state`);
+    const changed = after !== now;
+    const overview = (await call('GET', '/admin/backups', { as: me })).json;
+    if (changed) side = 'replaced';
+    if ((side === 'replaced') !== (overview.replaced?.state === 'ready') || (side === 'copy') !== (overview.copy?.state === 'ready')) return check(false, `after ${wait} ms the kept state is not described rightly`);
+    if (sql(`SELECT COUNT(*) FROM pg_namespace WHERE nspname = 'leaving_server'`) !== '0') return check(false, 'half of the replacement was left');
+    now = after;
+    outcomes.push(`${victim} after ${wait} ms: ${changed ? 'replaced' : 'unchanged'}`);
+  }
+  console.log(`     ${outcomes.join(', ')}`);
+  check(outcomes.length === 8, '8 crashes while the server was replaced: always the whole old or the whole new state');
+  check(outcomes.some((o) => o.endsWith('unchanged')) && outcomes.some((o) => o.endsWith('replaced')), 'the crashes hit both before and after the decisive moment');
+  audit();
+  let wrong = 0;
+  for (const i of (await call('GET', '/files', { as: me })).json.items) if ((await download(me, i.id)) !== i.sha256) wrong += 1;
+  check(!wrong, 'every file can be read');
 }
 
 async function rescues(owner, pc) {

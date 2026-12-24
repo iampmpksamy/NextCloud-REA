@@ -12,6 +12,8 @@ import type {
   CompleteUpload,
   Confirm,
   ContinueRestore,
+  CopyChange,
+  CopyDetails,
   CreateFolder,
   CreateUser,
   CreateWorkspace,
@@ -526,6 +528,23 @@ export class DainasCloudClient {
   }
   checkBackup(name: string): Promise<Job> {
     return this.request(`/admin/backups/${encodeURIComponent(name)}/check`, 'POST');
+  }
+  /** Restores a backup beside the running server. */
+  startCopy(name: string): Promise<Job> {
+    return this.request('/admin/restores', 'POST', { name });
+  }
+  getCopy(side: 'copy' | 'replaced'): Promise<CopyDetails> {
+    return this.request(`/admin/restores/${side}`);
+  }
+  getCopyChanges(side: 'copy' | 'replaced'): Promise<{ items: CopyChange[]; total: number }> {
+    return this.request(`/admin/restores/${side}/changes`);
+  }
+  /** `confirm` is the name of the server, typed by the person. */
+  replaceServer(side: 'copy' | 'replaced', confirm: string): Promise<Job> {
+    return this.request(`/admin/restores/${side}/promote`, 'POST', { confirm });
+  }
+  deleteCopy(side: 'copy' | 'replaced'): Promise<Job> {
+    return this.request(`/admin/restores/${side}`, 'DELETE');
   }
   saveBackupSettings(input: BackupSettings): Promise<BackupOverview> {
     return this.request('/admin/backups/settings', 'PUT', input);

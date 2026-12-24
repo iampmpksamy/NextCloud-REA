@@ -208,7 +208,7 @@ export interface OtherAccount {
 }
 
 // ── Backup ──
-export type JobKind = 'use_disk' | 'list' | 'create' | 'check' | 'restore';
+export type JobKind = 'use_disk' | 'list' | 'create' | 'check' | 'restore' | 'copy' | 'test_copy' | 'delete_copy' | 'replace';
 export interface Job {
   id: string;
   kind: JobKind;
@@ -248,6 +248,54 @@ export interface BackupOverview {
   late: boolean;
   running: Job | null;
   backups: BackupSummary[];
+  /** A backup that was restored beside the running server. */
+  copy: { state: 'making' | 'ready' | 'deleting'; backupFrom: string } | null;
+  /** The server as it was before a copy replaced it. */
+  replaced: { state: 'making' | 'ready' | 'deleting'; at: string } | null;
+  /** The last time a backup was restored completely, by the clock or by hand. */
+  restoreTest: { at: string; ok: boolean; text: string | null } | null;
+}
+
+// ── A backup beside the running server ──
+export const StartCopySchema = z.strictObject({ name: z.string().max(60) });
+export const ReplaceServerSchema = z.strictObject({ confirm: z.string().max(260) });
+export interface CopyConsequences {
+  /** Files and folders added, changed or moved since. They would be gone from the server. */
+  changes: number;
+  changedBy: number;
+  /** Files that were deleted since and come back. */
+  returning: number;
+  /** What stays as it is now. */
+  withdrawn: { disabled: number; removed: number; administrators: number; passwords: number; memberships: number };
+  /** Workspaces that were deleted since. Without an owner, whoever replaces the server becomes it. */
+  workspaces: Array<{ name: string; owners: string[] }>;
+  /** Removed since, with files that come back. Their accounts stay disabled. */
+  removedPeople: string[];
+}
+export interface CopyDetails {
+  side: 'copy' | 'replaced';
+  /** 'making' or 'deleting' while nothing is running: it was interrupted. */
+  state: 'making' | 'ready' | 'deleting';
+  backupFrom: string;
+  madeAt: string | null;
+  files: number;
+  bytes: number;
+  people: number;
+  seconds: number;
+  repaired: number;
+  consequences: CopyConsequences | null;
+  /** To be typed before the server is replaced. */
+  serverName: string;
+  running: Job | null;
+}
+export interface CopyChange {
+  path: string;
+  kind: 'file' | 'folder';
+  what: 'new' | 'changed' | 'moved';
+  at: string;
+  person: string | null;
+  /** Null: the personal files of this person. */
+  space: string | null;
 }
 const isTimeZone = (zone: string) => {
   try {

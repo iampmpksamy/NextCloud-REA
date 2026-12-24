@@ -1,5 +1,5 @@
 import { Component, type OnDestroy, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import type { BackupOverview, BackupSummary } from '@dainas/shared-types';
 import { StatusBadgeComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
@@ -45,8 +45,14 @@ import { whileRunning } from '../../core/jobs';
           <div class="card-grid">
             <section class="surface-card"><h2>Last good backup</h2><p class="big">{{ b.lastGood ? when(b.lastGood) : 'None yet' }}</p><p class="page-subtitle">Nothing unreadable, nothing damaged</p></section>
             <section class="surface-card"><h2>Next</h2><p class="big">{{ b.next ? when(b.next) : 'Only by hand' }}</p><p class="page-subtitle">{{ b.next ? 'Every day, encrypted with key ' + b.key?.number : 'The daily backup is off' }}</p></section>
-            <section class="surface-card"><h2>Last full check</h2><p class="big">{{ lastCheck() ? when(lastCheck()!) : 'None yet' }}</p><p class="page-subtitle">Once a week every file is read again</p></section>
+            <section class="surface-card"><h2>Last restore test</h2><p class="big">{{ b.restoreTest ? when(b.restoreTest.at) : 'None yet' }}</p><p class="page-subtitle">{{ b.restoreTest ? (b.restoreTest.ok ? 'Passed. Repeated every month' : 'Did not work') : 'Runs by itself after a backup' }}</p></section>
           </div>
+          @if (b.copy; as copy) {
+            <div class="alert-banner beside" data-tone="warning"><span>{{ copy.state === 'ready' ? 'A backup was restored beside this server: ' + when(copy.backupFrom) + '.' : b.running ? 'A backup is being restored beside this server.' : 'A restored copy is not finished.' }}</span><a routerLink="/admin/backup/restores/copy">Look at the copy</a></div>
+          }
+          @if (b.replaced; as old) {
+            <div class="alert-banner beside" data-tone="warning"><span>The server as it was until {{ when(old.at) }} is still kept, and needs space.</span><a routerLink="/admin/backup/restores/replaced">Look at it</a></div>
+          }
           <ul class="surface-card rows" aria-label="Backups">
             @for (one of b.backups; track one.name) {
               <li>
@@ -57,6 +63,7 @@ import { whileRunning } from '../../core/jobs';
                 <dainas-status-badge [tone]="result(one).tone">{{ result(one).text }}</dainas-status-badge>
                 @if (one.files !== null) {
                   <button type="button" class="btn btn-secondary btn-sm" [disabled]="running() || busy()" [attr.aria-label]="'Check the backup of ' + when(one.createdAt)" (click)="check(one)">Check</button>
+                  <button type="button" class="btn btn-secondary btn-sm" [disabled]="running() || busy() || b.copy?.state === 'ready'" [attr.aria-label]="'Restore the backup of ' + when(one.createdAt)" (click)="restore(one)">Restore</button>
                 }
               </li>
             } @empty {
@@ -65,29 +72,38 @@ import { whileRunning } from '../../core/jobs';
           </ul>
           <p class="page-subtitle">The newest of the last 7 days, 4 weeks and 12 months stay. Older ones are removed.</p>
         }
+        @if (ready()) {
+          <section class="surface-card stack">
+            <h2>How a restore runs</h2>
+            <p>1. The backup is restored into a separate copy and checked. The server keeps running.</p>
+            <p>2. You see what would change. Only then can the copy replace the server, after you typed its name.</p>
+            <p class="page-subtitle">People, passwords and rights stay as they are now. Only files go back.</p>
+          </section>
+        }
         <section class="surface-card stack">
           <h2>If this machine is lost</h2>
           <p>Install 6DAiNAS Cloud on another one, connect the backup disk, and choose "Restore from a backup" on its first page. You need the recovery key.</p>
-          <p class="page-subtitle">Going back to an earlier state on this running server comes later.</p>
         </section>
       }
     </div>
   `,
   styles: [`
     .buttons { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+    .stack p { margin: 0; }
     .card-grid h2 { margin: 0; font-size: 0.85rem; color: var(--dainas-text-secondary); }
     .big { margin: 0.2rem 0; font-size: 1.2rem; font-weight: 700; }
+    .beside { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; justify-content: space-between; }
   `]
 })
 export class BackupComponent implements OnDestroy {
   private readonly cloud = inject(CloudStateService);
+  private readonly router = inject(Router);
   readonly state = signal<BackupOverview | null>(null);
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
   readonly ready = computed(() => Boolean(this.state()?.disk && this.state()?.key?.confirmed));
   readonly running = computed(() => Boolean(this.state()?.running));
-  readonly lastCheck = computed(() => this.state()?.backups.map((b) => b.checkedAt).filter((c) => c !== null).sort().at(-1) ?? null);
-  readonly what: Record<string, string> = { create: 'Backing up', check: 'Reading a backup again', use_disk: 'Looking at the disk' };
+  readonly what: Record<string, string> = { create: 'Backing up', check: 'Reading a backup again', use_disk: 'Looking at the disk', copy: 'Restoring into a copy', test_copy: 'Testing the restore', delete_copy: 'Deleting a copy', replace: 'Replacing the server' };
   readonly when = formatFull;
   readonly bytes = formatBytes;
   private left = false;
@@ -114,6 +130,14 @@ export class BackupComponent implements OnDestroy {
 
   check(b: BackupSummary): Promise<void> {
     return this.ask(() => this.cloud.client.checkBackup(b.name));
+  }
+
+  /** The page of the copy shows how far it is. */
+  restore(b: BackupSummary): Promise<void> {
+    return this.ask(async () => {
+      const job = await this.cloud.client.startCopy(b.name);
+      await this.router.navigate(['/admin/backup/restores/copy'], { queryParams: { job: job.id } });
+    });
   }
 
   private async ask(action: () => Promise<unknown>): Promise<void> {

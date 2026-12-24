@@ -26,6 +26,8 @@ export const OWNER_SETTING = 'backup_owner';
 /** The server that this one was restored from. */
 export const PREVIOUS_OWNER_SETTING = 'backup_previous_owner';
 export const RESTORING = 'restore-in-progress';
+/** About things that were beside the old server, not in the backup. */
+const ONLY_HERE = ['restored_copy', 'replaced_server', 'restore_tested'];
 const WAIT_FOR_CLEANUP = '10min';
 type Say = (text: string) => void;
 interface NumberedKey {
@@ -296,29 +298,42 @@ export class Backup {
     const damaged: string[] = [];
     for (const { hash } of contents) {
       this.goOn();
-      for (let attempt = 1; ; attempt += 1) {
-        try {
-          for await (const piece of repo.readContent(hash)) void piece;
-          break;
-        } catch (err) {
-          if (!(err instanceof DamagedBackupError)) throw err;
-          // A cable or a sleeping disk can fail once
-          if (err instanceof UnreadableBackupError && attempt < 3) {
-            await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
-            continue;
-          }
-          if (!(await this.stillThere())) throw new BackupError('The backup disk went away during the check.');
-          damaged.push(hash);
-          await repo.setAside(hash);
-          break;
-        }
-      }
+      if (!(await this.readsWell(repo, hash))) damaged.push(hash);
     }
     return { files: contents.length, damaged, listDamaged: false };
   }
 
+  /** Reads one file of the backup to its end. A damaged one is set aside. */
+  async readsWell(repo: BackupFolder, hash: string): Promise<boolean> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        for await (const piece of repo.readContent(hash)) void piece;
+        return true;
+      } catch (err) {
+        if (!(err instanceof DamagedBackupError)) throw err;
+        // A cable or a sleeping disk can fail once
+        if (err instanceof UnreadableBackupError && attempt < 3) {
+          await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+          continue;
+        }
+        if (!(await this.stillThere())) throw new BackupError('The backup disk went away during the check.');
+        await repo.setAside(hash);
+        return false;
+      }
+    }
+  }
+
+  /** Everything of one backup, after its list was read to the end. */
+  async source(name: string): Promise<{ repo: BackupFolder; contents: Array<{ hash: string; size: number }>; head: Omit<Head, 'serverKey'>; rest: AsyncIterator<string> }> {
+    const repo = await this.openFor(name);
+    const contents = await readWhole(repo, name);
+    const { head, rest } = await openBackup(repo, name);
+    const { serverKey: _secret, ...about } = head;
+    return { repo, contents, head: about, rest };
+  }
+
   /** Any backup disk, also on a server that has not chosen one. */
-  private async stillThere(): Promise<boolean> {
+  async stillThere(): Promise<boolean> {
     return (await readMarker(this.folder).catch(() => null)) !== null;
   }
 
@@ -510,7 +525,7 @@ export class Backup {
       MIGRATIONS,
       async (client) => {
         await client.query('DELETE FROM uploads'); // Their bytes are not part of a backup
-        await client.query(`DELETE FROM settings WHERE key = ANY($1::text[])`, [[TARGET_SETTING, OWNER_SETTING]]);
+        await client.query(`DELETE FROM settings WHERE key = ANY($1::text[])`, [[TARGET_SETTING, OWNER_SETTING, ...ONLY_HERE]]);
         for (const [key, value] of [
           [CLOSED_SETTING, head.createdAt],
           ['generation', crypto.randomUUID()],

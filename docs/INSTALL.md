@@ -94,6 +94,10 @@ The backup is encrypted, runs while people work, and copies only what is new.
 
 From then on a backup runs every day. The newest of the last 7 days, 4 weeks and 12 months stay. Once a week every file of the newest one is read again and compared. If a backup fails, or none succeeded for two days, administrators see it on the home page and get a mail, if mail is set up.
 
+Once a month the newest backup is restored completely into a copy and deleted again, to prove that it works. This also reads every file on the server; damaged ones are repaired from the backup.
+
+**Going back to an earlier state.** For example after many files were deleted or overwritten by mistake. In Administration, Backup, press "Restore" beside a backup. It is restored into a separate copy while everybody goes on working. You then see what would be gone and what comes back. Tell the people concerned. Only when you type the name of the server does the copy replace it. People, passwords and rights stay as they are now; only files go back, and everybody signs in again. The state before is kept until you delete it, and can be put back. It needs space until then.
+
 **This machine is lost.** On another one: install as above, connect the backup disk and name it in `.env`, start the server. On its first page choose "Restore from a backup instead". You need the setup code of the new machine and the recovery key. Until you have looked at who may still have access and opened the server, nobody can sign in: somebody whose rights were taken away after the backup would otherwise be back. All devices have to be connected again.
 
 Then choose the backup disk on the new machine as well. Tick "The old machine is gone for good" only if that is true. **Try the whole way once on a spare machine before you need it:** without that tick, the original and the copy do not disturb each other.
