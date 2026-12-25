@@ -53,7 +53,10 @@ describe('Upgrades', () => {
       await restoreSnapshot(spare.pool, file);
       // Everything except the sessions: somebody may have been signed out since
       expect(before['sessions']).toHaveLength(3); // Setup, and one sign-in each
-      expect(await content(spare.pool)).toEqual({ ...before, sessions: [], device_logins: [] });
+      // And without the generation: the server gets a new one, so that devices compare everything
+      const settings = (before['settings'] as Array<{ r: string }>).filter(({ r }) => !r.includes('"generation"'));
+      expect(before['settings']).toHaveLength(settings.length + 1);
+      expect(await content(spare.pool)).toEqual({ ...before, settings, sessions: [], device_logins: [] });
       // New rows continue after the old numbers
       const last = Number((await pool.query('SELECT MAX(id) AS id FROM audit_events')).rows[0].id);
       const added = await spare.pool.query(`INSERT INTO audit_events (action) VALUES ('x') RETURNING id`);

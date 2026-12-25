@@ -34,8 +34,8 @@ export class SyncClient {
     }
     for (const [id, item] of news) if (item) this.known.set(id, item);
     const removed = new Set([...news].filter(([, item]) => !item).map(([id]) => id));
-    // With a folder, everything inside it disappears
-    const isRemoved = (id: string | null): boolean => id !== null && (removed.has(id) || isRemoved(this.known.get(id)?.parentId ?? null));
+    // With a folder, everything inside it disappears. So does what lies in a folder that nobody told about.
+    const isRemoved = (id: string | null): boolean => id !== null && (removed.has(id) || !this.known.has(id) || isRemoved(this.known.get(id)!.parentId));
     for (const id of [...this.known.keys()].filter(isRemoved)) this.known.delete(id);
     return answers;
   }

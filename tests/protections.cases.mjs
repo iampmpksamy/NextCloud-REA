@@ -114,10 +114,20 @@ export const CASES = [
   ['a guest gets the changes of the whole space', 'apps/api/src/modules/files/sync.service.ts', 'return root !== null ? \'elsewhere\' : gone ? \'gone\' : \'there\';', 'return gone ? \'gone\' : \'there\';', sync],
   ['names from the trash reach devices', 'apps/api/src/modules/files/sync.service.ts', 'gone ||= Boolean(node[\'trashed_at\'] ?? node[\'purged_at\']);', 'if (at === id) gone ||= Boolean(node[\'trashed_at\'] ?? node[\'purged_at\']);', sync],
   ['changes under one number are cut off', 'apps/api/src/modules/files/sync.service.ts', '(revision, id) > ($2, $3::uuid)', 'revision > $2 AND $3::uuid IS NOT NULL', sync],
-  ['a cursor from before the backup is accepted', 'apps/api/src/modules/files/sync.service.ts', 'if (place.generation !== generation) generationChanged();', '', sync],
+  ['a cursor from before the backup is accepted', 'apps/api/src/modules/files/sync.service.ts', 'return place.generation === generation ? place : generationChanged();', 'return place;', sync],
   ['a cursor from before the share ended is accepted', 'apps/api/src/modules/files/sync.service.ts', 'if (!still) this.startOver();', 'void still;', sync],
-  ['a cursor of somebody else is accepted', 'apps/api/src/modules/files/sync.service.ts', '`sync:${userId}:${root ?? access.spaceId}`', '\'sync\'', sync],
+  ['a cursor of somebody else is accepted', 'apps/api/src/modules/files/sync.service.ts', '`sync:${userId}:${id}`', '`sync${id ? "" : 1}`', sync],
   ['a guest sees how busy the owner is', 'apps/api/src/modules/files/sync.service.ts', 'hasMore || root !== null ? null : place.revision', 'hasMore ? null : place.revision', sync],
   ['notes from before the backup are carried out', 'apps/api/src/modules/auth/session.guard.ts', 'if (known !== undefined && known !== (await serverGeneration(this.db))) generationChanged();', '', sync],
-  ['a device deletes a file that somebody has changed', 'apps/api/src/modules/files/files.service.ts', 'if (!same) conflict(\'ITEM_CHANGED\'', 'if (false) conflict(\'ITEM_CHANGED\'', sync]
+  ['a device deletes a file that somebody has changed', 'apps/api/src/modules/files/files.service.ts', 'if (!same) conflict(\'ITEM_CHANGED\'', 'if (false) conflict(\'ITEM_CHANGED\'', sync],
+  ['a guest follows what has left the shared folder', 'apps/api/src/modules/files/sync.service.ts', '      place.began = place.revision; // What left before now has been told, and is not mentioned again\n', '', sync],
+  ['a share looks ended after going back to a backup', 'apps/api/src/modules/files/sync.service.ts', '    if (named !== null) known(named);\n', '', sync],
+  ['one person takes all connections with their devices', 'apps/api/src/modules/files/sync.service.ts', 'this.turns.run(userId, () => this.changesNow(userId, wanted, cursor))', 'this.changesNow(userId, wanted, cursor)', sync],
+  ['a workspace misses what comes into its shared folder', 'apps/api/src/modules/files/files.service.ts', 'kind <> \'link\' LIMIT 1`, [entered]', 'kind = \'person\' LIMIT 1`, [entered]', sync],
+  ['a share misses what came in after its end date', 'apps/api/src/modules/files/files.service.ts', 'AND kind <> \'link\' LIMIT 1`, [entered]', 'AND kind <> \'link\' AND (expires_at IS NULL OR expires_at > NOW()) LIMIT 1`, [entered]', sync],
+  ['a guest keeps what was restored somewhere else', 'apps/api/src/modules/files/files.service.ts', '      if (parentId !== node[\'parent_id\']) await this.moved(tx, id, [{ id: node[\'parent_id\'] }], [], revision);\n', '', sync],
+  ['a share that has ended by its date is still listed', 'apps/api/src/modules/files/sync.service.ts', 'WHERE h.kind <> \'link\' AND (h.expires_at IS NULL OR h.expires_at > NOW())', 'WHERE h.kind <> \'link\'', sync],
+  ['notes for guests stop going back to a backup', 'apps/api/src/modules/backup/copies.ts', '[\'departures\', \'device_logins\'', '[\'device_logins\'', sync],
+  ['devices trust a database that was put back', 'apps/api/src/database/snapshot.ts', 'await client.query(`DELETE FROM settings WHERE key = \'generation\'`);', 'void client;', 'tests/server/upgrade.test.ts'],
+  ['devices trust a server that was restored', 'apps/api/src/modules/backup/backup.ts', '          [\'generation\', crypto.randomUUID()],\n', '', backup]
 ];

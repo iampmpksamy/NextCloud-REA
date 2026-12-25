@@ -178,17 +178,33 @@ For apps on computers and phones. There is no such app yet; a sync client in the
 | Topic | Behaviour |
 |---|---|
 | What to keep in step | `GET /sync/scopes`: every space, and every file or folder that was shared with this person. A shared item inside another one with the same rights is not listed twice |
-| Changes | `GET /sync/changes?space=` or `?item=`, 500 in one answer. One change of any size is cut into pages. Apply them when `hasMore` is false |
+| Changes | `GET /sync/changes?space=` or `?item=`, 500 in one answer. One change of any size is cut into pages. Apply them together when `hasMore` is false, and then drop every item whose folder is not known: it went away in between |
 | Deleted | Only the ID, no name. Everything inside is gone too. What comes back is sent with everything inside |
-| Shared folder | Only what lies in it. What leaves it is gone, without saying where to. What comes in is sent with everything inside. A share that ended is missing in the list and answers 404 |
+| Shared folder | Only what lies in it. What leaves it is gone, without saying where to. What comes in is sent with everything inside. A share that ended is missing in the list and answers 404; the app removes the files and forgets its position |
 | Position (cursor) | Encrypted, and only for this person and this place. It tells a guest nothing about how much the owner does elsewhere |
+| Load | Two requests of one person and six of everybody run at the same time. The others wait their turn |
 | 410 `START_OVER` | The share was ended and made again, or the position cannot be read: ask from the beginning and compare |
 | 410 `GENERATION_CHANGED` | The server went back to a backup: compare everything, delete nothing on the device. `GET /server-info` names the generation without a sign-in. Apps send the one they know as `X-Server-Generation`, so that old notes are not carried out |
 | Not up to date | Renaming and moving take `expected` (name, place, version), deleting takes `?version=`. If something else is there now: 409 `ITEM_CHANGED` with the present state |
 
 Measured with 200,000 files: a new device learns all of them in about 11 seconds, a guest with a small folder among them in 6, one change takes 0.1 seconds.
 
-Known: deleting a folder does not ask whether something inside is newer than the device knows; it goes to the trash and stays there for 30 days. Apps have to ask regularly, the server does not call them yet.
+Known: a guest can receive the ID of something deleted that they never saw, for example when old trash of a shared folder is emptied. It is only an ID, without a name. Deleting a folder does not ask whether something inside is newer than the device knows; it goes to the trash and stays there for 30 days. Apps have to ask regularly, the server does not call them yet.
+
+Independent review of this part, on 25 December 2026. No way to files outside a share and no lost data were found:
+
+| Class | Found | Now |
+|---|---|---|
+| P1 | An app kept a file when a folder above it went away between two pages | Rule for apps: drop what lies in a folder that is not known |
+| P1 | Putting back the database copy from before an update did not change the generation, so apps missed changes without knowing | Fixed |
+| P2 | A guest heard about every later change to something that had left the shared folder | Fixed, told once |
+| P2 | After going back to a backup, a guest got "share ended" instead of "compare everything" | Fixed |
+| P2 | One person could make everybody wait with many requests | Fixed, they take turns |
+| P3 | IDs of deleted items that a guest never saw; notes about moves are kept as long as the item | Known, described |
+| P3 | A request that passed the generation check just before the server is replaced could still run afterwards | Suspicion, open |
+| Tests | Six places could be switched off without a test noticing | Tests added |
+
+The fixes were checked with the reviewer's own tests, but not reviewed again.
 
 ## Several items, folders, search and viewer
 

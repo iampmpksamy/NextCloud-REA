@@ -750,7 +750,9 @@ export interface SyncChange {
 }
 /**
  * Collect the pages until hasMore is false, then apply them together: a folder can come later than what lies in it.
- * An item that comes back or comes in is sent with everything inside it.
+ * Keep the new cursor only together with what was applied. Afterwards drop every item whose folder is not known: the
+ * folder went away while the pages were read. An item that comes back or comes in is sent with everything inside it.
+ * 404 means that the access has ended: remove the files and forget the cursor. 410: ask without a cursor and compare.
  */
 export interface SyncChanges {
   changes: SyncChange[];

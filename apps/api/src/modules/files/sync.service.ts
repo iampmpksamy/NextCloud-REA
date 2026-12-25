@@ -3,6 +3,7 @@ import type { SyncChange, SyncChanges, SyncScope } from '@dainas/shared-types';
 import { fail, notFound } from '../../common/errors';
 import { generationChanged, serverGeneration } from '../../common/generation';
 import { ServerKey } from '../../common/server-key';
+import { Turns } from '../../common/turns';
 import { Database } from '../../database/database.service';
 import { rowsOf, SpacesService } from '../spaces/spaces.service';
 import { ITEM_COLUMNS, toItem } from './files.service';
@@ -21,7 +22,7 @@ const FIRST_ID = '00000000-0000-0000-0000-000000000000';
 /** Where a client stands. */
 interface Place {
   generation: string;
-  /** The number of the space when this client began. It cannot know anything that was gone by then. */
+  /** The number of the space when this client was last up to date, or began. It cannot know anything that was gone by then. */
   began: number;
   revision: number;
   id: string;
@@ -74,21 +75,36 @@ export class SyncService {
     ];
   }
 
-  async changes(userId: string, wanted: { space: string | null; item: string | null }, cursor: string | null): Promise<SyncChanges> {
+  /** Whoever polls with many devices, or begins again and again, does not hold up the others. */
+  private readonly turns = new Turns(2, 6);
+
+  changes(userId: string, wanted: { space: string | null; item: string | null }, cursor: string | null): Promise<SyncChanges> {
+    return this.turns.run(userId, () => this.changesNow(userId, wanted, cursor));
+  }
+
+  private async changesNow(userId: string, wanted: { space: string | null; item: string | null }, cursor: string | null): Promise<SyncChanges> {
     if (wanted.space !== null && wanted.item !== null) fail(HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR', 'Ask for a space or for a shared item.');
+    const generation = await serverGeneration(this.db);
+    const purpose = (id: string) => `sync:${userId}:${id}`;
+    const known = (id: string): Place | null => {
+      if (cursor === null) return null;
+      const place = this.open(purpose(id), cursor);
+      return place.generation === generation ? place : generationChanged();
+    };
+    // Before anything else: what is missing after going back to a backup must not look like a share that has ended
+    const named = wanted.item ?? wanted.space;
+    if (named !== null) known(named);
     const access = wanted.item === null ? await this.spaces.enter(this.db, userId, wanted.space) : await this.spaces.reach(this.db, userId, wanted.item);
     // Only the shared item itself, as in the list of scopes
     if (wanted.item !== null && access.share?.rootId !== wanted.item) notFound();
     const root = access.share?.rootId ?? null;
-    const purpose = `sync:${userId}:${root ?? access.spaceId}`;
+    const at = root ?? access.spaceId;
 
-    const generation = await serverGeneration(this.db);
     // Read before the rows: every change up to this number is finished and visible to them
     const [space] = await this.db.query('SELECT revision FROM spaces WHERE id = $1', [access.spaceId]);
     if (!space) notFound();
     const now = Number(space['revision']);
-    const place = cursor === null ? { generation, began: now, revision: 0, id: FIRST_ID, share: access.share?.id ?? null } : this.open(purpose, cursor);
-    if (place.generation !== generation) generationChanged();
+    const place = known(at) ?? { generation, began: now, revision: 0, id: FIRST_ID, share: access.share?.id ?? null };
     if (root !== null && cursor !== null) {
       const [still] = await this.db.query('SELECT 1 FROM shares WHERE id = $1 AND node_id = $2', [place.share, root]);
       if (!still) this.startOver();
@@ -111,8 +127,11 @@ export class SyncService {
         [place.revision, place.id] = [Number(r['revision']), String(r['id'])];
       }
     }
-    if (!hasMore) [place.revision, place.id] = [Math.max(place.revision, now), LAST_ID];
-    return { changes, cursor: this.close(purpose, place), hasMore, revision: hasMore || root !== null ? null : place.revision };
+    if (!hasMore) {
+      [place.revision, place.id] = [Math.max(place.revision, now), LAST_ID];
+      place.began = place.revision; // What left before now has been told, and is not mentioned again
+    }
+    return { changes, cursor: this.close(purpose(at), place), hasMore, revision: hasMore || root !== null ? null : place.revision };
   }
 
   /**

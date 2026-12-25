@@ -215,6 +215,8 @@ describe('Backup and restore', () => {
     expect(await fs.readdir(storage.dataDir)).toEqual([]); // Key wrong: nothing changes
     expect(await machine.restore(name, key)).toMatchObject({ files: 5, missing: [] });
     expect(await rows(storage)).toEqual(before);
+    const generation = async (s: TestStorage) => (await s.pool.query(`SELECT value FROM settings WHERE key = 'generation'`)).rows[0].value;
+    expect(await generation(storage)).not.toBe(await generation(server.storage)); // Devices have to compare everything
     expect(Number(aged.replaced)).toBeGreaterThan(0);
     expect((await storage.pool.query(times)).rows[0]).toEqual({ ...aged, fresh: true }); // Otherwise the first clean-up would delete them
     for (const t of ['sessions', 'uploads', 'tickets', 'device_logins']) expect((await storage.pool.query(`SELECT 1 FROM ${t}`)).rowCount, t).toBe(0);

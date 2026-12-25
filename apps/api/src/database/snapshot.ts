@@ -122,7 +122,10 @@ export async function restoreSnapshot(pool: Pool, file: string, migrations: read
 
   const reader = readline.createInterface({ input: createReadStream(file).pipe(createGunzip()), crlfDelay: Infinity });
   try {
-    return await restoreRows(pool, reader[Symbol.asyncIterator](), migrations);
+    return await restoreRows(pool, reader[Symbol.asyncIterator](), migrations, async (client) => {
+      // The server makes a new one when it starts. Devices that saw more than this copy then compare everything.
+      await client.query(`DELETE FROM settings WHERE key = 'generation'`);
+    });
   } finally {
     reader.close();
   }

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FileItem, ServerInfo, Share, Space, SyncScope, Workspace } from '@dainas/shared-types';
 import { SyncService } from '../../apps/api/src/modules/files/sync.service';
 import { call, type Machine, machine, newest, put } from '../helpers/machine';
@@ -149,6 +149,85 @@ describe('Changes for devices', () => {
     expect(fresh.known.has(back)).toBe(true);
   });
 
+  it('tells once that something has left, and drops what lost its folder between two answers', async () => {
+    const root = await folder(tom, 'R');
+    const [a, out] = [await folder(tom, 'A', root), await folder(tom, 'out')];
+    await share(tom, root, { userId: lena.id });
+    const guest = new SyncClient(lena, { type: 'share', id: root });
+    const left = await put(tom, 'left.txt', 'x', { parentId: root });
+    await guest.pull();
+    await patch(tom, left.id, { parentId: out });
+    await guest.pull();
+    expect(guest.answers.at(-1)!.changes).toEqual([{ id: left.id, item: null }]);
+    await patch(tom, left.id, { name: 'private now.txt' });
+    await guest.pull();
+    expect(guest.answers.at(-1)!.changes).toEqual([]);
+
+    const p = await folder(tom, 'P', a);
+    await put(tom, 'x.txt', 'x', { parentId: p });
+    await patch(tom, p, { name: 'P later' });
+    let done = false;
+    await cut(1, 1, () => guest.pull(async () => {
+      if (!done) await patch(tom, a, { parentId: out });
+      done = true;
+    }));
+    await guest.pull();
+    await same(guest);
+    expect([...guest.known.keys()]).toEqual([root]);
+  });
+
+  it('misses nothing through a workspace, after an end date was changed, and when something is restored elsewhere', async () => {
+    const club = ((await call(mira, 'post', '/workspaces', { name: 'Club', kind: 'family' }).expect(201)).body as Workspace).id;
+    await call(mira, 'post', `/workspaces/${club}/members`, { username: 'tom' }).expect(201);
+    const boxed = async (name: string) => {
+      const box = await folder(tom, name);
+      await put(tom, 'inside.txt', name, { parentId: box });
+      return box;
+    };
+    const [one, two] = [await boxed('box one'), await boxed('box two')];
+    const root = await folder(tom, 'through the club');
+    const s = await share(tom, root, { spaceId: club });
+    const guest = new SyncClient(mira, { type: 'share', id: root });
+    await guest.pull();
+    await patch(tom, one, { parentId: root });
+    await guest.pull();
+    await same(guest);
+    expect(guest.known.size).toBe(3);
+
+    await server.storage.pool.query(`UPDATE shares SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1`, [s.id]);
+    expect((await scopes(mira)).map((x) => x.id)).not.toContain(root);
+    expect((await guest.ask()).status).toBe(404);
+    await patch(tom, two, { parentId: root });
+    await call(tom, 'patch', `/shares/${s.id}`, { expiresAt: null }).expect(200);
+    await guest.pull(); // Nothing was removed on the device meanwhile
+    await same(guest);
+    expect(guest.known.size).toBe(5);
+
+    // Its folder is in the trash at that moment, so it goes to the top. Then the folder comes back without it.
+    const file = [...guest.known.values()].find((i) => i.parentId === two)!;
+    for (const id of [file.id, two]) await call(tom, 'delete', `/files/${id}`).expect(204);
+    for (const id of [file.id, two]) await call(tom, 'post', `/trash/${id}/restore`).expect(200);
+    await guest.pull();
+    await same(guest);
+    expect(guest.known.size).toBe(4);
+    await call(tom, 'delete', `/shares/${s.id}`).expect(204);
+  });
+
+  it('works for one person on two requests at a time', async () => {
+    let [now, most] = [0, 0];
+    const inner = feed as unknown as { changesNow(...args: unknown[]): Promise<unknown> };
+    const spy = vi.spyOn(inner, 'changesNow').mockImplementation(async () => {
+      most = Math.max(most, (now += 1));
+      await new Promise((r) => setTimeout(r, 20));
+      now -= 1;
+      return {};
+    });
+    const c = new SyncClient(tom, await personal(tom));
+    await Promise.all(Array.from({ length: 10 }, () => c.ask()));
+    spy.mockRestore();
+    expect(most).toBe(2);
+  });
+
   it('lists what is shared once, with the better right, and nothing of the trash', async () => {
     const outer = await folder(tom, 'outer');
     const [viewed, edited] = [await folder(tom, 'viewed', outer), await folder(tom, 'edited', outer)];
@@ -268,7 +347,7 @@ describe('Changes for devices', () => {
 describe('Going back to a backup', () => {
   let m: Machine;
   beforeAll(async () => {
-    m = await machine(['admin']);
+    m = await machine(['admin', 'lena']);
   });
   afterAll(() => m.close());
 
@@ -279,7 +358,13 @@ describe('Going back to a backup', () => {
     await put(m.admin, 'old.txt', 'old');
     expect(await m.job(m.admin, 'post', '/admin/backups')).toMatchObject({ state: 'done' });
     const device = new SyncClient(m.admin, await personal(m.admin));
-    const added = await put(m.admin, 'new.txt', 'after the backup');
+    const late = await folder(m.admin, 'made after the backup');
+    const added = await put(m.admin, 'new.txt', 'after the backup', { parentId: late });
+    await patch(m.admin, added.id, { parentId: null }); // Noted for guests, about something that will not exist
+    const lena = await m.server.signIn('lena');
+    await share(m.admin, late, { userId: lena.id });
+    const guest = new SyncClient(lena, { type: 'share', id: late });
+    await guest.pull();
     await device.pull();
     expect((await info()).generation).toBe(before.generation);
     await call(m.admin, 'get', '/files').set('X-Server-Generation', before.generation).expect(200);
@@ -293,8 +378,11 @@ describe('Going back to a backup', () => {
     // The old position is worth nothing, and what was noted before is not carried out blindly
     const again = new SyncClient(admin, device.scope);
     expect([(await again.ask(device.cursor)).status, (await again.ask(device.cursor)).body.code]).toEqual([410, 'GENERATION_CHANGED']);
-    const late = await call(admin, 'delete', `/files/${added.id}`).set('X-Server-Generation', before.generation);
-    expect([late.status, late.body.code]).toEqual([410, 'GENERATION_CHANGED']);
+    // Not 404, which would mean that the share has ended and the files can go
+    const hers = (await new SyncClient(await m.server.signIn('lena'), guest.scope).ask(guest.cursor)).body.code;
+    expect(hers).toBe('GENERATION_CHANGED');
+    const refused = await call(admin, 'delete', `/files/${added.id}`).set('X-Server-Generation', before.generation);
+    expect([refused.status, refused.body.code]).toEqual([410, 'GENERATION_CHANGED']);
     await again.pull();
     await same(again);
     expect([...again.known.values()].map((i) => i.name)).toEqual(['old.txt']);
