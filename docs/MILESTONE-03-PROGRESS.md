@@ -199,7 +199,7 @@ Independent review of this part, on 25 December 2026. No way to files outside a 
 | P1 | Putting back the database copy from before an update did not change the generation, so apps missed changes without knowing | Fixed |
 | P2 | A guest heard about every later change to something that had left the shared folder | Fixed, told once |
 | P2 | After going back to a backup, a guest got "share ended" instead of "compare everything" | Fixed |
-| P2 | One person could make everybody wait with many requests | Fixed, they take turns |
+| P2 | One person could make everybody wait with many requests | Fixed, they take turns. With 40 requests at once others waited at most 0.19 seconds instead of 1.5, with 200 it was 1.3 instead of 7.5 |
 | P3 | IDs of deleted items that a guest never saw; notes about moves are kept as long as the item | Known, described |
 | P3 | A request that passed the generation check just before the server is replaced could still run afterwards | Suspicion, open |
 | Tests | Six places could be switched off without a test noticing | Tests added |
