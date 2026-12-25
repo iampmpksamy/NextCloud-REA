@@ -14,8 +14,11 @@
 - Folders as a whole: upload by choosing or dropping, download as a ZIP file, also through a public link.
 - Search by name in everything a person can open, with filters.
 - A viewer for pictures, video, sound, text and PDF, also on the page of a public link.
+- List of changes for sync apps: also for shared folders, in pages of any size, and with a sign that the server went back to a backup.
+- Renaming, moving and deleting can be bound to the state that a device knows.
 - Older versions of a file: see them, download one, bring it back. They stay for 90 days after they were replaced.
 ### Changed
+- `GET /sync/changes` works with a cursor instead of a number, and names deleted items only by their ID.
 - The limit of 5 GB ends when a daily backup works and one was restored as a test. It returns when none was made for 72 hours; files that are there stay usable.
 - The space that is used is kept as a running total, so uploads stay fast with very many files.
 - A backup that misses files names them in the audit log and the mail.

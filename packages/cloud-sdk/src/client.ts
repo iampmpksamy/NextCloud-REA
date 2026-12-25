@@ -50,6 +50,9 @@ import type {
   RoadmapItem,
   Search,
   SearchResults,
+  ServerInfo,
+  SyncChanges,
+  SyncScope,
   SecondFactor,
   SecondFactorSetup,
   ServerStatus,
@@ -374,8 +377,9 @@ export class DainasCloudClient {
   updateItem(id: string, change: UpdateNode): Promise<FileItem> {
     return this.request(`/files/${encodeURIComponent(id)}`, 'PATCH', change);
   }
-  trashItem(id: string): Promise<void> {
-    return this.request(`/files/${encodeURIComponent(id)}`, 'DELETE');
+  /** With a version: only while the file still has this content. */
+  trashItem(id: string, versionId?: string): Promise<void> {
+    return this.request(`/files/${encodeURIComponent(id)}${versionId ? `?version=${encodeURIComponent(versionId)}` : ''}`, 'DELETE');
   }
   /** Any number of items. `onProgress` tells how many are done. */
   async batch(input: Batch, onProgress?: (done: number) => void): Promise<BatchResult[]> {
@@ -460,6 +464,19 @@ export class DainasCloudClient {
   }
   saveSharePolicy(policy: SharePolicy): Promise<SharePolicy> {
     return this.request('/admin/sharing', 'PUT', policy);
+  }
+
+  // ── For devices that keep files in step ──
+  getServerInfo(): Promise<ServerInfo> {
+    return this.request('/server-info');
+  }
+  async listSyncScopes(): Promise<SyncScope[]> {
+    return (await this.request<{ items: SyncScope[] }>('/sync/scopes')).items;
+  }
+  /** One page. Without a cursor it begins with everything that is there. */
+  getChanges(scope: Pick<SyncScope, 'type' | 'id'>, cursor: string | null = null): Promise<SyncChanges> {
+    const query = new URLSearchParams({ [scope.type === 'space' ? 'space' : 'item']: scope.id, ...(cursor ? { cursor } : {}) });
+    return this.request(`/sync/changes?${query.toString()}`);
   }
 
   // ── Public links, without an account ──

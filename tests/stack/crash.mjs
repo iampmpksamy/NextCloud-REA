@@ -283,13 +283,13 @@ async function crashes(pc, laptop) {
   check((await download(laptop, current.id)) === sha256(content), 'files and signed-in devices survive a new installation of the containers');
   check(!/Setup code/.test(apiLog()), 'no new setup code once an administrator exists');
   const seen = new Map();
-  for (let since = 0, more = true; more; ) {
-    const page = (await call('GET', `/sync/changes?since=${since}`, { as: laptop })).json;
-    page.changes.forEach((c) => seen.set(c.id, c));
-    [since, more] = [page.cursor, page.hasMore];
+  for (let cursor = '', more = true; more; ) {
+    const page = (await call('GET', `/sync/changes?cursor=${encodeURIComponent(cursor)}`, { as: laptop })).json;
+    page.changes.forEach((c) => seen.set(c.id, c.item));
+    [cursor, more] = [page.cursor, page.hasMore];
   }
   // As a client does: what is deleted takes everything inside with it
-  const isGone = (c) => Boolean(c && (c.deleted || isGone(seen.get(c.parentId))));
+  const isGone = (c) => c === null || (c.parentId !== null && isGone(seen.get(c.parentId) ?? null));
   const there = [...seen.values()].filter((c) => !isGone(c)).map((c) => `${c.id} ${c.sha256}`).sort();
   check(seen.get(current.id)?.sha256 === sha256(content) && there.join() === items.map((i) => `${i.id} ${i.sha256}`).sort().join(), 'a second device learns the same state');
 

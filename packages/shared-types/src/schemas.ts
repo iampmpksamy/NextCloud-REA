@@ -486,14 +486,29 @@ export const AdminUpdateWorkspaceSchema = z
   .refine((v) => v.quotaBytes !== undefined || v.owner !== undefined, 'Nothing to change.');
 export type AdminUpdateWorkspace = z.infer<typeof AdminUpdateWorkspaceSchema>;
 
-/** One entry per space whose changes a device may read. */
-export interface SyncScope {
-  spaceId: string;
-  kind: SpaceKind;
-  name: string;
-  role: SpaceRole;
-  revision: number;
-}
+/** What a device may keep in step: each space, and each file or folder that was shared with this person. */
+export type SyncScope =
+  | {
+      type: 'space';
+      /** For GET /sync/changes?space= */
+      id: string;
+      kind: SpaceKind;
+      name: string;
+      role: SpaceRole;
+      /** Grows with every change. Ask for changes when it is higher than the one of the last answer. */
+      revision: number;
+    }
+  | {
+      type: 'share';
+      /** The shared file or folder, for GET /sync/changes?item= */
+      id: string;
+      kind: 'file' | 'folder';
+      name: string;
+      rights: ShareRights;
+      by: string;
+      /** Not told: it would show how busy the owner is elsewhere. */
+      revision: null;
+    };
 
 // ── Files ──
 export const FileNameSchema = z
@@ -511,12 +526,17 @@ const SpaceIdSchema = IdSchema.optional();
 export const CreateFolderSchema = z.object({ spaceId: SpaceIdSchema, parentId: ParentSchema, name: FileNameSchema });
 export type CreateFolder = z.input<typeof CreateFolderSchema>;
 
+/** Only what is named is compared. */
+export const ExpectedSchema = z.strictObject({ name: FileNameSchema, parentId: IdSchema.nullable(), versionId: IdSchema }).partial();
+export type Expected = z.infer<typeof ExpectedSchema>;
 export const UpdateNodeSchema = z
   .object({
     name: FileNameSchema,
     parentId: ParentSchema,
     /** With parentId null: the top folder of this space. The item gets a new ID in another space. */
-    spaceId: IdSchema
+    spaceId: IdSchema,
+    /** What the sender believes the item to be. If it is something else by now, nothing happens. */
+    expected: ExpectedSchema
   })
   .partial()
   .refine((v) => v.spaceId === undefined || v.parentId !== undefined, 'Send parentId together with spaceId.')
@@ -723,16 +743,30 @@ export interface TrashItem extends FileItem {
   from: string;
 }
 
-export interface SyncChange extends FileItem {
-  revision: number;
-  /** In the trash or gone. Applies to everything inside a folder. */
-  deleted: boolean;
+/** `item: null`: in the trash, deleted, or not in this place any more. Everything inside it is gone too. */
+export interface SyncChange {
+  id: string;
+  item: FileItem | null;
 }
+/**
+ * Collect the pages until hasMore is false, then apply them together: a folder can come later than what lies in it.
+ * An item that comes back or comes in is sent with everything inside it.
+ */
 export interface SyncChanges {
   changes: SyncChange[];
-  /** Pass as "since" next time. */
-  cursor: number;
+  /** Send it with the next request. Nothing in it can be read. */
+  cursor: string;
   hasMore: boolean;
+  /** Of a space: everything up to this number has been told. Null for a share, or while there is more. */
+  revision: number | null;
+}
+/** Before anybody signs in. */
+export interface ServerInfo {
+  product: string;
+  version: string;
+  /** Another one than before: the server went back to a backup. Compare all files and delete nothing on the device. */
+  generation: string;
+  modules: string[];
 }
 
 // ── Administration ──

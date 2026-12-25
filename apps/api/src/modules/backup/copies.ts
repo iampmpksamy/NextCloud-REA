@@ -21,8 +21,8 @@ const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** The files of the server. They come from the copy. */
 const FILE_TABLES = ['blobs', 'nodes', 'versions'];
-/** Never taken over by anybody: everyone signs in again, and begun uploads start again. */
-const SHORT_LIVED = ['device_logins', 'sessions', 'tickets', 'uploads'];
+/** Never taken over by anybody: everyone signs in again, begun uploads start again, and devices compare all files. */
+const SHORT_LIVED = ['departures', 'device_logins', 'sessions', 'tickets', 'uploads'];
 /** Taken over from the running server with special care. All other tables are taken over whole. */
 const PEOPLE_TABLES = ['users', 'spaces', 'memberships', 'shares'];
 

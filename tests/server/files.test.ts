@@ -9,7 +9,6 @@ import { Lifecycle } from '../../apps/api/src/app.module';
 import { MIGRATIONS } from '../../apps/api/src/database/migrations';
 import { migrateDown, migrateUp } from '../../apps/api/src/database/migrator';
 import { BlobStore } from '../../apps/api/src/modules/files/blob-store';
-import { FilesService } from '../../apps/api/src/modules/files/files.service';
 import { createStorage, startServer, type Person, type TestServer } from '../helpers/test-server';
 
 const sha = (data: Buffer | string) => crypto.createHash('sha256').update(data).digest('hex');
@@ -183,7 +182,7 @@ describe('Files on the own server', () => {
     await write(lena, 'patch', `/files/${mine.id}`).send({ parentId: dir.id }).expect(404);
     expect((await lena.agent.get('/api/v1/trash')).body.items).toEqual([]);
     const seen = (await lena.agent.get('/api/v1/sync/changes')).body.changes as SyncChange[];
-    expect(seen.map((c) => c.name)).toEqual(['mine.txt']);
+    expect(seen.map((c) => c.item?.name)).toEqual(['mine.txt']);
     await write(lena, 'delete', '/trash').expect(200, { deleted: 0 });
     expect((await tom.agent.get('/api/v1/trash')).body.items.length).toBeGreaterThan(0);
   });
@@ -385,98 +384,6 @@ describe('Files on the own server', () => {
       const file = path.join(server.storage.dataDir, 'blobs', hash.slice(0, 2), hash.slice(2, 4), hash);
       expect(sha(await fs.readFile(file))).toBe(hash);
     }
-  });
-});
-
-describe('Changes for sync clients', () => {
-  let server: TestServer;
-  let tom: Person;
-  beforeAll(async () => {
-    server = await startServer({ people: ['tom'] });
-    tom = await server.signIn('tom');
-  });
-  afterAll(() => server.close());
-
-  const call = (method: 'post' | 'patch' | 'delete', url: string, body?: object) =>
-    tom.agent[method](`/api/v1${url}`).set('X-CSRF-Token', tom.csrf).send(body);
-  const folder = async (name: string, parentId: string | null = null) =>
-    (await call('post', '/files/folders', { name, parentId }).expect(201)).body as FileItem;
-
-  /** A client that knows only the change feed. */
-  class Mirror {
-    cursor = 0;
-    known = new Map<string, SyncChange>();
-    async pull(limit = 500): Promise<void> {
-      for (;;) {
-        const page = await server.app.get(FilesService).changesSince(tom.id, null, this.cursor, limit);
-        for (const c of page.changes) {
-          if (c.deleted) this.known.delete(c.id);
-          else this.known.set(c.id, c);
-        }
-        this.cursor = page.cursor;
-        if (!page.hasMore) break;
-      }
-      // Like a real client: with a folder, everything inside it disappears from the disk
-      for (const id of [...this.known.keys()]) if (this.pathOf(id) === null) this.known.delete(id);
-    }
-    pathOf(id: string | null): string | null {
-      if (id === null) return '';
-      const n = this.known.get(id);
-      const up = n ? this.pathOf(n.parentId) : null;
-      return n && up !== null ? `${up}/${n.name}` : null;
-    }
-    paths(): string[] {
-      return [...this.known.keys()].map((id) => this.pathOf(id)).filter((p): p is string => p !== null).sort();
-    }
-  }
-  const truth = async (id?: string, prefix = ''): Promise<string[]> => {
-    const { items } = (await tom.agent.get(`/api/v1/files${id ? `?folder=${id}` : ''}`)).body as { items: FileItem[] };
-    const below = await Promise.all(items.filter((i) => i.kind === 'folder').map((i) => truth(i.id, `${prefix}/${i.name}`)));
-    return [...items.map((i) => `${prefix}/${i.name}`), ...below.flat()].sort();
-  };
-
-  it('brings every client to the same state, whatever happened while it was away', async () => {
-    const early = new Mirror();
-    const offline = new Mirror();
-    const a = await folder('a');
-    const b = await folder('b', a.id);
-    await folder('c', b.id);
-    await early.pull();
-    await offline.pull();
-    expect(early.paths()).toEqual(['/a', '/a/b', '/a/b/c']);
-
-    await call('delete', `/files/${a.id}`).expect(204);
-    await early.pull();
-    expect(early.paths()).toEqual([]);
-    await call('post', `/trash/${a.id}/restore`).expect(200);
-    await early.pull(1); // Smaller than this one change: no part of it may be skipped
-    expect(early.paths()).toEqual(['/a', '/a/b', '/a/b/c']); // The content comes back with the folder
-
-    const d = await folder('d');
-    await call('patch', `/files/${b.id}`, { parentId: d.id, name: 'b2' }).expect(200);
-    await call('delete', `/files/${a.id}`).expect(204);
-    await call('delete', `/trash/${a.id}`).expect(200);
-    const late = new Mirror();
-    for (const m of [early, offline, late]) {
-      await m.pull(1); // Smallest pages
-      expect(m.paths()).toEqual(await truth());
-    }
-    expect((await tom.agent.get(`/api/v1/sync/changes?since=${late.cursor}`)).body).toEqual({ changes: [], cursor: late.cursor, hasMore: false });
-    await tom.agent.get('/api/v1/sync/changes?since=abc').expect(400);
-  });
-
-  it('misses nothing while many changes happen at once', async () => {
-    const mirror = new Mirror();
-    let working = true;
-    const reader = (async () => {
-      while (working) await mirror.pull(3);
-    })();
-    const made = await Promise.all(Array.from({ length: 40 }, (_, i) => folder(`p${i}`)));
-    await Promise.all(made.map((f, i) => (i % 3 ? call('patch', `/files/${f.id}`, { name: `q${i}` }) : call('delete', `/files/${f.id}`))));
-    working = false;
-    await reader;
-    await mirror.pull();
-    expect(mirror.paths()).toEqual(await truth());
   });
 });
 

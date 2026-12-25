@@ -13,7 +13,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 7 | Older versions of files | Done, see below |
 | 8 | Sharing with people and workspaces, public links | Done, see below |
 | 9 | Several items at once, copy, folders as a whole, search, viewer | Done, see below. Open: search inside files, small pictures in a grid, favourites and tags |
-| 10 | Change feed: server generation, large changes in pages | Open. A restore already sets a new generation; nothing reads it yet |
+| 10 | List of changes for sync apps: spaces and shares, large changes in pages, server generation | Done on the server, see below. The apps themselves come later |
 
 ## Backup engine
 
@@ -169,7 +169,26 @@ An independent reviewer tried to break versions and sharing. No P0; 1 P1, 6 P2, 
 
 These fixes were checked by tests and by us, not by the reviewer again.
 
-Open: devices do not hear about shared folders in the change feed yet (row 10).
+Devices hear about shared folders through the list of changes, see below.
+
+## List of changes for sync apps
+
+For apps on computers and phones. There is no such app yet; a sync client in the tests plays its part.
+
+| Topic | Behaviour |
+|---|---|
+| What to keep in step | `GET /sync/scopes`: every space, and every file or folder that was shared with this person. A shared item inside another one with the same rights is not listed twice |
+| Changes | `GET /sync/changes?space=` or `?item=`, 500 in one answer. One change of any size is cut into pages. Apply them when `hasMore` is false |
+| Deleted | Only the ID, no name. Everything inside is gone too. What comes back is sent with everything inside |
+| Shared folder | Only what lies in it. What leaves it is gone, without saying where to. What comes in is sent with everything inside. A share that ended is missing in the list and answers 404 |
+| Position (cursor) | Encrypted, and only for this person and this place. It tells a guest nothing about how much the owner does elsewhere |
+| 410 `START_OVER` | The share was ended and made again, or the position cannot be read: ask from the beginning and compare |
+| 410 `GENERATION_CHANGED` | The server went back to a backup: compare everything, delete nothing on the device. `GET /server-info` names the generation without a sign-in. Apps send the one they know as `X-Server-Generation`, so that old notes are not carried out |
+| Not up to date | Renaming and moving take `expected` (name, place, version), deleting takes `?version=`. If something else is there now: 409 `ITEM_CHANGED` with the present state |
+
+Measured with 200,000 files: a new device learns all of them in about 11 seconds, a guest with a small folder among them in 6, one change takes 0.1 seconds.
+
+Known: deleting a folder does not ask whether something inside is newer than the device knows; it goes to the trash and stays there for 30 days. Apps have to ask regularly, the server does not call them yet.
 
 ## Several items, folders, search and viewer
 

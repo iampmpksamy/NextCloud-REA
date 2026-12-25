@@ -7,11 +7,10 @@ import {
   StartUploadSchema,
   UpdateNodeSchema,
   type CompleteUpload,
+  type Expected,
   type FileItem,
   type FileVersion,
   type FolderListing,
-  type SyncChange,
-  type SyncChanges,
   type Taken,
   type TrashItem,
   type UpdateNode,
@@ -474,13 +473,55 @@ export class FilesService {
       wanted.parentId === undefined || (wanted.parentId === null && wanted.spaceId === undefined)
         ? from
         : await this.spaceFor(userId, wanted.spaceId ?? null, wanted.parentId);
-    if (from !== to) return this.moveToSpace(userId, id, from, to, wanted.parentId ?? null, taken, wanted.name);
+    if (from !== to) return this.moveToSpace(userId, id, from, to, wanted.parentId ?? null, taken, wanted.name, wanted.expected);
     return this.change(userId, from, async (tx, space) => {
       const path = await this.pathTo(tx, from, id);
       const node = path.at(-1)!;
+      this.mustStillBe(node, wanted.expected);
       const parentId = wanted.parentId === undefined ? (node['parent_id'] as string | null) : wanted.parentId;
       return this.rename(tx, space, path, wanted.name ?? String(node['name']), parentId, taken);
     });
+  }
+
+  /** For devices that were away: somebody else may have been faster. */
+  private mustStillBe(node: Row, expected: Expected | undefined, rootId?: string): void {
+    if (!expected) return;
+    const now = toItem(node);
+    if (now.id === rootId) now.parentId = null; // Not told to others
+    const same = (Object.keys(expected) as Array<keyof Expected>).every((key) => expected[key] === undefined || expected[key] === now[key]);
+    if (!same) conflict('ITEM_CHANGED', 'This was changed on the server in the meantime.', { existing: now });
+  }
+
+  /**
+   * Who sees only a shared folder has to hear that something left it. And what comes into one is new
+   * there with everything inside, although nothing inside has changed.
+   */
+  private async moved(tx: Queryable, id: string, above: Row[], target: Row[], revision: string): Promise<void> {
+    const from = above.at(-1)?.['id'];
+    if (from) {
+      await tx.query(
+        `INSERT INTO departures (node_id, from_parent, revision) VALUES ($1, $2, $3)
+         ON CONFLICT (node_id, from_parent) DO UPDATE SET revision = EXCLUDED.revision`,
+        [id, from, revision]
+      );
+    }
+    const known = above.map((r) => r['id']);
+    const entered = target.map((r) => r['id']).filter((folder) => !known.includes(folder));
+    // Also shares that have ended by their date: the date can still be changed
+    const { rowCount } = await tx.query(`SELECT 1 FROM shares WHERE node_id = ANY($1::uuid[]) AND kind <> 'link' LIMIT 1`, [entered]);
+    if (rowCount) await this.tellAgain(tx, id, revision);
+  }
+
+  /** Everything inside, for clients that do not have it. */
+  private async tellAgain(tx: Queryable, id: string, revision: string): Promise<void> {
+    await tx.query(
+      `WITH RECURSIVE down AS (
+         SELECT id FROM nodes WHERE parent_id = $1 AND trashed_at IS NULL AND purged_at IS NULL
+         UNION SELECT c.id FROM nodes c JOIN down ON c.parent_id = down.id
+           WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
+       ) UPDATE nodes SET revision = $2 WHERE id IN (SELECT id FROM down)`,
+      [id, revision]
+    );
   }
 
   /** Under the lock of the space. */
@@ -494,6 +535,7 @@ export class FilesService {
     const name = await this.settleName(tx, space, parentId, path, wanted, taken);
     if (name !== path.at(-1)!['name']) await this.retype(tx, id, name);
     await tx.query('UPDATE nodes SET name = $2, name_key = $3, parent_id = $4, revision = $5 WHERE id = $1', [id, name, nameKey(name), parentId, space.revision]);
+    if (parentId !== path.at(-1)!['parent_id']) await this.moved(tx, id, path.slice(0, -1), target, space.revision);
     return this.load(tx, id);
   }
 
@@ -504,6 +546,7 @@ export class FilesService {
       this.mustBeInside(access, id);
       const path = await this.pathTo(tx, access.spaceId, id);
       const node = path.at(-1)!;
+      this.mustStillBe(node, wanted.expected);
       const parentId = wanted.parentId === undefined ? String(node['parent_id']) : wanted.parentId;
       if (parentId !== node['parent_id'] || wanted.spaceId) {
         const target = parentId === null || wanted.spaceId ? null : await this.spaces.reach(tx, userId, parentId);
@@ -526,7 +569,8 @@ export class FilesService {
     to: string,
     parentId: string | null,
     taken: Settle,
-    newName?: string
+    newName?: string,
+    expected?: Expected
   ): Promise<FileItem> {
     return this.db.tx(async (tx) => {
       // Always in the same order, so that two moves in opposite directions cannot block each other.
@@ -537,6 +581,7 @@ export class FilesService {
 
       const path = await this.pathTo(tx, from, id);
       const node = path.at(-1)!;
+      this.mustStillBe(node, expected);
       await this.mustNotBeTooDeep(tx, await this.folderPath(tx, to, parentId), id);
       const name = await this.settleName(tx, target, parentId, path, newName ?? String(node['name']), taken);
 
@@ -881,11 +926,13 @@ export class FilesService {
 
   // ── Trash ──
 
-  async trash(userId: string, id: string): Promise<void> {
+  /** `versionId`: only while the file still has this content. */
+  async trash(userId: string, id: string, versionId?: string): Promise<void> {
     return this.changeAt(userId, id, async (tx, access) => {
       this.mustBeInside(access, id);
       const { spaceId, revision } = access;
-      await this.pathTo(tx, spaceId, id);
+      const node = (await this.pathTo(tx, spaceId, id)).at(-1)!;
+      this.mustStillBe(node, { versionId }, access.share?.rootId);
       await this.toTrash(tx, id, revision);
     });
   }
@@ -940,15 +987,9 @@ export class FilesService {
         'UPDATE nodes SET trashed_at = NULL, parent_id = $2, name = $3, name_key = $4, revision = $5 WHERE id = $1',
         [id, parentId, name, nameKey(name), revision]
       );
+      if (parentId !== node['parent_id']) await this.moved(tx, id, [{ id: node['parent_id'] }], [], revision);
       // Clients removed the content together with the folder, so they need all of it again.
-      await tx.query(
-        `WITH RECURSIVE down AS (
-           SELECT id FROM nodes WHERE parent_id = $1 AND trashed_at IS NULL AND purged_at IS NULL
-           UNION SELECT c.id FROM nodes c JOIN down ON c.parent_id = down.id
-             WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
-         ) UPDATE nodes SET revision = $2 WHERE id IN (SELECT id FROM down)`,
-        [id, revision]
-      );
+      await this.tellAgain(tx, id, revision);
       return this.load(tx, id);
     });
   }
@@ -1027,37 +1068,6 @@ export class FilesService {
       if (!allowed) return false;
     }
     return true;
-  }
-
-  // ── Sync ──
-
-  /**
-   * Everything that changed after the given number, oldest first. A parent can come later than its
-   * children, so clients collect until hasMore is false and apply the changes then.
-   */
-  async changesSince(userId: string, wantedSpace: string | null, since: number, limit = 500): Promise<SyncChanges> {
-    const { spaceId } = await this.spaces.enter(this.db, userId, wantedSpace);
-    const read = (extra: string, params: unknown[]) =>
-      this.db.query(
-        `SELECT ${ITEM} ${ITEM_FROM} WHERE n.space_id = $1 AND n.revision > $2 ${extra} ORDER BY n.revision, n.id LIMIT $3`,
-        [spaceId, since, ...params]
-      );
-    let rows = await read('', [limit + 1]);
-    const hasMore = rows.length > limit;
-    if (hasMore) {
-      // One change can touch many items. Never cut through it, or the cursor would skip the rest.
-      const cut = String(rows[limit]!['revision']);
-      const whole = rows.filter((r) => String(r['revision']) !== cut);
-      rows = whole.length ? whole : await read('AND n.revision = $4', [10_000_000, cut]);
-    }
-    const changes = rows.map(
-      (r): SyncChange => ({
-        ...toItem(r),
-        revision: Number(r['revision']),
-        deleted: Boolean(r['trashed_at'] ?? r['purged_at'])
-      })
-    );
-    return { changes, cursor: changes.at(-1)?.revision ?? since, hasMore };
   }
 
   // ── Housekeeping ──

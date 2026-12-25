@@ -37,6 +37,7 @@ import { BatchService } from './modules/files/batch.service';
 import { FilesController, SearchController, SyncController, TrashController, UploadsController } from './modules/files/files.controller';
 import { FilesService } from './modules/files/files.service';
 import { SearchService } from './modules/files/search.service';
+import { SyncService } from './modules/files/sync.service';
 import { MailController } from './modules/mail/mail.controller';
 import { MailService } from './modules/mail/mail.service';
 import { PublicController, PublicService } from './modules/shares/public.controller';
@@ -99,6 +100,8 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
     await this.key.start((known?.['value'] as string | undefined) ?? null, async (id) => {
       await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2)', [SERVER_KEY_SETTING, id]);
     });
+    // Not in a migration: a backup brings its own, and is restored into empty tables
+    await this.db.query(`INSERT INTO settings (key, value) VALUES ('generation', gen_random_uuid()::text) ON CONFLICT DO NOTHING`);
     await this.auth.start();
     // Cut off after the last row and before the last step
     if (this.auth.waitsForOpening) await fs.rm(path.join(this.config.dataDir, RESTORING), { force: true });
@@ -196,6 +199,7 @@ export class AppModule {
         BatchService,
         ArchiveService,
         SearchService,
+        SyncService,
         SharesService,
         PublicService,
         SessionGuard,

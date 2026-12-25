@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { AdminWorkspace, FileItem, FolderListing, Space, SyncChange, SyncScope, Workspace } from '@dainas/shared-types';
+import type { AdminWorkspace, FileItem, FolderListing, Space, SyncChanges, SyncScope, Workspace } from '@dainas/shared-types';
 import { SpacesService } from '../../apps/api/src/modules/spaces/spaces.service';
 import { PASSWORD, startServer, type Person, type TestServer } from '../helpers/test-server';
 
@@ -39,8 +39,8 @@ describe('Workspaces', () => {
   const read = async (p: Person, id: string) =>
     (await get(p, `/files/${id}/content`).expect(200)).text;
   const spaces = async (p: Person) => (await get(p, '/spaces').expect(200)).body.items as Space[];
-  const changes = async (p: Person, space: string, since = 0) =>
-    (await get(p, `/sync/changes?space=${space}&since=${since}`).expect(200)).body.changes as SyncChange[];
+  const changes = async (p: Person, space: string, cursor = '') =>
+    (await get(p, `/sync/changes?space=${space}&cursor=${encodeURIComponent(cursor)}`).expect(200)).body as SyncChanges;
 
   beforeAll(async () => {
     server = await startServer({ people: ['admin', 'meera', 'tom', 'lena', 'eve'] });
@@ -233,7 +233,6 @@ describe('Workspaces', () => {
     const dropped = await put(tom, 'dropped.txt', 'in the trash', { parentId: deep.id });
     await call(tom, 'delete', `/files/${dropped.id}`).expect(204);
     const [here, there] = await Promise.all([changes(tom, personal), changes(tom, studio.id)]);
-    const last = (all: SyncChange[]) => Math.max(...all.map((c) => c.revision));
 
     const moved = (await call(tom, 'patch', `/files/${top.id}`, { parentId: null, spaceId: studio.id, name: 'From Tom' }).expect(200)).body as FileItem;
     expect(moved).toMatchObject({ name: 'From Tom', parentId: null });
@@ -247,11 +246,11 @@ describe('Workspaces', () => {
     const kept = await server.storage.pool.query('SELECT size FROM versions WHERE node_id = $1 ORDER BY size', [doc[0]!.id]);
     expect(kept.rows.map((r) => Number(r.size))).toEqual([3, 4]);
 
-    const gone = await changes(tom, personal, last(here));
+    const gone = (await changes(tom, personal, here.cursor)).changes;
     expect(gone.map((c) => c.id).sort()).toEqual([top.id, deep.id, v2.id].sort());
-    expect(gone.every((c) => c.deleted)).toBe(true);
-    const arrived = await changes(lena, studio.id, last(there));
-    expect(arrived.map((c) => `${c.name} ${c.deleted}`).sort()).toEqual(['Deep false', 'From Tom false', 'doc.txt false']);
+    expect(gone.every((c) => c.item === null)).toBe(true);
+    const arrived = (await changes(tom, studio.id, there.cursor)).changes;
+    expect(arrived.map((c) => c.item?.name).sort()).toEqual(['Deep', 'From Tom', 'doc.txt']);
 
     // What lay in the trash stays with its owner
     expect((await call(tom, 'post', `/trash/${dropped.id}/restore`).expect(200)).body.parentId).toBeNull();

@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, SearchResults, SyncChanges, TrashItem, UploadState } from '@dainas/shared-types';
+import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, SearchResults, SyncChanges, SyncScope, TrashItem, UploadState } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
 import { IdPipe } from '../../common/id.pipe';
 import { RateLimit } from '../../common/rate-limit.guard';
@@ -28,6 +28,7 @@ import { BatchService } from './batch.service';
 import { sendContent } from './content';
 import { FilesService } from './files.service';
 import { SearchService } from './search.service';
+import { SyncService } from './sync.service';
 
 /** Thousands of small files at once are normal, and each one needs three requests. */
 const MANY = { max: 6000, windowSeconds: 60 };
@@ -133,8 +134,8 @@ export class FilesController {
 
   @Delete(':id')
   @HttpCode(204)
-  trash(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
-    return this.files.trash(req.auth!.userId, id);
+  trash(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Query('version') version?: string): Promise<void> {
+    return this.files.trash(req.auth!.userId, id, optional(version) ?? undefined);
   }
 }
 
@@ -228,16 +229,23 @@ export class TrashController {
 @UseGuards(SessionGuard)
 @Controller('api/v1/sync')
 export class SyncController {
-  constructor(@Inject(FilesService) private readonly files: FilesService) {}
+  constructor(@Inject(SyncService) private readonly sync: SyncService) {}
 
-  /** Start with since=0, then pass the cursor of the last answer. */
+  /** What a device may keep in step. A share that ended is missing here. */
+  @Get('scopes')
+  async scopes(@Req() req: AuthenticatedRequest): Promise<{ items: SyncScope[] }> {
+    return { items: await this.sync.scopes(req.auth!.userId) };
+  }
+
+  /** Without a cursor: everything that is there. Then pass the cursor of the last answer. */
   @Get('changes')
   changes(
     @Req() req: AuthenticatedRequest,
-    @Query('since') since = '0',
-    @Query('space') space?: string
+    @Query('space') space?: string,
+    @Query('item') item?: string,
+    @Query('cursor') cursor?: string
   ): Promise<SyncChanges> {
-    return this.files.changesSince(req.auth!.userId, optional(space), wholeNumber(since, 'since'));
+    return this.sync.changes(req.auth!.userId, { space: optional(space), item: optional(item) }, cursor ? String(cursor) : null);
   }
 }
 

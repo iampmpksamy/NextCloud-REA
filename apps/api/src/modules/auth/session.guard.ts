@@ -7,8 +7,10 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { fail } from '../../common/errors';
+import { generationChanged, serverGeneration } from '../../common/generation';
 import { readSessionCredential } from '../../common/session-credential';
 import { APP_CONFIG, type AppConfig } from '../../config';
+import { Database } from '../../database/database.service';
 import { SecurityService } from './security.service';
 import { type ActiveSession, SessionsService } from './sessions.service';
 
@@ -20,7 +22,8 @@ export interface AuthenticatedRequest extends Request {
 export class SessionGuard implements CanActivate {
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    @Inject(SessionsService) private readonly sessions: SessionsService
+    @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(Database) private readonly db: Database
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -33,6 +36,9 @@ export class SessionGuard implements CanActivate {
     if (expected && expected !== session.userId) {
       fail(HttpStatus.CONFLICT, 'ACCOUNT_CHANGED', 'Somebody else has signed in in this browser. Reload the page.');
     }
+    // From devices that work through what they noted while they were away
+    const known = req.headers['x-server-generation'];
+    if (known !== undefined && known !== (await serverGeneration(this.db))) generationChanged();
     req.auth = session;
     return true;
   }

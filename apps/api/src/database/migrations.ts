@@ -339,5 +339,27 @@ ALTER TABLE uploads ADD COLUMN node_id UUID;
 ALTER TABLE uploads DROP COLUMN node_id;
 DROP TABLE shares;
 `
+  },
+  {
+    id: 5,
+    name: 'change_feed',
+    up: `
+-- What was moved out of which folder, and when last. Whoever sees only a shared folder cannot be told where an
+-- item went, but has to hear that it is gone. One line for each pair, so this does not grow with every move.
+CREATE TABLE departures (
+  node_id UUID NOT NULL REFERENCES nodes ON DELETE CASCADE,
+  from_parent UUID NOT NULL,
+  revision BIGINT NOT NULL,
+  PRIMARY KEY (node_id, from_parent)
+);
+-- One change can touch very many items, so the ID belongs to the place in the list
+DROP INDEX nodes_revision;
+CREATE INDEX nodes_revision ON nodes (space_id, revision, id);
+`,
+    down: `
+DROP TABLE departures;
+DROP INDEX nodes_revision;
+CREATE INDEX nodes_revision ON nodes (space_id, revision);
+`
   }
 ];

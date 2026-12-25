@@ -4,7 +4,7 @@ import { type Person, startServer, type TestServer } from '../helpers/test-serve
 
 /** What people may call without being signed in. A new route is not on this list unless somebody decides so. */
 const PUBLIC = [
-  'GET /api/v1/health', 'GET /api/v1/roadmap', 'GET /api/v1/setup', 'POST /api/v1/setup',
+  'GET /api/v1/health', 'GET /api/v1/roadmap', 'GET /api/v1/server-info', 'GET /api/v1/setup', 'POST /api/v1/setup',
   'POST /api/v1/auth/login', 'POST /api/v1/auth/second-factor', 'POST /api/v1/auth/first-password',
   'POST /api/v1/auth/passkey/start', 'POST /api/v1/auth/passkey/finish', 'POST /api/v1/auth/password-reset',
   'POST /api/v1/auth/password-reset/complete', 'POST /api/v1/auth/logout', 'GET /api/v1/auth/session', 'GET /api/v1/auth/options',
@@ -106,7 +106,7 @@ describe('Every route of the server', () => {
     }
     // The same through the address or the body
     for (const id of ids) {
-      for (const url of [`/shares?item=${id}`, `/files?folder=${id}`, `/files?space=${id}`, `/trash?space=${id}`, `/sync/changes?space=${id}`]) {
+      for (const url of [`/shares?item=${id}`, `/files?folder=${id}`, `/files?space=${id}`, `/trash?space=${id}`, `/sync/changes?space=${id}`, `/sync/changes?item=${id}`]) {
         const res = await tom.agent.get(`/api/v1${url}`);
         expect([400, 404], `${url}: ${res.status}`).toContain(res.status);
       }

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { FileItem, FileVersion } from '@dainas/shared-types';
+import type { FileItem, FileVersion, SyncChange } from '@dainas/shared-types';
 import { Lifecycle } from '../../apps/api/src/app.module';
 import { blobFile, call, type Machine, machine, newest, put } from '../helpers/machine';
 import type { Person } from '../helpers/test-server';
@@ -44,8 +44,8 @@ describe('Older versions', () => {
     // Undone the same way, and a device that knew the version before learns about it
     await restore(tom, id, versionId).expect(200);
     expect(await content(id)).toBe('three');
-    const feed = (await call(tom, 'get', '/sync/changes?since=0').expect(200)).body.changes as FileItem[];
-    expect(feed.find((c) => c.id === id)!.versionId).toBe((await history(id))[0]!.id);
+    const feed = (await call(tom, 'get', '/sync/changes').expect(200)).body.changes as SyncChange[];
+    expect(feed.find((c) => c.id === id)!.item!.versionId).toBe((await history(id))[0]!.id);
     // The current one again changes nothing
     const now = (await history(id))[0]!.id;
     expect((await restore(tom, id, now).expect(200)).body.versionId).toBe(now);

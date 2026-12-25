@@ -10,7 +10,6 @@ import {
   type Space,
   type SpaceKind,
   type SpaceRole,
-  type SyncScope,
   type UserRole,
   type Workspace,
   type ShareRights
@@ -205,21 +204,6 @@ export class SpacesService {
       quotaBytes: number(r['quota_bytes']),
       usedBytes: Number(r['used'])
     };
-  }
-
-  async scopes(userId: string): Promise<SyncScope[]> {
-    const rows = await this.db.query(
-      `SELECT s.id, s.kind, s.name, s.revision, m.role FROM memberships m JOIN spaces s ON s.id = m.space_id
-       WHERE m.user_id = $1 ORDER BY s.kind <> 'personal', s.id`,
-      [userId]
-    );
-    return rows.map((r) => ({
-      spaceId: String(r['id']),
-      kind: r['kind'] as SpaceKind,
-      name: String(r['name']),
-      role: r['role'] as SpaceRole,
-      revision: Number(r['revision'])
-    }));
   }
 
   private async enterWorkspace(q: Queryable | Database, userId: string, id: string): Promise<Access> {

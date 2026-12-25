@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { AdminWorkspace, Space, SyncScope, Workspace } from '@dainas/shared-types';
+import type { AdminWorkspace, Space, Workspace } from '@dainas/shared-types';
 import { RateLimit } from '../../common/rate-limit.guard';
 import { IdPipe } from '../../common/id.pipe';
 import { AdminGuard, type AuthenticatedRequest, RecentSignInGuard, SessionGuard } from '../auth/session.guard';
@@ -16,12 +16,6 @@ export class SpacesController {
   @Get('spaces')
   async list(@Req() req: AuthenticatedRequest): Promise<{ items: Space[] }> {
     return { items: await this.spaces.list(req.auth!.userId) };
-  }
-
-  /** What a device may keep in step, each with the number of its last change. */
-  @Get('sync/scopes')
-  async scopes(@Req() req: AuthenticatedRequest): Promise<{ items: SyncScope[] }> {
-    return { items: await this.spaces.scopes(req.auth!.userId) };
   }
 
   @Post('workspaces')

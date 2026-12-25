@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -106,5 +106,18 @@ export const CASES = [
   ['copies fill the database', 'apps/api/src/modules/files/files.service.ts', "if (Number(there.rows[0]!['n']) + rows.length > this.mostInSpace)", 'if (false)', several],
   ['long names in deep folders fill the memory', 'apps/api/src/modules/files/files.service.ts', 'if ((left -= path.length) < 0)', 'if (false)', several],
   ['one person takes all connections', 'apps/api/src/common/turns.ts', '(this.running.get(w.who) ?? 0) < this.each', 'true', 'tests/unit/turns.test.ts'],
-  ['a large trash makes every search slow', 'apps/api/src/modules/files/search.service.ts', " LEFT JOIN dead ON dead.id = n.id LEFT JOIN lent ON lent.id = n.id\n       WHERE n.trashed_at IS NULL AND n.purged_at IS NULL\n         AND ((n.space_id = ANY($1::uuid[]) AND dead.id IS NULL", " LEFT JOIN lent ON lent.id = n.id\n       WHERE n.trashed_at IS NULL AND n.purged_at IS NULL\n         AND ((n.space_id = ANY($1::uuid[]) AND n.id NOT IN (SELECT id FROM dead)", several]
+  ['a large trash makes every search slow', 'apps/api/src/modules/files/search.service.ts', " LEFT JOIN dead ON dead.id = n.id LEFT JOIN lent ON lent.id = n.id\n       WHERE n.trashed_at IS NULL AND n.purged_at IS NULL\n         AND ((n.space_id = ANY($1::uuid[]) AND dead.id IS NULL", " LEFT JOIN lent ON lent.id = n.id\n       WHERE n.trashed_at IS NULL AND n.purged_at IS NULL\n         AND ((n.space_id = ANY($1::uuid[]) AND n.id NOT IN (SELECT id FROM dead)", several],
+  ['a guest is not told that something left the shared folder', 'apps/api/src/modules/files/files.service.ts', '    if (from) {\n      await tx.query(\n        `INSERT INTO departures', '    if (false) {\n      await tx.query(\n        `INSERT INTO departures', sync],
+  ['what comes into a shared folder arrives empty', 'apps/api/src/modules/files/files.service.ts', 'if (rowCount) await this.tellAgain(tx, id, revision);', '', sync],
+  ['a restored folder comes back empty on devices', 'apps/api/src/modules/files/files.service.ts', '      await this.tellAgain(tx, id, revision);\n      return this.load(tx, id);', '      return this.load(tx, id);', sync],
+  ['a guest learns the folder above the shared one', 'apps/api/src/modules/files/sync.service.ts', 'id === root ? { ...item, parentId: null } : item', 'item', sync],
+  ['a guest gets the changes of the whole space', 'apps/api/src/modules/files/sync.service.ts', 'return root !== null ? \'elsewhere\' : gone ? \'gone\' : \'there\';', 'return gone ? \'gone\' : \'there\';', sync],
+  ['names from the trash reach devices', 'apps/api/src/modules/files/sync.service.ts', 'gone ||= Boolean(node[\'trashed_at\'] ?? node[\'purged_at\']);', 'if (at === id) gone ||= Boolean(node[\'trashed_at\'] ?? node[\'purged_at\']);', sync],
+  ['changes under one number are cut off', 'apps/api/src/modules/files/sync.service.ts', '(revision, id) > ($2, $3::uuid)', 'revision > $2 AND $3::uuid IS NOT NULL', sync],
+  ['a cursor from before the backup is accepted', 'apps/api/src/modules/files/sync.service.ts', 'if (place.generation !== generation) generationChanged();', '', sync],
+  ['a cursor from before the share ended is accepted', 'apps/api/src/modules/files/sync.service.ts', 'if (!still) this.startOver();', 'void still;', sync],
+  ['a cursor of somebody else is accepted', 'apps/api/src/modules/files/sync.service.ts', '`sync:${userId}:${root ?? access.spaceId}`', '\'sync\'', sync],
+  ['a guest sees how busy the owner is', 'apps/api/src/modules/files/sync.service.ts', 'hasMore || root !== null ? null : place.revision', 'hasMore ? null : place.revision', sync],
+  ['notes from before the backup are carried out', 'apps/api/src/modules/auth/session.guard.ts', 'if (known !== undefined && known !== (await serverGeneration(this.db))) generationChanged();', '', sync],
+  ['a device deletes a file that somebody has changed', 'apps/api/src/modules/files/files.service.ts', 'if (!same) conflict(\'ITEM_CHANGED\'', 'if (false) conflict(\'ITEM_CHANGED\'', sync]
 ];
