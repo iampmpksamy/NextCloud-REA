@@ -71,9 +71,17 @@ describe('Tags', () => {
     const some: string[] = [];
     for (let i = 0; i < 21; i += 1) some.push(await make(tom, `t${i}`));
     await assign(tom, [file.id], some).expect(400); // Never more than one item can have
-    // At the same moment, each of them alone would be allowed
-    const answers = await Promise.all([some.slice(0, 11), some.slice(11)].map((add) => assign(tom, [file.id], add).then((r) => r.body.code ?? 'ok')));
-    expect(answers.sort()).toEqual(['TOO_MANY_TAGS', 'ok']);
+    // Somebody else is adding eleven at this moment. Ten more would be allowed only if nobody waited for them.
+    const other = await m.server.storage.pool.connect();
+    await other.query('BEGIN');
+    await other.query('UPDATE spaces SET revision = revision + 1 WHERE person_id = $1', [tom.id]);
+    await other.query('INSERT INTO node_tags SELECT $1, unnest($2::uuid[])', [file.id, some.slice(0, 11)]);
+    const answer = assign(tom, [file.id], some.slice(11)).then((r) => r.body.code);
+    await new Promise((r) => setTimeout(r, 300));
+    await other.query('COMMIT');
+    other.release();
+    expect(await answer).toBe('TOO_MANY_TAGS');
+    expect(await shown(tom, '', 'many.txt')).toHaveLength(11);
     await m.server.storage.pool.query(`INSERT INTO tags (space_id, name, name_key) SELECT id, 'x' || i, 'x' || i FROM spaces, generate_series(1, 175) i WHERE person_id = $1`, [tom.id]);
     const last = await Promise.all(Array.from({ length: 6 }, (_, i) => call(tom, 'post', '/tags', { name: `last ${i}` }).then((r) => r.status)));
     expect(last.sort()).toEqual([201, 422, 422, 422, 422, 422].sort());
