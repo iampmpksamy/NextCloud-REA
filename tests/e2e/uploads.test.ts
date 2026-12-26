@@ -58,6 +58,7 @@ describe('Uploads in the browser', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
   beforeEach(async () => {
+    web.release(); // Whatever a failed test has left
     sent.length = 0;
     await page.goto(`${web.url}/files`);
     await button('New folder').waitFor();
@@ -187,6 +188,33 @@ describe('Uploads in the browser', () => {
     expect(sent.filter((s) => s.offset < PIECE)).toEqual([]);
     expect(await stored('again.bin')).toEqual([sha(data)]);
 
+    // The same file in two folders: the one that was clicked counts
+    const twice = local('twice.bin', crypto.randomBytes(2 * PIECE));
+    await button('New folder').click();
+    await page.getByLabel('Name', { exact: true }).fill('Sub');
+    await button('Create').click();
+    web.hold(new RegExp(`offset=${PIECE}`));
+    for (const place of ['top', 'Sub']) {
+      if (place === 'Sub') await page.getByRole('link', { name: 'Sub', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Folder path' }).getByRole('link', { name: place === 'top' ? 'Files' : 'Sub' }).waitFor();
+      await choose(twice);
+      await expect.poll(async () => (await server.storage.pool.query(`SELECT 1 FROM uploads WHERE name = 'twice.bin' AND received = $1`, [PIECE])).rowCount).toBe(place === 'top' ? 1 : 2);
+      await page.reload();
+      await panel().getByText('Not finished').waitFor();
+    }
+    web.release();
+    const row = panel().locator('.transfer').filter({ hasText: 'for “My files”' });
+    await row.getByLabel('File to go on with twice.bin').setInputFiles(twice);
+    await panel().getByText('Uploaded', { exact: true }).waitFor();
+    expect((await server.storage.pool.query(`SELECT parent_id FROM nodes WHERE name = 'twice.bin'`)).rows).toEqual([{ parent_id: null }]);
+    // The other one was finished elsewhere, and the file deleted: the list of this page is old
+    await server.storage.pool.query(`UPDATE uploads SET result = '{}' WHERE name = 'twice.bin' AND result IS NULL`);
+    await page.getByLabel('File to go on with twice.bin').setInputFiles(twice);
+    await expect.poll(() => panel().getByText('Uploaded', { exact: true }).count()).toBe(2);
+    expect(await stored('twice.bin')).toHaveLength(2);
+    await button('Clear').click();
+    await page.goto(`${web.url}/files`);
+
     for (const [name, end] of [['given up.bin', 'give up'], ['later.bin', 'later']] as const) {
       web.hold(new RegExp(`offset=${PIECE}`));
       await choose(local(name, crypto.randomBytes(2 * PIECE)));
@@ -216,8 +244,9 @@ describe('Uploads in the browser', () => {
     await button('Pause slow.bin').click();
     await panel().getByText(/Paused at/).waitFor();
     slow();
+    const id = (await server.storage.pool.query(`SELECT id FROM uploads WHERE name = 'slow.bin'`)).rows[0].id as string;
     await button('Cancel slow.bin').click();
     await expect.poll(() => arrived('slow.bin')).toBe(-1);
-    await expect.poll(async () => (await fs.promises.readdir(path.join(server.storage.dataDir, 'uploads'))).length).toBeLessThanOrEqual(1); // "later.bin"
+    await expect.poll(async () => (await fs.promises.readdir(path.join(server.storage.dataDir, 'uploads'))).includes(id)).toBe(false);
   }, 40_000);
 });

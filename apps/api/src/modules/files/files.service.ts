@@ -838,7 +838,7 @@ export class FilesService {
     const size = Number(row['size']);
     // Moved to its final place already: only finishing is left
     const received = row['result'] || row['sealed_hash'] ? size : await this.blobs.receivedBytes(id);
-    return { id, received, size, maxChunkBytes: MAX_CHUNK_BYTES };
+    return { id, received, size, maxChunkBytes: MAX_CHUNK_BYTES, finished: row['result'] !== null };
   }
 
   /** Only where this person may still upload. Nobody learns the name of a folder that is out of reach. */

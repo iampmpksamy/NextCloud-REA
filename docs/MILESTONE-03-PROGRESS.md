@@ -454,12 +454,12 @@ These fixes were checked by tests and by us, not by the reviewer again. With 100
 | Time left | From the speed of the last half minute, rounded. Nothing is said in the first seconds |
 | After a reload | The browser has forgotten the file. The box shows what is not finished, and asks to choose the file again. Whoever simply uploads the same file to the same place goes on as well |
 | The same file | Name, size and time of change must fit. In the end the checksum of the whole file decides |
-| File changed meanwhile | During a pause: noticed by the checksum, and nothing is stored. While it is being sent: the edges of all pieces are compared once more at the end |
+| File changed meanwhile | During a pause: noticed by the checksum, and nothing is stored. While it is being sent: at the end the whole file is read once more and compared |
 | Kept | Seven days, then the server deletes the beginning. "Give up" and "Cancel" delete it at once, "Not now" hides it in this tab |
 | Another tab or computer | What is being sent there is not offered. Uploads of apps are not offered either: they go on by themselves |
 | Signing out | What has arrived is kept, and offered again after signing in |
 
-Known limits: after a pause or a reload a large file is read once more by the browser, which takes a moment. A very small change in the middle of a file, made by another program at the very time when the file is being sent, can go unnoticed; then older and newer parts stand together, as with every copy of a file that is being written. A folder cannot be chosen as a whole to go on; its files can, or the folder is uploaded again, and what is there already is asked about.
+Known limits: after a pause or a reload a large file is read once more by the browser, about 50 MB in a second, so 1 GB takes some 20 seconds. Files that another program writes to all the time cannot be uploaded: close the program first. A folder cannot be chosen as a whole to go on; its files can, or the folder is uploaded again, and what is there already is asked about.
 
 An independent reviewer tried to break this. All findings are changed.
 
@@ -472,4 +472,13 @@ An independent reviewer tried to break this. All findings are changed.
 | P2 | "Not uploaded" for a file that was stored; a chosen file still offered; lost keyboard focus, and no word for screen readers | Fixed |
 | P3 | A file that had become shorter stopped everything; slow with 10,000 files; slow list with many uploads; an outdated version tried again for ever; wrong place without the list of workspaces | Fixed |
 
-These fixes were checked by tests and by us, not by the reviewer again. Known: "Duplicate tab" of the browser can offer an upload that is still running in the first one; if it is sent twice, one file is stored.
+The reviewer looked at the fixes again. The mixture after a pause was gone in Chromium and Firefox, and the other points were closed. New, and changed since:
+
+| Class | Finding | Fix |
+|---|---|---|
+| P2 | The same file unfinished in two folders: the first one was taken, not the one that was clicked | The clicked one |
+| P2 | "Uploaded" for something that was finished in another tab and deleted since | Begins again |
+| P2 | A change while the file is being sent was noticed only at the edges of the pieces | The whole file is compared |
+| P3 | Focus after a question; buttons that did not fit on a phone; a shortened file offered again; one hiccup after hours counted as the second | Fixed |
+
+These last changes were checked by tests and by us only. Known: "Duplicate tab" of the browser can offer an upload that is still running in the first one; if it is sent twice, one file is stored.

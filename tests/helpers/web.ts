@@ -24,7 +24,7 @@ export interface TestWeb {
   fail(address: RegExp, status?: number): () => void;
   /** Matching requests wait so long, until the returned function is called. */
   slow(address: RegExp, ms: number): () => void;
-  /** Ends every `hold`. */
+  /** Ends every `hold`, `slow` and `fail`. */
   release(): void;
   close(): Promise<void>;
 }
@@ -92,6 +92,8 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise
         release() {
           for (const open of opens.splice(0)) open();
           holds.length = 0;
+          fails.clear();
+          slows.clear();
         },
         fail(address, status = 500) {
           fails.set(address, status);

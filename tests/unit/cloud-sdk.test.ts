@@ -194,10 +194,18 @@ describe('The client', () => {
     start('middle');
     await expect(run(new DainasCloudClient().upload(live, { parentId: null }))).rejects.toBeInstanceOf(UploadError);
     expect(sums).toEqual([]);
+    // Only a few bytes in the middle of a piece that was sent long ago
+    content = Buffer.from(old);
+    const quiet = serve((method) => {
+      if (method === 'PUT' && quiet.stored().length === 3000) content = Buffer.from(content).fill(7, 1400, 1404);
+      return undefined;
+    }, 5000);
+    await expect(run(new DainasCloudClient().upload(live, { parentId: null }))).rejects.toBeInstanceOf(UploadError);
+    expect(quiet.calls.some((c) => c.endsWith('/complete'))).toBe(false);
     // Shorter than it was
     content = old.subarray(0, 100);
     start('middle');
-    await expect(run(new DainasCloudClient().upload(live, { parentId: null }))).rejects.toBeInstanceOf(UploadError);
+    await expect(run(new DainasCloudClient().upload(live, { parentId: null }))).rejects.toMatchObject({ name: 'NotReadableError' });
   });
 
   it('begins again when the server has forgotten the upload, and refuses a file of another size', async () => {
@@ -209,6 +217,19 @@ describe('The client', () => {
     const other = serve(() => undefined); // Says size 0
     await expect(run(new DainasCloudClient().upload(file(data), { parentId: null, memory: new UploadMemory('u1') }))).rejects.toThrow('not the same file');
     expect(other.calls).toEqual(['GET /uploads/u1']);
+  });
+
+  it('takes no answer of an upload that somebody else has finished meanwhile', async () => {
+    vi.useFakeTimers();
+    const data = crypto.randomBytes(50);
+    const over = () => serve((method) => (method === 'GET' ? Response.json({ id: 'u1', received: 50, size: 50, maxChunkBytes: 1000, finished: true }) : undefined));
+    const old = over();
+    await run(new DainasCloudClient().upload(file(data), { parentId: null, memory: new UploadMemory('listed', true) }));
+    expect(old.calls.slice(0, 3)).toEqual(['GET /uploads/listed', 'POST /uploads', 'PUT /uploads/u1?offset=0']);
+    // The own one, whose answer got lost
+    const own = over();
+    await run(new DainasCloudClient().upload(file(data), { parentId: null, memory: new UploadMemory('mine') })).catch(() => undefined);
+    expect(own.calls).toEqual(['GET /uploads/mine', 'POST /uploads/mine/complete']);
   });
 
   it('begins only once, also when the answer got lost, and leaves nothing behind when it is stopped there', async () => {

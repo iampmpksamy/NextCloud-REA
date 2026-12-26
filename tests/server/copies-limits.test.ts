@@ -182,6 +182,7 @@ describe('Going back does not', () => {
     expect(ok).toBe(true);
     await promote('replaced');
     expect(Number((await sql(`SELECT COUNT(*) AS n FROM audit_events WHERE action = 'test.filled'`))[0].n)).toBe(300000);
+    await sql(`DELETE FROM audit_events WHERE action = 'test.filled'`); // Or every copy after this one takes long
   });
 
   it('say "failed" when the worker ends a moment after it worked', async () => {

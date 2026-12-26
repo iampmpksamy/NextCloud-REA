@@ -44,6 +44,8 @@ interface Job {
   last: Promise<void>;
   /** Tried again by itself after the server was away. Once, or a broken file would go round for ever. */
   again: boolean;
+  /** How often the server went away since the last progress. More than an accident: perhaps because of this file. */
+  outages: number;
 }
 
 const PARALLEL_UPLOADS = 2;
@@ -54,6 +56,7 @@ const OPEN: Array<Transfer['state']> = [...MOVING, 'paused'];
 const LOOK_BACK_MS = 30_000;
 const SAY_AFTER_MS = 3000;
 const LOOK_EVERY_MS = 5000;
+const MOST_OUTAGES = 5;
 const LATER = 'dainas_uploads_later';
 /** Begun in this tab. Others that are moving right now are probably sent by another tab. */
 const HERE = 'dainas_uploads_here';
@@ -156,7 +159,7 @@ export class TransfersService {
   }
 
   private enqueue(id: number, run: Job['run'], memory = new UploadMemory()): void {
-    this.jobs.set(id, { run, memory, abort: new AbortController(), last: Promise.resolve(), again: false });
+    this.jobs.set(id, { run, memory, abort: new AbortController(), last: Promise.resolve(), again: false, outages: 0 });
     this.queue.push(id);
   }
 
@@ -250,6 +253,7 @@ export class TransfersService {
       const job = this.jobs.get(id)!;
       job.abort = new AbortController();
       job.again = false;
+      job.outages = 0;
       if (!queued.has(id)) this.queue.push(id);
     }
     this.start();
@@ -341,7 +345,9 @@ export class TransfersService {
   goOn(u: UnfinishedUpload, files: File[]): string | null {
     let wrong: string | null = null;
     for (const file of files) {
-      const fits = this.unfinished().find((x) => sameFile(x, file));
+      // The one that was clicked comes first: the same file can be unfinished in two folders
+      const open = this.unfinished();
+      const fits = open.find((x) => x.id === u.id && sameFile(x, file)) ?? open.find((x) => sameFile(x, file));
       if (!fits) {
         wrong = file.name === u.name ? `“${file.name}” was changed since. Upload it as a new file.` : `This is “${file.name}”. Choose “${u.name}”.`;
         continue;
@@ -349,7 +355,7 @@ export class TransfersService {
       // At once, not when its turn comes: until then somebody could choose it again, or give it up
       this.unfinished.update((all) => all.filter((x) => x.id !== fits.id));
       const place: Place = { spaceId: fits.spaceId, folderId: fits.parentId, ...(fits.fileId ? { file: { id: fits.fileId, versionId: fits.replaces! } } : {}) };
-      this.addTree({ files: [{ file, folders: [] }], folders: [] }, place, undefined, new UploadMemory(fits.id));
+      this.addTree({ files: [{ file, folders: [] }], folders: [] }, place, undefined, new UploadMemory(fits.id, true));
     }
     return wrong;
   }
@@ -407,7 +413,8 @@ export class TransfersService {
     if (job && isTemporary(err)) {
       const there = await this.reachable();
       if (signal?.aborted) return; // Paused or cancelled while we looked
-      if (!there || !job.again) {
+      if (!there) job.outages += 1;
+      if (there ? !job.again : job.outages <= MOST_OUTAGES) {
         job.again = there;
         this.set(id, { state: 'waiting', secondsLeft: undefined });
         this.queue.unshift(id);
@@ -438,7 +445,10 @@ export class TransfersService {
     try {
       const place = await where();
       signal.throwIfAborted();
-      job.memory.id ??= this.begun(file, place);
+      if (!job.memory.id) {
+        job.memory.id = this.begun(file, place);
+        job.memory.fromList = job.memory.id !== null;
+      }
       const done = await this.state.client.upload(file, {
         spaceId: place.spaceId,
         parentId: place.folderId,
@@ -448,6 +458,7 @@ export class TransfersService {
         onReading: () => show({ state: 'checking' }),
         onProgress: (sent) => {
           if (!seen.length && job.memory.id) note(HERE, [job.memory.id]);
+          if (seen.length && sent > seen.at(-1)!.sent) [job.again, job.outages] = [false, 0];
           const at = performance.now();
           seen.push({ at, sent });
           while (seen.length > 2 && at - seen[0]!.at > LOOK_BACK_MS) seen.shift();

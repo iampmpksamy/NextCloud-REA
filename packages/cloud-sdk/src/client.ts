@@ -126,6 +126,7 @@ const FILE_CHANGED = 'This file was changed on your device while it was being up
 /** Worth another try with the same data. A full disk or a refusal is not. */
 export function isTemporary(err: unknown): boolean {
   if (!(err instanceof CloudApiError)) return err instanceof TypeError; // No connection
+  if (err.code === 'TOO_MANY_UPLOADS') return false; // Waiting alone does not help
   return err.code === 'UPLOAD_BUSY' || err.code === 'INTERRUPTED' || err.statusCode === 429 || (err.statusCode >= 500 && err.statusCode !== 507);
 }
 
@@ -150,7 +151,11 @@ export const PAUSED = 'paused';
 /** What is known about an upload between two attempts. Use a new one for each file. */
 export class UploadMemory {
   /** On the server. Null: it has not begun, or has to begin again. */
-  constructor(public id: string | null = null) {}
+  constructor(
+    public id: string | null = null,
+    /** Taken from a list, which can be old: somebody may have finished it since, and deleted the file. */
+    public fromList = false
+  ) {}
 }
 
 /** Another try with the same file cannot help. The text is for people. */
@@ -165,8 +170,19 @@ function newId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** Compared at the end, see `upload`. */
-const EDGE_BYTES = 256;
+/** Quick, and good enough to notice an accident. The server compares the real checksum. */
+function fingerprint(bytes: Uint8Array): number {
+  const words = new Uint32Array(bytes.buffer, 0, bytes.length >> 2);
+  let [a, b] = [bytes.length, 0x9e3779b9];
+  // Not `for … of`: with this many numbers it takes several times as long
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i]!;
+    a = Math.imul(a ^ w, 0x01000193);
+    b = Math.imul(b ^ (w >>> 15) ^ a, 0x85ebca6b);
+  }
+  for (let i = words.length * 4; i < bytes.length; i += 1) a = Math.imul(a ^ bytes[i]!, 0x01000193);
+  return (a ^ (b >>> 13)) >>> 0;
+}
 
 export interface UploadOptions {
   /** Goes on with an earlier attempt, and remembers this one. */
@@ -641,9 +657,12 @@ export class DainasCloudClient {
             throw err;
           })
         : null;
-      if (known && known.size !== file.size) throw new UploadError('This is not the same file.');
+      const over = Boolean(known?.finished && memory.fromList);
+      if (over) memory.id = null;
+      else if (known && known.size !== file.size) throw new UploadError('This is not the same file.');
+      memory.fromList = false;
       memory.id ??= newId();
-      upload = known ?? (await this.patiently(() => this.request<UploadState>('/uploads', 'POST', { ...start, id: memory.id! }, signal), signal));
+      upload = (over ? null : known) ?? (await this.patiently(() => this.request<UploadState>('/uploads', 'POST', { ...start, id: memory.id! }, signal), signal));
       answered = true;
     } catch (err) {
       if (signal?.aborted && signal.reason !== PAUSED && memory.id) await cancel();
@@ -661,25 +680,30 @@ export class DainasCloudClient {
     const read = async (from: number, to: number): Promise<Uint8Array> => {
       signal?.throwIfAborted();
       const bytes = new Uint8Array(await file.slice(from, to).arrayBuffer());
-      if (bytes.length !== to - from) throw new UploadError(FILE_CHANGED); // Shorter than when it was chosen
+      if (bytes.length !== to - from) throw new DOMException('Shorter than when it was chosen', 'NotReadableError');
       return bytes;
     };
-    const edges: Array<{ at: number; bytes: Uint8Array }> = [];
+    const pieces: Array<{ from: number; to: number; print: number }> = [];
     const hashUpTo = async (end: number, tell = false) => {
       while (hashed < end) {
         const part = await read(hashed, Math.min(end, hashed + chunkSize));
         sum.update(part);
-        edges.push({ at: hashed, bytes: part.slice(0, EDGE_BYTES) }, { at: hashed + Math.max(0, part.length - EDGE_BYTES), bytes: part.slice(-EDGE_BYTES) });
+        pieces.push({ from: hashed, to: hashed + part.length, print: fingerprint(part) });
         hashed += part.length;
         if (tell) options.onReading?.(hashed, end);
       }
     };
-    /** Some browsers go on reading when a file is overwritten meanwhile. Each piece is looked at once more. */
+    /**
+     * Some browsers go on reading when a file is overwritten while it is being sent. If every piece is
+     * still what it was, then at this moment the whole file is exactly what was sent.
+     */
     const mustBeUnchanged = async () => {
-      for (const { at, bytes } of edges) {
-        const now = await read(at, at + bytes.length);
-        if (now.some((b, i) => b !== bytes[i])) throw new UploadError(FILE_CHANGED);
+      if (pieces.length < 2) return;
+      for (const { from, to, print } of pieces) {
+        if (fingerprint(await read(from, to)) !== print) throw new UploadError(FILE_CHANGED);
+        options.onReading?.(to, file.size);
       }
+      onProgress?.(file.size);
     };
 
     try {

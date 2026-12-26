@@ -731,6 +731,8 @@ export interface UploadState {
   received: number;
   size: number;
   maxChunkBytes: number;
+  /** The file is stored. Finishing once more gives the same answer. */
+  finished?: boolean;
 }
 
 /** Of a browser, for example after the page was reloaded. Whoever has the file can go on with it. */

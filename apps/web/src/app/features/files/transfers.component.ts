@@ -47,7 +47,7 @@ import { DialogComponent } from './dialog.component';
                 }
                 @switch (t.state) {
                   @case ('sending') { <small>{{ bytes(t.sent) }} of {{ bytes(t.size) }}{{ t.secondsLeft ? ', ' + left(t.secondsLeft) : '' }}</small> }
-                  @case ('checking') { <small>Comparing what is there already</small> }
+                  @case ('checking') { <small>Comparing</small> }
                   @case ('finishing') { <small>Finishing</small> }
                   @case ('paused') { <small>Paused at {{ percent(t.sent, t.size) }}</small> }
                   @case ('waiting') { <small>Waiting</small> }
@@ -123,9 +123,6 @@ import { DialogComponent } from './dialog.component';
         align-items: center;
         min-height: 36px;
       }
-      h2:focus {
-        outline: none;
-      }
       h2 {
         margin: 0;
         font-size: 1rem;
@@ -148,6 +145,7 @@ import { DialogComponent } from './dialog.component';
         flex: 1;
       }
       .head {
+        flex-wrap: wrap;
         gap: 0.4rem;
       }
       .text {
@@ -244,7 +242,10 @@ export class TransfersComponent {
     afterEveryRender(() => {
       if (!last || last.isConnected) return;
       last = null;
-      if (document.activeElement === document.body) this.heading()?.nativeElement.focus();
+      // After a dialog, which gives the focus back by itself
+      setTimeout(() => {
+        if (document.activeElement === document.body) this.heading()?.nativeElement.focus();
+      });
     });
   }
 

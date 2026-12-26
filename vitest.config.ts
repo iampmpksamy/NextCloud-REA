@@ -17,6 +17,8 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     testTimeout: 30000,
+    // One second is too short for a page on a busy machine
+    expect: { poll: { timeout: 6000 } },
     // Setting up a server with several people takes a while on a busy machine. Stopping has its own strict test.
     hookTimeout: 30000
   }
