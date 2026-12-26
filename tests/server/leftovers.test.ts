@@ -171,6 +171,14 @@ describe('Content that nobody knows', () => {
       await nextDay();
     }
     expect(await there('seen on seven days')).toBe(false);
+    // Older than a week, but found on a few days only
+    await drop('seen on some days');
+    await nextDay();
+    await sql(`UPDATE leftovers SET seen_at = NOW() - INTERVAL '20 days', looks = 5`);
+    await nextDay();
+    expect(await there('seen on some days')).toBe(true);
+    await fs.rm(blobFile(m, 'seen on some days'));
+    await nextDay();
   });
 
   it('is not deleted without an administrator if there is much of it', async () => {
