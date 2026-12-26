@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import type { Pool, PoolClient } from 'pg';
 import { SERVER_KEY_FILE, readServerKey, ServerKey } from '../../common/server-key';
+import { networkFolder } from '../../common/network-folder';
 import { syncDirectory } from '../../common/sync-directory';
 import { APP_VERSION, type AppConfig } from '../../config';
 import { MIGRATIONS } from '../../database/migrations';
@@ -66,6 +67,8 @@ export class InterruptedError extends BackupError {}
 
 /** Backs up a running server, and brings it back onto an empty machine. */
 export class Backup {
+  /** Where Linux says what is mounted. */
+  mounts: string | undefined;
   /** Ends a running backup, check or restore at the next file. */
   stopping = false;
   /** Called whenever something moves. */
@@ -445,6 +448,8 @@ export class Backup {
     say: Say = () => undefined,
     options: { withoutDamaged?: boolean; browser?: string } = {}
   ): Promise<{ files: number; rows: number; missing: string[]; head: Omit<Head, 'serverKey'> }> {
+    const network = await networkFolder(this.dataDir, this.mounts);
+    if (network) throw new BackupError(`The data folder of this server lies on a network folder (${network}). Use a disk of this machine. Nothing was changed.`);
     const repo = await this.openFor(name, recoveryKey);
     // First to the end, before anything is touched: is the list whole, and can this version read it?
     const contents = await readWhole(repo, name);

@@ -30,6 +30,17 @@ import { formatBytes, formatWhen } from '../../core/format';
           <a routerLink="/admin/setup" class="btn btn-secondary btn-sm">Continue</a>
         </div>
       }
+      @if (unknownFiles(); as n) {
+        <div class="alert-banner" data-tone="error" role="status">
+          <span>{{ n }} files on the disk are not known to the database. Was the server started with an older copy of it? Nothing is deleted until you decide. See docs/INSTALL.md, “Files that the database does not know”.</span>
+        </div>
+      }
+      @if (backupUnknown()) {
+        <div class="alert-banner" data-tone="error" role="status">
+          <span>The state of the backup could not be loaded.</span>
+          <a routerLink="/admin/backup" class="btn btn-secondary btn-sm">Open backup</a>
+        </div>
+      }
       @if (backupProblem(); as text) {
         <div class="alert-banner" data-tone="error" role="status">
           <span>{{ text }}</span>
@@ -47,6 +58,7 @@ import { formatBytes, formatWhen } from '../../core/format';
           <h2>Storage</h2>
           <p class="big">{{ bytes(state.user()?.usedBytes ?? 0) }}</p>
           <p class="page-subtitle">{{ state.user()?.quotaBytes === null ? 'used, no limit set' : 'used of ' + bytes(state.user()?.quotaBytes ?? 0) }}</p>
+          @if (oldNumbers()) { <p class="page-subtitle" role="status">These numbers could not be updated just now.</p> }
         </section>
         <section class="surface-card">
           <h2>In your top folder</h2>
@@ -64,6 +76,11 @@ import { formatBytes, formatWhen } from '../../core/format';
                 </li>
               }
             </ul>
+          } @else if (problem(); as text) {
+            <div class="alert-banner" data-tone="error" role="alert">
+              <span>Your files could not be loaded. {{ text }}</span>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="load()">Try again</button>
+            </div>
           } @else {
             <p class="page-subtitle">{{ loaded() ? 'Nothing here yet. Upload your first file.' : 'Loading…' }}</p>
           }
@@ -111,6 +128,10 @@ export class HomeComponent {
   readonly state = inject(CloudStateService);
   readonly items = signal<FileItem[]>([]);
   readonly loaded = signal(false);
+  readonly problem = signal<string | null>(null);
+  readonly oldNumbers = signal(false);
+  readonly backupUnknown = signal(false);
+  readonly unknownFiles = signal(0);
   readonly setupOpen = signal(false);
   readonly noBackup = signal(false);
   readonly backupProblem = signal<string | null>(null);
@@ -128,15 +149,26 @@ export class HomeComponent {
         (b) => {
           this.backupProblem.set(b.problem);
           this.noBackup.set(!b.enabled);
+          this.unknownFiles.set(b.unknownFiles);
         },
-        () => undefined
+        () => this.backupUnknown.set(true)
       );
     }
-    void this.state.client
-      .listFolder(null)
-      .then(({ items }) => this.items.set([...items].sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 6)))
-      .catch(() => undefined)
-      .finally(() => this.loaded.set(true));
-    void this.state.refreshAccount().catch(() => undefined);
+    void this.load();
+  }
+
+  /** Each part loads and fails on its own. */
+  async load(): Promise<void> {
+    this.loaded.set(false);
+    this.problem.set(null);
+    void this.state.refreshAccount().then(() => this.oldNumbers.set(false), () => this.oldNumbers.set(true));
+    try {
+      const { items } = await this.state.client.listFolder(null);
+      this.items.set([...items].sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 6));
+    } catch (err) {
+      this.problem.set(this.state.errorText(err));
+    } finally {
+      this.loaded.set(true);
+    }
   }
 }

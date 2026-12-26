@@ -233,8 +233,8 @@ export class TrashController {
 
   @Post(':id/restore')
   @HttpCode(200)
-  restore(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<FileItem> {
-    return this.files.restore(req.auth!.userId, id);
+  restore(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<FileItem> {
+    return this.files.restore(req.auth!.userId, id, body);
   }
 
   @Delete(':id')

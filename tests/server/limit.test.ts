@@ -20,6 +20,9 @@ describe('Without a working backup the server stores only a little', () => {
     else expect({ status, code: body.code }).toEqual({ status: 507, code: 'NEEDS_BACKUP' });
     const { limitBytes } = (await call(m.admin, 'get', '/admin/status').expect(200)).body;
     expect(limitBytes).toBe(status === 201 ? null : LIMIT); // The page says the same
+    const setup = (await call(m.admin, 'get', '/setup/checks').expect(200)).body as { backupWorks: boolean; checks: Array<{ title: string; result: string }> };
+    expect(setup.backupWorks).toBe(status === 201);
+    expect(setup.checks.find((c) => c.title === 'Backup')!.result).toBe(status === 201 ? 'good' : 'warning');
     return status === 201;
   };
   const sql = (text: string) => m.server.storage.pool.query(text);

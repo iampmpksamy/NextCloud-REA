@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags, leftovers, files] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags', 'leftovers', 'files'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -125,7 +125,7 @@ export const CASES = [
   ['one person takes all connections with their devices', 'apps/api/src/modules/files/sync.service.ts', 'this.turns.run(userId, () => this.changesNow(userId, wanted, cursor))', 'this.changesNow(userId, wanted, cursor)', sync],
   ['a workspace misses what comes into its shared folder', 'apps/api/src/modules/files/files.service.ts', 'kind <> \'link\' LIMIT 1`, [entered]', 'kind = \'person\' LIMIT 1`, [entered]', sync],
   ['a share misses what came in after its end date', 'apps/api/src/modules/files/files.service.ts', 'AND kind <> \'link\' LIMIT 1`, [entered]', 'AND kind <> \'link\' AND (expires_at IS NULL OR expires_at > NOW()) LIMIT 1`, [entered]', sync],
-  ['a guest keeps what was restored somewhere else', 'apps/api/src/modules/files/files.service.ts', '      if (parentId !== node[\'parent_id\']) await this.moved(tx, id, [{ id: node[\'parent_id\'] }], [], revision);\n', '', sync],
+  ['a guest keeps what was restored somewhere else', 'apps/api/src/modules/files/files.service.ts', '      if (parentId !== node[\'parent_id\']) await this.moved(tx, id, [{ id: node[\'parent_id\'] }], target, revision);\n', '', sync],
   ['a share that has ended by its date is still listed', 'apps/api/src/modules/files/sync.service.ts', 'WHERE h.kind <> \'link\' AND (h.expires_at IS NULL OR h.expires_at > NOW())', 'WHERE h.kind <> \'link\'', sync],
   ['notes for guests stop going back to a backup', 'apps/api/src/modules/backup/copies.ts', '[\'departures\', \'device_logins\'', '[\'device_logins\'', sync],
   ['devices trust a database that was put back', 'apps/api/src/database/snapshot.ts', 'await client.query(`DELETE FROM settings WHERE key = \'generation\'`);', 'void client;', 'tests/server/upgrade.test.ts'],
@@ -177,5 +177,20 @@ export const CASES = [
   ['a guest brings own words into a shared folder', 'apps/api/src/modules/files/files.service.ts', 'if (!source.share && !target.share) await', 'if (!source.share) await', tags],
   ['two people pass the limit of tags together', 'apps/api/src/modules/files/tags.service.ts', '      await this.spaces.lock(tx, userId, spaceId);\n      // Also', '      // Also', tags],
   ['private tags of a removed person are given away', 'apps/api/src/modules/spaces/spaces.service.ts', '    await tx.query(\'DELETE FROM tags WHERE space_id = $1\', [rows[0]![\'id\']]); // Private until now\n', '', tags],
-  ['private tags come back into a workspace with a backup', 'apps/api/src/modules/backup/copies.ts', 'AND r.person_id IS NOT NULL AND p.person_id IS NULL`', 'AND FALSE`', tags]
+  ['private tags come back into a workspace with a backup', 'apps/api/src/modules/backup/copies.ts', 'AND r.person_id IS NOT NULL AND p.person_id IS NULL`', 'AND FALSE`', tags],
+  ['leftover content goes at once', 'apps/api/src/modules/files/files.service.ts', 'WHERE looks >= 7 AND seen_at < NOW() - INTERVAL \'7 days\'', 'WHERE TRUE', leftovers],
+  ['leftover content goes although the server was off', 'apps/api/src/modules/files/files.service.ts', 'looks >= 7 AND ', '', leftovers],
+  ['leftover content goes although it was put there again', 'apps/api/src/modules/files/files.service.ts', 'l.stamp <> EXCLUDED.stamp OR ', '', leftovers],
+  ['leftover content is counted while the server is off', 'apps/api/src/modules/files/files.service.ts', ' OR l.looked_at NOT BETWEEN NOW() - INTERVAL \'3 days\' AND NOW() + INTERVAL \'1 minute\'', '', leftovers],
+  ['an older database costs all newer files', 'apps/api/src/modules/files/files.service.ts', '[many]\n', '[false]\n', leftovers],
+  ['an update changes the database before the folder is refused', 'apps/api/src/app.module.ts', '    await this.blobs.refuseNetworkFolder();', '    void 0;', leftovers],
+  ['a restore fills a network folder', 'apps/api/src/modules/backup/backup.ts', '    if (network) throw', '    if (false) throw', leftovers],
+  ['leftover content is not looked at again under the lock', 'apps/api/src/modules/files/files.service.ts', 'if ((await namedNowhere(tx, [hash])).length && (await this.blobs.stamp(hash)) === stamp) {', 'if (stamp) {', leftovers],
+  ['leftover content goes during a backup', 'apps/api/src/modules/files/files.service.ts', 'if (rows[0]![\'free\'] !== true) return false;', '', leftovers],
+  ['leftover content goes during a restore', 'apps/api/src/modules/files/files.service.ts', '    if (await this.blobs.restoring()) return 0;\n', '', leftovers],
+  ['content of a restored copy counts as leftover', 'apps/api/src/modules/backup/sides.ts', 'if (there.rows[0]![\'yes\']) places.push(SCHEMA[side]);', '', leftovers],
+  ['content of an interrupted upload counts as leftover', 'apps/api/src/modules/backup/sides.ts', 'NOT EXISTS (SELECT 1 FROM uploads u WHERE u.sealed_hash = h.hash AND u.result IS NULL)', 'TRUE', leftovers],
+  ['files that are not ours are deleted', 'apps/api/src/modules/files/blob-store.ts', 'if (HASH.test(name) && name.startsWith(first + second)) found', 'if (name) found', leftovers],
+  ['the data folder lies on another machine', 'apps/api/src/modules/files/blob-store.ts', '    await this.refuseNetworkFolder();\n    await fs', '    await fs', leftovers],
+  ['the trash puts something elsewhere without asking', 'apps/api/src/modules/files/files.service.ts', '        conflict(\'FOLDER_GONE\', \'The folder it was in is not there any more. Choose another one.\');', '        return [] as Row[];', files]
 ];

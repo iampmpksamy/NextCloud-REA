@@ -33,7 +33,7 @@ import { DialogComponent } from './dialog.component';
               }
             }
           </li>
-        } @empty { <li>There are no tags yet. Select a file and choose “Tags”.</li> }
+        } @empty { <li>{{ failed() ? 'The tags could not be loaded.' : 'There are no tags yet. Select a file and choose “Tags”.' }}</li> }
       </ul>
       <div aria-live="polite">@if (error()) { <div class="alert-banner" data-tone="error"><span>{{ error() }}</span></div> }</div>
       <div class="dialog-actions"><button type="button" id="tags-done" class="btn btn-primary" (click)="closed.emit()">Done</button></div>
@@ -51,6 +51,7 @@ import { DialogComponent } from './dialog.component';
 export class ManageTagsComponent {
   private readonly state = inject(CloudStateService);
   readonly tags = input.required<Tag[]>();
+  readonly failed = input(false);
   readonly closed = output<void>();
   readonly changed = output<void>();
   readonly editing = signal<string | null>(null);

@@ -24,6 +24,8 @@ import { CloudStateService } from '../../core/cloud-state.service';
               {{ item.status === 'done' ? 'Done' : item.status === 'active' ? 'In progress' : 'Planned' }}
             </dainas-status-badge>
           </li>
+        } @empty {
+          <li class="none">{{ failed() ? 'This could not be loaded.' : 'Loading…' }}</li>
         }
       </ul>
     </div>
@@ -31,8 +33,9 @@ import { CloudStateService } from '../../core/cloud-state.service';
 })
 export class ReleaseComponent {
   readonly items = signal<RoadmapItem[]>([]);
+  readonly failed = signal(false);
 
   constructor() {
-    void inject(CloudStateService).client.getRoadmap().then((items) => this.items.set(items), () => undefined);
+    void inject(CloudStateService).client.getRoadmap().then((items) => this.items.set(items), () => this.failed.set(true));
   }
 }

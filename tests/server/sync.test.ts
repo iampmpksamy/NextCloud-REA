@@ -203,10 +203,12 @@ describe('Changes for devices', () => {
     await same(guest);
     expect(guest.known.size).toBe(5);
 
-    // Its folder is in the trash at that moment, so it goes to the top. Then the folder comes back without it.
+    // Its folder is in the trash at that moment, so it is put at the top. Then the folder comes back without it.
     const file = [...guest.known.values()].find((i) => i.parentId === two)!;
     for (const id of [file.id, two]) await call(tom, 'delete', `/files/${id}`).expect(204);
-    for (const id of [file.id, two]) await call(tom, 'post', `/trash/${id}/restore`).expect(200);
+    await call(tom, 'post', `/trash/${file.id}/restore`).expect(409);
+    await call(tom, 'post', `/trash/${file.id}/restore`, { parentId: null }).expect(200);
+    await call(tom, 'post', `/trash/${two}/restore`).expect(200);
     await guest.pull();
     await same(guest);
     expect(guest.known.size).toBe(4);
@@ -321,7 +323,7 @@ describe('Changes for devices', () => {
       else if (what < 10 && !special) await call(owner, 'delete', `/files/${id}`);
       else if (what < 11) {
         const { items } = (await call(owner, 'get', `/trash?space=${space}`).expect(200)).body as { items: FileItem[] };
-        if (items.length) await (random(4) ? call(owner, 'post', `/trash/${any(items).id}/restore`) : call(owner, 'delete', `/trash/${any(items).id}`));
+        if (items.length) await (random(4) ? call(owner, 'post', `/trash/${any(items).id}/restore`, random(2) ? {} : { parentId: any([null, ...folders]) }) : call(owner, 'delete', `/trash/${any(items).id}`));
       }
     };
     let compared = 0;

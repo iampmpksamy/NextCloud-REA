@@ -583,7 +583,7 @@ export class FilesComponent {
   readonly detailed = computed(() => this.items().find((i) => i.id === this.detailsOf()) ?? null);
 
   readonly grid = computed(() => this.state.filesView() === 'grid');
-  readonly nothing = computed(() => this.loading() ? 'Loading…' : this.canEdit() ? 'This folder is empty. Drop files or folders here, or choose Upload.' : 'This folder is empty.');
+  readonly nothing = computed(() => this.loading() ? 'Loading…' : !this.listing() ? 'This folder could not be loaded.' : this.canEdit() ? 'This folder is empty. Drop files or folders here, or choose Upload.' : 'This folder is empty.');
 
   readonly bytes = formatBytes;
   readonly when = formatWhen;

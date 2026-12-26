@@ -39,7 +39,7 @@ const GB = 1000 ** 3;
             <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Edit ' + w.name" (click)="open(w)">Edit</button>
           </li>
         } @empty {
-          <li class="none">{{ loaded() ? 'There are no workspaces.' : 'Loading…' }}</li>
+          <li class="none">{{ loaded() ? 'There are no workspaces.' : failed() ? 'This could not be loaded.' : 'Loading…' }}</li>
         }
       </ul>
     </div>
@@ -73,6 +73,7 @@ export class AdminWorkspacesComponent {
   private readonly state = inject(CloudStateService);
   readonly items = signal<AdminWorkspace[]>([]);
   readonly loaded = signal(false);
+  readonly failed = signal(false);
   readonly editing = signal<AdminWorkspace | null>(null);
   readonly message = signal<{ tone: 'success' | 'error'; text: string } | null>(null);
   readonly error = signal<string | null>(null);
@@ -87,10 +88,10 @@ export class AdminWorkspacesComponent {
   private async load(): Promise<void> {
     try {
       this.items.set(await this.state.client.listAllWorkspaces());
-    } catch (err) {
-      this.message.set({ tone: 'error', text: this.state.errorText(err) });
-    } finally {
       this.loaded.set(true);
+    } catch (err) {
+      this.failed.set(true);
+      this.message.set({ tone: 'error', text: this.state.errorText(err) });
     }
   }
 

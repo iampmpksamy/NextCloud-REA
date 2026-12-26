@@ -63,7 +63,7 @@ const UNUSED_AFTER_DAYS = 21;
               }
             </li>
           } @empty {
-            <li>{{ loading() ? 'Loading…' : 'No devices to show.' }}</li>
+            <li>{{ loading() ? 'Loading…' : error() ? 'This could not be loaded.' : 'No devices to show.' }}</li>
           }
         </ul>
 
@@ -103,7 +103,7 @@ const UNUSED_AFTER_DAYS = 21;
             <div>
               <h2>Sign out everywhere else</h2>
               <p class="page-subtitle">
-                {{ others().length ? 'Ends every session in the list except this one.' : 'No other browser or device is signed in.' }}
+                {{ others().length ? 'Ends every session in the list except this one.' : !devices().length ? 'The list has to be loaded first.' : 'No other browser or device is signed in.' }}
               </p>
             </div>
             @if (confirming() === 'others') {

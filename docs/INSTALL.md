@@ -72,7 +72,9 @@ Administration, Outgoing mail. It is used only after you entered the code from a
 | `dainas_files` | All files, and `server-key`, which encrypts stored secrets |
 | `dainas_database` | Accounts, names, versions, workspaces |
 
-Docker shows them as `dainas-cloud_dainas_files` and `dainas-cloud_dainas_database`. Both belong together. With a mixed pair, or without `server-key`, the server refuses to start instead of guessing. `docker compose down` keeps both volumes. **`docker compose down -v` deletes everything.**
+Docker shows them as `dainas-cloud_dainas_files` and `dainas-cloud_dainas_database`. Both belong together. With the database of another installation, or without `server-key`, the server refuses to start instead of guessing. An older copy of the same database it cannot refuse: see [below](#files-that-the-database-does-not-know). `docker compose down` keeps both volumes. **`docker compose down -v` deletes everything.**
+
+Both volumes must lie on disks of this machine. On a network folder (NFS, SMB and the like) the server refuses to start, because files could be lost when the connection breaks. Backups may lie on one.
 
 Keep a copy of the key somewhere else, for example in your password manager:
 
@@ -170,6 +172,18 @@ docker compose up -d
 ```
 
 Keep this order: a server that starts with an empty database first makes the restore impossible. Everybody has to sign in again.
+
+## Files that the database does not know
+
+A crash can leave a few files on the disk that belong to nothing. The server deletes them after it has found them on seven days. If there are more than 20, it deletes nothing and tells the administrators: probably the database is an older copy than the files.
+
+- That was a mistake? Stop the server and put the right database back.
+- You went back on purpose, and the newer files may go:
+
+```bash
+docker compose exec api node apps/api/dist/maintenance.js unknown-files
+docker compose exec api node apps/api/dist/maintenance.js unknown-files --delete
+```
 
 ## When something is wrong
 

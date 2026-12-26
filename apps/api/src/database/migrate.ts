@@ -1,4 +1,5 @@
 import { Pool } from 'pg';
+import { refuseNetworkFolder } from '../common/network-folder';
 import { MIGRATIONS } from './migrations';
 import { migrateDown, migrateUp } from './migrator';
 import { copyBeforeUpgrade, restoreSnapshot, writeSnapshot } from './snapshot';
@@ -17,6 +18,7 @@ async function main(): Promise<void> {
   const pool = new Pool({ ...(connectionString ? { connectionString } : {}), connectionTimeoutMillis: 4000 });
   try {
     if (command === 'up') {
+      await refuseNetworkFolder(dataDir());
       console.log('Applied:', await migrateUp(pool, MIGRATIONS, copyBeforeUpgrade(dataDir(), console.log)));
     } else if (command === 'down' && /^\d+$/.test(target ?? '') && Number(target) < MIGRATIONS.length) {
       const client = await pool.connect();

@@ -222,12 +222,23 @@ describe('Files on the own server', () => {
     expect(back.body.name).toBe('Trip (2)');
     expect((await read(tom, inside.id)).toString()).toBe('ticket');
 
-    // The folder it came from is gone: it returns to the top
+    // The folder it came from is gone: somebody has to choose
     await write(tom, 'delete', `/files/${inside.id}`).expect(204);
     const shown = (await tom.agent.get('/api/v1/trash')).body.items.find((i: FileItem) => i.id === inside.id);
     expect(shown.from).toBe('/Trip (2)');
     await write(tom, 'delete', `/files/${dir.id}`).expect(204);
-    expect((await write(tom, 'post', `/trash/${inside.id}/restore`).expect(200)).body).toMatchObject({ parentId: null, name: 'ticket.pdf' });
+    const restore = (body: object) => write(tom, 'post', `/trash/${inside.id}/restore`).send(body);
+    expect((await restore({}).expect(409)).body.code).toBe('FOLDER_GONE');
+    expect((await tom.agent.get('/api/v1/trash')).body.items.map((i: FileItem) => i.id)).toContain(inside.id);
+    const hers = await folder(lena, 'Hers');
+    const file = await put(tom, 'no folder.txt', 'x');
+    for (const parentId of [dir.id, hers.id]) await restore({ parentId }).expect(404);
+    await restore({ parentId: file.id }).expect(400);
+    await restore({ parentId: 'nonsense' }).expect(400);
+    const other = await folder(tom, 'Other place');
+    expect((await restore({ parentId: other.id }).expect(200)).body).toMatchObject({ parentId: other.id, name: 'ticket.pdf' });
+    await write(tom, 'delete', `/files/${inside.id}`).expect(204);
+    expect((await restore({ parentId: null }).expect(200)).body).toMatchObject({ parentId: null, name: 'ticket.pdf' });
   });
 
   it('frees disk space only when nobody uses the content any more', async () => {

@@ -1,15 +1,17 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { CloudApiError } from '@dainas/cloud-sdk';
 import type { TrashItem } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatWhen } from '../../core/format';
 import { DialogComponent } from './dialog.component';
+import { RestoreDialogComponent } from './restore-dialog.component';
 
 @Component({
   selector: 'app-trash',
   standalone: true,
-  imports: [FormsModule, DainasIconComponent, DialogComponent],
+  imports: [FormsModule, DainasIconComponent, DialogComponent, RestoreDialogComponent],
   template: `
     <div class="page-stack">
       <div class="page-header">
@@ -40,10 +42,13 @@ import { DialogComponent } from './dialog.component';
             }
           </li>
         } @empty {
-          <li class="none">{{ loaded() ? 'The trash is empty.' : 'Loading…' }}</li>
+          <li class="none">{{ loaded() ? 'The trash is empty.' : failed() ? 'The trash could not be loaded.' : 'Loading…' }}</li>
         }
       </ul>
     </div>
+    @if (placing(); as p) {
+      <app-restore-dialog [item]="p.item" [reason]="p.reason" [space]="space() ?? null" (closed)="placing.set(null)" (restored)="placed($event)" />
+    }
     @if (asking(); as a) {
       <app-dialog [heading]="a.item ? 'Delete for good?' : 'Empty the trash?'" (closed)="asking.set(null)">
         <form (ngSubmit)="confirm()">
@@ -71,6 +76,9 @@ export class TrashComponent {
   readonly mayDelete = computed(() => this.state.space()?.role !== 'member');
   readonly items = signal<TrashItem[]>([]);
   readonly loaded = signal(false);
+  readonly failed = signal(false);
+  /** Its folder is gone, so somebody has to choose another one. */
+  readonly placing = signal<{ item: TrashItem; reason: string } | null>(null);
   readonly message = signal<{ tone: 'success' | 'error'; text: string } | null>(null);
   /** Remembers the space it was opened for: the address may change while the question is open. */
   readonly asking = signal<{ item: TrashItem | null; space: string | null } | null>(null);
@@ -85,6 +93,8 @@ export class TrashComponent {
         this.asking.set(null);
         this.items.set([]);
         this.loaded.set(false);
+        this.failed.set(false);
+        this.placing.set(null);
         this.message.set(null);
         void this.load();
       });
@@ -96,11 +106,14 @@ export class TrashComponent {
     const stillHere = () => wanted === this.space();
     try {
       const items = await this.state.client.listTrash(wanted ?? null);
-      if (stillHere()) this.items.set(items);
+      if (!stillHere()) return;
+      this.items.set(items);
+      this.loaded.set(true);
+      this.failed.set(false);
     } catch (err) {
-      if (stillHere()) this.message.set({ tone: 'error', text: this.state.errorText(err) });
-    } finally {
-      if (stillHere()) this.loaded.set(true);
+      if (!stillHere()) return;
+      this.failed.set(true);
+      this.message.set({ tone: 'error', text: this.state.errorText(err) });
     }
   }
 
@@ -111,9 +124,19 @@ export class TrashComponent {
 
   restore(item: TrashItem): Promise<void> {
     return this.run(async () => {
-      const back = await this.state.client.restoreItem(item.id);
+      const back = await this.state.client.restoreItem(item.id).catch((err: unknown) => {
+        if (!(err instanceof CloudApiError) || !['FOLDER_GONE', 'TOO_DEEP'].includes(err.code)) throw err;
+        this.placing.set({ item, reason: err.message });
+      });
+      if (!back) return null;
       return back.name === item.name ? `“${item.name}” is restored.` : `“${item.name}” is restored as “${back.name}”.`;
     });
+  }
+
+  placed(text: string): void {
+    this.placing.set(null);
+    this.message.set({ tone: 'success', text });
+    void this.load();
   }
 
   async confirm(): Promise<void> {
@@ -128,9 +151,10 @@ export class TrashComponent {
     });
   }
 
-  private async run(action: () => Promise<string>): Promise<void> {
+  private async run(action: () => Promise<string | null>): Promise<void> {
     try {
-      this.message.set({ tone: 'success', text: await action() });
+      const text = await action();
+      this.message.set(text ? { tone: 'success', text } : null);
     } catch (err) {
       this.message.set({ tone: 'error', text: this.state.errorText(err) });
     }

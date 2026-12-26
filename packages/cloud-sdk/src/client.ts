@@ -461,8 +461,9 @@ export class DainasCloudClient {
   async listTrash(spaceId: string | null = null): Promise<TrashItem[]> {
     return (await this.request<{ items: TrashItem[] }>(`/trash${inSpace(spaceId)}`)).items;
   }
-  restoreItem(id: string): Promise<FileItem> {
-    return this.request(`/trash/${encodeURIComponent(id)}/restore`, 'POST');
+  /** Without a folder: back to where it was. If that is gone, FOLDER_GONE. Null: the top folder. */
+  restoreItem(id: string, parentId?: string | null): Promise<FileItem> {
+    return this.request(`/trash/${encodeURIComponent(id)}/restore`, 'POST', parentId === undefined ? {} : { parentId });
   }
   deleteForGood(id: string): Promise<{ deleted: number }> {
     return this.request(`/trash/${encodeURIComponent(id)}`, 'DELETE');

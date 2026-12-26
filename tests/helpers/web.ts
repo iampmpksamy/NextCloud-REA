@@ -20,16 +20,23 @@ export interface TestWeb {
   url: string;
   /** Holds matching requests until the returned function is called. The service worker cannot get around this, unlike page.route. */
   hold(address: RegExp): () => void;
+  /** Matching requests get an error until the returned function is called. */
+  fail(address: RegExp): () => void;
   close(): Promise<void>;
 }
 
 /** Serves the built pages with the headers of nginx, and passes /api on. */
 export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise<TestWeb> {
   const holds: Array<{ url: RegExp; gate: Promise<void> }> = [];
+  const fails = new Set<RegExp>();
   const web = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://web');
     if (url.pathname.startsWith('/api/')) {
       for (const h of holds) if (h.url.test(req.url ?? '')) await h.gate;
+      if ([...fails].some((f) => f.test(url.pathname))) {
+        res.writeHead(500, { 'Content-Type': 'application/json' }).end('{"code":"INTERNAL","message":"Something went wrong."}');
+        return;
+      }
       const api = http.request({ port: apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
         res.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(res);
@@ -54,6 +61,10 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise
           let open: () => void = () => undefined;
           holds.push({ url: address, gate: new Promise((done) => (open = done)) });
           return open;
+        },
+        fail(address) {
+          fails.add(address);
+          return () => void fails.delete(address);
         },
         close: () => new Promise((done) => {
           web.closeAllConnections();

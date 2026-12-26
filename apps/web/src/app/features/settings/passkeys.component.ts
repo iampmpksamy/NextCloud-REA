@@ -42,7 +42,7 @@ import { DialogComponent } from '../files/dialog.component';
             <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Remove ' + p.name" (click)="error.set(null); dialog.set(p)">Remove</button>
           </li>
         } @empty {
-          <li class="none">{{ passkeys() ? 'No passkeys yet.' : 'Loading…' }}</li>
+          <li class="none">{{ passkeys() ? 'No passkeys yet.' : message()?.tone === 'error' ? 'This could not be loaded.' : 'Loading…' }}</li>
         }
       </ul>
       <a routerLink="/settings/devices">Back to Security and devices</a>

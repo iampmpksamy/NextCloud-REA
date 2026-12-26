@@ -85,7 +85,7 @@ const ORDERS: Record<Order, (a: AdminUser, b: AdminUser) => number> = {
             <a class="btn btn-secondary btn-sm" [attr.aria-label]="'Edit ' + u.displayName" [routerLink]="['/admin/people', u.id]">Edit</a>
           </li>
         } @empty {
-          <li class="none">{{ loaded() ? 'Nobody matches.' : 'Loading…' }}</li>
+          <li class="none">{{ loaded() ? 'Nobody matches.' : failed() ? 'This could not be loaded.' : 'Loading…' }}</li>
         }
       </ul>
     </div>
@@ -136,6 +136,7 @@ export class PeopleComponent {
   private readonly state = inject(CloudStateService);
   readonly users = signal<AdminUser[]>([]);
   readonly loaded = signal(false);
+  readonly failed = signal(false);
   readonly message = signal<{ tone: 'success' | 'error'; text: string } | null>(
     history.state?.removed ? { tone: 'success', text: String(history.state.removed) } : null
   );
@@ -172,6 +173,7 @@ export class PeopleComponent {
       this.users.set(await this.state.client.listUsers());
       this.loaded.set(true);
     } catch (err) {
+      this.failed.set(true);
       this.message.set({ tone: 'error', text: this.state.errorText(err) });
     }
   }

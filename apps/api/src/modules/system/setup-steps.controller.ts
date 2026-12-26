@@ -15,6 +15,7 @@ import { SecurityService } from '../auth/security.service';
 import { AdminGuard, type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
 import { SessionsService } from '../auth/sessions.service';
 import { BlobStore } from '../files/blob-store';
+import { backupWorks } from '../backup/limit';
 import { AuditService } from './audit.service';
 
 const SETTING = 'setup';
@@ -71,7 +72,8 @@ export class SetupStepsController {
       ...saved,
       finished: saved.done.includes('finish'),
       address: this.config.webOrigin,
-      checks: await this.look(from, clock)
+      checks: await this.look(from, clock),
+      backupWorks: await backupWorks(this.db)
     };
   }
 
@@ -138,7 +140,9 @@ export class SetupStepsController {
         title: 'Disk encryption',
         detail: 'Files lie on the disk as they are. If somebody could take the disk, turn on the disk encryption of your NAS or system.'
       },
-      {
+      (await backupWorks(this.db))
+        ? { step: 'storage', result: 'good', title: 'Backup', detail: 'A daily backup works and was restored once as a test. There is no limit.' }
+        : {
         step: 'storage',
         result: 'warning',
         title: 'Backup',

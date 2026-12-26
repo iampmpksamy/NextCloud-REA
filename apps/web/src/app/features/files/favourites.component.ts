@@ -31,7 +31,7 @@ import { ManageTagsComponent } from './manage-tags.component';
         }
       } @else if (!error()) { <p role="status">Loading…</p> }
     </div>
-    @if (managing()) { <app-manage-tags [tags]="tags()" (closed)="managing.set(false)" (changed)="again()" /> }
+    @if (managing()) { <app-manage-tags [tags]="tags()" [failed]="noTags()" (closed)="managing.set(false)" (changed)="again()" /> }
   `,
   styles: [`
     .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
@@ -49,6 +49,7 @@ export class FavouritesComponent {
   readonly hits = signal<SearchHit[] | null>(null);
   readonly hasMore = signal(false);
   readonly loading = signal(false);
+  readonly noTags = signal(false);
   readonly error = signal<string | null>(null);
   readonly managing = signal(false);
   private request = 0;
@@ -73,7 +74,9 @@ export class FavouritesComponent {
   private async loadTags(): Promise<void> {
     try {
       this.tags.set(await this.state.client.listTags());
+      this.noTags.set(false);
     } catch (err) {
+      this.noTags.set(true);
       this.error.set(this.state.errorText(err));
     }
   }

@@ -9,6 +9,7 @@ import { AuditService } from '../system/audit.service';
 import { Backup, BackupError, KEY_SETTING, PREVIOUS_OWNER_SETTING, type StoredKeys, TARGET_SETTING } from './backup';
 import { type SideNote, SIDE_SETTING } from './copies';
 import { JobsService } from './jobs.service';
+import { FEW_LEFTOVERS } from './leftovers';
 import { backupWorks } from './limit';
 import { DAY, isPast, nextSlot, type RestoreTest, type Schedule, SCHEDULE_SETTING, TEST_LATE, TESTED_SETTING, WARN_AFTER } from './schedule';
 
@@ -108,6 +109,7 @@ export class BackupsService {
       : late
         ? ['There has been no complete backup for more than two days.', cause].filter(Boolean).join(' ')
         : cause;
+    const [unknown] = await this.db.query('SELECT COUNT(*) AS n FROM leftovers');
     const [full] = schedule?.enabled && !(await backupWorks(this.db, now))
       ? await this.db.query('SELECT 1 FROM (SELECT SUM(size) AS stored FROM blobs) b WHERE stored >= $1', [this.config.storageLimitBytes * 0.8])
       : [];
@@ -122,6 +124,7 @@ export class BackupsService {
       disk: target !== null,
       key: key && (key.current ?? key.pending) ? { number: (key.current ?? key.pending)!.number, confirmed: key.current !== null } : null,
       previous: previous !== null,
+      unknownFiles: Number(unknown!['n']) > FEW_LEFTOVERS ? Number(unknown!['n']) : 0,
       problem,
       lastGood: good?.createdAt ?? null,
       lastError,

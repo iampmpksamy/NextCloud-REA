@@ -94,6 +94,7 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
 
   /** Also after a backup was restored onto this running, empty server. */
   private async load(): Promise<void> {
+    await this.blobs.refuseNetworkFolder(); // Before the database is changed, or an update would lock everybody out
     await this.db.start();
     const [row] = await this.db.query(`SELECT value FROM settings WHERE key = 'instance_id'`);
     await this.blobs.start((row?.['value'] as string | undefined) ?? null, async (id) => {
@@ -134,6 +135,7 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
   }
 
   tidy(): Promise<void> {
+    const warn = (err: unknown) => this.logger.warn(`Housekeeping stopped: ${err instanceof Error ? err.message : 'unknown error'}`);
     this.running ??= (async () => {
       try {
         await this.sessions.cleanUp();
@@ -142,10 +144,18 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
         await this.files.cleanUp();
         await this.backups.warn();
       } catch (err) {
-        this.logger.warn(`Housekeeping stopped: ${err instanceof Error ? err.message : 'unknown error'}`);
-      } finally {
-        this.running = null;
+        warn(err);
       }
+      // Last and by itself: a folder that cannot be read must not stop the rest
+      try {
+        const unknown = await this.files.removeLeftovers();
+        if (unknown) {
+          await this.backups.tellAdministrators('unknown_files', 'Files that the database does not know', `${unknown} files on the disk are not known to the database. Perhaps the server was started with an older copy of the database. Nothing is deleted until you decide. What to do is described in docs/INSTALL.md, "Files that the database does not know".`);
+        }
+      } catch (err) {
+        warn(err);
+      }
+      this.running = null;
     })();
     return this.running;
   }

@@ -253,7 +253,9 @@ describe('Workspaces', () => {
     expect(arrived.map((c) => c.item?.name).sort()).toEqual(['Deep', 'From Tom', 'doc.txt']);
 
     // What lay in the trash stays with its owner
-    expect((await call(tom, 'post', `/trash/${dropped.id}/restore`).expect(200)).body.parentId).toBeNull();
+    expect((await call(tom, 'post', `/trash/${dropped.id}/restore`).expect(409)).body.code).toBe('FOLDER_GONE');
+    await call(tom, 'post', `/trash/${dropped.id}/restore`, { parentId: moved.id }).expect(404); // Not into another space
+    expect((await call(tom, 'post', `/trash/${dropped.id}/restore`, { parentId: null }).expect(200)).body.parentId).toBeNull();
     // Back again: a manager may take files out of the workspace
     await call(tom, 'patch', `/files/${moved.id}`, { parentId: null, spaceId: personal }).expect(200);
     await folder(tom, 'taken', { spaceId: studio.id });

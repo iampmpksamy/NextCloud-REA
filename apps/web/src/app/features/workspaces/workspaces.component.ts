@@ -35,7 +35,7 @@ export const KIND_NAMES: Record<SpaceKind, string> = { personal: 'Personal', bus
             <a [routerLink]="['/settings/workspaces', s.id]" class="btn btn-secondary btn-sm" [attr.aria-label]="'Manage ' + s.name">People</a>
           </li>
         } @empty {
-          <li class="none">You are in no workspace yet.</li>
+          <li class="none">{{ failed() ? 'This could not be loaded.' : !loaded() ? 'Loading…' : 'You are in no workspace yet.' }}</li>
         }
       </ul>
     </div>
@@ -73,6 +73,8 @@ export class WorkspacesComponent {
   readonly state = inject(CloudStateService);
   private readonly router = inject(Router);
   readonly workspaces = computed(() => this.state.spaces().filter((s) => s.kind !== 'personal'));
+  readonly failed = signal(false);
+  readonly loaded = signal(false);
   readonly creating = signal(false);
   readonly error = signal<string | null>(null);
   name = '';
@@ -82,7 +84,7 @@ export class WorkspacesComponent {
   readonly bytes = formatBytes;
 
   constructor() {
-    void this.state.refreshSpaces().catch(() => undefined);
+    void this.state.refreshSpaces().then(() => this.loaded.set(true), () => this.failed.set(true));
   }
 
   open(): void {

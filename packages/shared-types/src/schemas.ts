@@ -246,6 +246,8 @@ export interface BackupOverview {
   lastError: string | null;
   /** This server was restored, and the backups of the old one can be continued. */
   previous: boolean;
+  /** Files on the disk that the database does not know, if there are more than a crash explains. */
+  unknownFiles: number;
   /** The most important trouble, in words. */
   problem: string | null;
   /** No complete backup for more than 48 hours. */
@@ -386,6 +388,8 @@ export interface SetupProgress {
   reach: Reach | null;
   address: string;
   checks: SetupCheck[];
+  /** People can rely on the daily backup, so there is no limit any more. */
+  backupWorks: boolean;
 }
 
 export interface SessionStatus {
@@ -546,6 +550,9 @@ export const UpdateNodeSchema = z
   .refine((v) => v.spaceId === undefined || v.parentId !== undefined, 'Send parentId together with spaceId.')
   .refine((v) => v.name !== undefined || v.parentId !== undefined, 'Nothing to change.');
 export type UpdateNode = z.input<typeof UpdateNodeSchema>;
+
+/** Without parentId: back to where it was. If that is gone, 409 FOLDER_GONE, and somebody has to choose. Null: the top folder. */
+export const RestoreItemSchema = z.strictObject({ parentId: ParentSchema.optional() });
 
 /** When the name is taken: refuse, so that somebody can be asked; put a number behind it; or send the other one to the trash. */
 export const TakenSchema = z.enum(['ask', 'number', 'replace']);

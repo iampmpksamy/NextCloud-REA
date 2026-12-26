@@ -75,7 +75,7 @@ An independent reviewer looked for lost data and returned rights. No P0; 3 P1, 8
 
 These fixes were checked by tests and by us, not by the reviewer again.
 
-Known limits: content whose row was never saved because of a crash at one moment stays on the disk unused; nothing deletes files that it does not know. After putting the server back, workspaces and disabled accounts that came with the copy stay, empty. A renamed or moved folder counts as one change, not the files in it. The copy cannot be browsed. The list of changes shows names of files of other people to administrators, as designed; looking at it is logged.
+Known limits: After putting the server back, workspaces and disabled accounts that came with the copy stay, empty. A renamed or moved folder counts as one change, not the files in it. The copy cannot be browsed. The list of changes shows names of files of other people to administrators, as designed; looking at it is logged.
 
 ## More than 5 GB
 
@@ -371,3 +371,37 @@ Different from the design: daily only, no hourly backup; what stays is fixed; th
 Without a test of their own: the third interruption in a row, a job that hangs on a dead disk.
 
 Known limits: only one disk, no S3.
+
+## Compared with the approved design
+
+On 26 December 2026 everything built so far was compared with the design, by reading. 16 of 17 features and 21 of 23 pages are there. Missing completely: notifications and their settings.
+
+Done since:
+
+| Topic | Now |
+|---|---|
+| Lists after an error | Home, trash, files, shared items, workspaces, people, audit log, devices and the box for sharing say that they could not be loaded. Before, some of them said they were empty |
+| Restoring from the trash | If the folder is gone, the server asks for another one: 409 `FOLDER_GONE`, then `POST /trash/{id}/restore` with `parentId`. Before, the item went to the top folder without a word |
+| Setup | Shows whether the daily backup really works |
+| Content that the database does not know | For example after a crash between two steps. Looked for once a day, and deleted when the running server has found it on seven days. More than 20 such files are never deleted by themselves: administrators are told on Home and by mail, and decide with a command. Files with other names are left alone |
+| Data folder on another machine | NFS, SMB and the like: the server does not start, changes neither folder nor database, and restores nothing into it. Backups may lie there |
+
+Different from the design: unknown content waits for seven days on which the server runs, not for one. If somebody starts the server with an older copy of the database by mistake, all newer files look like this, and there has to be time to notice.
+
+It is never deleted while a backup or a copy is being made, while a restore onto this server is not finished, or while a restored copy, the replaced server or an unfinished upload needs it.
+
+An independent reviewer looked for a way to lose content that somebody needs, also with 40 races against uploads of the same content. None was found, and no P0. All findings are changed.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P1 | The week also ran while the server was off, or when its clock was corrected. Started again after a week with an older database, it would have deleted everything newer at once | Days on which the server has looked are counted, and a gap starts again |
+| P2 | Only a line in the log told about it, and thousands of files were treated like one | From 21 files on nothing goes without an administrator |
+| P2 | The network folder was refused only after the database had been upgraded, so the older version did not start either | Refused first |
+| P2 | One folder that cannot be read stopped the clean-up and the warnings about backups | It runs last, and by itself |
+| P3 | A restore by command onto a network folder; very many unknown files; seven more places in the pages with a wrong text after an error | Fixed |
+
+These fixes were checked by tests and by us, not by the reviewer again.
+
+Known limits: a network folder is recognised by its kind, as Linux names it. One that hides behind a general name (`fuse`) or a virtual machine is not noticed. Windows folders under WSL are refused too. Not tried with a real NFS or SMB server.
+
+Still missing for 0.3.0: notifications; a script that gives the files back without this server; pause, "try again", time left and going on after a reload for uploads; recent files on Home; more details in the trash and beside a file. Later: S3, and small additions such as "Undo". For sync apps (M04): protection against the same request sent twice.

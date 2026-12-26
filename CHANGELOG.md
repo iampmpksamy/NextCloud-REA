@@ -21,9 +21,12 @@
 - Favourites: a star beside every file and folder, and a page with all of them.
 - Tags: private ones for the own files, shared ones in each workspace, with a page and a filter in the search.
 - Search inside text, PDF, Office and OpenDocument files, in every script that puts spaces between words.
+- Content on the disk that the database does not know is deleted after the server has found it on seven days, never while a backup, a copy or a restore needs it. More than 20 such files stay until an administrator decides.
 - Library `@hyzyla/pdfium` 3.0.1 (MIT) for reading PDF files. It contains PDFium (BSD and Apache-2.0).
 - Library `sharp` 0.35.6 for the small pictures. It contains parts under the LGPL, see `docs/LICENSE-AUDIT.md`.
 ### Changed
+- The server does not start when its data folder lies on a network folder (NFS, SMB and the like).
+- Restoring from the trash asks for a folder when the old one is gone, instead of using the top folder.
 - Node 22.18 or newer is needed for development. The containers bring their own.
 - `GET /sync/changes` works with a cursor instead of a number, and names deleted items only by their ID.
 - The limit of 5 GB ends when a daily backup works and one was restored as a test. It returns when none was made for 72 hours; files that are there stay usable.

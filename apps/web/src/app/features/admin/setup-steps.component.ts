@@ -63,9 +63,9 @@ const WAYS: Array<{ id: Reach; title: string; text: string }> = [
               </fieldset>
             }
             @if (step() === 'finish') {
-              <p>Your server is ready. It stores only a small amount until its daily backup works.</p>
+              <p>Your server is ready.{{ p.backupWorks ? '' : ' It stores only a small amount until its daily backup works.' }}</p>
               <ul class="plain">
-                <li><a routerLink="/admin/backup/settings">Set up the backup</a> on another disk</li>
+                @if (!p.backupWorks) { <li><a routerLink="/admin/backup/settings">Set up the backup</a> on another disk</li> }
                 <li><a routerLink="/settings/security/second-factor">Turn on your second factor</a></li>
                 <li><a routerLink="/admin/mail">Set up outgoing mail</a>, so that people can replace a forgotten password</li>
                 <li><a routerLink="/admin/people">Add people</a></li>
@@ -140,7 +140,7 @@ export class SetupStepsComponent {
   }
 
   isDone(step: Step): boolean {
-    return step === 'administrator' || (step !== 'backup' && Boolean(this.progress()?.done.includes(step)));
+    return step === 'administrator' || Boolean(step === 'backup' ? this.progress()?.backupWorks : this.progress()?.done.includes(step));
   }
 
   load(): Promise<void> {

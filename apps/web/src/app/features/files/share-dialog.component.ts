@@ -59,7 +59,7 @@ const endOf = (day: string) => new Date(`${day}T23:59:59`).toISOString();
               }
             </li>
           } @empty {
-            <li class="none">{{ loading() ? 'Loading…' : 'Not shared with anybody yet.' }}</li>
+            <li class="none">{{ loading() ? 'Loading…' : failed() ? 'This could not be loaded. Close it and try again.' : 'Not shared with anybody yet.' }}</li>
           }
         </ul>
 
@@ -162,6 +162,7 @@ export class ShareDialogComponent {
   readonly address = signal('');
   readonly copied = signal(false);
   readonly loading = signal(true);
+  readonly failed = signal(false);
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
@@ -184,7 +185,9 @@ export class ShareDialogComponent {
       this.policy.set(policy);
       const own = this.link();
       this.until = own ? (own.expiresAt ? dayOf(new Date(own.expiresAt)) : '') : policy.maxDays ? dayOf(new Date(Date.now() + Math.min(30, policy.maxDays) * DAY)) : '';
+      this.failed.set(false);
     } catch (err) {
+      this.failed.set(true);
       this.error.set(this.state.errorText(err));
     } finally {
       this.loading.set(false);

@@ -6,6 +6,7 @@ import { type Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { fail, notFound } from '../../common/errors';
+import { refuseNetworkFolder } from '../../common/network-folder';
 import { syncDirectory } from '../../common/sync-directory';
 import { APP_CONFIG, type AppConfig } from '../../config';
 
@@ -41,10 +42,17 @@ export class BlobStore {
   private readonly marker: string;
   private readonly busy = new Set<string>();
 
+  /** Where Linux says what is mounted. */
+  mounts: string | undefined;
+
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
     this.blobs = path.join(config.dataDir, 'blobs');
     this.uploads = path.join(config.dataDir, 'uploads');
     this.marker = path.join(config.dataDir, 'instance-id');
+  }
+
+  refuseNetworkFolder(): Promise<void> {
+    return refuseNetworkFolder(this.config.dataDir, this.mounts);
   }
 
   /**
@@ -52,6 +60,7 @@ export class BlobStore {
    * server would show files that it cannot open, so it refuses to start.
    */
   async start(databaseId: string | null, saveDatabaseId: (id: string) => Promise<void>): Promise<void> {
+    await this.refuseNetworkFolder();
     await fs.mkdir(this.blobs, { recursive: true, mode: 0o700 });
     await fs.mkdir(this.uploads, { recursive: true, mode: 0o700 });
     const folderId = await fs.readFile(this.marker, 'utf8').then(
@@ -240,6 +249,43 @@ export class BlobStore {
 
   async readPreview(hash: string): Promise<Buffer | null> {
     return fs.readFile(previewPath(this.config.dataDir, hash)).catch(() => null);
+  }
+
+  /**
+   * The checksums of all stored content, in pieces. Whatever has another name or place is not ours:
+   * it is not named here, and stays.
+   */
+  async *stored(): AsyncGenerator<string[]> {
+    const names = (dir: string) =>
+      fs.readdir(dir).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return [] as string[];
+        throw err;
+      });
+    for (const first of await names(this.blobs)) {
+      const found: string[] = [];
+      for (const second of await names(path.join(this.blobs, first))) {
+        for (const name of await names(path.join(this.blobs, first, second))) {
+          if (HASH.test(name) && name.startsWith(first + second)) found.push(name);
+        }
+      }
+      if (found.length) yield found;
+    }
+  }
+
+  /** A restore onto this server has begun: its content comes before the database knows it. */
+  async restoring(): Promise<boolean> {
+    return exists(path.join(this.config.dataDir, 'restore-in-progress'));
+  }
+
+  /** Changes whenever the file is put there again, also with the same content. Null: not there. */
+  async stamp(hash: string): Promise<string | null> {
+    return fs.stat(this.blobPath(hash), { bigint: true }).then(
+      (s) => `${s.size}-${s.ctimeNs}`,
+      (err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return null;
+        throw err;
+      }
+    );
   }
 
   private swept = 0;

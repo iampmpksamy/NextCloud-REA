@@ -431,5 +431,25 @@ CREATE INDEX node_tags_tag ON node_tags (tag_id);
     down: `
 DROP TABLE node_tags, tags;
 `
+  },
+  {
+    id: 9,
+    name: 'leftovers',
+    up: `
+-- Content on the disk that the database does not know, and since when. Deleted after a week.
+CREATE TABLE leftovers (
+  hash TEXT PRIMARY KEY,
+  -- Of the file. Another one: it was put there again.
+  stamp TEXT NOT NULL,
+  seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  -- On how many days the running server has found it. The time while it is off does not count.
+  looks INTEGER NOT NULL DEFAULT 1,
+  counted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  looked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`,
+    down: `
+DROP TABLE leftovers;
+`
   }
 ];

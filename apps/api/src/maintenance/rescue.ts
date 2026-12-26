@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
+import { LEFTOVERS_ACCEPTED } from '../modules/backup/leftovers';
 import { hashPassword, readableCode } from '../common/crypto.util';
 import type { Queryable } from '../database/database.service';
 import { CLOSED_SETTING } from '../modules/auth/sessions.service';
@@ -139,4 +140,17 @@ export async function openServer(pool: Pool, administrator: string, disable: str
   const hash = await hashPassword(password);
   await inTransaction(pool, (tx) => openRestored(tx, { administrator, hash, given: true, disable, askEverybody: true }));
   return { password };
+}
+
+/** Files that the database does not know. With `accept`, those that the server has found until now may go after their week. */
+export async function unknownFiles(pool: Pool, accept: boolean): Promise<{ count: number; since: Date | null }> {
+  return inTransaction(pool, async (tx) => {
+    const { rows } = await tx.query('SELECT COUNT(*) AS n, MIN(seen_at) AS since FROM leftovers');
+    const count = Number(rows[0]!['n']);
+    if (accept && count) {
+      await tx.query('INSERT INTO settings (key, value) VALUES ($1, NOW()::text) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [LEFTOVERS_ACCEPTED]);
+      await tx.query(`INSERT INTO audit_events (user_id, action, target) VALUES (NULL, 'files.unknown_accepted', $1)`, [`${count} files`]);
+    }
+    return { count, since: (rows[0]!['since'] as Date | null) ?? null };
+  });
 }

@@ -112,7 +112,7 @@ const PAGE = 100;
             <time [attr.datetime]="e.at">{{ timeOf(e) }}</time>
           </li>
         } @empty {
-          <li class="none">{{ loaded() ? 'Nothing matches.' : 'Loading…' }}</li>
+          <li class="none">{{ loaded() ? 'Nothing matches.' : error() ? 'This could not be loaded.' : 'Loading…' }}</li>
         }
       </ul>
       @if (more()) {

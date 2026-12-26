@@ -65,7 +65,7 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
             }
           </li>
         } @empty {
-          <li class="none">{{ loading() ? 'Loading…' : current().empty }}</li>
+          <li class="none">{{ loading() ? 'Loading…' : failed() ? 'This could not be loaded.' : current().empty }}</li>
         }
       </ul>
     </div>
@@ -96,6 +96,7 @@ export class SharedComponent {
   readonly view = computed(() => this.current().id);
   readonly items = signal<Share[]>([]);
   readonly loading = signal(false);
+  readonly failed = signal(false);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
   readonly viewing = signal<Viewable | null>(null);
@@ -124,8 +125,10 @@ export class SharedComponent {
     try {
       const items = await this.state.client.listShares(view);
       if (view === this.view() || !this.items().length) this.items.set(items);
+      this.failed.set(false);
       this.error.set(null);
     } catch (err) {
+      this.failed.set(true);
       this.error.set(this.state.errorText(err));
     } finally {
       this.loading.set(false);

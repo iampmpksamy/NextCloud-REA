@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import type { Readable } from 'node:stream';
-import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
   CompleteUploadSchema,
   CreateFolderSchema,
+  RestoreItemSchema,
   StartUploadSchema,
   UpdateNodeSchema,
   type CompleteUpload,
@@ -23,7 +24,8 @@ import { type Access, addUsed, rowsOf, SpacesService, USED_BY_SPACE, UUID } from
 import { AuditService } from '../system/audit.service';
 import { backupWorks } from '../backup/limit';
 import { BACKUP_LOCK } from '../backup/lock';
-import { lockHash, neededElsewhere } from '../backup/sides';
+import { FEW_LEFTOVERS, LEFTOVERS_ACCEPTED } from '../backup/leftovers';
+import { lockHash, namedNowhere, neededElsewhere } from '../backup/sides';
 import { BlobStore } from './blob-store';
 import { mimeTypeOf } from './mime';
 import { carryTags, showTags } from './tags.service';
@@ -41,6 +43,7 @@ export const MOST_ITEMS = 50_000;
 const MOST_PATH_CHARS = 32_000_000;
 /** Folders in folders. Each step costs time with everything that asks for the way to an item. */
 const MOST_LEVELS = 100;
+
 /** Space that open uploads take: all of it while they are active, otherwise what has arrived. */
 const ACTIVE = "touched_at > NOW() - INTERVAL '1 hour'";
 const TAKEN = `CASE WHEN ${ACTIVE} THEN size ELSE received END`;
@@ -985,18 +988,17 @@ export class FilesService {
     }));
   }
 
-  /** Back to its folder, or to the top folder if that is gone. A taken name gets a number. */
-  async restore(userId: string, id: string): Promise<FileItem> {
+  /** Back to its folder, or to the one that was chosen. A taken name gets a number. */
+  async restore(userId: string, id: string, body?: unknown): Promise<FileItem> {
+    const { parentId: chosen } = RestoreItemSchema.parse(body ?? {});
     return this.change(userId, await this.spaces.ofNode(userId, id), async (tx, { spaceId, revision }) => {
       const node = await this.findTrashed(tx, spaceId, id);
-      let parentId = node['parent_id'] as string | null;
-      if (parentId !== null) {
-        try {
-          await this.folderPath(tx, spaceId, parentId);
-        } catch {
-          parentId = null;
-        }
-      }
+      const parentId = chosen === undefined ? (node['parent_id'] as string | null) : chosen;
+      const target = await this.folderPath(tx, spaceId, parentId).catch((err: unknown) => {
+        if (chosen !== undefined || !(err instanceof HttpException)) throw err;
+        conflict('FOLDER_GONE', 'The folder it was in is not there any more. Choose another one.');
+      });
+      await this.mustNotBeTooDeep(tx, target, id);
       const original = String(node['name']);
       let name = original;
       for (let n = 2; await this.childNamed(tx, spaceId, parentId, name); n += 1) {
@@ -1006,7 +1008,7 @@ export class FilesService {
         'UPDATE nodes SET trashed_at = NULL, parent_id = $2, name = $3, name_key = $4, revision = $5 WHERE id = $1',
         [id, parentId, name, nameKey(name), revision]
       );
-      if (parentId !== node['parent_id']) await this.moved(tx, id, [{ id: node['parent_id'] }], [], revision);
+      if (parentId !== node['parent_id']) await this.moved(tx, id, [{ id: node['parent_id'] }], target, revision);
       // Clients removed the content together with the folder, so they need all of it again.
       await this.tellAgain(tx, id, revision);
       return this.load(tx, id);
@@ -1130,6 +1132,75 @@ export class FilesService {
       );
       if (!(await this.removeUnused(unused.map((r) => String(r['hash'])))) || unused.length < 500) break;
     }
+  }
+
+  private lookedForLeftovers = 0;
+  /**
+   * Content that the database does not know, for example after a crash between two steps. Once a day.
+   * It goes only after the running server has found it on seven days. If the server was started with
+   * an older database by mistake, everything newer looks like this: there has to be time to notice,
+   * and more than a few files are never deleted without somebody who says so.
+   * Gives back how many there are, if that is news for the administrators.
+   */
+  async removeLeftovers(): Promise<number> {
+    if (Date.now() - this.lookedForLeftovers < 24 * 60 * 60_000) return 0;
+    if (await this.blobs.restoring()) return 0;
+    this.lookedForLeftovers = Date.now(); // Also if it fails: tomorrow again
+    const [begin] = await this.db.query('SELECT clock_timestamp()::text AS at');
+    for await (const some of this.blobs.stored()) {
+      const found = await this.db.tx((tx) => namedNowhere(tx, some));
+      const stamps: Array<string | null> = [];
+      for (const hash of found) {
+        if (this.stopping) return 0;
+        stamps.push(await this.blobs.stamp(hash));
+      }
+      if (this.stopping) return 0;
+      // Put there again since, or the server was off or its clock was wrong: the time begins again
+      const again = `(l.stamp <> EXCLUDED.stamp OR l.looked_at NOT BETWEEN NOW() - INTERVAL '3 days' AND NOW() + INTERVAL '1 minute')`;
+      const anotherDay = `l.counted_at < NOW() - INTERVAL '20 hours'`;
+      if (found.length) {
+        await this.db.query(
+          `INSERT INTO leftovers AS l (hash, stamp) SELECT * FROM unnest($1::text[], $2::text[]) AS f(hash, stamp) WHERE stamp IS NOT NULL
+           ON CONFLICT (hash) DO UPDATE SET stamp = EXCLUDED.stamp, looked_at = NOW(),
+             seen_at = CASE WHEN ${again} THEN NOW() ELSE l.seen_at END,
+             looks = CASE WHEN ${again} THEN 1 WHEN ${anotherDay} THEN l.looks + 1 ELSE l.looks END,
+             counted_at = CASE WHEN ${again} OR ${anotherDay} THEN NOW() ELSE l.counted_at END`,
+          [found, stamps]
+        );
+      }
+    }
+    // Known by now, or gone
+    await this.db.query('DELETE FROM leftovers WHERE looked_at < $1::timestamptz', [begin!['at']]);
+    const [now] = await this.db.query('SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE seen_at >= $1::timestamptz) AS fresh FROM leftovers', [begin!['at']]);
+    const [all, fresh] = [Number(now!['n']), Number(now!['fresh'])];
+    const many = all > FEW_LEFTOVERS;
+    if (fresh) this.logger.warn(`${fresh} files on the disk are not known to the database. ${many ? 'Is it an older database? They stay until an administrator decides, see docs/INSTALL.md.' : 'They are deleted in a week, unless it knows them by then.'}`);
+
+    const due = await this.db.query(
+      `SELECT hash, stamp FROM leftovers WHERE looks >= 7 AND seen_at < NOW() - INTERVAL '7 days'
+         AND (NOT $1 OR seen_at <= (SELECT value::timestamptz FROM settings WHERE key = '${LEFTOVERS_ACCEPTED}'))`,
+      [many]
+    );
+    let removed = 0;
+    // The rest tomorrow: other clean-ups wait for this one
+    for (const end = Date.now() + 5 * 60_000; due.length && !this.stopping && Date.now() < end; ) {
+      const { hash, stamp } = due.pop() as { hash: string; stamp: string };
+      const goOn = await this.db.tx(async (tx) => {
+        const { rows } = await tx.query('SELECT pg_try_advisory_xact_lock_shared($1) AS free', [BACKUP_LOCK]);
+        if (rows[0]!['free'] !== true) return false; // A backup or a copy is being made. Tomorrow again.
+        await lockHash(tx, hash);
+        // Looked at again under the lock: an upload may have brought the same content meanwhile
+        if ((await namedNowhere(tx, [hash])).length && (await this.blobs.stamp(hash)) === stamp) {
+          await this.blobs.remove(hash);
+          removed += 1;
+        }
+        await tx.query('DELETE FROM leftovers WHERE hash = $1', [hash]);
+        return true;
+      });
+      if (!goOn) break;
+    }
+    if (removed) this.logger.log(`${removed} files that nobody has named for a week were deleted from the disk.`);
+    return fresh && many ? all : 0;
   }
 
   private readonly suspects = new Map<string, number>();

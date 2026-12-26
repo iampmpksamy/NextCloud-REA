@@ -1,11 +1,13 @@
 import { Pool } from 'pg';
-import { administrators, closedServer, forgetServerKey, openServer, resetAccount } from './maintenance/rescue';
+import { administrators, closedServer, forgetServerKey, openServer, resetAccount, unknownFiles } from './maintenance/rescue';
 
 const USAGE = `Usage, on the server machine:
   docker compose exec api node apps/api/dist/maintenance.js reset-account <username>
       New password; second factor, passkeys and mail address removed; signed out everywhere.
   docker compose exec api node apps/api/dist/maintenance.js open-server [<administrator>] [--disable name,name]
       After a restore: shows who has access, then lets people in.
+  docker compose exec api node apps/api/dist/maintenance.js unknown-files [--delete]
+      How many files on the disk the database does not know. --delete: they may go after their week.
   docker compose stop api
   docker compose run --rm api node apps/api/dist/maintenance.js new-server-key
   docker compose up -d
@@ -36,6 +38,14 @@ async function main(): Promise<void> {
         console.log(`  ${p.role === 'admin' ? 'ADMINISTRATOR ' : 'member        '} ${p.username} (${p.displayName})${p.disabled ? ', disabled' : ''}${p.workspaces.length ? `: ${p.workspaces.join(', ')}` : ''}`);
       }
       console.log('\nThen: open-server <your administrator> [--disable name,name]');
+    } else if (command === 'unknown-files') {
+      const accept = [name, ...more].includes('--delete');
+      const { count, since } = await unknownFiles(pool, accept);
+      if (!count) console.log('There are none.');
+      else {
+        console.log(`${count} files, the first found on ${since!.toISOString().slice(0, 10)}.`);
+        console.log(accept ? 'Each is deleted when the running server has found it on seven days.' : 'If the database is an older one, stop the server and put the right one back. If they may go: unknown-files --delete');
+      }
     } else if (command === 'new-server-key') {
       const dataDir = process.env['DATA_DIR']?.trim();
       if (!dataDir) throw new Error('Set DATA_DIR.');
