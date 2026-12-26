@@ -17,6 +17,9 @@
 - List of changes for sync apps: also for shared folders, in pages of any size, and with a sign that the server went back to a backup.
 - Renaming, moving and deleting can be bound to the state that a device knows.
 - Older versions of a file: see them, download one, bring it back. They stay for 90 days after they were replaced.
+- Files as a grid with small preview pictures. The choice between list and grid is kept for the account.
+- Favourites: a star beside every file and folder, and a page with all of them.
+- Library `sharp` 0.35.6 for the small pictures. It contains parts under the LGPL, see `docs/LICENSE-AUDIT.md`.
 ### Changed
 - `GET /sync/changes` works with a cursor instead of a number, and names deleted items only by their ID.
 - The limit of 5 GB ends when a daily backup works and one was restored as a test. It returns when none was made for 72 hours; files that are there stay usable.

@@ -3,9 +3,16 @@ import { type SearchHit, type SearchResults, SearchSchema, type SearchType, type
 import { fail } from '../../common/errors';
 import { Turns } from '../../common/turns';
 import { Database } from '../../database/database.service';
-import { ITEM_COLUMNS, ITEM_FROM, toItem } from './files.service';
+import { ITEM_COLUMNS, ITEM_FROM, markFavourites, toItem } from './files.service';
 
 type Row = Record<string, unknown>;
+interface Above {
+  id: string;
+  name: string;
+  /** In the trash, or deleted for good. */
+  gone: boolean;
+}
+const named = (path: Above[]) => path.map(({ id, name }) => ({ id, name }));
 const PAGE = 50;
 /** Fixed parts of the query, never something that was sent. */
 const TYPES: Record<SearchType, string> = {
@@ -41,6 +48,25 @@ export class SearchService {
     }
   }
 
+  /** By name, folders first. Without what is in the trash, or cannot be opened any more. */
+  async favourites(userId: string): Promise<SearchHit[]> {
+    const rows = await this.db.query(
+      `SELECT ${ITEM_COLUMNS}, n.space_id ${ITEM_FROM} JOIN favourites f ON f.node_id = n.id AND f.user_id = $1 ORDER BY n.kind = 'file', n.name_key, n.id`,
+      [userId]
+    );
+    if (!rows.length) return [];
+    const spaces = await this.db.query('SELECT s.id, s.kind, s.name FROM memberships m JOIN spaces s ON s.id = m.space_id WHERE m.user_id = $1', [userId]);
+    const own = new Map(spaces.map((s) => [String(s['id']), s]));
+    const lent = new Map((await this.sharedWith(userId)).map((r) => [String(r['id']), String(r['by_name'])]));
+    const above = await this.above(rows.map((r) => String(r['id'])));
+    return rows
+      .filter((r) => {
+        const path = above.get(String(r['id']))!;
+        return !path.some((p) => p.gone) && (own.has(String(r['space_id'])) || path.some((p) => lent.has(p.id)));
+      })
+      .map((r) => ({ ...this.toHit(r, above.get(String(r['id']))!, own, lent), favourite: true }));
+  }
+
   private async searchNow(userId: string, query: unknown): Promise<SearchResults> {
     const { q, type, days, where, offset } = SearchSchema.parse(query);
     const spaces = await this.db.query(
@@ -71,7 +97,9 @@ export class SearchService {
     const above = await this.above(found.map((r) => String(r['id'])));
     const own = new Map(spaces.map((s) => [String(s['id']), s]));
     const lent = new Map(roots.map((r) => [String(r['id']), String(r['by_name'])]));
-    return { items: found.map((r) => this.toHit(r, above.get(String(r['id']))!, own, lent)), hasMore: rows.length > PAGE };
+    const items = found.map((r) => this.toHit(r, above.get(String(r['id']))!, own, lent));
+    await markFavourites(this.db, userId, items);
+    return { items, hasMore: rows.length > PAGE };
   }
 
   /** What others have shared with this person, as far as it can be reached. */
@@ -89,26 +117,26 @@ export class SearchService {
   }
 
   /** The item and its folders, from the top down. */
-  private async above(ids: string[]): Promise<Map<string, Array<{ id: string; name: string }>>> {
+  private async above(ids: string[]): Promise<Map<string, Above[]>> {
     const rows = ids.length
       ? await this.db.query(
-          `WITH RECURSIVE up AS (SELECT id AS item, id, parent_id, name, 0 AS depth FROM nodes WHERE id = ANY($1::uuid[])
-             UNION ALL SELECT up.item, p.id, p.parent_id, p.name, up.depth + 1 FROM nodes p JOIN up ON p.id = up.parent_id)
-           SELECT item, id, name FROM up ORDER BY depth DESC`,
+          `WITH RECURSIVE up AS (SELECT id AS item, id, parent_id, name, trashed_at, purged_at, 0 AS depth FROM nodes WHERE id = ANY($1::uuid[])
+             UNION ALL SELECT up.item, p.id, p.parent_id, p.name, p.trashed_at, p.purged_at, up.depth + 1 FROM nodes p JOIN up ON p.id = up.parent_id)
+           SELECT item, id, name, trashed_at IS NOT NULL OR purged_at IS NOT NULL AS gone FROM up ORDER BY depth DESC`,
           [ids]
         )
       : [];
-    const paths = new Map<string, Array<{ id: string; name: string }>>(ids.map((id) => [id, []]));
-    for (const r of rows) paths.get(String(r['item']))!.push({ id: String(r['id']), name: String(r['name']) });
+    const paths = new Map<string, Above[]>(ids.map((id) => [id, []]));
+    for (const r of rows) paths.get(String(r['item']))!.push({ id: String(r['id']), name: String(r['name']), gone: r['gone'] === true });
     return paths;
   }
 
-  private toHit(r: Row, path: Array<{ id: string; name: string }>, own: Map<string, Row>, lent: Map<string, string>): SearchHit {
+  private toHit(r: Row, path: Above[], own: Map<string, Row>, lent: Map<string, string>): SearchHit {
     const item = toItem(r);
     const space = own.get(String(r['space_id']));
-    if (space) return { ...item, space: { id: String(space['id']), kind: space['kind'] as SpaceKind, name: String(space['name']) }, by: null, folders: path.slice(0, -1) };
+    if (space) return { ...item, space: { id: String(space['id']), kind: space['kind'] as SpaceKind, name: String(space['name']) }, by: null, folders: named(path.slice(0, -1)) };
     // What lies above a shared folder is nobody else's business
     const from = path.findIndex((p) => lent.has(p.id));
-    return { ...item, parentId: from === path.length - 1 ? null : item.parentId, space: null, by: lent.get(path[from]!.id)!, folders: path.slice(from, -1) };
+    return { ...item, parentId: from === path.length - 1 ? null : item.parentId, space: null, by: lent.get(path[from]!.id)!, folders: named(path.slice(from, -1)) };
   }
 }

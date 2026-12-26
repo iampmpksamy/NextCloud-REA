@@ -41,7 +41,8 @@ const PATHS = {
   server: 'M4 2H20A2 2 0 0 1 22 4V8A2 2 0 0 1 20 10H4A2 2 0 0 1 2 8V4A2 2 0 0 1 4 2Z M4 14H20A2 2 0 0 1 22 16V20A2 2 0 0 1 20 22H4A2 2 0 0 1 2 20V16A2 2 0 0 1 4 14Z M6 6L6.01 6 M6 18L6.01 18',
   share: 'M15 5A3 3 0 1 0 21 5A3 3 0 1 0 15 5Z M3 12A3 3 0 1 0 9 12A3 3 0 1 0 3 12Z M15 19A3 3 0 1 0 21 19A3 3 0 1 0 15 19Z M8.59 13.51L15.42 17.49 M15.41 6.51L8.59 10.49',
   copy: 'M10 8H20A2 2 0 0 1 22 10V20A2 2 0 0 1 20 22H10A2 2 0 0 1 8 20V10A2 2 0 0 1 10 8Z M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
-  link: 'M11 6l1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13 M13 18l-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11 M9 15l6-6'
+  link: 'M11 6l1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13 M13 18l-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11 M9 15l6-6',
+  star: 'M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z'
 } as const;
 export type IconName = keyof typeof PATHS;
 
@@ -54,7 +55,7 @@ export type IconName = keyof typeof PATHS;
       viewBox="0 0 24 24"
       [attr.width]="size"
       [attr.height]="size"
-      fill="none"
+      [attr.fill]="filled ? 'currentColor' : 'none'"
       stroke="currentColor"
       stroke-width="2"
       stroke-linecap="round"
@@ -70,6 +71,7 @@ export type IconName = keyof typeof PATHS;
 export class DainasIconComponent {
   @Input({ required: true }) name!: IconName;
   @Input() size = 20;
+  @Input() filled = false;
 
   get path(): string {
     return PATHS[this.name];

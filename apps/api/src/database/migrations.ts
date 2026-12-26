@@ -361,5 +361,23 @@ DROP TABLE departures;
 DROP INDEX nodes_revision;
 CREATE INDEX nodes_revision ON nodes (space_id, revision);
 `
+  },
+  {
+    id: 6,
+    name: 'favourites_and_grid',
+    up: `
+-- What somebody wants to find quickly. It gives no access: whoever loses that does not see it here either.
+CREATE TABLE favourites (
+  user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  node_id UUID NOT NULL REFERENCES nodes ON DELETE CASCADE,
+  PRIMARY KEY (user_id, node_id)
+);
+CREATE INDEX favourites_node ON favourites (node_id);
+ALTER TABLE preferences ADD COLUMN files_view TEXT NOT NULL DEFAULT 'list' CHECK (files_view IN ('list', 'grid'));
+`,
+    down: `
+ALTER TABLE preferences DROP COLUMN files_view;
+DROP TABLE favourites;
+`
   }
 ];

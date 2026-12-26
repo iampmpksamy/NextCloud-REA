@@ -84,7 +84,7 @@ describe('Every route of the server', () => {
       JSON.stringify(
         await Promise.all(
           [
-            ...['nodes', 'versions', 'uploads', 'spaces', 'memberships', 'passkeys', 'second_factors', 'users', 'shares'].map((t) => `SELECT t::text AS row FROM ${t} t`),
+            ...['nodes', 'versions', 'uploads', 'spaces', 'memberships', 'passkeys', 'second_factors', 'users', 'shares', 'favourites'].map((t) => `SELECT t::text AS row FROM ${t} t`),
             'SELECT id::text AS row FROM sessions'
           ].map(async (sql) => (await server.storage.pool.query(`${sql} ORDER BY 1`)).rows)
         )

@@ -163,6 +163,13 @@ async function main() {
 }
 
 async function crashes(pc, laptop) {
+  // The library for pictures in the real container, which is read-only and has no rights
+  const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const { id: dotId } = await begin(pc, 'dot.png', dot);
+  await send(pc, dotId, dot);
+  const preview = await call('GET', `/files/${(await complete(pc, dotId, dot)).json.id}/preview`, { as: pc });
+  check(preview.status === 200 && preview.headers.get('content-type') === 'image/webp', `a small picture is made (${preview.status})`);
+
   // 1. Killed while bytes arrive
   const big = crypto.randomBytes(100_000_000);
   const upload = await begin(pc, 'big.bin', big);

@@ -446,7 +446,7 @@ describe('Own account', () => {
       const [entry] = (await call(admin, 'get', '/admin/audit')).body.items;
       expect(entry).toMatchObject({ action: 'account.name_changed', target: 'admin to Meera Nair' });
       await call(admin, 'put', '/account/preferences', { theme: 'dark', density: 'compact', region: 'en-IN' }).expect(200);
-      expect((await call(admin, 'get', '/auth/session')).body.preferences).toEqual({ theme: 'dark', density: 'compact', region: 'en-IN' });
+      expect((await call(admin, 'get', '/auth/session')).body.preferences).toEqual({ theme: 'dark', density: 'compact', region: 'en-IN', filesView: 'list' });
       await call(admin, 'put', '/account/preferences', { theme: 'dark', density: 'compact', region: 'xx' }).expect(400);
     } finally {
       await server.close();

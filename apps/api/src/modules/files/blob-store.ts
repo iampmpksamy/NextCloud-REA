@@ -20,10 +20,14 @@ const exists = (file: string) =>
     }
   );
 
+/** Goes together with the content: somebody may have deleted it because of what it shows. */
+export const previewPath = (dataDir: string, hash: string) => path.join(dataDir, 'previews', hash.slice(0, 2), `${hash}.webp`);
+
 /**
  * Content on disk. Finished files are named by their SHA-256 and never changed:
  *   blobs/ab/cd/abcd…   finished content
  *   uploads/<id>        content still arriving, on the same disk so that finishing is a rename
+ *   previews/ab/abcd…   small pictures of finished content, which can be made again
  */
 @Injectable()
 export class BlobStore {
@@ -222,6 +226,32 @@ export class BlobStore {
   /** Call only while holding the lock of this hash, after its last reference is gone. */
   async remove(hash: string): Promise<void> {
     await fs.rm(this.blobPath(hash), { force: true });
+    await fs.rm(previewPath(this.config.dataDir, hash), { force: true });
+  }
+
+  contentPath(hash: string): string {
+    return this.blobPath(hash);
+  }
+
+  async readPreview(hash: string): Promise<Buffer | null> {
+    return fs.readFile(previewPath(this.config.dataDir, hash)).catch(() => null);
+  }
+
+  /** Takes no space that is kept free for the rest of the server. */
+  async savePreview(hash: string, data: Buffer): Promise<void> {
+    if ((await this.freeBytes()) - data.length < this.config.reservedDiskBytes) return;
+    const file = previewPath(this.config.dataDir, hash);
+    const part = `${file}.${crypto.randomUUID()}.part`;
+    await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+    try {
+      await fs.writeFile(part, data, { mode: 0o600, flush: true });
+      await fs.rename(part, file);
+    } catch (err) {
+      await fs.rm(part, { force: true });
+      throw err;
+    }
+    // Deleted while the picture was made. `remove` takes the content first, so one of the two notices the other.
+    if (!(await exists(this.blobPath(hash)))) await fs.rm(file, { force: true });
   }
 
   /** Fails before any header is sent if the content is missing or has the wrong size. */

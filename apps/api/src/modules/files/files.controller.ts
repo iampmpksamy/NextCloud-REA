@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, SearchResults, SyncChanges, SyncScope, TrashItem, UploadState } from '@dainas/shared-types';
+import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, SearchHit, SearchResults, SyncChanges, SyncScope, TrashItem, UploadState } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
 import { IdPipe } from '../../common/id.pipe';
 import { RateLimit } from '../../common/rate-limit.guard';
@@ -27,6 +27,7 @@ import { ArchiveService } from './archive.service';
 import { BatchService } from './batch.service';
 import { sendContent } from './content';
 import { FilesService } from './files.service';
+import { PreviewsService } from './previews.service';
 import { SearchService } from './search.service';
 import { SyncService } from './sync.service';
 
@@ -49,7 +50,8 @@ export class FilesController {
   constructor(
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(BatchService) private readonly batches: BatchService,
-    @Inject(ArchiveService) private readonly archives: ArchiveService
+    @Inject(ArchiveService) private readonly archives: ArchiveService,
+    @Inject(PreviewsService) private readonly previews: PreviewsService
   ) {}
 
   @Get()
@@ -100,6 +102,34 @@ export class FilesController {
   @Get(':id/pdf')
   async pdf(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Res() res: Response): Promise<void> {
     await sendContent(req, res, await this.files.openContent(req.auth!.userId, id), true);
+  }
+
+  /** A small WebP picture. 415 if there is none: then an icon has to do. */
+  @Get(':id/preview')
+  @RateLimit(MANY)
+  async preview(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Res() res: Response): Promise<void> {
+    const { etag, data } = await this.previews.get(req.auth!.userId, id, req.headers['if-none-match'], () => res.destroyed);
+    res.setHeader('ETag', etag);
+    // Asked for each time, so that it ends together with the access. Mostly the answer is "unchanged".
+    res.setHeader('Cache-Control', 'private, no-cache');
+    if (!data) {
+      res.status(HttpStatus.NOT_MODIFIED).end();
+      return;
+    }
+    res.setHeader('Content-Type', 'image/webp');
+    res.end(data);
+  }
+
+  @Put(':id/favourite')
+  @HttpCode(204)
+  addFavourite(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
+    return this.files.addFavourite(req.auth!.userId, id);
+  }
+
+  @Delete(':id/favourite')
+  @HttpCode(204)
+  removeFavourite(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
+    return this.files.removeFavourite(req.auth!.userId, id);
   }
 
   @Get(':id/versions')
@@ -259,5 +289,17 @@ export class SearchController {
   @RateLimit({ max: 120, windowSeconds: 60 })
   search(@Req() req: AuthenticatedRequest, @Query() query: unknown): Promise<SearchResults> {
     return this.finder.search(req.auth!.userId, query);
+  }
+}
+
+@ApiTags('Favourites')
+@UseGuards(SessionGuard)
+@Controller('api/v1/favourites')
+export class FavouritesController {
+  constructor(@Inject(SearchService) private readonly finder: SearchService) {}
+
+  @Get()
+  async list(@Req() req: AuthenticatedRequest): Promise<{ items: SearchHit[] }> {
+    return { items: await this.finder.favourites(req.auth!.userId) };
   }
 }

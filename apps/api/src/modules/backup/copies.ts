@@ -10,6 +10,7 @@ import { syncDirectory } from '../../common/sync-directory';
 import { SERVER_GATE } from '../../database/database.service';
 import { migrateUp } from '../../database/migrator';
 import { restoreRows, tablesInOrder } from '../../database/snapshot';
+import { previewPath } from '../files/blob-store';
 import { type Backup, BackupError, InterruptedError } from './backup';
 import { DamagedBackupError } from './format';
 import { BACKUP_LOCK, BACKUP_RUNNING } from './lock';
@@ -24,7 +25,7 @@ const FILE_TABLES = ['blobs', 'nodes', 'versions'];
 /** Never taken over by anybody: everyone signs in again, begun uploads start again, and devices compare all files. */
 const SHORT_LIVED = ['departures', 'device_logins', 'sessions', 'tickets', 'uploads'];
 /** Taken over from the running server with special care. All other tables are taken over whole. */
-const PEOPLE_TABLES = ['users', 'spaces', 'memberships', 'shares'];
+const PEOPLE_TABLES = ['favourites', 'users', 'spaces', 'memberships', 'shares'];
 
 export interface SideNote {
   /** 'making' and 'deleting' without a running job: it was interrupted. */
@@ -282,7 +283,7 @@ export class Copies {
           try {
             await lockHash(client, hash); // Somebody may be uploading the same content at this moment
             const used = (await client.query('SELECT 1 FROM public.blobs WHERE hash = $1', [hash])).rowCount || (await neededElsewhere(client, hash, side));
-            if (!used) await fs.rm(this.file(hash), { force: true });
+            if (!used) for (const file of [this.file(hash), previewPath(this.dataDir, hash)]) await fs.rm(file, { force: true });
             await client.query('COMMIT');
           } catch (err) {
             await client.query('ROLLBACK').catch(() => undefined);
@@ -568,6 +569,11 @@ export class Copies {
     await tx.query(
       `INSERT INTO ${s}.shares SELECT h.* FROM public.shares h JOIN public.nodes l ON l.id = h.node_id
          JOIN ${s}.nodes c ON c.id = h.node_id AND c.space_id = l.space_id AND c.purged_at IS NULL WHERE h.kind <> 'link'`
+    );
+
+    // Favourites of both, where their item exists. They give no access, so nothing can come back with them.
+    await tx.query(
+      `INSERT INTO ${s}.favourites SELECT f.* FROM public.favourites f JOIN ${s}.nodes c ON c.id = f.node_id AND c.purged_at IS NULL ON CONFLICT DO NOTHING`
     );
 
     // Settings, second factors, passkeys, the audit log and whatever else is not about files

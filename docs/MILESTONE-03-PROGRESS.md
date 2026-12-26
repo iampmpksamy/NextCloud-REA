@@ -12,7 +12,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 6 | Lift the 5 GB limit where a daily backup works | Done, see below |
 | 7 | Older versions of files | Done, see below |
 | 8 | Sharing with people and workspaces, public links | Done, see below |
-| 9 | Several items at once, copy, folders as a whole, search, viewer | Done, see below. Open: search inside files, small pictures in a grid, favourites and tags |
+| 9 | Several items at once, copy, folders as a whole, search, viewer, grid with small pictures, favourites | Done, see below. Open: search inside files, tags |
 | 10 | List of changes for sync apps: spaces and shares, large changes in pages, server generation | Done on the server, see below. The apps themselves come later |
 
 ## Backup engine
@@ -226,7 +226,6 @@ Measured with 200,000 files of one person on this machine: a search took 0.2 to 
 
 Different from the design:
 - Search looks at names only, not into the files. There is no filter for the owner; "Where" has "Shared with me" instead.
-- No small preview pictures, and so no grid. They need a library that reads pictures on the server.
 - The viewer keeps the address of the folder and adds the file (`?open=`), instead of an address of its own. It has no separate origin; the rules above take its place. Office files are not shown.
 - No "New folder" inside the box for moving, no shares or tags for several items at once.
 - Phones cannot choose whole folders.
@@ -246,6 +245,27 @@ An independent reviewer tried to break these parts. No P0; 2 P1, 4 P2, 5 P3. No 
 | P3 | "For all others" stayed ticked; a renamed file kept its old type; earlier results were lost when a later part failed; "Replace" could meet another file than the one asked about; empty folders promised for the button | Fixed; the last one is described |
 
 These fixes were checked by tests and by us, not by the reviewer again. Still possible: somebody who sends many single changes to a place, while a large copy runs there, can keep others waiting for some seconds.
+
+## Grid, small pictures and favourites
+
+| Topic | Behaviour |
+|---|---|
+| Grid | The same order and selection as the list. The choice is kept for the account. What is needed for one item (share, rename) is offered when it is selected |
+| Small pictures | JPEG, PNG, WebP, GIF and AVIF, up to 100 MB. At most 512 pixels wide or high, turned as the camera was held. What the camera noted, such as the place, is left out. Everything else shows its icon |
+| When | Made when somebody first looks, and only for what is in sight. Kept beside the content, not in the backup, and not counted as used storage. When the disk is almost full, they are shown but not kept |
+| Who | The same rule as for the file, asked each time. If a share ends, its small pictures end too, also in a browser that has them already |
+| Deleting | They go away together with the content |
+| Harmful pictures | Read in a process of its own, without settings and passwords. It is ended after 20 s, and if memory gets short, the system ends it first. Only these five kinds are opened, whatever the name says. Very large ones are refused before they are read |
+| Heavy work | At most three at a time, two of one person |
+| Old processors | If the library does not run, everything else works, with icons |
+| Favourites | Files and folders from everywhere, up to 1000. Only the person sees them. They give no access: what cannot be opened any more is not shown. They move along into another workspace, wait while something is in the trash, and survive going back to a backup |
+
+Different from the design:
+- The server makes the small pictures itself, not the worker: they are needed at once, and the worker may be busy with a backup for a long time. They still run in a process of their own.
+- `GET /files/{id}/preview` has one size. Favourites have their own address, `GET /favourites`.
+- No tags. The cards have no menu; the bar above has the actions.
+
+Known limits: no small pictures for HEIC (photos of many iPhones), because the library leaves it out for patent reasons, and none for video, PDF, Office files and SVG. The page of a public link shows icons only. The process has no passwords, but runs under the same user as the server, so it could still read files on the disk if somebody found a gap in the library: keep it up to date. Stars are not part of the changes for sync apps.
 
 ## Review of backup and restore
 

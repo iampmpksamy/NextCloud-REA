@@ -1,10 +1,8 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { SearchHit, SearchType } from '@dainas/shared-types';
-import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
-import { formatWhen } from '../../core/format';
-import { iconOf, viewOf } from '../../core/kinds';
+import { HitsComponent } from './hits.component';
 
 const TYPES: Array<{ id: SearchType; label: string }> = [
   { id: 'folder', label: 'Folders' },
@@ -25,7 +23,7 @@ const DAYS = [
 @Component({
   selector: 'app-search',
   standalone: true,
-  imports: [RouterLink, DainasIconComponent],
+  imports: [RouterLink, HitsComponent],
   template: `
     <div class="page-stack">
       <div>
@@ -62,26 +60,7 @@ const DAYS = [
       </div>
       @if (error()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div> }
       @if (hits().length) {
-        <ul class="surface-card rows" aria-label="Results">
-          @for (h of hits(); track h.id) {
-            <li>
-              <dainas-icon [name]="iconOf(h)" />
-              <div class="text">
-                @if (h.kind === 'folder') {
-                  <a [routerLink]="folderLink(h, h.id)"><strong>{{ h.name }}</strong></a>
-                } @else if (viewOf(h) && hasFolder(h)) {
-                  <a [routerLink]="folderLink(h, h.parentId)" [queryParams]="{ open: h.id }"><strong>{{ h.name }}</strong></a>
-                } @else {
-                  <a [href]="state.client.downloadUrl(h.id)" [attr.download]="h.name"><strong>{{ h.name }}</strong></a>
-                }
-                <small>
-                  @if (hasFolder(h)) { <a [routerLink]="folderLink(h, h.parentId)" [attr.aria-label]="'Folder of ' + h.name + ': ' + place(h)">{{ place(h) }}</a> } @else { {{ place(h) }} }
-                </small>
-              </div>
-              <span class="date">{{ when(h.modifiedAt) }}</span>
-            </li>
-          }
-        </ul>
+        <app-hits label="Results" [hits]="hits()" (starred)="mark($event)" (failed)="error.set($event)" />
         @if (hasMore()) { <div><button type="button" class="btn btn-secondary" [disabled]="loading()" (click)="load(true)">Show more</button></div> }
       }
     </div>
@@ -89,10 +68,6 @@ const DAYS = [
   styles: [`
     .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
     .filters .form-field { flex: 0 1 180px; }
-    .date { color: var(--dainas-text-secondary); white-space: nowrap; }
-    .text a { color: var(--dainas-text-primary); }
-    small a { color: inherit; }
-    .rows dainas-icon { color: var(--dainas-accent); }
     @media (max-width: 639px) { .filters .form-field { flex: 1 1 40%; } }
   `]
 })
@@ -111,9 +86,6 @@ export class SearchComponent {
   readonly hasMore = signal(false);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
-  readonly iconOf = iconOf;
-  readonly viewOf = viewOf;
-  readonly when = formatWhen;
   private request = 0;
 
   readonly summary = computed(() => {
@@ -134,19 +106,9 @@ export class SearchComponent {
     });
   }
 
-  /** What was shared as a single file has no folder that could be opened. */
-  hasFolder(h: SearchHit): boolean {
-    return h.space !== null || h.parentId !== null;
-  }
-
-  folderLink(h: SearchHit, folder: string | null): string[] {
-    const top = h.space ? this.state.linkTo(h.space.kind === 'personal' ? null : h.space.id) : '/shared';
-    return folder ? [top, folder] : [top];
-  }
-
-  place(h: SearchHit): string {
-    const top = h.space ? (h.space.kind === 'personal' ? 'My files' : h.space.name) : `Shared by ${h.by}`;
-    return [top, ...h.folders.map((f) => f.name)].join(' / ');
+  mark({ id, on }: { id: string; on: boolean }): void {
+    this.error.set(null);
+    this.hits.update((all) => all.map((h) => (h.id === id ? { ...h, favourite: on } : h)));
   }
 
   filter(name: 'type' | 'days' | 'where', event: Event): void {

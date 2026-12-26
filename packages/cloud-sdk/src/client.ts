@@ -49,6 +49,7 @@ import type {
   RestoreProgress,
   RoadmapItem,
   Search,
+  SearchHit,
   SearchResults,
   ServerInfo,
   SyncChanges,
@@ -408,6 +409,16 @@ export class DainasCloudClient {
   search(query: Search): Promise<SearchResults> {
     const given = Object.entries(query).filter(([, value]) => value !== undefined && value !== '');
     return this.request(`/search?${new URLSearchParams(given.map(([name, value]): [string, string] => [name, String(value)])).toString()}`);
+  }
+  async listFavourites(): Promise<SearchHit[]> {
+    return (await this.request<{ items: SearchHit[] }>('/favourites')).items;
+  }
+  setFavourite(id: string, on: boolean): Promise<void> {
+    return this.request(`/files/${encodeURIComponent(id)}/favourite`, on ? 'PUT' : 'DELETE');
+  }
+  /** A small picture, if `hasPreview` says that there may be one. The version makes a page load it again after a change. */
+  previewUrl(item: Pick<FileItem, 'id' | 'versionId'>): string {
+    return `${this.baseUrl}/files/${encodeURIComponent(item.id)}/preview?v=${item.versionId ?? ''}`;
   }
   /** For showing it inside a page. */
   pdfUrl(id: string): string {

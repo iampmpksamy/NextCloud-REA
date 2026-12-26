@@ -34,8 +34,9 @@ import { RestoresController, RestoresService } from './modules/backup/restores.c
 import { BlobStore } from './modules/files/blob-store';
 import { ArchiveService } from './modules/files/archive.service';
 import { BatchService } from './modules/files/batch.service';
-import { FilesController, SearchController, SyncController, TrashController, UploadsController } from './modules/files/files.controller';
+import { FavouritesController, FilesController, SearchController, SyncController, TrashController, UploadsController } from './modules/files/files.controller';
 import { FilesService } from './modules/files/files.service';
+import { PreviewsService } from './modules/files/previews.service';
 import { SearchService } from './modules/files/search.service';
 import { SyncService } from './modules/files/sync.service';
 import { MailController } from './modules/mail/mail.controller';
@@ -170,6 +171,7 @@ export class AppModule {
         TrashController,
         SyncController,
         SearchController,
+        FavouritesController,
         SpacesController,
         AdminSpacesController,
         SharesController,
@@ -198,6 +200,7 @@ export class AppModule {
         FilesService,
         BatchService,
         ArchiveService,
+        PreviewsService,
         SearchService,
         SyncService,
         SharesService,

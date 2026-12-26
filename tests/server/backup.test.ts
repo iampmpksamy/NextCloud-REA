@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Lifecycle } from '../../apps/api/src/app.module';
 import { MIGRATIONS, type Migration } from '../../apps/api/src/database/migrations';
+import { migrateDown } from '../../apps/api/src/database/migrator';
 import { codeAt, fromBase32, stepAt } from '../../apps/api/src/common/totp';
 import { closedServer, openServer } from '../../apps/api/src/maintenance/rescue';
 import { Backup } from '../../apps/api/src/modules/backup/backup';
@@ -472,12 +473,13 @@ describe('Backup and restore', () => {
 
   it('of an older version is brought to this one when it is restored', async () => {
     const list = MIGRATIONS as Migration[];
-    const later = list.splice(2); // As the server was before older versions and sharing
     const [old, storage] = [await createStorage(), await empty()];
     const target = await folder();
+    const before = await startServer({ storage: old, people: ['admin'] });
+    await migrateDown(old.pool, 2);
+    const later = list.splice(2); // As the server was before older versions and sharing
     let made: { name: string; key: string };
     try {
-      const before = await startServer({ storage: old, people: ['admin'] });
       const { backup: own, key: ownKey } = await ready(old, target);
       const { rows } = await old.pool.query(`SELECT id, space_id FROM (SELECT gen_random_uuid() AS id, s.id AS space_id FROM spaces s LIMIT 1) x`);
       const hashes = ['old text', 'new text'].map((t) => crypto.createHash('sha256').update(t).digest('hex'));

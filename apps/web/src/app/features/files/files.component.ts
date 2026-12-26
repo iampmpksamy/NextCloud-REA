@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, HostListener, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -7,6 +8,8 @@ import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
 import { iconOf, viewOf } from '../../core/kinds';
 import { droppedFiles, pickedFolder, type Place, TransfersService } from '../../core/transfers.service';
+import { StarComponent } from './star.component';
+import { ThumbComponent } from './thumb.component';
 import { DetailsComponent } from './details.component';
 import { DialogComponent } from './dialog.component';
 import { MoveDialogComponent, items as countItems } from './move-dialog.component';
@@ -16,7 +19,7 @@ import { ViewerComponent } from './viewer.component';
 @Component({
   selector: 'app-files',
   standalone: true,
-  imports: [FormsModule, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent, MoveDialogComponent, ShareDialogComponent, ViewerComponent],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent, MoveDialogComponent, ShareDialogComponent, StarComponent, ThumbComponent, ViewerComponent],
   template: `
     <div class="page-stack" (dragover)="onDrag($event, true)" (dragleave)="onDrag($event, false)" (drop)="onDrop($event)">
       <h1 class="sr-only">Files</h1>
@@ -28,15 +31,19 @@ import { ViewerComponent } from './viewer.component';
             <a [routerLink]="[top(), part.id]" [attr.aria-current]="last ? 'page' : null">{{ part.name }}</a>
           }
         </nav>
-        @if (canEdit()) {
         <div class="tools">
+          <div class="views" role="group" aria-label="View">
+            <button type="button" [attr.aria-pressed]="!grid()" (click)="state.setFilesView('list')">List</button>
+            <button type="button" [attr.aria-pressed]="grid()" (click)="state.setFilesView('grid')">Grid</button>
+          </div>
+        @if (canEdit()) {
           <button type="button" class="btn btn-secondary" (click)="open('new-folder')"><dainas-icon name="plus" [size]="18" /> New folder</button>
           <button type="button" class="btn btn-secondary for-folders" (click)="folderPicker.click()"><dainas-icon name="folder" [size]="18" /> Upload folder</button>
           <button type="button" class="btn btn-primary" (click)="picker.click()"><dainas-icon name="upload" [size]="18" /> Upload</button>
           <input #picker type="file" multiple hidden aria-label="Choose files to upload" (change)="onPicked(picker)" />
           <input #folderPicker type="file" webkitdirectory hidden aria-label="Choose a folder to upload" (change)="onFolderPicked(folderPicker)" />
-        </div>
         }
+        </div>
       </div>
 
       @if (listing()?.share; as s) {
@@ -63,16 +70,59 @@ import { ViewerComponent } from './viewer.component';
           <span class="space"></span>
           <button type="button" class="btn btn-sm" (click)="moving.set(chosen())"><dainas-icon [name]="canEdit() ? 'move' : 'copy'" [size]="18" /> {{ canEdit() ? 'Move or copy' : 'Copy' }}</button>
           <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="download(chosen())"><dainas-icon name="download" [size]="18" /> Download</button>
+          @if (chosen().length === 1 && canShare()) { <button type="button" class="btn btn-sm" (click)="sharing.set(chosen()[0]!)"><dainas-icon name="share" [size]="18" /> Share</button> }
+          @if (chosen().length === 1 && canEdit()) { <button type="button" class="btn btn-sm" (click)="open('rename', chosen()[0])"><dainas-icon name="edit" [size]="18" /> Rename</button> }
           @if (canEdit()) { <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="trash(chosen())"><dainas-icon name="trash" [size]="18" /> Delete</button> }
         </div>
       }
 
+      <ng-template #nameOf let-item>
+        @if (item.kind === 'folder') {
+          <a [routerLink]="[top(), item.id]">{{ item.name }}</a>
+        } @else if (viewOf(item)) {
+          <a [routerLink]="[]" [queryParams]="{ open: item.id }">{{ item.name }}</a>
+        } @else {
+          <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
+        }
+      </ng-template>
+      <ng-template #pickAll>
+        <input type="checkbox" aria-label="Select all" [checked]="chosen().length > 0 && chosen().length === items().length" [indeterminate]="chosen().length > 0 && chosen().length < items().length" [disabled]="!items().length" (change)="selectAll(chosen().length < items().length)" />
+      </ng-template>
+      <ng-template #pick let-item>
+        <input type="checkbox" [attr.aria-label]="'Select ' + item.name" [checked]="isSelected(item.id)" (click)="select(item.id, $event)" />
+      </ng-template>
+      <ng-template #more let-item>
+        <app-star [item]="item" (changed)="mark(item.id, $event)" (failed)="error.set($event)" />
+        <button type="button" class="icon-button" [id]="'details-' + item.id" [attr.aria-label]="'Details of ' + item.name" title="Details and versions" [attr.aria-expanded]="detailed()?.id === item.id" (click)="detailsOf.set(item.id)"><dainas-icon name="info" [size]="18" /></button>
+      </ng-template>
+
       <div class="beside" [class.with-details]="detailed()">
+      @if (grid()) {
+      <div>
+        @if (items().length) {
+          <label class="all"><ng-container [ngTemplateOutlet]="pickAll" /> <span aria-hidden="true">Select all</span></label>
+          <ul class="cards" aria-label="Files and folders">
+            @for (item of items(); track item.id) {
+              <li class="surface-card" [class.selected]="isSelected(item.id)">
+                <app-thumb [item]="item" />
+                <div class="title"><ng-container [ngTemplateOutlet]="nameOf" [ngTemplateOutletContext]="{ $implicit: item }" /></div>
+                <small>{{ item.kind === 'file' ? bytes(item.size) + ', ' : '' }}{{ when(item.modifiedAt) }}</small>
+                <div class="foot">
+                  <ng-container [ngTemplateOutlet]="pick" [ngTemplateOutletContext]="{ $implicit: item }" />
+                  <span class="space"></span>
+                  <ng-container [ngTemplateOutlet]="more" [ngTemplateOutletContext]="{ $implicit: item }" />
+                </div>
+              </li>
+            }
+          </ul>
+        } @else { <p class="surface-card empty">{{ nothing() }}</p> }
+      </div>
+      } @else {
       <div class="surface-card table-card" [class.compact]="state.density() === 'compact'">
         <table>
           <thead>
             <tr>
-              <th scope="col" class="pick"><input type="checkbox" aria-label="Select all" [checked]="chosen().length > 0 && chosen().length === items().length" [indeterminate]="chosen().length > 0 && chosen().length < items().length" [disabled]="!items().length" (change)="selectAll(chosen().length < items().length)" /></th>
+              <th scope="col" class="pick"><ng-container [ngTemplateOutlet]="pickAll" /></th>
               <th scope="col">Name</th>
               @if (canShare()) { <th scope="col" class="access">Access</th> }
               <th scope="col" class="size">Size</th>
@@ -83,17 +133,11 @@ import { ViewerComponent } from './viewer.component';
           <tbody>
             @for (item of items(); track item.id) {
               <tr [class.selected]="isSelected(item.id)">
-                <td class="pick"><input type="checkbox" [attr.aria-label]="'Select ' + item.name" [checked]="isSelected(item.id)" (click)="select(item.id, $event)" /></td>
+                <td class="pick"><ng-container [ngTemplateOutlet]="pick" [ngTemplateOutletContext]="{ $implicit: item }" /></td>
                 <td>
                   <div class="name">
                     <dainas-icon [name]="iconOf(item)" />
-                    @if (item.kind === 'folder') {
-                      <a [routerLink]="[top(), item.id]">{{ item.name }}</a>
-                    } @else if (viewOf(item)) {
-                      <a [routerLink]="[]" [queryParams]="{ open: item.id }">{{ item.name }}</a>
-                    } @else {
-                      <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
-                    }
+                    <ng-container [ngTemplateOutlet]="nameOf" [ngTemplateOutletContext]="{ $implicit: item }" />
                   </div>
                 </td>
                 @if (canShare()) { <td class="access">{{ accessOf(item) }}</td> }
@@ -103,7 +147,7 @@ import { ViewerComponent } from './viewer.component';
                   @if (canShare()) {
                     <button type="button" class="icon-button" [attr.aria-label]="'Share ' + item.name" title="Share" (click)="sharing.set(item)"><dainas-icon name="share" [size]="18" /></button>
                   }
-                  <button type="button" class="icon-button" [id]="'details-' + item.id" [attr.aria-label]="'Details of ' + item.name" title="Details and versions" [attr.aria-expanded]="detailed()?.id === item.id" (click)="detailsOf.set(item.id)"><dainas-icon name="info" [size]="18" /></button>
+                  <ng-container [ngTemplateOutlet]="more" [ngTemplateOutletContext]="{ $implicit: item }" />
                   @if (item.kind === 'file') {
                     <a class="icon-button" [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name" [attr.aria-label]="'Download ' + item.name" title="Download"><dainas-icon name="download" [size]="18" /></a>
                   } @else {
@@ -120,12 +164,13 @@ import { ViewerComponent } from './viewer.component';
               </tr>
             } @empty {
               <tr>
-                <td [attr.colspan]="canShare() ? 6 : 5" class="empty">{{ loading() ? 'Loading…' : canEdit() ? 'This folder is empty. Drop files or folders here, or choose Upload.' : 'This folder is empty.' }}</td>
+                <td [attr.colspan]="canShare() ? 6 : 5" class="empty">{{ nothing() }}</td>
               </tr>
             }
           </tbody>
         </table>
       </div>
+      }
       @if (detailed(); as item) {
         <app-details [item]="item" [withVersions]="!listing()?.share" (closed)="closeDetails()" (changed)="load()" />
       }
@@ -185,7 +230,88 @@ import { ViewerComponent } from './viewer.component';
       }
       .tools {
         display: flex;
+        flex-wrap: wrap;
         gap: 0.5rem;
+      }
+      .views {
+        display: flex;
+        padding: 3px;
+        border-radius: var(--dainas-radius-sm);
+        background: var(--dainas-bg-hover);
+      }
+      .views button {
+        min-width: 3.4rem;
+        padding: 0.4rem 0.7rem;
+        border: 0;
+        border-radius: calc(var(--dainas-radius-sm) - 2px);
+        background: none;
+        color: var(--dainas-text-secondary);
+        font: inherit;
+        font-size: 0.875rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .views button[aria-pressed='true'] {
+        background: var(--dainas-bg-surface);
+        color: var(--dainas-text-primary);
+        box-shadow: var(--dainas-shadow-sm);
+      }
+      .all {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-height: 36px;
+        padding-left: 0.8rem;
+        margin-bottom: 0.35rem;
+        color: var(--dainas-text-secondary);
+        font-size: 0.875rem;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(180px, 44%), 1fr));
+        gap: 1rem;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .cards li {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        padding: 0.75rem;
+        /* What is out of sight costs nothing, also with thousands of files */
+        content-visibility: auto;
+        contain-intrinsic-size: auto 15rem;
+      }
+      .cards .title {
+        margin-top: 0.6rem;
+        font-weight: 600;
+      }
+      .cards .title a {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--dainas-text-primary);
+        text-decoration: none;
+      }
+      .cards .title a:hover {
+        text-decoration: underline;
+      }
+      .cards small {
+        color: var(--dainas-text-secondary);
+      }
+      .cards .foot {
+        display: flex;
+        align-items: center;
+        margin: 0.35rem -0.35rem -0.35rem 0;
+      }
+      .foot .space {
+        flex: 1;
+      }
+      .cards .selected {
+        border-color: var(--dainas-accent);
+        background: var(--dainas-accent-tint);
       }
       .table-card {
         padding: 0;
@@ -244,7 +370,7 @@ import { ViewerComponent } from './viewer.component';
       }
       .actions,
       th:last-child {
-        width: 15.6rem;
+        width: 17.9rem;
         text-align: right;
         white-space: nowrap;
       }
@@ -284,6 +410,8 @@ import { ViewerComponent } from './viewer.component';
         width: 2.75rem;
         padding-right: 0;
       }
+      .all input,
+      .foot input,
       .pick input {
         width: 18px;
         height: 18px;
@@ -416,6 +544,9 @@ export class FilesComponent {
   /** Always as the list shows it now. Gone from the list: gone from here. */
   readonly detailed = computed(() => this.items().find((i) => i.id === this.detailsOf()) ?? null);
 
+  readonly grid = computed(() => this.state.filesView() === 'grid');
+  readonly nothing = computed(() => this.loading() ? 'Loading…' : this.canEdit() ? 'This folder is empty. Drop files or folders here, or choose Upload.' : 'This folder is empty.');
+
   readonly bytes = formatBytes;
   readonly when = formatWhen;
   readonly iconOf = iconOf;
@@ -484,6 +615,10 @@ export class FilesComponent {
     const id = this.detailsOf();
     this.detailsOf.set(null);
     document.getElementById(`details-${id}`)?.focus();
+  }
+
+  mark(id: string, favourite: boolean): void {
+    this.listing.update((l) => l && { ...l, items: l.items.map((i) => (i.id === id ? { ...i, favourite } : i)) });
   }
 
   accessOf(item: FileItem): string {

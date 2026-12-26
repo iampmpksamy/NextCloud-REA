@@ -10,10 +10,14 @@ export type DensityMode = z.infer<typeof DensityModeSchema>;
 export const RegionSchema = z.enum(['system', 'en-GB', 'en-IN', 'en-US']);
 export type Region = z.infer<typeof RegionSchema>;
 
+export const FilesViewSchema = z.enum(['list', 'grid']);
+export type FilesView = z.infer<typeof FilesViewSchema>;
+
 export const UserPreferencesSchema = z.object({
   region: RegionSchema.default('system'),
   theme: ThemeModeSchema.default('system'),
-  density: DensityModeSchema.default('comfortable')
+  density: DensityModeSchema.default('comfortable'),
+  filesView: FilesViewSchema.default('list')
 });
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 
@@ -649,6 +653,15 @@ export interface FileItem {
   modifiedAt: string;
   /** Only in lists, for those who may share it: who else reaches it, also through a folder above. */
   access?: { people: number; link: boolean };
+  /** Only in lists: marked by the person who asks. Not part of the changes for sync apps. */
+  favourite?: boolean;
+}
+
+const PREVIEW_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
+const MOST_PREVIEW_BYTES = 100 * 1024 * 1024;
+/** Whether it makes sense to ask the server for a small picture. Some of these files still have none. */
+export function hasPreview(item: Pick<FileItem, 'kind' | 'mimeType' | 'size'>): boolean {
+  return item.kind === 'file' && PREVIEW_TYPES.includes(item.mimeType ?? '') && item.size > 0 && item.size <= MOST_PREVIEW_BYTES;
 }
 export interface FolderListing {
   /** Empty when the folder was shared by somebody else. */

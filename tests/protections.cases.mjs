@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -41,7 +41,7 @@ export const CASES = [
   ['a backup from the future counts as good', 'apps/api/src/modules/backup/backups.service.ts', 'isComplete(b) && isPast(new Date(b.createdAt), now)', 'isComplete(b)', worker],
   ['another browser opens a restored server', 'apps/api/src/modules/backup/restore.controller.ts', '!safeEqual(hashToken(token), wanted)', 'false', worker],
   ['content of a copy is deleted by the clean-up', 'apps/api/src/modules/files/files.service.ts', 'if (rowCount && !(await neededElsewhere(tx, hash)))', 'if (rowCount)', copies],
-  ['deleting a copy takes content of the server', 'apps/api/src/modules/backup/copies.ts', 'if (!used) await fs.rm(', 'await fs.rm(', copies],
+  ['deleting a copy takes content of the server', 'apps/api/src/modules/backup/copies.ts', 'if (!used) for (const file of ', 'for (const file of ', copies],
   ['a withdrawn membership comes back', 'apps/api/src/modules/backup/copies.ts', 'await tx.query(`DELETE FROM ${s}.memberships m WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = m.space_id)`);', '', copies],
   ['an old password works after going back', 'apps/api/src/modules/backup/copies.ts', "await bringById('users');", "await tx.query(`UPDATE ${s}.users c SET username = l.username, role = l.role, disabled_at = l.disabled_at FROM public.users l WHERE l.id = c.id`); await tx.query(`INSERT INTO ${s}.users SELECT * FROM public.users l WHERE NOT EXISTS (SELECT 1 FROM ${s}.users c WHERE c.id = l.id)`);", copies],
   ['a removed person can sign in again', 'apps/api/src/modules/backup/copies.ts', "SET role = 'member', disabled_at = NOW(), password_hash = $1", "SET role = 'member', disabled_at = NULL, password_hash = COALESCE(u.password_hash, $1)", copies],
@@ -90,7 +90,7 @@ export const CASES = [
   ['links work again out of the trash', 'apps/api/src/modules/files/files.service.ts', 'DELETE FROM shares WHERE kind = \'link\' AND node_id IN', 'DELETE FROM shares WHERE kind = \'none\' AND node_id IN', shares],
   ['removal is confirmed while something is still written', 'apps/api/src/modules/spaces/spaces.service.ts', 'AND user_id = $2 FOR SHARE\'', 'AND user_id = $2\'', shares],
   ['search finds what lies in the trash', 'apps/api/src/modules/files/search.service.ts', ' AND dead.id IS NULL', '', several],
-  ['search names the folders above a shared one', 'apps/api/src/modules/files/search.service.ts', 'folders: path.slice(from, -1)', 'folders: path.slice(0, -1)', several],
+  ['search names the folders above a shared one', 'apps/api/src/modules/files/search.service.ts', 'folders: named(path.slice(from, -1))', 'folders: named(path.slice(0, -1))', several],
   ['search goes on after a share has ended', 'apps/api/src/modules/files/search.service.ts', "WHERE h.kind <> 'link' AND (h.expires_at IS NULL OR h.expires_at > NOW())", "WHERE h.kind <> 'link'", several],
   ['search through a share finds its trash', 'apps/api/src/modules/files/search.service.ts', 'JOIN lent ON c.parent_id = lent.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL', 'JOIN lent ON c.parent_id = lent.id', several],
   ['a taken name is replaced without asking', 'apps/api/src/modules/files/files.service.ts', "if (taken === 'ask' || (typeof taken === 'object' && taken.replace !== existing['id'])) this.nameTaken(existing);", '', several],
@@ -129,5 +129,19 @@ export const CASES = [
   ['a share that has ended by its date is still listed', 'apps/api/src/modules/files/sync.service.ts', 'WHERE h.kind <> \'link\' AND (h.expires_at IS NULL OR h.expires_at > NOW())', 'WHERE h.kind <> \'link\'', sync],
   ['notes for guests stop going back to a backup', 'apps/api/src/modules/backup/copies.ts', '[\'departures\', \'device_logins\'', '[\'device_logins\'', sync],
   ['devices trust a database that was put back', 'apps/api/src/database/snapshot.ts', 'await client.query(`DELETE FROM settings WHERE key = \'generation\'`);', 'void client;', 'tests/server/upgrade.test.ts'],
-  ['devices trust a server that was restored', 'apps/api/src/modules/backup/backup.ts', '          [\'generation\', crypto.randomUUID()],\n', '', backup]
+  ['devices trust a server that was restored', 'apps/api/src/modules/backup/backup.ts', '          [\'generation\', crypto.randomUUID()],\n', '', backup],
+  ['small pictures without asking who may open the file', 'apps/api/src/modules/files/previews.service.ts', 'const { item } = await this.files.openContent(userId, id);', 'const { item } = await this.files.openContent(String((await (this.files as any).db.query(\'SELECT person_id FROM spaces s JOIN nodes n ON n.space_id = s.id WHERE n.id = $1\', [id]))[0]?.person_id ?? userId), id);', previews],
+  ['small pictures stay after the content is deleted', 'apps/api/src/modules/files/blob-store.ts', '    await fs.rm(previewPath(this.config.dataDir, hash), { force: true });\n', '', previews],
+  ['a small picture is saved after the content is deleted', 'apps/api/src/modules/files/blob-store.ts', '    if (!(await exists(this.blobPath(hash)))) await fs.rm(file, { force: true });\n', '', previews],
+  ['SVG files are drawn on the server', 'apps/api/src/modules/files/picture-process.ts', 'sharp.block({ operation: [\'VipsForeignLoad\'] });', '', previews],
+  ['very large pictures fill the memory', 'apps/api/src/modules/files/picture-process.ts', '(format !== \'jpeg\' || isProgressive) && width * height > MOST_PIXELS_IN_MEMORY', 'false && isProgressive && format', previews],
+  ['the process for pictures knows the passwords', 'apps/api/src/modules/files/previews.service.ts', 'env: {},', 'env: process.env,', previews],
+  ['a picture that hangs blocks the others', 'apps/api/src/modules/files/previews.service.ts', '        child.kill(\'SIGKILL\');\n        done(', '        done(', previews],
+  ['one person takes all turns for pictures', 'apps/api/src/modules/files/previews.service.ts', 'new Turns(AT_ONCE - 1, AT_ONCE, 200)', 'new Turns(AT_ONCE, AT_ONCE, 200)', previews],
+  ['small pictures fill the disk', 'apps/api/src/modules/files/blob-store.ts', 'if ((await this.freeBytes()) - data.length < this.config.reservedDiskBytes) return;', '', previews],
+  ['a favourite shows what cannot be opened any more', 'apps/api/src/modules/files/search.service.ts', ' && (own.has(String(r[\'space_id\'])) || path.some((p) => lent.has(p.id)))', '', favourites],
+  ['a favourite of something that is not theirs', 'apps/api/src/modules/files/files.service.ts', '    await this.get(userId, id);\n    await this.db.tx(', '    await this.db.tx(', favourites],
+  ['favourites from the trash', 'apps/api/src/modules/files/search.service.ts', '!path.some((p) => p.gone) && ', '', favourites],
+  ['others see what somebody has marked', 'apps/api/src/modules/files/files.service.ts', '\'SELECT node_id FROM favourites WHERE user_id = $1\'', '\'SELECT node_id FROM favourites WHERE $1::uuid IS NOT NULL\'', favourites],
+  ['going back to a backup breaks with favourites', 'apps/api/src/modules/backup/copies.ts', 'const PEOPLE_TABLES = [\'favourites\', ', 'const PEOPLE_TABLES = [', favourites]
 ];

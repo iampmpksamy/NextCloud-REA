@@ -615,6 +615,7 @@ export class AppComponent {
       { icon: 'home', label: 'Home', link: '/home' },
       { icon: 'files', label: 'Files', link: this.state.linkTo(id) },
       { icon: 'share', label: 'Shared', link: '/shared' },
+      { icon: 'star', label: 'Favourites', link: '/favourites' },
       { icon: 'trash', label: 'Trash', link: this.state.linkTo(id, 'trash') }
     ];
     return { label: 'Workspace', items };

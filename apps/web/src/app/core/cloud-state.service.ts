@@ -1,6 +1,6 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { CloudApiError, DainasCloudClient } from '@dainas/cloud-sdk';
-import type { DensityMode, Region, SessionStatus, Space, ThemeMode, UserSummary } from '@dainas/shared-types';
+import type { DensityMode, FilesView, Region, SessionStatus, Space, ThemeMode, UserSummary } from '@dainas/shared-types';
 import { setRegion } from './format';
 
 const THEME_STORAGE_KEY = 'dainas_theme';
@@ -34,6 +34,7 @@ export class CloudStateService {
   readonly theme = signal<ThemeMode>(this.readStoredTheme());
   readonly region = signal<Region>('system');
   readonly density = signal<DensityMode>('comfortable');
+  readonly filesView = signal<FilesView>('list');
 
   private loading: Promise<'signed-in' | 'signed-out' | 'setup' | 'restored'> | null = null;
 
@@ -92,6 +93,7 @@ export class CloudStateService {
     this.endWaiting(true);
     if (status.preferences) {
       this.density.set(status.preferences.density);
+      this.filesView.set(status.preferences.filesView);
       this.region.set(status.preferences.region);
       setRegion(status.preferences.region);
       this.showTheme(status.preferences.theme);
@@ -139,6 +141,11 @@ export class CloudStateService {
     this.savePreferences();
   }
 
+  setFilesView(view: FilesView): void {
+    this.filesView.set(view);
+    this.savePreferences();
+  }
+
   chooseRegion(region: Region): void {
     this.region.set(region);
     setRegion(region);
@@ -148,7 +155,7 @@ export class CloudStateService {
   private savePreferences(): void {
     if (!this.user()) return;
     // The page already shows the choice; if saving fails it is simply asked again next time.
-    this.client.savePreferences({ theme: this.theme(), density: this.density(), region: this.region() }).catch(() => undefined);
+    this.client.savePreferences({ theme: this.theme(), density: this.density(), region: this.region(), filesView: this.filesView() }).catch(() => undefined);
   }
 
   errorText(err: unknown): string {

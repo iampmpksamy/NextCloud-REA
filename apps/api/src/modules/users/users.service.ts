@@ -122,15 +122,15 @@ export class UsersService {
   }
 
   async preferences(userId: string): Promise<UserPreferences> {
-    const [r] = await this.db.query('SELECT theme, density, region FROM preferences WHERE user_id = $1', [userId]);
-    return (r as UserPreferences | undefined) ?? { theme: 'system', density: 'comfortable', region: 'system' };
+    const [r] = await this.db.query('SELECT theme, density, region, files_view AS "filesView" FROM preferences WHERE user_id = $1', [userId]);
+    return (r as UserPreferences | undefined) ?? { theme: 'system', density: 'comfortable', region: 'system', filesView: 'list' };
   }
 
   async savePreferences(userId: string, p: UserPreferences): Promise<UserPreferences> {
     await this.db.query(
-      `INSERT INTO preferences (user_id, theme, density, region) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme, density = EXCLUDED.density, region = EXCLUDED.region`,
-      [userId, p.theme, p.density, p.region]
+      `INSERT INTO preferences (user_id, theme, density, region, files_view) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme, density = EXCLUDED.density, region = EXCLUDED.region, files_view = EXCLUDED.files_view`,
+      [userId, p.theme, p.density, p.region, p.filesView]
     );
     return p;
   }
