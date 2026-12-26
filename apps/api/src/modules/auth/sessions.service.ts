@@ -53,7 +53,8 @@ export class SessionsService {
     return token;
   }
 
-  async find(token: string, source: CredentialSource): Promise<ActiveSession | undefined> {
+  /** `quietly`: a page that is only open asks for news. A forgotten one must not keep the session alive. */
+  async find(token: string, source: CredentialSource, quietly = false): Promise<ActiveSession | undefined> {
     const [r] = await this.db.query(
       `SELECT s.id, s.kind, s.last_seen_at < NOW() - ${TOUCH_AFTER} AS stale,
          s.confirmed_at > NOW() - ${RECENT} AS recent, u.id AS user_id, u.username, u.role
@@ -63,7 +64,7 @@ export class SessionsService {
     );
     // A device token is no cookie and a cookie is no device token.
     if (!r || (r['kind'] === 'web') !== (source === 'cookie')) return undefined;
-    if (r['stale']) {
+    if (r['stale'] && !quietly) {
       await this.db.query(
         `UPDATE sessions SET last_seen_at = NOW(),
            expires_at = NOW() + CASE kind WHEN 'web' THEN ${LIFETIME.web} ELSE ${LIFETIME.device} END

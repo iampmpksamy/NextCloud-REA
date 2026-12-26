@@ -81,12 +81,13 @@ describe('Every route of the server', () => {
     const shared = await make('/shares', { kind: 'link', itemId: folder, expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
     const label = await make('/tags', { name: 'private label' });
     await lena.agent.post('/api/v1/tags/assign').set('X-CSRF-Token', lena.csrf).send({ ids: [folder], add: [label] }).expect(204);
-    const ids = [label, shared, folder, trashed, upload, workspace, personal, device, String(rows[0].id), lena.id];
+    const { rows: told } = await server.storage.pool.query(`INSERT INTO notifications (user_id, kind, topic, title, text) VALUES ($1, 'backup', 'x', 'private', 'private') RETURNING id`, [lena.id]);
+    const ids = [String(told[0].id), label, shared, folder, trashed, upload, workspace, personal, device, String(rows[0].id), lena.id];
     const state = async () =>
       JSON.stringify(
         await Promise.all(
           [
-            ...['nodes', 'versions', 'uploads', 'spaces', 'memberships', 'passkeys', 'second_factors', 'users', 'shares', 'favourites', 'tags', 'node_tags'].map((t) => `SELECT t::text AS row FROM ${t} t`),
+            ...['nodes', 'versions', 'uploads', 'spaces', 'memberships', 'passkeys', 'second_factors', 'users', 'shares', 'favourites', 'tags', 'node_tags', 'notifications', 'notification_settings'].map((t) => `SELECT t::text AS row FROM ${t} t`),
             'SELECT id::text AS row FROM sessions'
           ].map(async (sql) => (await server.storage.pool.query(`${sql} ORDER BY 1`)).rows)
         )
@@ -120,6 +121,7 @@ describe('Every route of the server', () => {
       expect([400, 404]).toContain((await tom.agent.post('/api/v1/tags').set('X-CSRF-Token', tom.csrf).send({ name: 'x', spaceId: id })).status);
       expect([400, 404]).toContain((await tom.agent.post('/api/v1/tags/assign').set('X-CSRF-Token', tom.csrf).send({ ids: [folder], add: [id] })).status);
       expect((await tom.agent.get(`/api/v1/search?tag=${id}`).expect(200)).body.items).toEqual([]);
+      await tom.agent.post('/api/v1/notifications/read').set('X-CSRF-Token', tom.csrf).send({ ids: [id] }).expect(204);
       expect([400, 404]).toContain((await tom.agent.delete(`/api/v1/trash?space=${id}`).set('X-CSRF-Token', tom.csrf)).status);
     }
     expect(await state()).toBe(before);

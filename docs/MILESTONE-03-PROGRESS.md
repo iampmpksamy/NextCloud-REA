@@ -14,6 +14,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 8 | Sharing with people and workspaces, public links | Done, see below |
 | 9 | Several items at once, copy, folders as a whole, search, viewer, grid with small pictures, favourites, search inside files, tags | Done, see below |
 | 10 | List of changes for sync apps: spaces and shares, large changes in pages, server generation | Done on the server, see below. The apps themselves come later |
+| 11 | Notifications and their settings | Done, see below |
 
 ## Backup engine
 
@@ -374,7 +375,7 @@ Known limits: only one disk, no S3.
 
 ## Compared with the approved design
 
-On 26 December 2026 everything built so far was compared with the design, by reading. 16 of 17 features and 21 of 23 pages are there. Missing completely: notifications and their settings.
+On 26 December 2026 everything built so far was compared with the design, by reading. 16 of 17 features and 21 of 23 pages are there. Missing completely at that time: notifications and their settings; they are described below.
 
 Done since:
 
@@ -404,4 +405,26 @@ These fixes were checked by tests and by us, not by the reviewer again.
 
 Known limits: a network folder is recognised by its kind, as Linux names it. One that hides behind a general name (`fuse`) or a virtual machine is not noticed. Windows folders under WSL are refused too. Not tried with a real NFS or SMB server.
 
-Still missing for 0.3.0: notifications; a script that gives the files back without this server; pause, "try again", time left and going on after a reload for uploads; recent files on Home; more details in the trash and beside a file. Later: S3, and small additions such as "Undo". For sync apps (M04): protection against the same request sent twice.
+Still missing for 0.3.0: a script that gives the files back without this server; pause, "try again", time left and going on after a reload for uploads; recent files on Home; more details in the trash and beside a file. Later: S3, and small additions such as "Undo". For sync apps (M04): protection against the same request sent twice.
+
+## Notifications
+
+| Topic | Behaviour |
+|---|---|
+| What | Something was shared with me, by a person or through a workspace. Somebody added me to a workspace. For administrators: trouble with the backup and the disk |
+| Where | Behind the bell on every page, with the number of unread ones. Asked for every minute, and when somebody comes back to the page |
+| Opening one | Leads to the shared folder, to the file in the list "Shared", to the workspace, or to the backup page |
+| What is stored | Which share or workspace it is about, never a copy of the name. So it always says what is true now, and is gone together with the access, in the trash too |
+| Settings | For each kind: in the app, by mail. At first all in the app, and only backup problems by mail |
+| Mail | At most one about the same kind in a quarter of an hour. Mails that protect the account (password, address, devices) cannot be turned off |
+| Kept | 90 days, and the newest 200 |
+| Forgotten tabs | Asking for news does not count as use, so a session still ends after seven days |
+| Going back to a backup | They stay as they are now, without those about shares that are gone |
+
+Different from the design:
+- No column "Push" and no quiet hours. Push waits for the decision about ADR-023 before M05, and nothing rings yet.
+- Conflicts, mentions, calls and approvals come together with these features.
+- "New workspaces" was not in the design.
+- `POST /notifications/read` marks as read; settings have their own address, `/notifications/settings`.
+
+Known limits: they arrive up to a minute late. Whoever joins a workspace later hears nothing about what was shared with it before.

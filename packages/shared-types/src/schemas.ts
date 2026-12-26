@@ -13,6 +13,42 @@ export type Region = z.infer<typeof RegionSchema>;
 export const FilesViewSchema = z.enum(['list', 'grid']);
 export type FilesView = z.infer<typeof FilesViewSchema>;
 
+/** What somebody can be told about. More kinds come together with what they are about. */
+export const NOTICE_KINDS = ['share', 'workspace', 'backup'] as const;
+export type NoticeKind = (typeof NOTICE_KINDS)[number];
+interface NotificationBase {
+  id: string;
+  createdAt: string;
+  read: boolean;
+  /** Who did it. Null: the server, or somebody who was removed. */
+  by: string | null;
+}
+export type Notification =
+  | (NotificationBase & {
+      kind: 'share';
+      shareId: string;
+      item: { id: string; name: string; kind: 'file' | 'folder' };
+      rights: 'view' | 'edit';
+      /** The workspace that it was shared with. */
+      through: string | null;
+    })
+  | (NotificationBase & { kind: 'workspace'; workspace: { id: string; name: string } })
+  | (NotificationBase & { kind: 'backup'; title: string; text: string });
+export interface NotificationList {
+  items: Notification[];
+  unread: number;
+}
+export const ReadNotificationsSchema = z.strictObject({ ids: z.array(z.uuid()).max(100) });
+export const NotificationSettingsSchema = z.strictObject({ kind: z.enum(NOTICE_KINDS), inApp: z.boolean(), mail: z.boolean() });
+export type NotificationSetting = z.infer<typeof NotificationSettingsSchema>;
+export interface NotificationSettings {
+  kinds: NotificationSetting[];
+  /** The server can send mail. */
+  mailWorks: boolean;
+  /** This person has a mail address. */
+  hasAddress: boolean;
+}
+
 export const UserPreferencesSchema = z.object({
   region: RegionSchema.default('system'),
   theme: ThemeModeSchema.default('system'),

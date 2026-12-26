@@ -1,9 +1,8 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import type { Share } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
-import { map } from 'rxjs';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
 import { viewOf } from '../../core/kinds';
@@ -36,7 +35,7 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
       </div>
       <ul class="surface-card rows" aria-label="Shared items">
         @for (s of items(); track s.id) {
-          <li>
+          <li [id]="'share-' + s.id" [class.meant]="meant() === s.id" tabindex="-1">
             <dainas-icon [name]="s.item.kind === 'folder' ? 'folder' : 'file'" />
             <div class="text">
               @if (s.item.kind === 'folder') {
@@ -82,6 +81,8 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
     .views a[aria-current] { color: var(--dainas-accent-text, var(--dainas-accent)); border-bottom-color: var(--dainas-accent); }
     .as-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
     .rows li { flex-wrap: wrap; }
+    .rows li:focus { outline: none; }
+    .rows li.meant { box-shadow: inset 4px 0 0 var(--dainas-accent); background: var(--dainas-accent-tint); padding-inline: 0.75rem; }
     .rows .text { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
     .rows dainas-icon { color: var(--dainas-accent); }
   `]
@@ -90,7 +91,10 @@ export class SharedComponent {
   readonly state = inject(CloudStateService);
   private readonly router = inject(Router);
   private readonly transfers = inject(TransfersService);
-  private readonly wanted = toSignal(inject(ActivatedRoute).queryParamMap.pipe(map((q) => q.get('view'))));
+  private readonly params = toSignal(inject(ActivatedRoute).queryParamMap);
+  private readonly wanted = computed(() => this.params()?.get('view'));
+  /** The share that a notification is about. */
+  readonly meant = computed(() => this.params()?.get('item') ?? null);
   readonly views = VIEWS;
   readonly current = computed(() => VIEWS.find((v) => v.id === this.wanted()) ?? VIEWS[0]!);
   readonly view = computed(() => this.current().id);
@@ -106,7 +110,20 @@ export class SharedComponent {
   readonly sharing = signal<{ id: string; name: string } | null>(null);
 
   constructor() {
-    void this.load(this.view());
+    effect(() => {
+      const meant = this.meant();
+      untracked(() => void this.load(this.view()).then(() => {
+        if (meant && meant === this.meant()) this.point(meant);
+      }));
+    });
+  }
+
+  private point(id: string): void {
+    if (!this.items().some((s) => s.id === id)) {
+      if (!this.failed()) this.notice.set('This is not shared with you any more.');
+      return;
+    }
+    setTimeout(() => document.getElementById(`share-${id}`)?.focus()); // Scrolls to it as well
   }
 
   about(s: Share): string {

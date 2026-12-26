@@ -4,7 +4,7 @@ import { conflict, notFound } from '../../common/errors';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
 import { type ActiveSession, CLOSED_SETTING, SessionsService } from '../auth/sessions.service';
-import { MailService } from '../mail/mail.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { AuditService } from '../system/audit.service';
 import { Backup, BackupError, KEY_SETTING, PREVIOUS_OWNER_SETTING, type StoredKeys, TARGET_SETTING } from './backup';
 import { type SideNote, SIDE_SETTING } from './copies';
@@ -45,7 +45,7 @@ export class BackupsService {
     @Inject(JobsService) private readonly jobs: JobsService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(AuditService) private readonly audit: AuditService,
-    @Inject(MailService) private readonly mail: MailService
+    @Inject(NotificationsService) private readonly notifications: NotificationsService
   ) {}
 
   private async read<T>(key: string): Promise<T | null> {
@@ -190,12 +190,7 @@ export class BackupsService {
     if (before <= now.getTime() && now.getTime() - before < DAY) return;
     told[kind] = now.toISOString();
     await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [WARNED_SETTING, JSON.stringify(told)]);
-    const admins = await this.db.query(`SELECT email FROM users WHERE role = 'admin' AND disabled_at IS NULL AND email IS NOT NULL`);
-    for (const a of admins) {
-      this.mail.inBackground(async () => {
-        if (await this.mail.isReady()) await this.mail.send(String(a['email']), subject, `${text}\n\nMore: Administration, Backup.`);
-      });
-    }
+    await this.notifications.administrators(kind, subject, text);
   }
 
   /** After a good backup, new trouble is told at once again. */

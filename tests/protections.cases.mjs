@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags, leftovers, files] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags', 'leftovers', 'files'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags, leftovers, files, notifications] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags', 'leftovers', 'files', 'notifications'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -84,7 +84,7 @@ export const CASES = [
   ['links go on when they are turned off', 'apps/api/src/modules/shares/public.controller.ts', 'if (!r || !(await this.shares.policy()).links) notFound(GONE);', 'if (!r) notFound(GONE);', shares],
   ['links of a disabled person go on', 'apps/api/src/modules/shares/public.controller.ts', 'u.id = h.created_by AND u.disabled_at IS NULL', 'u.id = h.created_by', shares],
   ['links go on after going back to a backup', 'apps/api/src/modules/backup/copies.ts', 'AND c.purged_at IS NULL WHERE h.kind <> \'link\'`', 'AND c.purged_at IS NULL`', shares],
-  ['withdrawn shares come back with a backup', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`TRUNCATE ${s}.shares`);\n', '', shares],
+  ['withdrawn shares come back with a backup', 'apps/api/src/modules/backup/copies.ts', 'await tx.query(`TRUNCATE ${s}.shares, ${s}.notifications`);', 'await tx.query(`TRUNCATE ${s}.notifications`);', shares],
   ['an ended share leaves uploads in the way', 'apps/api/src/modules/shares/shares.service.ts', '      await this.spaces.dropGuestUploads(tx, String(share[\'item_space\']));\n      await this.audit', '      await this.audit', shares],
   ['an older share survives being removed', 'apps/api/src/modules/spaces/spaces.service.ts', '      await tx.query(\'DELETE FROM shares h USING nodes n WHERE n.id = h.node_id AND n.space_id = $1 AND h.user_id = $2\', [id, memberId]);\n', '', shares],
   ['links work again out of the trash', 'apps/api/src/modules/files/files.service.ts', 'DELETE FROM shares WHERE kind = \'link\' AND node_id IN', 'DELETE FROM shares WHERE kind = \'none\' AND node_id IN', shares],
@@ -192,5 +192,16 @@ export const CASES = [
   ['content of an interrupted upload counts as leftover', 'apps/api/src/modules/backup/sides.ts', 'NOT EXISTS (SELECT 1 FROM uploads u WHERE u.sealed_hash = h.hash AND u.result IS NULL)', 'TRUE', leftovers],
   ['files that are not ours are deleted', 'apps/api/src/modules/files/blob-store.ts', 'if (HASH.test(name) && name.startsWith(first + second)) found', 'if (name) found', leftovers],
   ['the data folder lies on another machine', 'apps/api/src/modules/files/blob-store.ts', '    await this.refuseNetworkFolder();\n    await fs', '    await fs', leftovers],
-  ['the trash puts something elsewhere without asking', 'apps/api/src/modules/files/files.service.ts', '        conflict(\'FOLDER_GONE\', \'The folder it was in is not there any more. Choose another one.\');', '        return [] as Row[];', files]
+  ['the trash puts something elsewhere without asking', 'apps/api/src/modules/files/files.service.ts', '        conflict(\'FOLDER_GONE\', \'The folder it was in is not there any more. Choose another one.\');', '        return [] as Row[];', files],
+  ['a notice about something in the trash', 'apps/api/src/modules/notifications/notifications.service.ts', 'SELECT 1 FROM a WHERE a.trashed_at IS NOT NULL OR a.purged_at IS NOT NULL)', 'SELECT 1 FROM a WHERE FALSE)', notifications],
+  ['a notice stays after the share has ended', 'apps/api/src/modules/notifications/notifications.service.ts', '(h.expires_at IS NULL OR h.expires_at > NOW())', 'TRUE', notifications],
+  ['a notice stays after leaving the workspace that something was shared with', 'apps/api/src/modules/notifications/notifications.service.ts', '(h.user_id = $1 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = h.space_id AND m.user_id = $1))', 'TRUE', notifications],
+  ['a notice about a workspace stays after leaving it', 'apps/api/src/modules/notifications/notifications.service.ts', 'WHEN \'workspace\' THEN EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = x.space_id AND m.user_id = $1)', 'WHEN \'workspace\' THEN TRUE', notifications],
+  ['a former administrator reads notices about the server', 'apps/api/src/modules/notifications/notifications.service.ts', 'ELSE $2 END', 'ELSE $2::boolean IS NOT NULL END', notifications],
+  ['somebody marks the notices of others as read', 'apps/api/src/modules/notifications/notifications.service.ts', 'WHERE user_id = $1 AND id = ANY($2::uuid[]) AND read_at IS NULL', 'WHERE $1::uuid IS NOT NULL AND id = ANY($2::uuid[]) AND read_at IS NULL', notifications],
+  ['somebody removes the notices of others', 'apps/api/src/modules/notifications/notifications.service.ts', 'DELETE FROM notifications WHERE user_id = $1 AND id = $2', 'DELETE FROM notifications WHERE $1::uuid IS NOT NULL AND id = $2', notifications],
+  ['many shares send many mails', 'apps/api/src/modules/notifications/notifications.service.ts', ' AND (p.mailed_at IS NULL OR p.mailed_at NOT BETWEEN NOW() - ${MAIL_PAUSE} AND NOW())', '', notifications],
+  ['mails that nobody has asked for', 'apps/api/src/modules/notifications/notifications.service.ts', 'AND p.kind = $2 AND p.mail AND', 'AND p.kind = $2 AND', notifications],
+  ['an open page keeps a forgotten session alive', 'apps/api/src/modules/auth/sessions.service.ts', 'r[\'stale\'] && !quietly', 'r[\'stale\']', notifications],
+  ['going back to a backup loses the notices', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`INSERT INTO ${s}.notifications SELECT', '    if (!s) await tx.query(`INSERT INTO ${s}.notifications SELECT', notifications]
 ];

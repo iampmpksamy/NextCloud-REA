@@ -12,6 +12,7 @@ import { JobsService } from './modules/backup/jobs.service';
 import { WorkerService } from './modules/backup/worker.service';
 import { TextsService } from './modules/files/texts.service';
 import { MailService } from './modules/mail/mail.service';
+import { NotificationsService } from './modules/notifications/notifications.service';
 import { AuditService } from './modules/system/audit.service';
 
 @Module({})
@@ -23,7 +24,7 @@ export function createWorker(config: AppConfig) {
       module: WorkerModule,
       providers: [
         { provide: APP_CONFIG, useValue: config },
-        Database, ServerKey, SessionsService, TicketsService, AuditService, MailService, JobsService, BackupsService, WorkerService, TextsService
+        Database, ServerKey, SessionsService, TicketsService, AuditService, MailService, NotificationsService, JobsService, BackupsService, WorkerService, TextsService
       ]
     },
     { logger: new RedactingLogger(), abortOnError: false }

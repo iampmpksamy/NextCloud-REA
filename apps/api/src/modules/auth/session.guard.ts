@@ -29,7 +29,7 @@ export class SessionGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const credential = readSessionCredential(req, this.config);
-    const session = credential && (await this.sessions.find(credential.token, credential.source));
+    const session = credential && (await this.sessions.find(credential.token, credential.source, req.headers['x-quiet'] === '1'));
     if (!session) fail(HttpStatus.UNAUTHORIZED, 'SESSION_REQUIRED', 'Sign in to continue.');
     // An old tab still shows one person while another has signed in: nothing may land in the wrong account.
     const expected = req.headers['x-account'];

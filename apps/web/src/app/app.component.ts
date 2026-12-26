@@ -10,6 +10,7 @@ import { formatBytes } from './core/format';
 import { TransfersService } from './core/transfers.service';
 import { DialogComponent } from './features/files/dialog.component';
 import { TransfersComponent } from './features/files/transfers.component';
+import { NotificationsComponent } from './features/notifications/notifications.component';
 import { ConfirmComponent } from './features/start/confirm.component';
 import { SessionEndedComponent } from './features/start/session-ended.component';
 
@@ -24,6 +25,7 @@ const SETTINGS_NAV: NavItem[] = [
   { icon: 'sun', label: 'Appearance', link: '/settings/appearance' },
   { icon: 'shield', label: 'Security and devices', link: '/settings/devices' },
   { icon: 'users', label: 'Workspaces', link: '/settings/workspaces' },
+  { icon: 'bell', label: 'Notifications', link: '/settings/notifications' },
   { icon: 'activity', label: 'Connection check', link: '/diagnostics' },
   { icon: 'info', label: 'Release status', link: '/settings/release' }
 ];
@@ -48,6 +50,7 @@ const ADMIN_NAV: NavItem[] = [
     DainasBrandMarkComponent,
     DainasIconComponent,
     DialogComponent,
+    NotificationsComponent,
     ConfirmComponent,
     SessionEndedComponent,
     StatusBadgeComponent,
@@ -95,10 +98,11 @@ const ADMIN_NAV: NavItem[] = [
           } @else if (state.sessionEnded()) {
             <dainas-status-badge tone="warning">Signed out</dainas-status-badge>
           } @else if (state.isAuthenticated()) {
-            <dainas-status-badge tone="success">Connected</dainas-status-badge>
+            <dainas-status-badge tone="success" class="fine">Connected</dainas-status-badge>
           }
 
           @if (state.user(); as user) {
+            <app-notifications />
             <div class="account">
               <button
                 type="button"
@@ -509,7 +513,8 @@ const ADMIN_NAV: NavItem[] = [
       }
       @media (max-width: 480px) {
         /* Also in Settings, Appearance; the product name needs the room here. */
-        .topbar-right .btn {
+        .topbar-right .btn,
+        .topbar-right .fine {
           display: none;
         }
       }

@@ -18,6 +18,7 @@ import { conflict, fail, notFound } from '../../common/errors';
 import { Database, type Queryable } from '../../database/database.service';
 import { type ActiveSession, SessionsService } from '../auth/sessions.service';
 import { MailService } from '../mail/mail.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { AuditService } from '../system/audit.service';
 
 type Row = Record<string, unknown>;
@@ -65,7 +66,8 @@ export class SpacesService {
     @Inject(Database) private readonly db: Database,
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(MailService) private readonly mail: MailService,
-    @Inject(AuditService) private readonly audit: AuditService
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService
   ) {}
 
   // ── Access ──
@@ -280,6 +282,7 @@ export class SpacesService {
 
   async addMember(userId: string, id: string, body: unknown): Promise<Workspace> {
     const input = AddMemberSchema.parse(body);
+    let tell = (): void => undefined;
     await this.changeMembers(userId, id, async (tx, access) => {
       this.mustManage(access);
       if (input.role !== 'member') this.mustOwn(access);
@@ -290,7 +293,9 @@ export class SpacesService {
       );
       if (!rowCount) conflict('ALREADY_MEMBER', 'This person is already in the workspace.');
       await this.audit.record(userId, 'workspace.member_added', `${access.name}: ${input.username}, ${input.role}`, tx);
+      tell = await this.notifications.joined(tx, person, id, userId);
     });
+    tell();
     return this.get(userId, id);
   }
 
@@ -406,7 +411,7 @@ export class SpacesService {
   }
 
   /** The personal space becomes a workspace of somebody else. Files, versions and trash stay as they are. */
-  async givePersonal(tx: Queryable, userId: string, displayName: string, to: string, quotaBytes?: number | null): Promise<void> {
+  async givePersonal(tx: Queryable, userId: string, displayName: string, to: string, by: string, quotaBytes?: number | null): Promise<() => void> {
     const receiver = await this.findPerson(tx, to);
     if (receiver === userId) conflict('SAME_PERSON', 'Choose somebody else.');
     const { rows } = await tx.query(
@@ -418,6 +423,7 @@ export class SpacesService {
     await tx.query('DELETE FROM uploads WHERE space_id = $1', [rows[0]!['id']]);
     await tx.query('DELETE FROM memberships WHERE space_id = $1', [rows[0]!['id']]);
     await tx.query(`INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, 'owner')`, [rows[0]!['id'], receiver]);
+    return this.notifications.joined(tx, receiver, String(rows[0]!['id']), by);
   }
 
   /** The content on disk goes with the next housekeeping, once nothing else refers to it. */
@@ -455,6 +461,7 @@ export class SpacesService {
     const change = AdminUpdateWorkspaceSchema.parse(body);
     const told = await this.db.tx(async (tx) => {
       let owners: string[] = [];
+      let tell = (): void => undefined;
       await this.sessions.holdAdmin(tx, admin);
       const { rows } = UUID.test(id)
         ? await tx.query(`SELECT name FROM spaces WHERE id = $1 AND kind <> 'personal' FOR UPDATE`, [id])
@@ -464,17 +471,21 @@ export class SpacesService {
       if (change.owner !== undefined) {
         const before = await tx.query(`SELECT user_id FROM memberships WHERE space_id = $1 AND role = 'owner'`, [id]);
         owners = before.rows.map((r) => String(r['user_id']));
+        const person = await this.findPerson(tx, change.owner);
+        const was = await tx.query('SELECT 1 FROM memberships WHERE space_id = $1 AND user_id = $2', [id, person]);
         await tx.query(
           `INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, 'owner')
            ON CONFLICT (space_id, user_id) DO UPDATE SET role = 'owner'`,
-          [id, await this.findPerson(tx, change.owner)]
+          [id, person]
         );
+        if (!was.rowCount) tell = await this.notifications.joined(tx, person, id, adminId);
       }
       const name = String(rows[0]['name']);
       if (change.quotaBytes !== undefined) await this.audit.record(adminId, 'workspace.changed', `${name}: storage limit`, tx);
       if (change.owner !== undefined) await this.audit.record(adminId, 'workspace.owner_named', `${name}: ${change.owner}`, tx);
-      return { name, owners };
+      return { name, owners, tell };
     });
+    told.tell();
     for (const owner of told.owners) {
       this.mail.tell(owner, 'New owner of a workspace', `An administrator made "${change.owner}" an owner of "${told.name}". Owners see all its files.`);
     }

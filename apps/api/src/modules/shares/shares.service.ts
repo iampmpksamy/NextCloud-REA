@@ -14,6 +14,7 @@ import { hashPassword, hashToken } from '../../common/crypto.util';
 import { conflict, fail, notFound } from '../../common/errors';
 import { Database, type Queryable } from '../../database/database.service';
 import { type ActiveSession, SessionsService } from '../auth/sessions.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { ABOVE, SpacesService, UUID } from '../spaces/spaces.service';
 import { AuditService } from '../system/audit.service';
 
@@ -62,7 +63,8 @@ export class SharesService {
     @Inject(Database) private readonly db: Database,
     @Inject(SpacesService) private readonly spaces: SpacesService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
-    @Inject(AuditService) private readonly audit: AuditService
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService
   ) {}
 
   // ── Rules of the server ──
@@ -164,7 +166,7 @@ export class SharesService {
     const passwordHash = input.kind === 'link' && input.password ? await hashPassword(input.password) : null;
     // 192 random bits: nobody finds one by trying
     const token = input.kind === 'link' ? crypto.randomBytes(24).toString('base64url') : null;
-    const id = await this.db.tx(async (tx) => {
+    const { id, tell } = await this.db.tx(async (tx) => {
       const { spaceId, name } = await this.hold(tx, userId, input.itemId);
       const to = await this.recipient(tx, userId, spaceId, input);
       if (input.kind === 'link') this.mustFollow(await this.policy(tx), { expiresAt, password: passwordHash !== null });
@@ -189,8 +191,10 @@ export class SharesService {
       );
       if (!rows[0]) conflict('ALREADY_SHARED', input.kind === 'link' ? 'There is a link for this already.' : `This is already shared with ${to}.`);
       await this.audit.record(userId, 'share.created', `${name}: ${to}${input.kind === 'link' ? '' : `, can ${input.rights}`}`, tx);
-      return String(rows[0]['id']);
+      const made = String(rows[0]['id']);
+      return { id: made, tell: await this.notifications.shared(tx, made) };
     });
+    tell();
     return { ...(await this.one(id)), token };
   }
 

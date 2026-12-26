@@ -25,7 +25,7 @@ const FILE_TABLES = ['blobs', 'node_tags', 'nodes', 'tags', 'texts', 'versions']
 /** Never taken over by anybody: everyone signs in again, begun uploads start again, and devices compare all files. */
 const SHORT_LIVED = ['departures', 'device_logins', 'sessions', 'tickets', 'uploads'];
 /** Taken over from the running server with special care. All other tables are taken over whole. */
-const PEOPLE_TABLES = ['favourites', 'users', 'spaces', 'memberships', 'shares'];
+const PEOPLE_TABLES = ['favourites', 'users', 'spaces', 'memberships', 'notifications', 'shares'];
 
 export interface SideNote {
   /** 'making' and 'deleting' without a running job: it was interrupted. */
@@ -572,11 +572,14 @@ export class Copies {
 
     // Shares as they are now, where their item still exists. One that was ended since does not come back. Links to
     // everybody end: nobody looked at what lies behind them now.
-    await tx.query(`TRUNCATE ${s}.shares`);
+    await tx.query(`TRUNCATE ${s}.shares, ${s}.notifications`);
     await tx.query(
       `INSERT INTO ${s}.shares SELECT h.* FROM public.shares h JOIN public.nodes l ON l.id = h.node_id
          JOIN ${s}.nodes c ON c.id = h.node_id AND c.space_id = l.space_id AND c.purged_at IS NULL WHERE h.kind <> 'link'`
     );
+
+    // Notices as they are now, without those about shares that are not there any more
+    await tx.query(`INSERT INTO ${s}.notifications SELECT x.* FROM public.notifications x WHERE x.share_id IS NULL OR EXISTS (SELECT 1 FROM ${s}.shares h WHERE h.id = x.share_id)`);
 
     // Favourites as they are now. Those of the backup only for items that come back with it. They give no access.
     await tx.query(`DELETE FROM ${s}.favourites f USING public.nodes l WHERE l.id = f.node_id AND l.purged_at IS NULL`);

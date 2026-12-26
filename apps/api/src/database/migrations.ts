@@ -451,5 +451,47 @@ CREATE TABLE leftovers (
     down: `
 DROP TABLE leftovers;
 `
+  },
+  {
+    id: 10,
+    name: 'notifications',
+    up: `
+-- What it is about is named, not copied: it goes together with the share or the workspace.
+CREATE TABLE notifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('share', 'workspace', 'backup')),
+  share_id UUID REFERENCES shares ON DELETE CASCADE,
+  space_id UUID REFERENCES spaces ON DELETE CASCADE,
+  by_user UUID REFERENCES users ON DELETE SET NULL,
+  -- For administrators, in words
+  topic TEXT,
+  title TEXT,
+  text TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  read_at TIMESTAMPTZ,
+  UNIQUE (user_id, share_id),
+  UNIQUE (user_id, space_id),
+  UNIQUE (user_id, topic),
+  CHECK ((kind = 'share') = (share_id IS NOT NULL)),
+  CHECK ((kind = 'workspace') = (space_id IS NOT NULL)),
+  CHECK ((kind = 'backup') = (topic IS NOT NULL AND title IS NOT NULL AND text IS NOT NULL))
+);
+CREATE INDEX notifications_newest ON notifications (user_id, created_at DESC);
+CREATE INDEX notifications_share ON notifications (share_id);
+CREATE INDEX notifications_space ON notifications (space_id);
+-- Only of those who have chosen something else than usual
+CREATE TABLE notification_settings (
+  user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  in_app BOOLEAN NOT NULL,
+  mail BOOLEAN NOT NULL,
+  mailed_at TIMESTAMPTZ,
+  PRIMARY KEY (user_id, kind)
+);
+`,
+    down: `
+DROP TABLE notifications, notification_settings;
+`
   }
 ];

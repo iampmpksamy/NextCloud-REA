@@ -88,6 +88,7 @@ export const routes: Routes = [
       { path: 'settings/security/second-factor', title: title('Second factor'), loadComponent: () => import('./features/settings/second-factor.component').then((m) => m.SecondFactorComponent) },
       { path: 'settings/security/passkeys', title: title('Passkeys'), loadComponent: () => import('./features/settings/passkeys.component').then((m) => m.PasskeysComponent) },
       { path: 'settings/appearance', title: title('Appearance'), loadComponent: () => import('./features/settings/appearance-settings.component').then((m) => m.AppearanceSettingsComponent) },
+      { path: 'settings/notifications', title: title('Notifications'), loadComponent: () => import('./features/settings/notification-settings.component').then((m) => m.NotificationSettingsComponent) },
       { path: 'settings/devices', title: title('Security and devices'), loadComponent: () => import('./features/settings/devices.component').then((m) => m.DevicesComponent) },
       { path: 'settings/workspaces', title: title('Workspaces'), loadComponent: () => import('./features/workspaces/workspaces.component').then((m) => m.WorkspacesComponent) },
       { path: 'settings/workspaces/:id', title: title('Workspace'), loadComponent: () => import('./features/workspaces/workspace.component').then((m) => m.WorkspaceComponent) },

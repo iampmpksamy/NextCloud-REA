@@ -42,6 +42,8 @@ import { SearchService } from './modules/files/search.service';
 import { SyncService } from './modules/files/sync.service';
 import { TagsService } from './modules/files/tags.service';
 import { MailController } from './modules/mail/mail.controller';
+import { NotificationsController } from './modules/notifications/notifications.controller';
+import { NotificationsService } from './modules/notifications/notifications.service';
 import { MailService } from './modules/mail/mail.service';
 import { PublicController, PublicService } from './modules/shares/public.controller';
 import { SharesController } from './modules/shares/shares.controller';
@@ -78,7 +80,8 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
     @Inject(TicketsService) private readonly tickets: TicketsService,
     @Inject(MailService) private readonly mail: MailService,
     @Inject(RestoreService) private readonly restore: RestoreService,
-    @Inject(BackupsService) private readonly backups: BackupsService
+    @Inject(BackupsService) private readonly backups: BackupsService,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -141,6 +144,7 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
         await this.sessions.cleanUp();
         await this.tickets.cleanUp();
         await this.audit.cleanUp();
+        await this.notifications.cleanUp();
         await this.files.cleanUp();
         await this.backups.warn();
       } catch (err) {
@@ -188,6 +192,7 @@ export class AppModule {
         SpacesController,
         AdminSpacesController,
         SharesController,
+        NotificationsController,
         PublicController
       ],
       providers: [
@@ -200,6 +205,7 @@ export class AppModule {
         ServerKey,
         TicketsService,
         MailService,
+        NotificationsService,
         JobsService,
         BackupsService,
         RestoreService,

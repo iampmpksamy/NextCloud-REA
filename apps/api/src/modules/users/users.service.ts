@@ -244,6 +244,7 @@ export class UsersService {
   async remove(admin: ActiveSession, id: string, body: unknown): Promise<void> {
     const input = RemoveUserSchema.parse(body);
     if (id === admin.userId) conflict('OWN_ACCOUNT', 'You cannot remove yourself. Another administrator can do it.');
+    let tell = (): void => undefined;
     const work = async (tx: Queryable) => {
       const { user } = await this.holdPerson(tx, admin, id);
       const username = String(user['username']);
@@ -252,7 +253,7 @@ export class UsersService {
       }
       await this.sessions.endOthers(tx, id, null);
       await this.spaces.releasePerson(tx, id);
-      if (input.files === 'give') await this.spaces.givePersonal(tx, id, String(user['display_name']), input.to, input.quotaBytes);
+      if (input.files === 'give') tell = await this.spaces.givePersonal(tx, id, String(user['display_name']), input.to, admin.userId, input.quotaBytes);
       else await this.spaces.deletePersonal(tx, id);
       await tx.query('DELETE FROM users WHERE id = $1', [id]);
       await this.audit.record(admin.userId, 'user.removed', `${username}: files ${input.files === 'give' ? `given to ${input.to}` : 'deleted'}`, tx);
@@ -266,6 +267,7 @@ export class UsersService {
         throw err;
       });
     const email = await attempt(5);
+    tell();
     this.mail.tellAddress(email, 'Account removed', 'An administrator removed your account.');
   }
 

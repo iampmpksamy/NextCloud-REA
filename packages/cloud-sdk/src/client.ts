@@ -40,6 +40,9 @@ import type {
   PasskeyRequest,
   PasskeySignIn,
   Reach,
+  NotificationList,
+  NotificationSetting,
+  NotificationSettings,
   RecoverUser,
   PublicLink,
   PublicListing,
@@ -189,10 +192,11 @@ export class DainasCloudClient {
     }
   }
 
-  private async send<T>(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  private async send<T>(path: string, method: string, body?: unknown, signal?: AbortSignal, quietly = false): Promise<T> {
     const headers: Record<string, string> = {};
     if (method !== 'GET' && this.csrfToken) headers['X-CSRF-Token'] = this.csrfToken;
     if (this.accountId) headers['X-Account'] = this.accountId;
+    if (quietly) headers['X-Quiet'] = '1';
     if (this.addingAccount) headers['X-Add-Account'] = '1';
     const raw = body instanceof Blob;
     if (body !== undefined) headers['Content-Type'] = raw ? 'application/octet-stream' : 'application/json';
@@ -649,6 +653,24 @@ export class DainasCloudClient {
         await pause(RETRY_DELAYS_MS[failures]!);
       }
     }
+  }
+
+  // ── Notifications ──
+  /** `quietly`: asked by the page itself. It does not count as use, and nobody is asked to sign in for it. */
+  listNotifications(quietly = false): Promise<NotificationList> {
+    return quietly ? this.send('/notifications', 'GET', undefined, undefined, true) : this.request('/notifications');
+  }
+  readNotifications(ids: string[]): Promise<void> {
+    return this.request('/notifications/read', 'POST', { ids });
+  }
+  removeNotification(id: string): Promise<void> {
+    return this.request(`/notifications/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  getNotificationSettings(): Promise<NotificationSettings> {
+    return this.request('/notifications/settings');
+  }
+  saveNotificationSetting(setting: NotificationSetting): Promise<NotificationSettings> {
+    return this.request('/notifications/settings', 'PUT', setting);
   }
 
   // ── Administration ──
