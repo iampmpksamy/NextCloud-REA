@@ -163,6 +163,5 @@ export const CASES = [
   ['a disk problem hides files from the search', 'apps/api/src/modules/files/text-process.ts', 'err instanceof Error && \'syscall\' in err', 'false && err instanceof Error', texts],
   ['files stay with the words of an old reader', 'apps/api/src/modules/files/texts.service.ts', 'AND reader IS DISTINCT FROM $1', 'AND reader > $1', texts],
   ['words of deleted content are noted for its successor', 'apps/api/src/modules/files/texts.service.ts', 'WHERE hash = $1 AND queued_at = $4::timestamptz', 'WHERE hash = $1 AND $4::text IS NOT NULL', texts],
-  ['words of Indian scripts stick together in PDF files', 'apps/api/src/modules/files/pdf.ts', 'p.left > a.right - a.size / 10', 'false', texts],
-  ['a word that no file can have is ignored', 'apps/api/src/modules/files/words.ts', 'if (words.some((w) => w.length > LONGEST)) return null;', '', texts]
+  ['words of Indian scripts stick together in PDF files', 'apps/api/src/modules/files/pdf.ts', 'p.left > a.right - a.size / 10', 'false', texts]
 ];

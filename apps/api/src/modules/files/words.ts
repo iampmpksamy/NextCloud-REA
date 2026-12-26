@@ -32,10 +32,9 @@ export class Words {
   }
 }
 
-/** For PostgreSQL. Words that begin like the ones that were typed count too. Null: nothing to look for. */
+/** For PostgreSQL. No file has a word that is longer than the longest, so such a search finds nothing. Words that begin like the ones that were typed count too. Null: nothing to look for. */
 export function queryOf(text: string): string | null {
   const words = [...new Set(wordsOf(text))];
-  if (words.some((w) => w.length > LONGEST)) return null; // Never kept, so no file can have all of them
   // One letter or digit alone begins nearly every file
   return words.length ? words.map((w) => `'${w}'${/^[a-z0-9]$/.test(w) ? '' : ':*'}`).join(' & ') : null;
 }

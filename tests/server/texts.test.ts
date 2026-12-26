@@ -204,7 +204,7 @@ describe('Search inside files', () => {
   });
 
   it('waits when the disk is the problem, and reads again with a better reader', async () => {
-    const file = await put(tom, 'mislaid.txt', 'mislaid');
+    const file = await put(tom, 'mislaid.txt', 'umbrella');
     const at = contentPath(m.server.storage.dataDir, file.sha256!);
     await fs.rename(at, `${at}.away`);
     await readAll();
@@ -212,12 +212,12 @@ describe('Search inside files', () => {
     expect(await rows('SELECT tries, read_at FROM texts WHERE hash = $1', [file.sha256])).toEqual([{ tries: 0, read_at: null }]);
     await rows('UPDATE texts SET retry_at = NOW() WHERE hash = $1', [file.sha256]);
     await readAll();
-    expect(await found(tom, 'mislaid')).toEqual(['mislaid.txt']);
+    expect(await found(tom, 'umbrella')).toEqual(['mislaid.txt']);
 
     await rows('UPDATE texts SET words = NULL, reader = 0 WHERE hash = $1', [file.sha256]);
     await texts.sweep();
     await readAll();
-    expect(await found(tom, 'mislaid')).toEqual(['mislaid.txt']);
+    expect(await found(tom, 'umbrella')).toEqual(['mislaid.txt']);
   });
 
   it('takes an older version that comes back by its name now', async () => {
