@@ -167,6 +167,8 @@ describe('Going back does not', () => {
       }
     })();
     const working = m.work();
+    // On a slow machine it takes a while until the replacement gets this far
+    await expect.poll(async () => (await sql(`SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'public.audit_events'::regclass`)).length, { timeout: 40_000, interval: 50 }).toBeGreaterThan(0);
     await new Promise((r) => setTimeout(r, 2500));
     expect(longest).toBeLessThan(1000);
     await vacuum.query('ROLLBACK');
@@ -183,7 +185,7 @@ describe('Going back does not', () => {
     await promote('replaced');
     expect(Number((await sql(`SELECT COUNT(*) AS n FROM audit_events WHERE action = 'test.filled'`))[0].n)).toBe(300000);
     await sql(`DELETE FROM audit_events WHERE action = 'test.filled'`); // Or every copy after this one takes long
-  });
+  }, 70_000);
 
   it('say "failed" when the worker ends a moment after it worked', async () => {
     await forget('replaced');

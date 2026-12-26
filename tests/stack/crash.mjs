@@ -42,6 +42,11 @@ fs.writeFileSync(
   { mode: 0o600 }
 );
 fs.mkdirSync(path.join(tmp, 'disk'));
+// The server runs as user 1000. For anybody else, start this as root.
+if (process.getuid() === 0) {
+  fs.chmodSync(tmp, 0o755);
+  fs.chownSync(path.join(tmp, 'disk'), 1000, 1000);
+} else if (process.getuid() !== 1000 && ['backup', 'replace', 'large'].includes(part)) throw new Error('Start this as the user 1000 or as root.');
 const subnet = process.env.STACK_SUBNET;
 fs.writeFileSync(
   path.join(tmp, 'net.yml'),

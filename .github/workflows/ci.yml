@@ -75,4 +75,11 @@ jobs:
 
       - name: Real containers, killed at bad moments
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: npm run test:stack
+        # The user of this machine is not 1000, as in the containers. Every part runs, also after a failure.
+        run: |
+          failed=0
+          for part in crash rescue backup replace full out; do
+            echo "── $part"
+            sudo env -u SUDO_UID -u SUDO_GID "PATH=$PATH" node tests/stack/crash.mjs "$part" || failed=1
+          done
+          exit $failed

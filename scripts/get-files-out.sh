@@ -50,8 +50,8 @@ outside() {
   case $files in */*) files=$(folder "$files") ;; esac
   case $database in */*) database=$(folder "$database") ;; esac
 
-  # Everything that running containers have open
-  used=$(docker ps -q | xargs -r docker inspect -f '{{range .Mounts}}{{println .Source}}{{end}}')
+  # Everything that running containers have open. One of them may end just now, then only the others are listed.
+  used=$(docker ps -q | xargs -r docker inspect -f '{{range .Mounts}}{{println .Source}}{{end}}' 2>/dev/null) || true
   places=
   for v in "$files" "$database"; do
     case $v in
