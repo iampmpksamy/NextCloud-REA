@@ -15,6 +15,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 9 | Several items at once, copy, folders as a whole, search, viewer, grid with small pictures, favourites, search inside files, tags | Done, see below |
 | 10 | List of changes for sync apps: spaces and shares, large changes in pages, server generation | Done on the server, see below. The apps themselves come later |
 | 11 | Notifications and their settings | Done, see below |
+| 12 | Uploads: pause, another try, time left, going on after a reload | Done, see below |
 
 ## Backup engine
 
@@ -405,7 +406,7 @@ These fixes were checked by tests and by us, not by the reviewer again.
 
 Known limits: a network folder is recognised by its kind, as Linux names it. One that hides behind a general name (`fuse`) or a virtual machine is not noticed. Windows folders under WSL are refused too. Not tried with a real NFS or SMB server.
 
-Still missing for 0.3.0: a script that gives the files back without this server; pause, "try again", time left and going on after a reload for uploads; recent files on Home; more details in the trash and beside a file. Later: S3, and small additions such as "Undo". For sync apps (M04): protection against the same request sent twice.
+Still missing for 0.3.0: a script that gives the files back without this server; recent files on Home; more details in the trash and beside a file. Later: S3, and small additions such as "Undo". For sync apps (M04): protection against the same request sent twice.
 
 ## Notifications
 
@@ -442,3 +443,18 @@ An independent reviewer tried to break this. No P0 or P1, and no way to read or 
 | P3 | Lost keyboard focus; a message that stayed; two pages undoing each other's settings; a list that kept loading | Fixed |
 
 These fixes were checked by tests and by us, not by the reviewer again. With 100,000 notices one list took 40 to 70 ms, and 100 at the same instant 1.5 s.
+
+## Better uploads
+
+| Topic | Behaviour |
+|---|---|
+| Pause and go on | Each one, or all. It goes on from what the server has, and nothing is read twice |
+| After an error | Four tries by itself within half a minute, then "Try again". When the network comes back, those that failed because of it start by themselves |
+| Time left | From the speed of the last half minute, rounded. Nothing is said in the first seconds |
+| After a reload | The browser has forgotten the file. The box shows what is not finished, and asks to choose the file again. Whoever simply uploads the same file to the same place goes on as well |
+| The same file | Name, size and time of change must fit. In the end the checksum of the whole file decides, so two files are never mixed |
+| Kept | Seven days, then the server deletes the beginning. "Give up" and "Cancel" delete it at once, "Not now" hides it in this tab |
+| Another tab or computer | What is being sent there is not offered. Uploads of apps are not offered either: they go on by themselves |
+| Signing out | What has arrived is kept, and offered again after signing in |
+
+Known limits: after a reload a large file is read once more by the browser for the checksum, which takes a moment. A folder cannot be chosen as a whole to go on; its files can, or the folder is uploaded again, and what is there already is asked about.

@@ -15,6 +15,7 @@ import {
   type Taken,
   type TrashItem,
   type UpdateNode,
+  type UnfinishedUpload,
   type UploadState
 } from '@dainas/shared-types';
 import { conflict, fail, notFound } from '../../common/errors';
@@ -731,7 +732,7 @@ export class FilesService {
   }
 
   /** The announced size counts from the start, so that open uploads cannot fill the disk unnoticed. */
-  async startUpload(userId: string, body: unknown): Promise<UploadState> {
+  async startUpload(userId: string, body: unknown, byBrowser = false): Promise<UploadState> {
     const u = StartUploadSchema.parse(body);
     const place = { fileId: u.fileId ?? null, parentId: u.fileId ? null : u.parentId, spaceId: u.spaceId ?? null };
     const id = await this.db.tx(async (tx) => {
@@ -746,9 +747,9 @@ export class FilesService {
         fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_UPLOADS', 'Finish or cancel some uploads first.');
       }
       const created = await tx.query(
-        `INSERT INTO uploads (user_id, space_id, parent_id, name, size, modified_at, replaces, node_id, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW() + ${UPLOAD_LIFETIME}) RETURNING id`,
-        [userId, spaceId, place.parentId, u.name, u.size, u.modifiedAt ?? null, u.replaces ?? null, place.fileId]
+        `INSERT INTO uploads (user_id, space_id, parent_id, name, size, modified_at, replaces, node_id, by_browser, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW() + ${UPLOAD_LIFETIME}) RETURNING id`,
+        [userId, spaceId, place.parentId, u.name, u.size, u.modifiedAt ?? null, u.replaces ?? null, place.fileId, byBrowser]
       );
       const newId = String(created.rows[0]!['id']);
       await this.blobs.createPart(newId);
@@ -830,6 +831,40 @@ export class FilesService {
     // Moved to its final place already: only finishing is left
     const received = row['result'] || row['sealed_hash'] ? size : await this.blobs.receivedBytes(id);
     return { id, received, size, maxChunkBytes: MAX_CHUNK_BYTES };
+  }
+
+  /** Only where this person may still upload. Nobody learns the name of a folder that is out of reach. */
+  async listUploads(userId: string): Promise<UnfinishedUpload[]> {
+    const rows = await this.db.query(
+      `SELECT u.*, u.touched_at > NOW() - INTERVAL '2 minutes' AS active, s.kind AS space_kind, s.name AS space_name, n.name AS folder
+       FROM uploads u JOIN spaces s ON s.id = u.space_id LEFT JOIN nodes n ON n.id = COALESCE(u.node_id, u.parent_id)
+       WHERE u.user_id = $1 AND u.by_browser AND u.result IS NULL AND u.expires_at > NOW() ORDER BY u.touched_at DESC, u.id`,
+      [userId]
+    );
+    const found: UnfinishedUpload[] = [];
+    for (const r of rows) {
+      const place = this.placeOf(r);
+      try {
+        await this.mayUpload(this.db, userId, place);
+      } catch (err) {
+        if (err instanceof HttpException && err.getStatus() < 500) continue;
+        throw err;
+      }
+      const size = Number(r['size']);
+      found.push({
+        id: String(r['id']),
+        name: String(r['name']),
+        size,
+        received: r['sealed_hash'] ? size : Number(r['received']),
+        modifiedAt: r['modified_at'] ? iso(r['modified_at']) : null,
+        ...place,
+        replaces: (r['replaces'] as string | null) ?? null,
+        where: String(r['folder'] ?? (r['space_kind'] === 'personal' ? 'My files' : r['space_name'])),
+        active: Boolean(r['active']),
+        expiresAt: iso(r['expires_at'])
+      });
+    }
+    return found;
   }
 
   async appendToUpload(userId: string, id: string, offset: number, body: Readable): Promise<UploadState> {

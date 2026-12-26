@@ -44,15 +44,22 @@ export class Sha256 {
   }
 
   /** Ends the calculation. */
+  /** Of everything until now. More can follow afterwards. */
   hex(): string {
-    const { length } = this;
+    const { length, filled } = this;
+    const [state, block] = [this.state.slice(), this.block.slice()];
     const padding = new Uint8Array(((this.filled < 56 ? 56 : 120) - this.filled) + 8);
     padding[0] = 0x80;
     const view = new DataView(padding.buffer);
     view.setUint32(padding.length - 8, Math.floor(length / 2 ** 29));
     view.setUint32(padding.length - 4, (length * 8) >>> 0);
     this.update(padding);
-    return [...this.state].map((w) => w.toString(16).padStart(8, '0')).join('');
+    const sum = [...this.state].map((w) => w.toString(16).padStart(8, '0')).join('');
+    this.state.set(state);
+    this.block.set(block);
+    this.filled = filled;
+    this.length = length;
+    return sum;
   }
 
   private compress(data: Uint8Array, at: number): void {

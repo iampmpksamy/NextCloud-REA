@@ -494,5 +494,16 @@ CREATE TABLE notification_settings (
     down: `
 DROP TABLE notifications, notification_settings;
 `
+  },
+  {
+    id: 11,
+    name: 'unfinished_uploads',
+    up: `
+-- Apps go on with their own uploads by themselves. Only those of a browser are offered to the person.
+ALTER TABLE uploads ADD COLUMN by_browser BOOLEAN NOT NULL DEFAULT FALSE;
+`,
+    down: `
+ALTER TABLE uploads DROP COLUMN by_browser;
+`
   }
 ];

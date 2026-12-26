@@ -631,7 +631,7 @@ export class FilesComponent {
   }
 
   private get place(): Place {
-    return { spaceId: this.space() ?? null, folderId: this.folderId };
+    return { spaceId: this.space() ?? null, folderId: this.folderId, link: this.folderId ? `${this.top()}/${this.folderId}` : this.top() };
   }
 
   private request = 0;

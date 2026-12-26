@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { FileItem } from '@dainas/shared-types';
+import type { FileItem, UnfinishedUpload } from '@dainas/shared-types';
 import { Database } from '../../apps/api/src/database/database.service';
 import { BlobStore } from '../../apps/api/src/modules/files/blob-store';
 import { numberedName } from '../../apps/api/src/modules/files/files.service';
@@ -171,6 +171,36 @@ describe('Uploads under attack and after accidents', () => {
     expect((await send(tom, id, 100, data).expect(200)).body.received).toBe(200);
     await start(lena, 'waiting.bin', 40_000_000).expect(507); // Reserved again
     await call(tom, 'delete', `/uploads/${id}`).expect(204);
+  });
+
+  it('lists what a browser has begun, to its owner only, and only where they may still upload', async () => {
+    const list = async (p: Person) => (await p.agent.get('/api/v1/uploads').expect(200)).body.items as UnfinishedUpload[];
+    const json = (p: Person, method: 'post' | 'patch' | 'put', url: string, body: object) => p.agent[method](`/api/v1${url}`).set('X-CSRF-Token', p.csrf).send(body);
+    for (const p of [tom, lena]) for (const u of await list(p)) await call(p, 'delete', `/uploads/${u.id}`).expect(204);
+    const modifiedAt = '2026-05-04T03:02:01.123Z';
+    const top = await begin(tom, 'video.bin', 1000, { modifiedAt });
+    await send(tom, top, 0, crypto.randomBytes(300)).expect(200);
+    const box = (await json(tom, 'post', '/files/folders', { parentId: null, name: 'Tom only' }).expect(201)).body.id as string;
+    const share = (await json(tom, 'post', '/shares', { kind: 'person', itemId: box, userId: lena.id, rights: 'edit' }).expect(201)).body.id as string;
+    const guest = await begin(lena, 'for tom.bin', 10, { parentId: box });
+    expect(await list(tom)).toMatchObject([{ id: top, name: 'video.bin', size: 1000, received: 300, modifiedAt, parentId: null, fileId: null, where: 'My files', active: true }]);
+    expect(await list(lena)).toMatchObject([{ id: guest, parentId: box, where: 'Tom only' }]);
+    await server.storage.pool.query(`UPDATE uploads SET touched_at = NOW() - INTERVAL '3 minutes'`);
+    expect((await list(tom))[0]!.active).toBe(false);
+    // An app looks after its own
+    await server.storage.pool.query('UPDATE uploads SET by_browser = FALSE WHERE id = $1', [top]);
+    expect(await list(tom)).toEqual([]);
+    await server.storage.pool.query('UPDATE uploads SET by_browser = TRUE WHERE id = $1', [top]);
+    // Only for viewing now: neither the upload nor the name of the folder
+    await server.storage.pool.query(`UPDATE shares SET rights = 'view' WHERE id = $1`, [share]);
+    expect(await list(lena)).toEqual([]);
+    await server.storage.pool.query(`UPDATE shares SET rights = 'edit' WHERE id = $1`, [share]);
+    const inside = await begin(tom, 'inside.bin', 10, { parentId: box });
+    await call(tom, 'delete', `/files/${box}`).expect(204);
+    for (const p of [tom, lena]) expect((await list(p)).map((u) => u.id)).not.toContain(p === tom ? inside : guest);
+    await call(tom, 'delete', `/uploads/${top}`).expect(204);
+    expect(await list(tom)).toEqual([]);
+    await call(tom, 'delete', `/uploads/${inside}`).expect(204);
   });
 
   it('allows a limited number of open uploads', async () => {

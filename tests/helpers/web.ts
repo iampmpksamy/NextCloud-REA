@@ -21,20 +21,41 @@ export interface TestWeb {
   /** Holds matching requests until the returned function is called. The service worker cannot get around this, unlike page.route. */
   hold(address: RegExp): () => void;
   /** Matching requests get an error until the returned function is called. */
-  fail(address: RegExp): () => void;
+  fail(address: RegExp, status?: number): () => void;
+  /** Matching requests wait so long, until the returned function is called. */
+  slow(address: RegExp, ms: number): () => void;
+  /** Ends every `hold`. */
+  release(): void;
   close(): Promise<void>;
 }
 
 /** Serves the built pages with the headers of nginx, and passes /api on. */
 export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise<TestWeb> {
+  const opens: Array<() => void> = [];
   const holds: Array<{ url: RegExp; gate: Promise<void> }> = [];
-  const fails = new Set<RegExp>();
+  const fails = new Map<RegExp, number>();
+  const slows = new Map<RegExp, number>();
   const web = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://web');
     if (url.pathname.startsWith('/api/')) {
-      for (const h of holds) if (h.url.test(req.url ?? '')) await h.gate;
-      if ([...fails].some((f) => f.test(url.pathname))) {
-        res.writeHead(500, { 'Content-Type': 'application/json' }).end('{"code":"INTERNAL","message":"Something went wrong."}');
+      const [held, slow] = [holds.filter((h) => h.url.test(req.url ?? '')), [...slows].filter(([address]) => address.test(req.url ?? ''))];
+      let body: Buffer | null = null;
+      if (held.length || slow.length) {
+        // Read before waiting: otherwise nobody notices that the browser has gone
+        const parts: Buffer[] = [];
+        try {
+          for await (const part of req) parts.push(part as Buffer);
+        } catch {
+          return;
+        }
+        body = Buffer.concat(parts);
+        for (const h of held) await h.gate;
+        for (const [, ms] of slow) await new Promise((r) => setTimeout(r, ms));
+      }
+      if (res.destroyed) return; // The page is gone, as nginx would notice
+      const status = [...fails].find(([f]) => f.test(url.pathname))?.[1];
+      if (status) {
+        res.writeHead(status, { 'Content-Type': 'application/json' }).end('{"code":"INTERNAL","message":"Something went wrong."}');
         return;
       }
       const api = http.request({ port: apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
@@ -44,7 +65,8 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise
       api.on('error', () => res.destroy());
       // Like nginx: when the browser goes away, the request to the API ends too
       res.on('close', () => api.destroy());
-      req.pipe(api);
+      if (body) api.end(body);
+      else req.pipe(api);
       return;
     }
     let file = path.join(dist, path.normalize(url.pathname));
@@ -60,10 +82,19 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise
         hold(address) {
           let open: () => void = () => undefined;
           holds.push({ url: address, gate: new Promise((done) => (open = done)) });
+          opens.push(open);
           return open;
         },
-        fail(address) {
-          fails.add(address);
+        slow(address, ms) {
+          slows.set(address, ms);
+          return () => void slows.delete(address);
+        },
+        release() {
+          for (const open of opens.splice(0)) open();
+          holds.length = 0;
+        },
+        fail(address, status = 500) {
+          fails.set(address, status);
           return () => void fails.delete(address);
         },
         close: () => new Promise((done) => {

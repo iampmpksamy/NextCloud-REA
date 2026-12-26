@@ -19,6 +19,7 @@
 - Older versions of a file: see them, download one, bring it back. They stay for 90 days after they were replaced.
 - Files as a grid with small preview pictures. The choice between list and grid is kept for the account.
 - Favourites: a star beside every file and folder, and a page with all of them.
+- Uploads can be paused, tried again and continued after a reload, and tell how long they take.
 - Notifications behind a bell: what was shared with me, new workspaces, and backup problems for administrators. Each kind can be turned on and off, in the app and by mail.
 - Tags: private ones for the own files, shared ones in each workspace, with a page and a filter in the search.
 - Search inside text, PDF, Office and OpenDocument files, in every script that puts spaces between words.

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DainasCloudClient, Sha256 } from '@dainas/cloud-sdk';
+import { DainasCloudClient, PAUSED, Sha256, UploadMemory } from '@dainas/cloud-sdk';
 
 const sha = (data: Uint8Array) => crypto.createHash('sha256').update(data).digest('hex');
 
@@ -15,6 +15,8 @@ describe('SHA-256 in pieces', () => {
     const hash = new Sha256();
     for (let at = 0; at < large.length; at += 70_001) hash.update(large.subarray(at, at + 70_001));
     expect(hash.hex()).toBe(sha(large));
+    expect(hash.hex()).toBe(sha(large)); // Asking changes nothing
+    expect(hash.update(large.subarray(0, 77)).hex()).toBe(sha(Buffer.concat([large, large.subarray(0, 77)])));
   });
 });
 
@@ -104,6 +106,62 @@ describe('The client', () => {
     });
     await expect(run(new DainasCloudClient().upload(file(crypto.randomBytes(10)), { parentId: null }))).rejects.toMatchObject({ code: 'DISK_FULL' });
     expect(server.calls.filter((c) => c.startsWith('DELETE'))).toHaveLength(3);
+  });
+
+  it('goes on after a pause, after errors and after a reload, reads nothing twice, and sends the right checksum', async () => {
+    vi.useFakeTimers();
+    const data = crypto.randomBytes(5500);
+    const memory = new UploadMemory();
+    let stop = new AbortController();
+    let mode: 'pause' | 'error' | 'late' | 'fine' = 'pause';
+    const server = serve((method, path) => {
+      if (method === 'PUT' && server.stored().length === 2000 && mode === 'pause') {
+        stop.abort(PAUSED);
+        return 'offline';
+      }
+      if (method === 'PUT' && server.stored().length === 4000 && mode === 'error') return error(503, 'AWAY');
+      if (path.endsWith('/complete') && mode === 'late') return error(503, 'AWAY');
+      return undefined;
+    });
+    const parts: number[] = [];
+    const source = file(data);
+    const slice = source.slice.bind(source);
+    source.slice = (a, b) => (parts.push(a ?? 0), Object.assign(slice(a, b)));
+    vi.spyOn(File.prototype, 'size', 'get').mockReturnValue(5500);
+    const attempt = () => run(new DainasCloudClient().upload(source, { parentId: null, memory, signal: stop.signal }));
+    const originalJson = Response.json;
+    vi.spyOn(Response, 'json').mockImplementation((body, init) => originalJson(body && typeof body === 'object' && 'received' in body ? { ...body, size: 5500 } : body, init));
+    await expect(attempt()).rejects.toBeDefined();
+    expect(memory.id).toBe('u1');
+    [stop, mode] = [new AbortController(), 'error'];
+    await expect(attempt()).rejects.toMatchObject({ statusCode: 503 });
+    mode = 'late';
+    await expect(attempt()).rejects.toMatchObject({ statusCode: 503 });
+    mode = 'fine';
+    expect(await attempt()).toMatchObject({ ok: true, sha256: sha(data) });
+    expect(server.calls.filter((c) => c === 'POST /uploads')).toHaveLength(1);
+    expect(server.calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+    expect(memory.hash.bytes).toBe(5500);
+
+    // Another page, which knows only the ID: everything is read again, but nothing is sent again
+    const before = server.calls.length;
+    const read: number[] = [];
+    const again = await run(new DainasCloudClient().upload(source, { parentId: null, memory: new UploadMemory('u1'), onReading: (n) => read.push(n) }));
+    expect(again).toMatchObject({ ok: true });
+    expect(read.at(-1)).toBe(5500);
+    expect(server.calls.slice(before)).toEqual(['GET /uploads/u1', 'POST /uploads/u1/complete']);
+    vi.restoreAllMocks();
+  });
+
+  it('begins again when the server has forgotten the upload, and refuses a file of another size', async () => {
+    vi.useFakeTimers();
+    const gone = serve((method) => (method === 'GET' ? error(404, 'NOT_FOUND') : undefined));
+    const data = crypto.randomBytes(300);
+    expect(await run(new DainasCloudClient().upload(file(data), { parentId: null, memory: new UploadMemory('old') }))).toMatchObject({ ok: true });
+    expect(gone.calls.slice(0, 2)).toEqual(['GET /uploads/old', 'POST /uploads']);
+    const other = serve(() => undefined); // Says size 0
+    await expect(run(new DainasCloudClient().upload(file(data), { parentId: null, memory: new UploadMemory('u1') }))).rejects.toThrow('not the same file');
+    expect(other.calls).toEqual(['GET /uploads/u1']);
   });
 
   it('never repeats a write for somebody who signed in in another tab', async () => {

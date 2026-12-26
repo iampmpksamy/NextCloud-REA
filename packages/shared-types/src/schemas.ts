@@ -731,6 +731,27 @@ export interface UploadState {
   maxChunkBytes: number;
 }
 
+/** Of a browser, for example after the page was reloaded. Whoever has the file can go on with it. */
+export interface UnfinishedUpload {
+  id: string;
+  name: string;
+  size: number;
+  received: number;
+  /** Of the file, as the browser said it. */
+  modifiedAt: string | null;
+  spaceId: string;
+  /** Null: the top folder of the space. */
+  parentId: string | null;
+  /** New content for this one file. */
+  fileId: string | null;
+  replaces: string | null;
+  /** The folder, for display. */
+  where: string;
+  /** Something arrived a moment ago: another tab or browser is probably sending it. */
+  active: boolean;
+  expiresAt: string;
+}
+
 export interface FileItem {
   id: string;
   parentId: string | null;

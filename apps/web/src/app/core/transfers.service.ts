@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { CloudApiError } from '@dainas/cloud-sdk';
-import type { FileItem } from '@dainas/shared-types';
+import { CloudApiError, isTemporary, PAUSED, UploadMemory } from '@dainas/cloud-sdk';
+import type { FileItem, UnfinishedUpload } from '@dainas/shared-types';
 import { CloudStateService } from './cloud-state.service';
 
 export interface Transfer {
@@ -8,9 +8,13 @@ export interface Transfer {
   name: string;
   size: number;
   sent: number;
-  state: 'waiting' | 'sending' | 'done' | 'failed' | 'skipped';
+  /** checking: what is on the server already is compared. finishing: the server compares the whole file. */
+  state: 'waiting' | 'checking' | 'sending' | 'finishing' | 'paused' | 'done' | 'failed' | 'skipped';
   message?: string;
-  abort: AbortController;
+  /** Until it is there, if the speed stays as it is. */
+  secondsLeft?: number;
+  /** Where it went. */
+  link?: string;
 }
 export type Choice = 'replace' | 'both' | 'skip';
 export interface Question {
@@ -25,10 +29,33 @@ export interface Place {
   folderId: string | null;
   /** Not into the folder: new content for this one file. */
   file?: { id: string; versionId: string };
+  /** The page that shows it. */
+  link?: string;
+}
+
+/** What the page needs to go on, beside what it shows. */
+interface Job {
+  run: (signal: AbortSignal) => Promise<void>;
+  memory: UploadMemory;
+  abort: AbortController;
+  /** The attempt before has to end first. */
+  last: Promise<void>;
+  /** The connection was the reason, so it is worth another try when it is back. */
+  lost: boolean;
 }
 
 const PARALLEL_UPLOADS = 2;
 const MOST_SHOWN = 100;
+const MOVING: Array<Transfer['state']> = ['waiting', 'checking', 'sending', 'finishing'];
+const OPEN: Array<Transfer['state']> = [...MOVING, 'paused'];
+/** The speed is that of the last half minute, and nothing is said before three seconds. */
+const LOOK_BACK_MS = 30_000;
+const SAY_AFTER_MS = 3000;
+const LATER = 'dainas_uploads_later';
+/** Begun in this tab. Others that are moving right now are probably sent by another tab. */
+const HERE = 'dainas_uploads_here';
+const noted = (key: string) => (sessionStorage.getItem(key) ?? '').split(' ').filter(Boolean);
+const note = (key: string, ids: string[]) => sessionStorage.setItem(key, [...new Set([...noted(key), ...ids])].slice(-500).join(' '));
 
 /** Files with the folders they lie in, seen from where they were chosen. */
 export interface Tree {
@@ -67,28 +94,36 @@ export async function droppedFiles(data: DataTransfer): Promise<Tree> {
   return tree;
 }
 
+const sameFile = (u: UnfinishedUpload, file: File) => u.name === file.name && u.size === file.size && u.modifiedAt !== null && Date.parse(u.modifiedAt) === file.lastModified;
+
 /** Uploads belong to the app, not to a page: they go on while the person looks at something else. */
 @Injectable({ providedIn: 'root' })
 export class TransfersService {
   private readonly state = inject(CloudStateService);
 
   readonly transfers = signal<Transfer[]>([]);
-  readonly busy = computed(() => this.transfers().some((t) => t.state === 'sending' || t.state === 'waiting'));
+  /** Also paused ones: they would be lost with the page. */
+  readonly busy = computed(() => this.transfers().some((t) => OPEN.includes(t.state)));
+  readonly paused = computed(() => this.transfers().filter((t) => t.state === 'paused').length);
+  readonly moving = computed(() => this.transfers().filter((t) => MOVING.includes(t.state)).length);
+  /** Of earlier visits. The browser has lost the files, so the person has to choose them again. */
+  readonly unfinished = signal<UnfinishedUpload[]>([]);
   readonly question = signal<Question | null>(null);
   /** The folder that got a new file last. A new object each time, so that pages notice. */
   readonly arrived = signal<Place | null>(null);
 
   /** What the list shows: with thousands of files not all of them, and first what matters. */
   readonly shown = computed(() => {
-    const order = { failed: 0, sending: 1, waiting: 2, skipped: 3, done: 4 };
+    const order = { failed: 0, checking: 1, sending: 1, finishing: 1, paused: 2, waiting: 3, skipped: 4, done: 5 };
     const all = this.transfers();
     return all.length <= MOST_SHOWN ? all : [...all].sort((a, b) => order[a.state] - order[b.state]).slice(0, MOST_SHOWN);
   });
-  readonly finished = computed(() => this.transfers().filter((t) => t.state !== 'waiting' && t.state !== 'sending').length);
+  readonly finished = computed(() => this.transfers().filter((t) => !OPEN.includes(t.state)).length);
   private always: Choice | null = null;
 
   private questions: Promise<unknown> = Promise.resolve();
-  private readonly queue: Array<() => Promise<void>> = [];
+  private readonly queue: number[] = [];
+  private readonly jobs = new Map<number, Job>();
   private running = 0;
   private counter = 0;
 
@@ -101,8 +136,23 @@ export class TransfersService {
       const now = this.state.accountChanged() ? undefined : this.state.user()?.id;
       if (now === owner) return;
       owner = now;
-      untracked(() => this.stopAll());
+      untracked(() => {
+        this.stopAll();
+        if (now) void this.lookForUnfinished();
+      });
     });
+    window.addEventListener('online', () => {
+      for (const [id, job] of this.jobs) if (job.lost) this.resume(id);
+    });
+  }
+
+  private enqueue(id: number, run: Job['run'], memory = new UploadMemory()): void {
+    this.jobs.set(id, { run, memory, abort: new AbortController(), last: Promise.resolve(), lost: false });
+    this.queue.push(id);
+  }
+
+  private start(): void {
+    while (this.running < PARALLEL_UPLOADS && this.queue.length) void this.work();
   }
 
   add(files: File[], place: Place, done?: () => void): void {
@@ -116,31 +166,35 @@ export class TransfersService {
       if (!path.length) return Promise.resolve(place);
       const key = path.join('/');
       let there = made.get(key);
-      if (!there) made.set(key, (there = folder(path.slice(0, -1)).then((parent) => this.openOrCreate(parent, path.at(-1)!))));
+      if (!there) {
+        there = folder(path.slice(0, -1)).then((parent) => this.openOrCreate(parent, path.at(-1)!));
+        made.set(key, there);
+        there.catch(() => made.delete(key)); // So that another try really tries
+      }
       return there;
     };
     const inFiles = new Set(tree.files.map((f) => f.folders.join('/')));
     const empty = tree.folders.filter((f) => !inFiles.has(f.join('/')));
+    const added: Transfer[] = [];
+    const add = (name: string, size: number, run: (id: number, signal: AbortSignal) => Promise<void>, memory?: UploadMemory) => {
+      const id = (this.counter += 1);
+      added.push({ id, name, size, sent: 0, state: 'waiting' });
+      this.enqueue(id, (signal) => run(id, signal), memory);
+    };
     for (const path of empty) {
-      const t: Transfer = { id: (this.counter += 1), name: `${path.join('/')}/`, size: 0, sent: 0, state: 'waiting', abort: new AbortController() };
-      this.transfers.update((all) => [...all, t]);
-      this.queue.push(async () => {
-        if (t.abort.signal.aborted) return this.set(t.id, { state: 'skipped' });
-        await folder(path).then(() => this.set(t.id, { state: 'done' }), (err: unknown) => this.set(t.id, { state: 'failed', message: this.state.errorText(err) }));
+      add(`${path.join('/')}/`, 0, async (id) => {
+        await folder(path).then(() => this.set(id, { state: 'done' }), (err: unknown) => this.fail(id, err));
       });
     }
-    const added: Transfer[] = [];
     for (const { file, folders } of tree.files) {
-      const t: Transfer = { id: (this.counter += 1), name: [...folders, file.name].join('/'), size: file.size, sent: 0, state: 'waiting', abort: new AbortController() };
-      added.push(t);
-      this.queue.push(() => this.send(file, t.id, t.abort.signal, () => folder(folders)).then(done));
+      add([...folders, file.name].join('/'), file.size, (id, signal) => this.send(file, id, signal, () => folder(folders)).then(done));
     }
     this.transfers.update((all) => [...all, ...added]);
-    while (this.running < PARALLEL_UPLOADS && this.queue.length) void this.work();
+    this.start();
   }
 
   private async openOrCreate(parent: Place, name: string): Promise<Place> {
-    const inside = (id: string): Place => ({ spaceId: parent.spaceId, folderId: id });
+    const inside = (id: string): Place => ({ spaceId: parent.spaceId, folderId: id, ...(parent.link ? { link: parent.link } : {}) });
     try {
       const { id } = await this.state.client.createFolder({ ...(parent.spaceId ? { spaceId: parent.spaceId } : {}), parentId: parent.folderId, name });
       this.arrived.set({ ...parent });
@@ -152,30 +206,149 @@ export class TransfersService {
     }
   }
 
+  // ── Pausing and going on ──
+
+  pause(id: number): void {
+    const t = this.transfers().find((x) => x.id === id);
+    if (!t || !['waiting', 'checking', 'sending'].includes(t.state)) return;
+    this.set(id, { state: 'paused', secondsLeft: undefined });
+    this.jobs.get(id)?.abort.abort(PAUSED);
+  }
+
+  /** Also another try after an error: it goes on from what the server has. */
+  resume(id: number): void {
+    const t = this.transfers().find((x) => x.id === id);
+    const job = this.jobs.get(id);
+    if (!t || !job || !['paused', 'failed'].includes(t.state)) return;
+    job.abort = new AbortController();
+    job.lost = false;
+    this.set(id, { state: 'waiting', message: undefined });
+    if (!this.queue.includes(id)) this.queue.push(id);
+    this.start();
+  }
+
+  pauseAll(): void {
+    for (const t of this.transfers()) this.pause(t.id);
+  }
+
+  resumeAll(): void {
+    for (const t of this.transfers()) if (t.state === 'paused') this.resume(t.id);
+  }
+
+  /** Takes it away from the server too. What is finished stays. */
+  cancel(id: number): void {
+    const t = this.transfers().find((x) => x.id === id);
+    const job = this.jobs.get(id);
+    if (!t || !job || t.state === 'done' || t.state === 'skipped') return;
+    this.set(id, { state: 'skipped', message: undefined, secondsLeft: undefined });
+    job.abort.abort();
+    void job.last.then(() => this.discard(job));
+  }
+
+  private async discard(job: Job): Promise<void> {
+    const { id } = job.memory;
+    job.memory.id = null;
+    if (id) await this.state.client.cancelUpload(id).catch(() => undefined); // Otherwise it ends by itself after a week
+  }
+
   /** What has arrived stays. */
   cancelAll(): void {
-    this.transfers().forEach((t) => t.abort.abort());
+    for (const t of this.transfers()) if (OPEN.includes(t.state)) this.cancel(t.id);
     this.question()?.answer('skip');
   }
 
   clear(): void {
-    if (!this.busy()) this.transfers.set([]);
+    if (this.busy()) return;
+    for (const t of this.transfers()) if (t.state === 'failed') this.cancel(t.id);
+    this.transfers.set([]);
+    this.jobs.clear();
   }
 
   private stopAll(): void {
     this.queue.length = 0;
     this.always = null;
-    this.transfers().forEach((t) => t.abort.abort());
+    for (const { abort } of this.jobs.values()) abort.abort(PAUSED); // Somebody else may be signed in by now
+    this.jobs.clear();
     this.question()?.answer('skip');
     this.transfers.set([]);
+    this.unfinished.set([]);
   }
+
+  // ── After a reload ──
+
+  async lookForUnfinished(): Promise<void> {
+    const list = await this.state.client.listUnfinishedUploads().catch(() => []);
+    const mine = new Set([...this.jobs.values()].map((j) => j.memory.id));
+    const [later, here] = [noted(LATER), noted(HERE)];
+    this.unfinished.set(list.filter((u) => (!u.active || here.includes(u.id)) && !mine.has(u.id) && !later.includes(u.id)));
+  }
+
+  /** Not now. Offered again in another tab, or the next time. */
+  notNow(): void {
+    note(LATER, this.unfinished().map((u) => u.id));
+    this.unfinished.set([]);
+  }
+
+  async giveUp(u: UnfinishedUpload): Promise<string | null> {
+    try {
+      await this.state.client.cancelUpload(u.id);
+    } catch (err) {
+      if (!(err instanceof CloudApiError && err.statusCode === 404)) return this.state.errorText(err);
+    }
+    this.unfinished.update((all) => all.filter((x) => x.id !== u.id));
+    return null;
+  }
+
+  /** Gives back what is wrong with a file that does not fit. */
+  goOn(u: UnfinishedUpload, files: File[]): string | null {
+    let wrong: string | null = null;
+    for (const file of files) {
+      const fits = [u, ...this.unfinished()].find((x) => sameFile(x, file));
+      if (!fits) {
+        wrong = file.name === u.name ? `“${file.name}” was changed since. Upload it as a new file.` : `This is “${file.name}”. Choose “${u.name}”.`;
+        continue;
+      }
+      // As the pages name it: null for the own files, and for what somebody has shared
+      const workspace = this.state.spaces().some((s) => s.id === fits.spaceId && s.kind !== 'personal');
+      const place: Place = { spaceId: workspace ? fits.spaceId : null, folderId: fits.parentId, ...(fits.fileId ? { file: { id: fits.fileId, versionId: fits.replaces! } } : {}) };
+      this.add([file], place);
+    }
+    return wrong;
+  }
+
+  /** The person has chosen a file whose beginning is on the server already, for the same place. */
+  private begun(file: File, place: Place): string | null {
+    const own = this.state.spaces().find((s) => s.kind === 'personal')?.id ?? null;
+    const found = this.unfinished().find(
+      (u) => sameFile(u, file) && (place.file ? u.fileId === place.file.id : !u.fileId && u.parentId === place.folderId && (place.folderId !== null || u.spaceId === (place.spaceId ?? own)))
+    );
+    if (found) this.unfinished.update((all) => all.filter((u) => u !== found));
+    return found?.id ?? null;
+  }
+
+  // ── Working ──
 
   private async work(): Promise<void> {
     this.running += 1;
-    for (let next = this.queue.shift(); next; next = this.queue.shift()) await next();
+    for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) {
+      const job = this.jobs.get(id);
+      const waiting = () => this.transfers().some((t) => t.id === id && t.state === 'waiting');
+      if (!job || !waiting()) continue;
+      await job.last;
+      if (!waiting()) continue; // Paused or cancelled meanwhile
+      job.last = job.run(job.abort.signal);
+      await job.last;
+    }
     this.running -= 1;
     if (this.running === 0) this.always = null;
     if (this.running === 0 && this.state.user()) await this.state.refreshAccount().catch(() => undefined);
+  }
+
+  private fail(id: number, err: unknown): void {
+    const job = this.jobs.get(id);
+    if (job) job.lost = isTemporary(err);
+    const gone = err instanceof DOMException && ['NotReadableError', 'NotFoundError'].includes(err.name);
+    this.set(id, { state: 'failed', secondsLeft: undefined, message: gone ? 'This file was changed or moved since you chose it. Choose it again.' : this.state.errorText(err) });
   }
 
   private set(id: number, change: Partial<Transfer>): void {
@@ -183,16 +356,32 @@ export class TransfersService {
   }
 
   private async send(file: File, id: number, signal: AbortSignal, where: () => Promise<Place>): Promise<void> {
-    if (signal.aborted) return this.set(id, { state: 'skipped' });
+    const job = this.jobs.get(id)!;
     this.set(id, { state: 'sending' });
+    const seen: Array<{ at: number; sent: number }> = [];
+    const show = (change: Partial<Transfer>) => {
+      if (!signal.aborted) this.set(id, change); // A late answer must not hide that it is paused
+    };
     try {
       const place = await where();
+      signal.throwIfAborted();
+      job.memory.id ??= this.begun(file, place);
       const done = await this.state.client.upload(file, {
         spaceId: place.spaceId,
         parentId: place.folderId,
         ...(place.file ? { fileId: place.file.id, replaces: place.file.versionId } : {}),
         signal,
-        onProgress: (sent) => this.set(id, { sent }),
+        memory: job.memory,
+        onReading: () => show({ state: 'checking' }),
+        onProgress: (sent) => {
+          if (!seen.length && job.memory.id) note(HERE, [job.memory.id]);
+          const at = performance.now();
+          seen.push({ at, sent });
+          while (seen.length > 2 && at - seen[0]!.at > LOOK_BACK_MS) seen.shift();
+          const [first, took] = [seen[0]!, at - seen[0]!.at];
+          const speed = took > SAY_AFTER_MS ? (sent - first.sent) / took : 0;
+          show({ sent, state: sent < file.size ? 'sending' : 'finishing', secondsLeft: speed ? Math.ceil((file.size - sent) / speed / 1000) : undefined });
+        },
         onConflict: async (existing) => {
           if (place.file) throw new Error('Somebody else has changed this file since. Load the page again, then you replace their version.');
           const choice = await this.ask(existing, signal);
@@ -200,10 +389,11 @@ export class TransfersService {
           return choice === 'replace' ? { replaces: existing.versionId! } : { name: await this.freeName(file.name, place) };
         }
       });
-      this.set(id, { state: done ? 'done' : 'skipped' });
+      job.memory.id = null;
+      this.set(id, { state: done ? 'done' : 'skipped', message: undefined, secondsLeft: undefined, ...(done && place.link ? { link: place.link } : {}) });
       if (done && !place.file) this.arrived.set({ ...place });
     } catch (err) {
-      this.set(id, signal.aborted ? { state: 'skipped' } : { state: 'failed', message: this.state.errorText(err) });
+      if (!signal.aborted) this.fail(id, err);
     }
   }
 

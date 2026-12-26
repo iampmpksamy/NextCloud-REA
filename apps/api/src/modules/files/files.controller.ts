@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, SearchHit, SearchResults, SyncChanges, SyncScope, Tag, TagRef, TrashItem, UploadState } from '@dainas/shared-types';
+import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, SearchHit, SearchResults, SyncChanges, SyncScope, Tag, TagRef, TrashItem, UnfinishedUpload, UploadState } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
 import { IdPipe } from '../../common/id.pipe';
 import { RateLimit } from '../../common/rate-limit.guard';
@@ -181,7 +181,13 @@ export class UploadsController {
   @Post()
   @RateLimit(MANY)
   start(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<UploadState> {
-    return this.files.startUpload(req.auth!.userId, body);
+    return this.files.startUpload(req.auth!.userId, body, req.auth!.kind === 'web');
+  }
+
+  /** Those that a browser began and did not finish. */
+  @Get()
+  async list(@Req() req: AuthenticatedRequest): Promise<{ items: UnfinishedUpload[] }> {
+    return { items: await this.files.listUploads(req.auth!.userId) };
   }
 
   @Get(':id')

@@ -206,5 +206,8 @@ export const CASES = [
   ['going back to a backup loses the notices', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`INSERT INTO ${s}.notifications SELECT', '    if (!s) await tx.query(`INSERT INTO ${s}.notifications SELECT', notifications],
   ['quiet requests hide what somebody does', 'apps/api/src/modules/auth/session.guard.ts', ' && req.method === \'GET\' && req.path === \'/api/v1/notifications\'', '', notifications],
   ['a mail tells about a share that has ended', 'apps/api/src/modules/notifications/notifications.service.ts', '${JOINED} WHERE ${holds(\'FALSE\')}', '${JOINED} WHERE $1::uuid IS NOT NULL', notifications],
-  ['links of others in mails of the server', 'apps/api/src/modules/notifications/notifications.service.ts', 'const by = harmless(r[\'by_name\'], \'Somebody\');', 'const by = String(r[\'by_name\']);', notifications]
+  ['links of others in mails of the server', 'apps/api/src/modules/notifications/notifications.service.ts', 'const by = harmless(r[\'by_name\'], \'Somebody\');', 'const by = String(r[\'by_name\']);', notifications],
+  ['unfinished uploads of others are listed', 'apps/api/src/modules/files/files.service.ts', 'WHERE u.user_id = $1 AND u.by_browser', 'WHERE $1::uuid IS NOT NULL AND u.by_browser', uploads],
+  ['an unfinished upload tells the name of a folder that is out of reach', 'apps/api/src/modules/files/files.service.ts', 'if (err instanceof HttpException && err.getStatus() < 500) continue;\n        throw err;', 'void err;', uploads],
+  ['uploads of apps are offered in the browser', 'apps/api/src/modules/files/files.service.ts', 'AND u.by_browser AND', 'AND', uploads]
 ];
