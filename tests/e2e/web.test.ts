@@ -100,7 +100,7 @@ describe('6DAiNAS Cloud in the browser', () => {
     await chooser.setInputFiles(localFile('notes.txt', 'third'));
     await button('Replace').click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
-    await page.getByText('Uploaded').nth(3).waitFor();
+    await page.getByText('Uploaded', { exact: true }).nth(3).waitFor();
     const { rows } = await server.storage.pool.query(
       `SELECT v.size FROM nodes n JOIN versions v ON v.id = n.version_id WHERE n.name = 'notes.txt'`
     );
@@ -340,7 +340,7 @@ describe('6DAiNAS Cloud in the browser', () => {
     expect(await question.getByRole('button', { name: 'Replace' }).count()).toBe(0); // A file cannot replace a folder
     await shot('question-elsewhere');
     await question.getByRole('button', { name: 'Keep both' }).click();
-    await page.getByRole('region', { name: 'Uploads' }).getByText('Uploaded').nth(1).waitFor();
+    await page.getByRole('region', { name: 'Uploads' }).getByText('Uploaded', { exact: true }).nth(1).waitFor();
     await link('Files').click();
     await link('moving.bin').waitFor();
     await link('Projects (2)').waitFor();

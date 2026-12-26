@@ -208,6 +208,7 @@ export const CASES = [
   ['a mail tells about a share that has ended', 'apps/api/src/modules/notifications/notifications.service.ts', '${JOINED} WHERE ${holds(\'FALSE\')}', '${JOINED} WHERE $1::uuid IS NOT NULL', notifications],
   ['links of others in mails of the server', 'apps/api/src/modules/notifications/notifications.service.ts', 'const by = harmless(r[\'by_name\'], \'Somebody\');', 'const by = String(r[\'by_name\']);', notifications],
   ['unfinished uploads of others are listed', 'apps/api/src/modules/files/files.service.ts', 'WHERE u.user_id = $1 AND u.by_browser', 'WHERE $1::uuid IS NOT NULL AND u.by_browser', uploads],
-  ['an unfinished upload tells the name of a folder that is out of reach', 'apps/api/src/modules/files/files.service.ts', 'if (err instanceof HttpException && err.getStatus() < 500) continue;\n        throw err;', 'void err;', uploads],
-  ['uploads of apps are offered in the browser', 'apps/api/src/modules/files/files.service.ts', 'AND u.by_browser AND', 'AND', uploads]
+  ['an unfinished upload tells the name of a folder that is out of reach', 'apps/api/src/modules/files/files.service.ts', 'if (err instanceof HttpException && err.getStatus() < 500) return false;\n          throw err;', 'void err;\n          return true;', uploads],
+  ['uploads of apps are offered in the browser', 'apps/api/src/modules/files/files.service.ts', 'AND u.by_browser AND', 'AND', uploads],
+  ['an upload is taken over by somebody who knows its ID', 'apps/api/src/modules/files/files.service.ts', 'same[0][\'user_id\'] !== userId || ', '', uploads]
 ];

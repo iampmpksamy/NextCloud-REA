@@ -71,12 +71,14 @@ describe('Uploads in the browser', () => {
     await panel().getByText('16.8 MB of 25 MB').or(panel().getByText('17 MB of 25 MB')).waitFor();
     await button('Pause film.bin').click();
     await panel().getByText('Paused at 66%').waitFor();
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Continue film.bin');
+    await expect.poll(() => panel().getByRole('status').innerText()).toBe('Uploads are paused.');
     await shot('upload-paused');
     go();
     await page.waitForTimeout(300);
     expect(await stored('film.bin')).toEqual([]);
     await button('Continue film.bin').click();
-    await panel().getByText('Uploaded').waitFor();
+    await panel().getByText('Uploaded', { exact: true }).waitFor();
     expect(await stored('film.bin')).toEqual([sha(data)]);
     expect(sent.map((s) => s.offset).filter((o) => o < 2 * PIECE)).toEqual([0, PIECE]); // Nothing twice
     await button('Clear').click();
@@ -89,16 +91,54 @@ describe('Uploads in the browser', () => {
     await expect.poll(() => button(/^Try again/).count()).toBe(2);
     await panel().getByText('Something went wrong.').first().waitFor();
     back();
+    await expect.poll(() => panel().getByRole('status').innerText()).toContain('2 failed.');
     await shot('upload-failed');
-    for (const name of ['report.bin', 'second.txt']) await button(`Try again: ${name}`).click();
-    await expect.poll(() => panel().getByText('Uploaded').count()).toBe(2);
+    sent.length = 0;
+    await button('Try all again').click();
+    await expect.poll(() => panel().getByText('Uploaded', { exact: true }).count()).toBe(2);
     expect(await stored('report.bin')).toEqual([sha(data)]);
+    expect(sent).toEqual([]); // All bytes were there
     await panel().getByRole('link', { name: 'Show the folder of report.bin' }).waitFor();
     await button('Make the uploads small').click();
     await expect.poll(() => panel().getByText('report.bin').count()).toBe(0);
     await button('Show the uploads').click();
     await button('Clear').click();
     await panel().waitFor({ state: 'detached' });
+  });
+
+  it('wait while the server is away, instead of failing one after the other', async () => {
+    const back = web.fail(/\/(uploads|health)/, 502);
+    const files = Array.from({ length: 12 }, (_, i) => local(`many ${i}.txt`, Buffer.from(`number ${i}`)));
+    await choose(...files);
+    await panel().getByText('The server cannot be reached. The uploads go on when it is back.').waitFor({ timeout: 45_000 });
+    expect(await button(/^Try again/).count()).toBe(0);
+    await shot('upload-away');
+    back();
+    await panel().getByText('12 of 12').waitFor({ timeout: 45_000 });
+    await expect.poll(() => panel().getByText('Uploaded', { exact: true }).count()).toBe(12);
+    expect((await server.storage.pool.query(`SELECT 1 FROM nodes WHERE name LIKE 'many %'`)).rowCount).toBe(12);
+    await button('Clear').click();
+  }, 100_000);
+
+  it('never store a mixture when the file is changed during a pause', async () => {
+    const [old, now] = [crypto.randomBytes(3 * PIECE), crypto.randomBytes(3 * PIECE)];
+    const file = local('changing.bin', old);
+    const date = new Date('2026-01-02T03:04:05Z');
+    fs.utimesSync(file, date, date);
+    web.hold(new RegExp(`offset=${2 * PIECE}`));
+    await choose(file);
+    await expect.poll(() => arrived('changing.bin')).toBe(2 * PIECE);
+    await button('Pause changing.bin').click();
+    fs.writeFileSync(file, now);
+    fs.utimesSync(file, date, date); // So that the browser does not notice
+    web.release();
+    await button('Continue changing.bin').click();
+    await panel().getByText('The file was damaged on the way, or changed on your device meanwhile. Send it again.').waitFor();
+    expect(await stored('changing.bin')).toEqual([]);
+    await button('Try again: changing.bin').click();
+    await panel().getByText('Uploaded', { exact: true }).waitFor();
+    expect(await stored('changing.bin')).toEqual([sha(now)]);
+    await button('Clear').click();
   });
 
   it('go on after a reload with the same file, and with no other', async () => {
@@ -123,9 +163,8 @@ describe('Uploads in the browser', () => {
     sent.length = 0;
     web.release();
     await again.setInputFiles(film);
-    await panel().getByText('Uploaded').waitFor();
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.offset).toBeGreaterThanOrEqual(2 * PIECE);
+    await panel().getByText('Uploaded', { exact: true }).waitFor();
+    expect(sent.filter((s) => s.offset < 2 * PIECE)).toEqual([]);
     expect(await stored('holiday.bin')).toEqual([sha(data)]);
     await page.getByRole('link', { name: 'holiday.bin', exact: true }).waitFor(); // The list knows it too
     expect(await panel().getByText('Not finished').count()).toBe(0);
@@ -143,10 +182,9 @@ describe('Uploads in the browser', () => {
     sent.length = 0;
     web.release();
     await choose(file);
-    await panel().getByText('Uploaded').waitFor();
+    await panel().getByText('Uploaded', { exact: true }).waitFor();
     // Something of the old page may still have arrived. In any case not from the beginning.
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.offset).toBeGreaterThanOrEqual(PIECE);
+    expect(sent.filter((s) => s.offset < PIECE)).toEqual([]);
     expect(await stored('again.bin')).toEqual([sha(data)]);
 
     for (const [name, end] of [['given up.bin', 'give up'], ['later.bin', 'later']] as const) {

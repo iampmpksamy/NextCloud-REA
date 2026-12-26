@@ -699,6 +699,8 @@ export interface Tag extends TagRef {
 }
 
 export const StartUploadSchema = z.object({
+  /** Chosen by the sender, so that the request can be repeated when its answer got lost. */
+  id: IdSchema.optional(),
   spaceId: SpaceIdSchema,
   parentId: ParentSchema,
   name: FileNameSchema,
@@ -739,7 +741,8 @@ export interface UnfinishedUpload {
   received: number;
   /** Of the file, as the browser said it. */
   modifiedAt: string | null;
-  spaceId: string;
+  /** As for starting an upload. Null: the own files, or a folder that somebody has shared. */
+  spaceId: string | null;
   /** Null: the top folder of the space. */
   parentId: string | null;
   /** New content for this one file. */

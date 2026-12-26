@@ -121,6 +121,8 @@ const pause = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', done);
   });
 
+const FILE_CHANGED = 'This file was changed on your device while it was being uploaded. Try again to send it as it is now.';
+
 /** Worth another try with the same data. A full disk or a refusal is not. */
 export function isTemporary(err: unknown): boolean {
   if (!(err instanceof CloudApiError)) return err instanceof TypeError; // No connection
@@ -148,12 +150,23 @@ export const PAUSED = 'paused';
 /** What is known about an upload between two attempts. Use a new one for each file. */
 export class UploadMemory {
   /** On the server. Null: it has not begun, or has to begin again. */
-  id: string | null;
-  readonly hash = { sum: new Sha256(), bytes: 0 };
-  constructor(id: string | null = null) {
-    this.id = id;
-  }
+  constructor(public id: string | null = null) {}
 }
+
+/** Another try with the same file cannot help. The text is for people. */
+export class UploadError extends Error {}
+
+/** `crypto.randomUUID` does not exist on pages without HTTPS. */
+function newId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** Compared at the end, see `upload`. */
+const EDGE_BYTES = 256;
 
 export interface UploadOptions {
   /** Goes on with an earlier attempt, and remembers this one. */
@@ -608,53 +621,88 @@ export class DainasCloudClient {
       ...(options.fileId ? { fileId: options.fileId } : {})
     };
     const memory = options.memory ?? new UploadMemory();
-    // Gone on the server, for example after a week: from the beginning, without a word
-    const known = memory.id
-      ? await this.patiently(() => this.request<UploadState>(`/uploads/${encodeURIComponent(memory.id!)}`, 'GET', undefined, signal), signal).catch((err: unknown) => {
-          if (err instanceof CloudApiError && err.statusCode === 404) return null;
-          throw err;
-        })
-      : null;
-    if (known && known.size !== file.size) throw new Error('This is not the same file.');
-    const upload = known ?? (await this.request<UploadState>('/uploads', 'POST', start, signal));
-    memory.id = upload.id;
-    const url = `/uploads/${upload.id}`;
-    const cancel = () => {
+    const url = () => `/uploads/${encodeURIComponent(memory.id!)}`;
+    let answered = false;
+    const cancel = async () => {
+      const [address, sure] = [url(), answered];
       memory.id = null;
-      return this.patiently(() => this.request(url, 'DELETE')).catch(() => undefined);
+      const remove = () => this.patiently(() => this.request(address, 'DELETE')).then(() => true, () => false);
+      if ((await remove()) || sure) return;
+      // The request that begins it may still be on its way
+      await pause(2000);
+      await remove();
     };
+    let upload: UploadState;
+    try {
+      // Gone on the server, for example after a week: from the beginning, without a word
+      const known = memory.id
+        ? await this.patiently(() => this.request<UploadState>(url(), 'GET', undefined, signal), signal).catch((err: unknown) => {
+            if (err instanceof CloudApiError && err.statusCode === 404) return null;
+            throw err;
+          })
+        : null;
+      if (known && known.size !== file.size) throw new UploadError('This is not the same file.');
+      memory.id ??= newId();
+      upload = known ?? (await this.patiently(() => this.request<UploadState>('/uploads', 'POST', { ...start, id: memory.id! }, signal), signal));
+      answered = true;
+    } catch (err) {
+      if (signal?.aborted && signal.reason !== PAUSED && memory.id) await cancel();
+      throw err;
+    }
     const chunkSize = Math.min(CHUNK_BYTES, upload.maxChunkBytes);
 
-    // Every byte is read once for the checksum, also bytes that the server already has.
-    const { hash } = memory;
+    /*
+     * The checksum is made of the whole file in every attempt, also of what the server has already.
+     * Kept from an earlier attempt it would be wrong: if the file was changed in between, the server
+     * would hold a mixture, and the checksum would describe exactly this mixture.
+     */
+    const sum = new Sha256();
+    let hashed = 0;
+    const read = async (from: number, to: number): Promise<Uint8Array> => {
+      signal?.throwIfAborted();
+      const bytes = new Uint8Array(await file.slice(from, to).arrayBuffer());
+      if (bytes.length !== to - from) throw new UploadError(FILE_CHANGED); // Shorter than when it was chosen
+      return bytes;
+    };
+    const edges: Array<{ at: number; bytes: Uint8Array }> = [];
     const hashUpTo = async (end: number, tell = false) => {
-      while (hash.bytes < end) {
-        signal?.throwIfAborted();
-        const part = await file.slice(hash.bytes, Math.min(end, hash.bytes + chunkSize)).arrayBuffer();
-        hash.sum.update(new Uint8Array(part));
-        hash.bytes += part.byteLength;
-        if (tell) options.onReading?.(hash.bytes, end);
+      while (hashed < end) {
+        const part = await read(hashed, Math.min(end, hashed + chunkSize));
+        sum.update(part);
+        edges.push({ at: hashed, bytes: part.slice(0, EDGE_BYTES) }, { at: hashed + Math.max(0, part.length - EDGE_BYTES), bytes: part.slice(-EDGE_BYTES) });
+        hashed += part.length;
+        if (tell) options.onReading?.(hashed, end);
+      }
+    };
+    /** Some browsers go on reading when a file is overwritten meanwhile. Each piece is looked at once more. */
+    const mustBeUnchanged = async () => {
+      for (const { at, bytes } of edges) {
+        const now = await read(at, at + bytes.length);
+        if (now.some((b, i) => b !== bytes[i])) throw new UploadError(FILE_CHANGED);
       }
     };
 
     try {
       let received = upload.received;
       onProgress?.(received);
-      if (hash.bytes < received) await hashUpTo(received, true);
+      if (received) {
+        await hashUpTo(received, true);
+        onProgress?.(received);
+      }
       let failures = 0; // In a row, without any progress
       while (received < file.size) {
         const end = Math.min(file.size, received + chunkSize);
         await hashUpTo(end);
         let now = received;
         try {
-          now = (await this.request<UploadState>(`${url}?offset=${received}`, 'PUT', file.slice(received, end), signal)).received;
+          now = (await this.request<UploadState>(`${url()}?offset=${received}`, 'PUT', file.slice(received, end), signal)).received;
         } catch (err) {
           const wrongPosition = err instanceof CloudApiError && err.code === 'WRONG_OFFSET';
           if (signal?.aborted || failures >= RETRY_DELAYS_MS.length || !(wrongPosition || isTemporary(err))) throw err;
           await pause(RETRY_DELAYS_MS[failures]!, signal);
           failures += 1;
           // The bytes may have arrived although the answer did not
-          now = await this.request<UploadState>(url, 'GET', undefined, signal).then(
+          now = await this.request<UploadState>(url(), 'GET', undefined, signal).then(
             (s) => s.received,
             () => received
           );
@@ -664,13 +712,14 @@ export class DainasCloudClient {
         onProgress?.(received);
       }
       await hashUpTo(file.size);
-      const sha256 = hash.sum.hex();
+      await mustBeUnchanged();
+      const sha256 = sum.hex();
 
       let settle: Omit<CompleteUpload, 'sha256'> = {};
       for (;;) {
         try {
           // Can be repeated: the server gives the same answer again if the first one got lost.
-          return await this.patiently(() => this.request<FileItem>(`${url}/complete`, 'POST', { ...settle, sha256 }, signal), signal);
+          return await this.patiently(() => this.request<FileItem>(`${url()}/complete`, 'POST', { ...settle, sha256 }, signal), signal);
         } catch (err) {
           const existing = err instanceof CloudApiError ? (err.details?.['existing'] as FileItem | undefined) : undefined;
           if (!existing || !options.onConflict) throw err;
@@ -684,8 +733,9 @@ export class DainasCloudClient {
       }
     } catch (err) {
       if (signal?.aborted && signal.reason === PAUSED) throw err;
-      // The browser cannot read the file: it was changed or moved since. The server has nothing to do with it.
-      if (signal?.aborted || !isTemporary(err)) await cancel();
+      // No room at the moment: what has arrived stays, or a full disk would cost hours
+      const full = err instanceof CloudApiError && err.statusCode === 507;
+      if (signal?.aborted || !(isTemporary(err) || full)) await cancel();
       throw err;
     }
   }

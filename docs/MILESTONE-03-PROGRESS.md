@@ -448,13 +448,28 @@ These fixes were checked by tests and by us, not by the reviewer again. With 100
 
 | Topic | Behaviour |
 |---|---|
-| Pause and go on | Each one, or all. It goes on from what the server has, and nothing is read twice |
-| After an error | Four tries by itself within half a minute, then "Try again". When the network comes back, those that failed because of it start by themselves |
+| Pause and go on | Each one, or all. It goes on from what the server has. The browser reads the whole file again for the checksum, because the file may have been changed in between |
+| Server or network away | Four tries within half a minute, then everything waits, and goes on when the server answers again. Nothing fails because of it |
+| Other errors | "Try again" for one, or for all. After "no space" what has arrived is kept |
 | Time left | From the speed of the last half minute, rounded. Nothing is said in the first seconds |
 | After a reload | The browser has forgotten the file. The box shows what is not finished, and asks to choose the file again. Whoever simply uploads the same file to the same place goes on as well |
-| The same file | Name, size and time of change must fit. In the end the checksum of the whole file decides, so two files are never mixed |
+| The same file | Name, size and time of change must fit. In the end the checksum of the whole file decides |
+| File changed meanwhile | During a pause: noticed by the checksum, and nothing is stored. While it is being sent: the edges of all pieces are compared once more at the end |
 | Kept | Seven days, then the server deletes the beginning. "Give up" and "Cancel" delete it at once, "Not now" hides it in this tab |
 | Another tab or computer | What is being sent there is not offered. Uploads of apps are not offered either: they go on by themselves |
 | Signing out | What has arrived is kept, and offered again after signing in |
 
-Known limits: after a reload a large file is read once more by the browser for the checksum, which takes a moment. A folder cannot be chosen as a whole to go on; its files can, or the folder is uploaded again, and what is there already is asked about.
+Known limits: after a pause or a reload a large file is read once more by the browser, which takes a moment. A very small change in the middle of a file, made by another program at the very time when the file is being sent, can go unnoticed; then older and newer parts stand together, as with every copy of a file that is being written. A folder cannot be chosen as a whole to go on; its files can, or the folder is uploaded again, and what is there already is asked about.
+
+An independent reviewer tried to break this. All findings are changed.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P0 | A file that was changed on the computer during a pause was stored as a mixture of old and new, and shown as "Uploaded". Never released | The checksum is made of the whole file in every attempt, and kept from none |
+| P1 | A short outage made a long list fail within moments, with a button for each file | The list waits for the server; "Try all again" |
+| P2 | A full disk threw away what had arrived | It stays |
+| P2 | Stopped at the very beginning, an upload stayed on the server and took up space | The browser chooses the ID, so beginning can be repeated and taken back |
+| P2 | "Not uploaded" for a file that was stored; a chosen file still offered; lost keyboard focus, and no word for screen readers | Fixed |
+| P3 | A file that had become shorter stopped everything; slow with 10,000 files; slow list with many uploads; an outdated version tried again for ever; wrong place without the list of workspaces | Fixed |
+
+These fixes were checked by tests and by us, not by the reviewer again. Known: "Duplicate tab" of the browser can offer an upload that is still running in the first one; if it is sent twice, one file is stored.

@@ -173,6 +173,23 @@ describe('Uploads under attack and after accidents', () => {
     await call(tom, 'delete', `/uploads/${id}`).expect(204);
   });
 
+  it('can be begun twice with the same ID, and give nothing to others who know it', async () => {
+    const id = crypto.randomUUID();
+    const data = Buffer.from('begun twice');
+    const both = await Promise.all([start(tom, 'twice.txt', data.length, { id }), start(tom, 'twice.txt', data.length, { id })]);
+    expect(both.map((r) => [r.status, r.body.id])).toEqual([[201, id], [201, id]]);
+    await send(tom, id, 0, data.subarray(0, 4)).expect(200);
+    expect((await start(tom, 'twice.txt', data.length, { id }).expect(201)).body.received).toBe(4);
+    for (const [p, name, size] of [[lena, 'twice.txt', data.length], [tom, 'other.txt', data.length], [tom, 'twice.txt', 5]] as const) {
+      expect((await start(p, name, size, { id }).expect(409)).body.code).toBe('ID_TAKEN');
+    }
+    expect((await server.storage.pool.query('SELECT 1 FROM uploads WHERE name = $1', ['twice.txt'])).rowCount).toBe(1);
+    await send(tom, id, 4, data.subarray(4)).expect(200);
+    await complete(tom, id, data).expect(200);
+    await start(tom, 'twice.txt', data.length, { id }).expect(409); // Finished: the ID is used up
+    await start(tom, 'x', 1, { id: 'nonsense' }).expect(400);
+  });
+
   it('lists what a browser has begun, to its owner only, and only where they may still upload', async () => {
     const list = async (p: Person) => (await p.agent.get('/api/v1/uploads').expect(200)).body.items as UnfinishedUpload[];
     const json = (p: Person, method: 'post' | 'patch' | 'put', url: string, body: object) => p.agent[method](`/api/v1${url}`).set('X-CSRF-Token', p.csrf).send(body);
@@ -183,7 +200,7 @@ describe('Uploads under attack and after accidents', () => {
     const box = (await json(tom, 'post', '/files/folders', { parentId: null, name: 'Tom only' }).expect(201)).body.id as string;
     const share = (await json(tom, 'post', '/shares', { kind: 'person', itemId: box, userId: lena.id, rights: 'edit' }).expect(201)).body.id as string;
     const guest = await begin(lena, 'for tom.bin', 10, { parentId: box });
-    expect(await list(tom)).toMatchObject([{ id: top, name: 'video.bin', size: 1000, received: 300, modifiedAt, parentId: null, fileId: null, where: 'My files', active: true }]);
+    expect(await list(tom)).toMatchObject([{ id: top, name: 'video.bin', size: 1000, received: 300, modifiedAt, spaceId: null, parentId: null, fileId: null, where: 'My files', active: true }]);
     expect(await list(lena)).toMatchObject([{ id: guest, parentId: box, where: 'Tom only' }]);
     await server.storage.pool.query(`UPDATE uploads SET touched_at = NOW() - INTERVAL '3 minutes'`);
     expect((await list(tom))[0]!.active).toBe(false);

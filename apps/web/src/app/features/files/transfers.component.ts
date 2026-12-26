@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { afterEveryRender, Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import type { UnfinishedUpload } from '@dainas/shared-types';
@@ -16,13 +16,16 @@ import { DialogComponent } from './dialog.component';
     @if (service.transfers().length || service.unfinished().length) {
       <section class="surface-card transfers" aria-label="Uploads">
         <div class="head">
-          <h2>Uploads</h2>
+          <h2 #heading tabindex="-1">Uploads</h2>
           @if (service.transfers().length > 1) { <small>{{ service.finished() }} of {{ service.transfers().length }}</small> }
           <span class="space"></span>
           @if (service.transfers().length > 1 && service.moving()) {
             <button type="button" class="btn btn-secondary btn-sm" (click)="service.pauseAll()">Pause all</button>
           } @else if (service.paused() > 1) {
             <button type="button" class="btn btn-secondary btn-sm" (click)="service.resumeAll()">Continue all</button>
+          }
+          @if (service.failed() > 1) {
+            <button type="button" class="btn btn-secondary btn-sm" (click)="service.retryAll()">Try all again</button>
           }
           @if (service.transfers().length && !service.busy()) {
             <button type="button" class="btn btn-secondary btn-sm" (click)="service.clear()">Clear</button>
@@ -31,6 +34,8 @@ import { DialogComponent } from './dialog.component';
           }
           <button type="button" class="icon-button" [attr.aria-label]="small() ? 'Show the uploads' : 'Make the uploads small'" [attr.aria-expanded]="!small()" (click)="small.set(!small())"><dainas-icon [name]="small() ? 'plus' : 'minus'" [size]="18" /></button>
         </div>
+        <p class="sr-only" role="status">{{ summary() }}</p>
+        @if (service.away()) { <p>The server cannot be reached. The uploads go on when it is back.</p> }
         @if (!small()) {
         <div class="list">
           @for (t of service.shown(); track t.id) {
@@ -51,14 +56,12 @@ import { DialogComponent } from './dialog.component';
                   @case ('failed') { <small class="failed">{{ t.message }}</small> }
                 }
               </div>
-              @if (t.state === 'paused') {
-                <button type="button" class="icon-button" [attr.aria-label]="'Continue ' + t.name" title="Continue" (click)="service.resume(t.id)"><dainas-icon name="play" [size]="18" /></button>
-              } @else if (t.state === 'failed') {
-                <button type="button" class="icon-button" [attr.aria-label]="'Try again: ' + t.name" title="Try again" (click)="service.resume(t.id)"><dainas-icon name="refresh" [size]="18" /></button>
-              } @else if (['waiting', 'checking', 'sending'].includes(t.state)) {
-                <button type="button" class="icon-button" [attr.aria-label]="'Pause ' + t.name" title="Pause" (click)="service.pause(t.id)"><dainas-icon name="pause" [size]="18" /></button>
+              <!-- One button for all states, so that the focus stays on it -->
+              @if (['waiting', 'checking', 'sending', 'paused'].includes(t.state) || (t.state === 'failed' && !t.final)) {
+                @let next = t.state === 'paused' ? GO_ON : t.state === 'failed' ? AGAIN : PAUSE;
+                <button type="button" class="icon-button" [attr.aria-label]="next.label + ' ' + t.name" [title]="next.title" (click)="next === PAUSE ? service.pause(t.id) : service.resume(t.id)"><dainas-icon [name]="next.icon" [size]="18" /></button>
               }
-              @if (!['done', 'skipped'].includes(t.state)) {
+              @if (!['done', 'skipped', 'finishing'].includes(t.state)) {
                 <button type="button" class="icon-button" [attr.aria-label]="'Cancel ' + t.name" title="Cancel" (click)="service.cancel(t.id)"><dainas-icon name="close" [size]="18" /></button>
               } @else if (t.link) {
                 <a class="icon-button" [routerLink]="t.link" [attr.aria-label]="'Show the folder of ' + t.name" title="Show the folder"><dainas-icon name="folderopen" [size]="18" /></a>
@@ -119,6 +122,9 @@ import { DialogComponent } from './dialog.component';
         justify-content: space-between;
         align-items: center;
         min-height: 36px;
+      }
+      h2:focus {
+        outline: none;
       }
       h2 {
         margin: 0;
@@ -212,6 +218,35 @@ export class TransfersComponent {
   }
 
   forAll = false;
+  readonly PAUSE = { label: 'Pause', title: 'Pause', icon: 'pause' } as const;
+  readonly GO_ON = { label: 'Continue', title: 'Continue', icon: 'play' } as const;
+  readonly AGAIN = { label: 'Try again:', title: 'Try again', icon: 'refresh' } as const;
+  private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+
+  /** For screen readers: not every step, only what somebody has to know. */
+  readonly summary = computed(() => {
+    const all = this.service.transfers();
+    if (!all.length) return '';
+    const [failed, done] = [all.filter((t) => t.state === 'failed').length, all.filter((t) => t.state === 'done').length];
+    const trouble = failed ? `${failed} failed.` : '';
+    if (this.service.moving()) return trouble;
+    return `${this.service.paused() ? 'Uploads are paused.' : `Uploads finished: ${done} uploaded.`} ${trouble}`.trim();
+  });
+
+  constructor() {
+    const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    let last: HTMLElement | null = null;
+    element.addEventListener('focusin', (e) => (last = e.target as HTMLElement));
+    element.addEventListener('focusout', (e) => {
+      if ((e.target as HTMLElement).isConnected && e.relatedTarget) last = null;
+    });
+    // A button that goes away takes the focus with it
+    afterEveryRender(() => {
+      if (!last || last.isConnected) return;
+      last = null;
+      if (document.activeElement === document.body) this.heading()?.nativeElement.focus();
+    });
+  }
 
   answer(q: Question, choice: Choice): void {
     const { forAll } = this;

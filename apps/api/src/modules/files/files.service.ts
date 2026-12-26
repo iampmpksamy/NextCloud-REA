@@ -738,6 +738,14 @@ export class FilesService {
     const id = await this.db.tx(async (tx) => {
       const access = await this.mayUpload(tx, userId, place);
       const { spaceId } = access;
+      if (u.id) {
+        await tx.query('SELECT pg_advisory_xact_lock($1)', [SPACE_LOCK]); // The same request at the same moment
+        const { rows: same } = await tx.query('SELECT user_id, size, name, result FROM uploads WHERE id = $1', [u.id]);
+        if (same[0]) {
+          if (same[0]['user_id'] !== userId || Number(same[0]['size']) !== u.size || same[0]['name'] !== u.name || same[0]['result']) conflict('ID_TAKEN', 'Choose another ID for this upload.');
+          return u.id;
+        }
+      }
       await this.reserve(tx, spaceId, u.size, access.share !== null);
       const { rows } = await tx.query(
         'SELECT COUNT(*) AS mine FROM uploads WHERE user_id = $1 AND result IS NULL AND expires_at > NOW()',
@@ -747,15 +755,15 @@ export class FilesService {
         fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_UPLOADS', 'Finish or cancel some uploads first.');
       }
       const created = await tx.query(
-        `INSERT INTO uploads (user_id, space_id, parent_id, name, size, modified_at, replaces, node_id, by_browser, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW() + ${UPLOAD_LIFETIME}) RETURNING id`,
-        [userId, spaceId, place.parentId, u.name, u.size, u.modifiedAt ?? null, u.replaces ?? null, place.fileId, byBrowser]
+        `INSERT INTO uploads (user_id, space_id, parent_id, name, size, modified_at, replaces, node_id, by_browser, id, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::uuid, gen_random_uuid()), NOW() + ${UPLOAD_LIFETIME}) RETURNING id`,
+        [userId, spaceId, place.parentId, u.name, u.size, u.modifiedAt ?? null, u.replaces ?? null, place.fileId, byBrowser, u.id ?? null]
       );
       const newId = String(created.rows[0]!['id']);
       await this.blobs.createPart(newId);
       return newId;
     });
-    return { id, received: 0, size: u.size, maxChunkBytes: MAX_CHUNK_BYTES };
+    return { id, received: u.id ? await this.blobs.receivedBytes(id) : 0, size: u.size, maxChunkBytes: MAX_CHUNK_BYTES };
   }
 
   /** A folder, one file, or the top folder of a space. Asked again with every chunk and when the upload is finished. */
@@ -836,20 +844,24 @@ export class FilesService {
   /** Only where this person may still upload. Nobody learns the name of a folder that is out of reach. */
   async listUploads(userId: string): Promise<UnfinishedUpload[]> {
     const rows = await this.db.query(
-      `SELECT u.*, u.touched_at > NOW() - INTERVAL '2 minutes' AS active, s.kind AS space_kind, s.name AS space_name, n.name AS folder
+      `SELECT u.*, u.touched_at > NOW() - INTERVAL '2 minutes' AS active, s.kind AS space_kind, s.name AS space_name, n.name AS folder,
+         EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = u.space_id AND m.user_id = u.user_id) AS member
        FROM uploads u JOIN spaces s ON s.id = u.space_id LEFT JOIN nodes n ON n.id = COALESCE(u.node_id, u.parent_id)
        WHERE u.user_id = $1 AND u.by_browser AND u.result IS NULL AND u.expires_at > NOW() ORDER BY u.touched_at DESC, u.id`,
       [userId]
     );
     const found: UnfinishedUpload[] = [];
+    const allowed = new Map<string, boolean>(); // Many often go to the same folder
     for (const r of rows) {
       const place = this.placeOf(r);
-      try {
-        await this.mayUpload(this.db, userId, place);
-      } catch (err) {
-        if (err instanceof HttpException && err.getStatus() < 500) continue;
-        throw err;
+      const key = JSON.stringify(place);
+      if (!allowed.has(key)) {
+        allowed.set(key, await this.mayUpload(this.db, userId, place).then(() => true, (err: unknown) => {
+          if (err instanceof HttpException && err.getStatus() < 500) return false;
+          throw err;
+        }));
       }
+      if (!allowed.get(key)) continue;
       const size = Number(r['size']);
       found.push({
         id: String(r['id']),
@@ -858,6 +870,7 @@ export class FilesService {
         received: r['sealed_hash'] ? size : Number(r['received']),
         modifiedAt: r['modified_at'] ? iso(r['modified_at']) : null,
         ...place,
+        spaceId: r['member'] && r['space_kind'] !== 'personal' ? place.spaceId : null,
         replaces: (r['replaces'] as string | null) ?? null,
         where: String(r['folder'] ?? (r['space_kind'] === 'personal' ? 'My files' : r['space_name'])),
         active: Boolean(r['active']),
@@ -920,7 +933,7 @@ export class FilesService {
     }
     if (settle.sha256 !== hash) {
       await this.dropUpload(id);
-      fail(HttpStatus.UNPROCESSABLE_ENTITY, 'CHECKSUM_MISMATCH', 'The file was damaged on the way. Send it again.');
+      fail(HttpStatus.UNPROCESSABLE_ENTITY, 'CHECKSUM_MISMATCH', 'The file was damaged on the way, or changed on your device meanwhile. Send it again.');
     }
 
     const parentId = upload['parent_id'] as string | null;
