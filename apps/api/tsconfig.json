@@ -9,7 +9,7 @@
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "rewriteRelativeImportExtensions": true,
-    "paths": { "unpdf": ["../../node_modules/unpdf/dist/index.d.mts"] }
+    "paths": { "@hyzyla/pdfium": ["../../node_modules/@hyzyla/pdfium/dist/index.cjs.d.cts"] }
   },
   "include": ["src/**/*.ts"]
 }

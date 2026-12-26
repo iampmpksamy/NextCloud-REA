@@ -153,11 +153,16 @@ export const CASES = [
   ['a favourite of something that is being deleted', 'apps/api/src/modules/files/favourites.service.ts', 'WHERE id = $1 AND purged_at IS NULL FOR SHARE', 'WHERE id = $1', favourites],
   ['marks that were taken away come back with a backup', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`DELETE FROM ${s}.favourites f USING public.nodes l WHERE l.id = f.node_id AND l.purged_at IS NULL`);\n', '', favourites],
   ['words from files that somebody cannot open', 'apps/api/src/modules/files/search.service.ts', 'AND ((n.space_id = ANY($1::uuid[]) AND dead.id IS NULL) OR lent.id IS NOT NULL)\n         AND (${named}', 'AND (((n.space_id = ANY($1::uuid[]) AND dead.id IS NULL) OR lent.id IS NOT NULL) OR $6::text IS NOT NULL)\n         AND (${named}', texts],
-  ['signs in a search become commands', 'apps/api/src/modules/files/words.ts', 'const WORD = /[\\p{L}\\p{M}\\p{N}]+/gu;', 'const WORD = /\\S+/gu;', texts],
+  ['signs in a search become commands', 'apps/api/src/modules/files/words.ts', 'const WORD = /[\\p{L}\\p{M}\\p{N}]{1,65}/gu;', 'const WORD = /\\S+/gu;', texts],
   ['an Office file unpacks without end', 'apps/api/src/modules/files/text-process.ts', '{ maxOutputLength: left }', '{}', texts],
-  ['deleted passages of a letter are found', 'apps/api/src/modules/files/text-process.ts', '(delText|instrText)', '(instrText)', texts],
+  ['deleted passages of a letter are found', 'apps/api/src/modules/files/text-process.ts', 'if (name === \'t\') found', 'if (/^(t|delText)$/.test(name)) found', texts],
   ['a file that cannot be read is tried for ever', 'apps/api/src/modules/files/texts.service.ts', 'if (Number(next[\'tries\']) <= MOST_TRIES) {', 'if (next[\'tries\']) {', texts],
   ['the reader is broken and all files count as read', 'apps/api/src/modules/files/texts.service.ts', 'if (this.stopping || err instanceof NotStarted) {', 'if (this.stopping) {', texts],
   ['words of deleted files stay', 'apps/api/src/database/migrations.ts', 'hash TEXT PRIMARY KEY REFERENCES blobs ON DELETE CASCADE,\n  -- Empty: not read yet', 'hash TEXT PRIMARY KEY,\n  -- Empty: not read yet', texts],
-  ['words of all files lie in the backup', 'apps/api/src/database/snapshot.ts', '.filter((t) => !DERIVED.includes(t))', '', texts]
+  ['words of all files lie in the backup', 'apps/api/src/database/snapshot.ts', '.filter((t) => !DERIVED.includes(t))', '', texts],
+  ['a disk problem hides files from the search', 'apps/api/src/modules/files/text-process.ts', 'err instanceof Error && \'syscall\' in err', 'false && err instanceof Error', texts],
+  ['files stay with the words of an old reader', 'apps/api/src/modules/files/texts.service.ts', 'AND reader IS DISTINCT FROM $1', 'AND reader > $1', texts],
+  ['words of deleted content are noted for its successor', 'apps/api/src/modules/files/texts.service.ts', 'WHERE hash = $1 AND queued_at = $4::timestamptz', 'WHERE hash = $1 AND $4::text IS NOT NULL', texts],
+  ['words of Indian scripts stick together in PDF files', 'apps/api/src/modules/files/pdf.ts', 'p.left > a.right - a.size / 10', 'false', texts],
+  ['a word that no file can have is ignored', 'apps/api/src/modules/files/words.ts', 'if (words.some((w) => w.length > LONGEST)) return null;', '', texts]
 ];

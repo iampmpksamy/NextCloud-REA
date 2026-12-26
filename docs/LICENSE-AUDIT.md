@@ -14,7 +14,7 @@
 | PSF-2.0, `argparse` | 1 |
 | MIT-0 | 1 |
 
-Counted from `package-lock.json` for all packages that are not only needed for development, dependencies of dependencies included. `busboy` and `streamsearch` name no licence there; their LICENSE files are MIT. `unpdf` (MIT) contains PDF.js (Apache-2.0) and its decoders; their licences are in its folder `licenses`.
+Counted from `package-lock.json` for all packages that are not only needed for development, dependencies of dependencies included. `busboy` and `streamsearch` name no licence there; their LICENSE files are MIT. `@hyzyla/pdfium` (MIT) contains PDFium and the libraries inside it, all with permissive licences; the full texts are in its file `THIRD_PARTY_NOTICES.md`. FreeType is used there under its own licence, not under the GPL.
 
 ### The library for small pictures
 

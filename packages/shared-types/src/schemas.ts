@@ -585,7 +585,7 @@ export const SearchTypeSchema = z.enum(['folder', 'document', 'image', 'video', 
 export type SearchType = z.infer<typeof SearchTypeSchema>;
 export const SearchSchema = z.object({
   /** All of these words have to be in the name, or all inside the file. There, the beginning of a word is enough. */
-  q: z.string().trim().min(1, 'Type what you look for.').max(200).transform((s) => s.normalize('NFC')),
+  q: z.string().trim().min(1, 'Type what you look for.').max(200).refine((s) => !s.includes('\0'), 'This sign cannot be searched.').transform((s) => s.normalize('NFC')),
   type: SearchTypeSchema.optional(),
   /** Changed within this many days. */
   days: z.coerce.number().int().min(1).max(36_500).optional(),

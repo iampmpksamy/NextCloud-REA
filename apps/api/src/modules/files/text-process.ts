@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import zlib from 'node:zlib';
-import { getDocumentProxy } from 'unpdf';
+import { readPdf } from './pdf.ts';
 import { Words } from './words.ts';
 
 /**
@@ -22,16 +22,48 @@ try {
 }
 os.setPriority(15);
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+/** The names of the signs from 160 to 255, in their order. */
+const LATIN =
+  'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml';
+const NAMED = new Map<string, string>([
+  ...LATIN.split(' ').map((name, i): [string, string] => [name, String.fromCharCode(160 + i)]),
+  ['amp', '&'], ['lt', '<'], ['gt', '>'], ['quot', '"'], ['apos', "'"],
+  ['OElig', 'Œ'], ['oelig', 'œ'], ['Scaron', 'Š'], ['scaron', 'š'], ['Yuml', 'Ÿ'], ['zwj', ''], ['zwnj', '']
+]);
 const decoded = (text: string) =>
-  text.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w{2,6}));/gi, (_all, dec?: string, hex?: string, name?: string) => {
-    if (name) return ENTITIES[name] ?? ' ';
+  text.replace(/&(?:#(\d{1,7})|#[xX]([\da-fA-F]{1,6})|(\w{2,8}));/g, (_all, dec?: string, hex?: string, name?: string) => {
+    if (name) return NAMED.get(name) ?? ' ';
     const code = dec ? Number(dec) : parseInt(hex!, 16);
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' ';
   });
-const TAG = /<[^<>]*>/g;
-/** Text without marks. Letters of one word can lie in several elements, so only some of these end a word. */
-const plain = (xml: string, ends: RegExp) => decoded(xml.replace(TAG, (tag) => (ends.test(tag) ? ' ' : '')));
+
+interface Tag { name: string; close: boolean; empty: boolean; about: string; /** Up to the next tag. */ text: string }
+/** Every tag with what follows it. The names without the part before the colon, which each program chooses itself. */
+function* tagsOf(xml: string): Generator<Tag> {
+  for (const [, close, name, about, text] of xml.matchAll(/<(\/?)(?:[\w.-]+:)?([\w.-]+)([^<>]*)>([^<]*)/g)) {
+    yield { name: name!, close: close === '/', empty: about!.endsWith('/'), about: about!, text: text! };
+  }
+}
+/** All text. Every tag ends a word, except those that only change how a part of it looks. */
+function allText(xml: string, inline: RegExp, skip?: string): string {
+  const found: string[] = [];
+  let skipping = false;
+  for (const { name, close, empty, text } of tagsOf(xml)) {
+    if (name === skip && !empty) skipping = !close;
+    if (skipping) continue;
+    found.push(inline.test(name) ? '' : ' ', text);
+  }
+  return decoded(found.join(''));
+}
+/** Only what stands in <t>, as in all files of Microsoft Office. One word can lie in several of them. */
+function officeText(xml: string, ends: RegExp): string {
+  const found: string[] = [];
+  for (const { name, close, empty, text } of tagsOf(xml)) {
+    if (name === 't') found.push(close || empty ? '' : text);
+    else if (ends.test(name)) found.push(' ');
+  }
+  return decoded(found.join(''));
+}
 
 // ── Text ──
 
@@ -51,21 +83,21 @@ function withoutScripts(html: string): string {
   return kept.join('');
 }
 
-function readText(data: Buffer, words: Words): void {
-  const start = data.subarray(0, MOST_TEXT);
-  let text: string;
-  if (start[0] === 0xff && start[1] === 0xfe) text = new TextDecoder('utf-16le').decode(start);
-  else if (start[0] === 0xfe && start[1] === 0xff) text = new TextDecoder('utf-16be').decode(start);
-  else {
-    if (start.includes(0)) return; // Something else with the name of a text
-    text = new TextDecoder().decode(start);
-    // Old Windows programs
-    if (text.includes('\ufffd') && data.length <= MOST_TEXT) text = new TextDecoder('windows-1252').decode(start);
-  }
-  if (/^\s*<(?:!doctype html|html)/i.test(text.slice(0, 1000))) {
-    text = plain(withoutScripts(text), /^<\/?(?!(?:a|b|i|u|em|strong|span|font|small|sub|sup|mark)\b)/i);
-  }
-  words.add(text);
+const count = (text: string, what: RegExp) => text.match(what)?.length ?? 0;
+function textOf(data: Buffer, cut: boolean): string {
+  const as = (encoding: string) => new TextDecoder(encoding).decode(data, { stream: cut }); // A letter may be cut in half
+  if (data[0] === 0xff && data[1] === 0xfe) return as('utf-16le');
+  if (data[0] === 0xfe && data[1] === 0xff) return as('utf-16be');
+  if (data.includes(0)) return ''; // Something else with the name of a text
+  const text = as('utf-8');
+  // Old Windows programs. A few broken places in a large file are something else.
+  return count(text, /\ufffd/g) > count(text, /[^\0-\x7f\ufffd]/g) ? as('windows-1252') : text;
+}
+
+function readText(data: Buffer, cut: boolean, words: Words): void {
+  const text = textOf(data, cut);
+  const html = /^\s*(?:<!--[^>]*>\s*)?<(?:!doctype html|html)/i.test(text.slice(0, 1000));
+  words.add(html ? allText(`<html>${withoutScripts(text)}`, /^(?:a|b|i|u|em|strong|span|font|small|sub|sup|mark|wbr)$/i) : text);
 }
 
 // ── Office ──
@@ -93,50 +125,49 @@ function partsOf(data: Buffer): Map<string, () => string> {
   return parts;
 }
 
+/** Numbers, and words that stand in the cell itself. The others are only numbers of a line in the list of all words. */
+function sheetText(xml: string): string {
+  const found: string[] = [];
+  let listed = false;
+  for (const { name, close, empty, about, text } of tagsOf(xml)) {
+    if (name === 'c') {
+      listed = !close && /\bt="s"/.test(about);
+      found.push(' ');
+    } else if (!close && !empty && (name === 't' || (name === 'v' && !listed))) found.push(text);
+  }
+  return decoded(found.join(''));
+}
+
 function readOffice(data: Buffer, words: Words): void {
   const parts = partsOf(data);
-  const each = (names: RegExp, read: (xml: string) => string) => {
-    for (const [name, open] of parts) if (names.test(name) && !words.full) words.add(read(open()));
-  };
-  if (parts.has('word/document.xml')) {
-    // Without what was deleted while changes were recorded, and without the formulas of fields
-    each(/^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/, (xml) =>
-      plain(xml.replace(/<w:(delText|instrText)\b[^<>]*>[^<]*<\/w:\1>/g, ''), /^<(\/w:p\b|w:tab\b|w:br\b|w:cr\b)/));
-  } else if (parts.has('ppt/presentation.xml')) {
-    each(/^ppt\/(slides|notesSlides)\/[^/]+\.xml$/, (xml) => plain(xml, /^<(\/a:p\b|a:br\b|a:tab\b)/));
-  } else if (parts.has('xl/workbook.xml')) {
-    each(/^xl\/(sharedStrings|comments\d*)\.xml$/, (xml) => plain(xml, /^<\/(si|comment)\b/));
-    // Numbers, dates and words that stand in the cell itself. The others are only numbers of a line in the list above.
-    each(/^xl\/worksheets\/[^/]+\.xml$/, (xml) => {
-      const found: string[] = [];
-      for (const [, about, inside] of xml.matchAll(/<c\b([^<>]*)>((?:(?!<\/?c\b)[\s\S])*)<\/c>/g)) {
-        if (!/\bt="s"/.test(about!)) found.push(plain(inside!.replace(/<f\b[^<>]*>[^<]*<\/f>/g, ''), /^<\/(v|is)\b/));
+  const names = [...parts.keys()];
+  let wrong: unknown = null;
+  const each = (which: RegExp, read: (xml: string) => string) => {
+    for (const name of names) {
+      if (!which.test(name) || words.full) continue;
+      try {
+        words.add(read(parts.get(name)!()));
+      } catch (err) {
+        wrong ??= err; // Damaged or too large. The other parts still count.
       }
-      return found.join(' ');
-    });
-    each(/^xl\/workbook\.xml$/, (xml) => [...xml.matchAll(/<sheet\b[^<>]*\bname="([^"<>]*)"/g)].map((m) => decoded(m[1]!)).join(' '));
+    }
+  };
+  if (names.some((n) => /^word\/document\d*\.xml$/.test(n))) {
+    each(/^word\/(document\d*|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/, (xml) => officeText(xml, /^(?:p|tab|br|cr|txbxContent)$/));
+  } else if (parts.has('ppt/presentation.xml')) {
+    each(/^ppt\/(slides|notesSlides)\/[^/]+\.xml$/, (xml) => officeText(xml, /^(?:p|br|tab)$/));
+  } else if (parts.has('xl/workbook.xml')) {
+    each(/^xl\/workbook\.xml$/, (xml) => decoded([...tagsOf(xml)].filter((t) => t.name === 'sheet').map((t) => /\bname="([^"]*)"/.exec(t.about)?.[1] ?? '').join(' ')));
+    each(/^xl\/(sharedStrings|comments\d*)\.xml$/, (xml) => officeText(xml, /^(?:si|comment)$/));
+    each(/^xl\/worksheets\/[^/]+\.xml$/, sheetText);
   } else if (parts.has('content.xml')) {
-    each(/^content\.xml$/, (xml) => plain(xml, /^<(\/text:(p|h)\b|text:(s|tab|line-break)\b|\/table:table-cell\b)/));
+    // Without what was deleted while changes were recorded
+    each(/^content\.xml$/, (xml) => allText(xml, /^(?:span|a|bookmark(?:-start|-end)?|soft-page-break)$/, 'tracked-changes'));
   }
+  if (wrong && !words.all.size) throw wrong;
 }
 
-// ── PDF ──
-
-/** Many PDF files hold the letters as they are drawn. These Tamil vowels are drawn before the letter that they follow. */
-function tamil(text: string): string {
-  return /(?:^|[^\u0b95-\u0bb9])[\u0bc6-\u0bc8][\u0b95-\u0bb9]/.test(text) ? text.replace(/([\u0bc6-\u0bc8])([\u0b95-\u0bb9])/g, '$2$1') : text;
-}
-
-async function readPdf(data: Buffer, words: Words, until: number): Promise<void> {
-  const pdf = await getDocumentProxy(new Uint8Array(data), { isEvalSupported: false, disableFontFace: true, verbosity: 0 });
-  for (let n = 1; n <= pdf.numPages && !words.full && Date.now() < until; n += 1) {
-    const page = await pdf.getPage(n);
-    const { items } = (await page.getTextContent()) as { items: Array<{ str?: string; hasEOL?: boolean }> };
-    const text = items.map((i) => (i.str ?? '') + (i.hasEOL ? '\n' : '')).join('');
-    words.add(tamil(text.replace(/(\p{L})-\n(?=\p{Ll})/gu, '$1'))); // Words that were divided at the end of a line
-    page.cleanup();
-  }
-}
+// ── All ──
 
 async function read(file: string): Promise<string[]> {
   const { size } = fs.statSync(file);
@@ -155,9 +186,17 @@ async function read(file: string): Promise<string[]> {
       if (!got) break;
       at += got;
     }
-    if (kind === 'pdf') await readPdf(data, words, Date.now() + ENOUGH_MS);
+    const until = Date.now() + ENOUGH_MS;
+    if (kind === 'pdf') {
+      await readPdf(data, (text) => {
+        words.add(text);
+        // Words that were divided at the end of a line, once more as a whole
+        // eslint-disable-next-line no-control-regex
+        for (const [, one, two] of text.matchAll(/(\p{L}+)[-\u00ad\u0002\ufffe]\r?\n?(\p{Ll}+)/gu)) words.add(one! + two!);
+      }, () => !words.full && Date.now() < until);
+    }
     else if (kind === 'office') readOffice(data, words);
-    else readText(data, words);
+    else readText(data, size > data.length, words);
   } finally {
     fs.closeSync(handle);
   }
@@ -168,7 +207,12 @@ process.on('disconnect', () => process.exit());
 process.on('message', ({ file }: { file: string }) => {
   read(file).then(
     (words) => process.send!({ words }),
-    (err: unknown) => process.send!({ error: err instanceof Error ? err.message : 'unknown error' })
+    (err: unknown) => {
+      if (err instanceof WebAssembly.RuntimeError) process.exit(1); // The reader of PDF files is of no use after this
+      // The disk, and not the file
+      const trouble = err instanceof Error && 'syscall' in err;
+      process.send!({ [trouble ? 'trouble' : 'error']: err instanceof Error ? err.message : 'unknown error' });
+    }
   );
 });
 process.send!({ ready: true });

@@ -255,7 +255,7 @@ These fixes were checked by tests and by us, not by the reviewer again. Still po
 | When | Made when somebody first looks, and only for what is in sight. Kept beside the content, not in the backup, and not counted as used storage. When the disk is almost full, they are shown but not kept |
 | Who | The same rule as for the file, asked each time. If a share ends, its small pictures end too, also in a browser that has them already |
 | Deleting | They go away together with the content |
-| Harmful pictures | Read in a process of its own, without settings and passwords. It is ended after 20 s. The system gives it no more than 600 MB, whatever the file asks for. Only these five kinds are opened, whatever the name says. Refused from their size alone: more than 300 megapixels, or 40 where all of it would lie in memory (everything but plain JPEG), or 16 for AVIF |
+| Harmful pictures | Read in a process of its own that is given no settings and no passwords. It is ended after 20 s. The system gives it no more than 600 MB, whatever the file asks for. Only these five kinds are opened, whatever the name says. Refused from their size alone: more than 300 megapixels, or 40 where all of it would lie in memory (everything but plain JPEG), or 16 for AVIF |
 | Heavy work | At most three at a time, two of one person. Whoever has the fewest running comes next, so long lists do not hold up the others |
 | Old processors | If the library does not run, everything else works, with icons |
 | Favourites | Files and folders from everywhere, up to 1000. Only the person sees them. They give no access: what cannot be opened any more is not shown, and does not count once the limit is reached. They move along into another workspace, wait while something is in the trash, and survive going back to a backup |
@@ -265,7 +265,7 @@ Different from the design:
 - `GET /files/{id}/preview` has one size. Favourites have their own address, `GET /favourites`.
 - No tags. The cards have no menu; the bar above has the actions.
 
-Known limits: no small pictures for HEIC (photos of many iPhones), because the library leaves it out for patent reasons, and none for video, PDF, Office files and SVG. The page of a public link shows icons only. The process has no passwords, but runs under the same user as the server, so it could still read files on the disk if somebody found a gap in the library: keep it up to date. Stars are not part of the changes for sync apps. A folder with 5,000 items takes about 2 s to open as a grid, and 4 s to go back to the list.
+Known limits: no small pictures for HEIC (photos of many iPhones), because the library leaves it out for patent reasons, and none for video, PDF, Office files and SVG. The page of a public link shows icons only. The process is given no passwords, but runs under the same user as the server. If somebody found a gap in the library, it could still read files on the disk and the settings of the server: keep it up to date. Stars are not part of the changes for sync apps. A folder with 5,000 items takes about 2 s to open as a grid, and 4 s to go back to the list.
 
 An independent reviewer tried to break this. No P0, and no way to a picture or file without the right. 1 P1, 3 P2 and smaller points; all are changed.
 
@@ -286,17 +286,33 @@ These fixes were checked by tests and by us, not by the reviewer again.
 |---|---|
 | Which files | Text, HTML, PDF, Word, Excel, PowerPoint and OpenDocument. Only the current content, not older versions |
 | Finding | All words have to be in the name, or all inside the file. Inside, the beginning of a word is enough. Files whose name fits come first; the others say "In the text" |
-| Languages | Every script that puts spaces between words, without a list of languages. Tamil in PDF files is put into the right order first, because many of them hold the letters as they are drawn |
+| Languages | Every script that puts spaces between words, without a list of languages. In PDF files the letters are put into the order in which people type them. Tried with Tamil, Hindi, Bengali, Malayalam, Telugu, Gujarati, Sinhala, Arabic, Hebrew, Greek and Russian, in files printed by Chromium |
 | Who | The same rule as for names: only what the person can open |
 | When | The worker reads new files one after the other, the newest first, also beside a long backup. Until all are read, the page says so |
 | What is stored | Each word of a file once, in the database, without order. No sentences, so results show no extract. It goes away together with the content |
 | Backup | The words are not in it. After a restore onto a new machine the worker reads all files again; after going back on the running server only those that it does not know |
-| Harmful files | The same locked process as for pictures: no settings, no passwords, at most 600 MB of memory, ended after 30 s. A file that ends it twice is left alone, until the same content is uploaded again |
-| Limits | The first 20 MB of a text. PDF and Office files up to 100 MB; of a very long PDF what can be read in 15 s. About 900 KB of different words |
+| Harmful files | The same kind of process as for pictures: it is given no settings and no passwords, gets at most 600 MB of memory, and is ended after 30 s. A second try comes ten minutes later, then the file is left alone until the same content is uploaded again |
+| Trouble with the disk | Is not blamed on the file: it is tried again every hour, and at once after a repair |
+| Better readers later | Read everything again by themselves |
+| Limits | The first 20 MB of a text. PDF and Office files up to 100 MB, and of an Office file at most 100 MB when it is unpacked: with more, only the parts that fit. Of a very long PDF what can be read in 15 s. About 900 KB of different words |
 
 Measured with 200,000 files, half of them with words: 0.3 to 0.7 s for a search, also for a word that is in all of them.
 
-Known limits: no scanned pages (they are pictures), no old Office files (.doc, .xls, .ppt), no protected PDF files, no mails or e-books. Chinese, Japanese and Thai have no spaces between words, so only the beginning of a whole passage is found. The words can be read by whoever can read the database, as the files can by whoever can read the disk.
+Known limits: no scanned pages (they are pictures), no old Office files (.doc, .xls, .ppt), no protected PDF files, no mails or e-books, and no files without an ending. Dates in Excel files are only found as the number that Excel stores. Chinese, Japanese and Thai have no spaces between words, so only the beginning of a whole passage is found. The words can be read by whoever can read the database, as the files can by whoever can read the disk.
+
+An independent reviewer tried to break this. No P0, no access to words of others, and every harmful file stayed inside its limits. 3 P1, 6 P2 and smaller points, most of them words that got lost; all are changed.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P1 | In PDF files many words in Tamil, Hindi and other Indian scripts were lost, and Arabic was stored backwards | Another library, PDFium, and the place of each letter on the page decides |
+| P1 | Word: the first word after a picture or in a text box was lost | Only real text is taken, and every paragraph ends a word |
+| P1 | Excel files of some other programs gave no words | The first part of the names in the file does not matter any more |
+| P2 | One problem with the disk hid a file from the search for ever | Tried again |
+| P2 | Improvements would not have reached files that were read before | The number of the reader is kept |
+| P2 | Texts over 20 MB could lose all letters outside English; `&uuml;` cut words in HTML; an older version that came back was not read; very large Excel files gave nothing at all | Fixed |
+| P3 | Deleted text in OpenDocument files; a word longer than 64 letters ignored; an error for a strange sign; a first run that held up others for seconds; two workers reading the same file; content that was deleted and came again meanwhile | Fixed |
+
+These fixes were checked by tests and by us, not by the reviewer again. Not tried: files saved by Microsoft Office or LibreOffice themselves; they were made with other programs in the same formats.
 
 ## Review of backup and restore
 

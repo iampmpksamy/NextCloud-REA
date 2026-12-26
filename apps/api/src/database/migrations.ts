@@ -391,13 +391,19 @@ CREATE TABLE texts (
   words TSVECTOR,
   queued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   tries INTEGER NOT NULL DEFAULT 0,
-  read_at TIMESTAMPTZ
+  -- Somebody is reading it, or it went wrong. Not before this time again.
+  retry_at TIMESTAMPTZ NOT NULL DEFAULT '-infinity',
+  read_at TIMESTAMPTZ,
+  -- Which reader it was. A better one reads everything again.
+  reader INTEGER
 );
 CREATE INDEX texts_waiting ON texts (queued_at) WHERE read_at IS NULL;
 CREATE INDEX texts_words ON texts USING gin (words);
 -- These endings were not known as text before
 UPDATE versions v SET mime_type = 'text/plain' FROM nodes n
   WHERE n.version_id = v.id AND v.mime_type = 'application/octet-stream' AND n.name_key ~ '\\.(log|ini|conf|cfg|toml|yml|yaml|sh|py|sql|srt)$';
+UPDATE versions v SET mime_type = CASE WHEN n.name_key LIKE '%.htm' THEN 'text/html' WHEN n.name_key LIKE '%.tsv' THEN 'text/tab-separated-values' ELSE 'application/vnd.oasis.opendocument.presentation' END
+  FROM nodes n WHERE n.version_id = v.id AND v.mime_type = 'application/octet-stream' AND n.name_key ~ '\\.(htm|tsv|odp)$';
 `,
     down: `
 DROP TABLE texts;

@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import zlib from 'node:zlib';
 import type { INestApplicationContext } from '@nestjs/common';
 import { chromium } from 'playwright';
@@ -5,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FileItem, SearchResults } from '@dainas/shared-types';
 import { loadConfig } from '../../apps/api/src/config';
 import { TextsService } from '../../apps/api/src/modules/files/texts.service';
+import { contentPath } from '../../apps/api/src/modules/files/blob-store';
 import { createWorker } from '../../apps/api/src/worker';
 import { call, machine, type Machine, newest, sha } from '../helpers/machine';
 import type { Person } from '../helpers/test-server';
@@ -80,6 +82,8 @@ describe('Search inside files', () => {
     expect(res.items.map((i) => [i.name, i.inside ?? false])).toEqual([['quarterly.txt', false], ['letter.txt', true]]);
     for (const q of ['müller', 'MÜLLER', 'quarter', 'report 4711', '4711 report', 'வணக்கம்', 'சென்னை', 'சென்']) expect([q, await found(tom, q)]).toContainEqual(expect.arrayContaining(['letter.txt']));
     for (const q of ['uarterly report', 'report missing', 'm', '!!', "' | 'x", 'report & !x', ':*', '\\']) expect([q, (await found(tom, q)).includes('letter.txt')]).toEqual([q, false]);
+    expect(await found(tom, `report ${'z'.repeat(65)}`)).toEqual([]); // Never kept, so it cannot be there
+    await call(tom, 'get', '/search?q=report%00').expect(400);
     expect(await found(tom, 'report', '&type=document')).toEqual(['letter.txt']);
     expect(await found(tom, 'report', '&type=image')).toEqual([]);
     expect(await found(lena, 'quarterly')).toEqual([]);
@@ -88,29 +92,44 @@ describe('Search inside files', () => {
   it('reads Word, Excel, PowerPoint, OpenDocument, HTML and old encodings', async () => {
     const w = (body: string) => `<?xml version="1.0"?><w:document xmlns:w="x"><w:body>${body}</w:body></w:document>`;
     const p = (...runs: string[]) => `<w:p>${runs.map((t) => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`).join('')}</w:p>`;
-    await put(tom, 'w.docx', office({ 'word/document.xml': w(`${p('contr', 'act')}${p('Smith &amp; S&#246;hne')}<w:p><w:del><w:r><w:delText>withdrawn</w:delText></w:r></w:del></w:p>`), 'word/header1.xml': w(p('letterhead')) }));
+    await put(tom, 'w.docx', office({ 'word/document.xml': w(`${p('contr', 'act')}${p('Smith &amp; S&#246;hne')}<w:p><w:r><w:drawing><wp:posOffset>914400</wp:posOffset><w:txbxContent>${p('boxed')}</w:txbxContent></w:drawing></w:r><w:r><w:t>anchored</w:t></w:r></w:p><w:p><w:del><w:r><w:delText>withdrawn</w:delText></w:r></w:del></w:p>`), 'word/header1.xml': w(p('letterhead')) }));
     await put(tom, 'x.xlsx', office({ 'xl/workbook.xml': '<workbook><sheets><sheet name="Turnover" sheetId="1"/></sheets></workbook>', 'xl/sharedStrings.xml': '<sst><si><t>supplier</t></si><si><r><t>half</t></r><r><t>way</t></r></si></sst>', 'xl/worksheets/sheet1.xml': '<worksheet><c r="A1" t="s"><v>70001</v></c><c r="B1"><f>SUMFORMULA</f><v>80002</v></c><c r="C1"/><c r="D1" t="inlineStr"><is><t>inlined</t></is></c></worksheet>' }));
     await put(tom, 'p.pptx', office({ 'ppt/presentation.xml': '<p/>', 'ppt/slides/slide1.xml': '<p:sld><a:p><a:t>road</a:t><a:t>map</a:t></a:p><a:p><a:t>second</a:t></a:p></p:sld>', 'ppt/notesSlides/notesSlide1.xml': '<a:p><a:t>whispered</a:t></a:p>' }));
-    await put(tom, 'o.odt', office({ mimetype: 'application/vnd.oasis.opendocument.text', 'content.xml': '<office:text><text:p>free<text:span>dom</text:span><text:tab/>tabbed</text:p><text:h>heading</text:h></office:text>' }));
-    await put(tom, 'h.html', '<!doctype html><style>stylish{}</style><p>visi<b>ble</b></p><p>apart</p><script>scripted</script>');
+    await put(tom, 'o.odt', office({ mimetype: 'application/vnd.oasis.opendocument.text', 'content.xml': '<office:text><text:p>free<text:span>dom</text:span><text:tab/>tabbed</text:p><text:h>heading</text:h><text:tracked-changes><text:p>removed</text:p></text:tracked-changes><office:annotation><dc:date>2026-01-01T00:00:00</dc:date><text:p>remark</text:p></office:annotation></office:text>' }));
+    await put(tom, 'h.html', '<!doctype html><style>stylish{}</style><p>visi<b>ble</b></p><p>apart m&uuml;hle&nbsp;stein</p><script>scripted</script>');
+    // Another program gives every tag a first name
+    await put(tom, 'y.xlsx', office({ 'xl/workbook.xml': '<x:workbook><x:sheet name="Prefixed"/></x:workbook>', 'xl/sharedStrings.xml': '<x:sst><x:si><x:t>listed</x:t></x:si></x:sst>', 'xl/worksheets/sheet1.xml': '<x:c r="A1" t="s"><x:v>70001</x:v></x:c><x:c><x:v>90003</x:v></x:c>' }));
+    await put(tom, 'v.docx', office({ 'word/document2.xml': w(p('elsewhere')) }));
+    // One part cannot be read, the others can
+    await put(tom, 'half.xlsx', office({ 'xl/workbook.xml': '<workbook><sheet name="Rescued"/></workbook>', 'xl/sharedStrings.xml': ' '.repeat(110_000_000), 'xl/worksheets/sheet1.xml': '<c><v>60006</v></c>' }));
+    // Cut after 20 MB, in the middle of a letter
+    for (const n of [0, 1, 2]) await put(tom, `cut${n}.txt`, `பெரிய${n} ${'x'.repeat(n)}${'ன'.repeat(7_100_000)}`);
+    await put(tom, 'mark.txt', 'வணிகம் \ufffd');
     await put(tom, 'old.txt', Buffer.from('caf\xe9 stra\xdfe', 'latin1'));
     await put(tom, 'wide.txt', Buffer.from('\ufeffsixteenbits', 'utf16le'));
     await readAll();
-    for (const [q, name] of [['contract', 'w.docx'], ['söhne', 'w.docx'], ['letterhead', 'w.docx'], ['turnover', 'x.xlsx'], ['supplier', 'x.xlsx'], ['halfway', 'x.xlsx'], ['80002', 'x.xlsx'], ['inlined', 'x.xlsx'], ['roadmap second', 'p.pptx'], ['whispered', 'p.pptx'], ['freedom tabbed heading', 'o.odt'], ['visible apart', 'h.html'], ['café straße', 'old.txt'], ['sixteenbits', 'wide.txt']] as const) {
+    for (const [q, name] of [['contract', 'w.docx'], ['boxed anchored', 'w.docx'], ['prefixed listed 90003', 'y.xlsx'], ['elsewhere', 'v.docx'], ['rescued 60006', 'half.xlsx'], ['பெரிய0', 'cut0.txt'], ['பெரிய1', 'cut1.txt'], ['பெரிய2', 'cut2.txt'], ['வணிகம்', 'mark.txt'], ['remark', 'o.odt'], ['mühle stein', 'h.html'], ['söhne', 'w.docx'], ['letterhead', 'w.docx'], ['turnover', 'x.xlsx'], ['supplier', 'x.xlsx'], ['halfway', 'x.xlsx'], ['80002', 'x.xlsx'], ['inlined', 'x.xlsx'], ['roadmap second', 'p.pptx'], ['whispered', 'p.pptx'], ['freedom tabbed heading', 'o.odt'], ['visible apart', 'h.html'], ['café straße', 'old.txt'], ['sixteenbits', 'wide.txt']] as const) {
       expect([q, await found(tom, q)]).toEqual([q, [name]]);
     }
-    for (const q of ['withdrawn', '70001', 'sumformula', 'stylish', 'scripted']) expect([q, await found(tom, q)]).toEqual([q, []]);
+    for (const q of ['removed', '914400', 'withdrawn', '70001', 'sumformula', 'stylish', 'scripted']) expect([q, await found(tom, q)]).toEqual([q, []]);
   });
 
-  it('reads PDF files, also Tamil ones that hold the letters as they are drawn', async () => {
+  it('reads PDF files in many scripts, as somebody would type the words', async () => {
+    const all: Record<string, string> = {
+      latin: 'office efficiency Müller well-known', tamil: 'கெட்ட சொத்தை கைகெட்டியது ஸ்ரீநிவாசன் க்ஷேத்திரம் கௌரவம் வேலைவாய்ப்பு மொழிபெயர்ப்பு சென்னையில் கொடுத்தார்கள் தேவையில்லை பொருளாதாரம் தொலைபேசி குறி',
+      hindi: 'हिन्दी विश्वविद्यालय स्थिति किताब', bengali: 'বাংলাদেশ বিশ্ববিদ্যালয় ছেলে', malayalam: 'കേരളം മലയാളം ചെറിയ', telugu: 'తెలుగు విశ్వవిద్యాలయం', arabic: 'السلام عليكم مدرسة', hebrew: 'שלום עולם', russian: 'Договор поставки'
+    };
     const browser = await chromium.launch();
     const page = await browser.newPage();
-    await page.setContent('<p>office efficiency</p><p>வணக்கம் சென்னை கொண்டு போகும்</p><p style="break-before: page">last page</p>');
-    const pdf = await page.pdf();
+    for (const [name, text] of Object.entries(all)) {
+      await page.setContent(`<p>${text}</p><p style="break-before: page">page two ${name}</p>`);
+      await put(tom, `${name}.pdf`, await page.pdf());
+    }
     await browser.close();
-    await put(tom, 'print.pdf', pdf);
     await readAll();
-    for (const q of ['office', 'efficiency', 'last', 'வணக்கம்', 'சென்னை', 'கொண்டு', 'போகும்']) expect([q, (await found(tom, q)).includes('print.pdf')]).toEqual([q, true]);
+    for (const [name, text] of Object.entries(all)) {
+      for (const q of [...text.split(' '), `two ${name}`]) expect([q, (await found(tom, q)).includes(`${name}.pdf`)]).toEqual([q, true]);
+    }
   });
 
   it('shows only what this person can open, and nothing from the trash or older versions', async () => {
@@ -169,12 +188,59 @@ describe('Search inside files', () => {
     const slow = await put(tom, 'slow.txt', long);
     texts.helpers.withinMs = 0;
     await readAll();
+    const state = () => rows(`SELECT words, tries, read_at IS NOT NULL AS done, retry_at > NOW() + INTERVAL '5 minutes' AS later FROM texts WHERE hash = $1`, [slow.sha256]);
+    expect(await state()).toEqual([{ words: null, tries: 1, done: false, later: true }]);
+    expect((await search(tom, 'survivor')).reading).toBe(false);
+    for (let i = 0; i < 2; i += 1) {
+      await rows('UPDATE texts SET retry_at = NOW() WHERE hash = $1', [slow.sha256]);
+      await readAll();
+    }
     texts.helpers.withinMs = 30_000;
-    expect(await rows('SELECT words, tries FROM texts WHERE hash = $1', [slow.sha256])).toEqual([{ words: null, tries: 3 }]);
+    expect(await state()).toMatchObject([{ words: null, tries: 3, done: true }]);
     // The same content once more is another chance
     await put(tom, 'slow again.txt', long);
     await readAll();
     expect((await found(tom, 'too slow')).sort()).toEqual(['slow again.txt', 'slow.txt']);
+  });
+
+  it('waits when the disk is the problem, and reads again with a better reader', async () => {
+    const file = await put(tom, 'mislaid.txt', 'mislaid');
+    const at = contentPath(m.server.storage.dataDir, file.sha256!);
+    await fs.rename(at, `${at}.away`);
+    await readAll();
+    await fs.rename(`${at}.away`, at);
+    expect(await rows('SELECT tries, read_at FROM texts WHERE hash = $1', [file.sha256])).toEqual([{ tries: 0, read_at: null }]);
+    await rows('UPDATE texts SET retry_at = NOW() WHERE hash = $1', [file.sha256]);
+    await readAll();
+    expect(await found(tom, 'mislaid')).toEqual(['mislaid.txt']);
+
+    await rows('UPDATE texts SET words = NULL, reader = 0 WHERE hash = $1', [file.sha256]);
+    await texts.sweep();
+    await readAll();
+    expect(await found(tom, 'mislaid')).toEqual(['mislaid.txt']);
+  });
+
+  it('takes an older version that comes back by its name now', async () => {
+    const one = await put(tom, 'raw.bin', 'firstedition');
+    await put(tom, 'raw.bin', 'secondedition', { replaces: one.versionId });
+    await call(tom, 'patch', `/files/${one.id}`, { name: 'raw.txt' }).expect(200);
+    await call(tom, 'post', `/files/${one.id}/versions/${one.versionId}/restore`).expect(200);
+    await readAll();
+    expect(await found(tom, 'firstedition')).toEqual(['raw.txt']);
+  });
+
+  it('does not mix up content that was deleted and came again while it was read', async () => {
+    const file = await put(tom, 'again.txt', 'boomerang');
+    const ask = texts.helpers.ask.bind(texts.helpers);
+    texts.helpers.ask = async () => {
+      texts.helpers.ask = ask;
+      await call(tom, 'delete', `/files/${file.id}`).expect(204);
+      await call(tom, 'delete', `/trash/${file.id}`).expect(200);
+      await put(tom, 'again.txt', 'boomerang');
+      return { error: 'gone' };
+    };
+    await readAll();
+    expect(await found(tom, 'boomerang')).toEqual(['again.txt']);
   });
 
   it('does not blame the files when the reader does not start', async () => {

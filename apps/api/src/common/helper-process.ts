@@ -50,8 +50,9 @@ export class HelperProcesses<T extends object> {
   }
 
   private async start(): Promise<Helper> {
-    // Nothing of the settings of the server, above all not the password of the database
-    const child = fork(this.program, [], { env: {}, ...START, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+    // Nothing of the settings of the server, above all not the password of the database. What it prints when it falls
+    // over is long, and strangers could fill the log with it.
+    const child = fork(this.program, [], { env: {}, ...START, serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
     this.all.add(child);
     child.once('exit', () => {
       this.all.delete(child);

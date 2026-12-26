@@ -172,6 +172,7 @@ export class Copies {
           missing.push(hash);
         } else if (rowCount) {
           note.repaired += 1;
+          await this.pool.query(`UPDATE texts SET read_at = NULL, tries = 0, retry_at = '-infinity' WHERE hash = $1`, [hash]);
           note.untold += 1;
           await this.save('copy', note); // Told also if this is interrupted now
         }

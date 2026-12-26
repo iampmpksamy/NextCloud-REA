@@ -332,8 +332,9 @@ export class FilesService {
       const newId = crypto.randomUUID();
       await this.replaceVersion(tx, id, newId, revision, new Date());
       await tx.query('INSERT INTO versions (id, node_id, blob_hash, size, mime_type, created_by) VALUES ($1, $2, $3, $4, $5, $6)', [
-        newId, id, rows[0]['blob_hash'], size, rows[0]['mime_type'], userId
+        newId, id, rows[0]['blob_hash'], size, mimeTypeOf(String(node['name'])), userId
       ]);
+      await readLater(tx, newId);
       await addUsed(tx, spaceId, size);
       return this.load(tx, id);
     });

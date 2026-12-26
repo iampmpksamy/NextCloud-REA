@@ -116,7 +116,7 @@ export class SearchService {
     const lent = new Map(roots.map((r) => [String(r['id']), String(r['by_name'])]));
     const items = found.map((r) => ({ ...this.toHit(r, above.get(String(r['id']))!, own, lent), ...(r['by_name'] ? {} : { inside: true }) }));
     await markFavourites(this.db, userId, items);
-    const [waiting] = await this.db.query('SELECT 1 FROM texts WHERE read_at IS NULL LIMIT 1');
+    const [waiting] = await this.db.query(`SELECT 1 FROM texts WHERE read_at IS NULL AND retry_at < NOW() + INTERVAL '3 minutes' LIMIT 1`);
     return { items, hasMore: rows.length > PAGE, reading: Boolean(waiting) };
   }
 

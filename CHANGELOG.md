@@ -20,7 +20,7 @@
 - Files as a grid with small preview pictures. The choice between list and grid is kept for the account.
 - Favourites: a star beside every file and folder, and a page with all of them.
 - Search inside text, PDF, Office and OpenDocument files, in every script that puts spaces between words.
-- Library `unpdf` 3.1.0 (MIT, with parts of PDF.js under Apache-2.0) for reading PDF files.
+- Library `@hyzyla/pdfium` 3.0.1 (MIT) for reading PDF files. It contains PDFium (BSD and Apache-2.0).
 - Library `sharp` 0.35.6 for the small pictures. It contains parts under the LGPL, see `docs/LICENSE-AUDIT.md`.
 ### Changed
 - Node 22.18 or newer is needed for development. The containers bring their own.
