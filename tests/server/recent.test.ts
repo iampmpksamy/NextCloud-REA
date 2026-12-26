@@ -94,6 +94,7 @@ describe('Recent files, details and the trash', () => {
     expect((await details(mira!, box)).owner?.displayName).toBe('lena');
     await call(tom!, 'delete', `/files/${box}`).expect(204);
     await call(tom!, 'delete', `/trash/${box}`).expect(200);
+    await call(lena!, 'delete', `/workspaces/${both}`).expect(204);
   });
 
   it('details say to whom it belongs, who changed it, and what a folder holds', async () => {
