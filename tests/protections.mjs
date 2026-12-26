@@ -12,7 +12,10 @@ const wanted = process.argv.slice(2);
 const cases = CASES.filter(([name]) => !wanted.length || wanted.includes(name));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'dainas-protections-'));
 const run = promisify(execFile);
+// Generous: a small machine needs two minutes for the longest file. Running out of time says nothing about the test.
+const LIMIT = 600_000;
 let missed = 0;
+let late = 0;
 
 async function check([name, file, from, to, test], i) {
   const dir = path.join(work, String(i));
@@ -25,12 +28,19 @@ async function check([name, file, from, to, test], i) {
   const code = fs.readFileSync(target, 'utf8');
   if (!code.includes(from)) throw new Error(`${name}: the code has changed, adapt tests/protections.mjs`);
   fs.writeFileSync(target, code.replace(from, () => to));
-  const out = await run('npx', ['vitest', 'run', test], { cwd: dir, timeout: 120_000, maxBuffer: 64e6 }).then((r) => r.stdout, (err) => String(err.stdout));
+  let ended = true;
+  // Without npx in between, so that the limit stops the tests themselves
+  const vitest = path.join(root, 'node_modules', 'vitest', 'vitest.mjs');
+  const out = await run(process.execPath, [vitest, 'run', test], { cwd: dir, timeout: LIMIT, maxBuffer: 64e6 }).then((r) => r.stdout, (err) => {
+    if (err.killed) ended = false;
+    return String(err.stdout);
+  });
   // Some tests must still pass: a file that does not even start proves nothing
   const plain = out.replace(/\u001b\[[0-9;]*m/g, '');
-  const noticed = /Tests\s+\d+ failed \| \d+ passed/.test(plain);
-  if (!noticed) missed += 1;
-  console.log(`${noticed ? 'NOTICED' : 'MISSED '} ${name}`);
+  const noticed = ended && /Tests\s+\d+ failed \| \d+ passed/.test(plain);
+  if (!ended) late += 1;
+  else if (!noticed) missed += 1;
+  console.log(`${!ended ? 'NO TIME' : noticed ? 'NOTICED' : 'MISSED '} ${name}`);
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
@@ -42,5 +52,5 @@ try {
 } finally {
   fs.rmSync(work, { recursive: true, force: true });
 }
-console.log(`${cases.length - missed} of ${cases.length} noticed`);
-process.exit(missed ? 1 : 0);
+console.log(`${cases.length - missed - late} of ${cases.length} noticed${late ? `, ${late} stopped after ${LIMIT / 1000} s without a result` : ''}`);
+process.exit(missed || late ? 1 : 0);
