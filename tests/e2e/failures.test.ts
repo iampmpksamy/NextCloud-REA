@@ -114,7 +114,7 @@ describe('When something cannot be loaded or put back', () => {
     await dialog.getByText('My files / Other / Inside').waitFor();
     await dialog.getByRole('button', { name: 'Restore here' }).click();
     await page.getByText('“letter.txt” is restored to “My files / Other / Inside” as “letter (2).txt”.').waitFor();
-    expect(await button('Restore letter.txt').count()).toBe(0);
+    await expect.poll(() => button('Restore letter.txt').count()).toBe(0);
     await button('Restore Old').click(); // Its place is there, so nobody is asked
     await page.getByText('“Old” is restored.').waitFor();
   });
