@@ -414,6 +414,7 @@ export class SpacesService {
       [userId, `Files of ${displayName}`.slice(0, 100)]
     );
     if (quotaBytes !== undefined) await tx.query('UPDATE spaces SET quota_bytes = $2 WHERE id = $1', [rows[0]!['id'], quotaBytes]);
+    await tx.query('DELETE FROM tags WHERE space_id = $1', [rows[0]!['id']]); // Private until now
     await tx.query('DELETE FROM uploads WHERE space_id = $1', [rows[0]!['id']]);
     await tx.query('DELETE FROM memberships WHERE space_id = $1', [rows[0]!['id']]);
     await tx.query(`INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, 'owner')`, [rows[0]!['id'], receiver]);

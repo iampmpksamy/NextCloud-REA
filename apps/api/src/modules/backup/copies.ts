@@ -529,10 +529,13 @@ export class Copies {
     await tx.query(`CREATE TEMP TABLE removed ON COMMIT DROP AS SELECT u.id, u.username, ${this.withFilesOfTheirOwn(s)} AS kept FROM ${s}.users u WHERE NOT EXISTS (SELECT 1 FROM public.users l WHERE l.id = u.id)`);
     await tx.query(`UPDATE ${s}.users SET username = id::text, email = NULL`);
     await bringById('users');
-    await tx.query(`CREATE TEMP TABLE revisions ON COMMIT DROP AS SELECT id, revision, used_bytes FROM ${s}.spaces`);
+    await tx.query(`CREATE TEMP TABLE revisions ON COMMIT DROP AS SELECT id, person_id, revision, used_bytes FROM ${s}.spaces`);
     await bringById('spaces');
     await tx.query(`UPDATE ${s}.spaces p SET revision = GREATEST(p.revision, r.revision) + 1 FROM revisions r WHERE r.id = p.id`);
     await tx.query(`UPDATE ${s}.spaces p SET used_bytes = COALESCE((SELECT r.used_bytes FROM revisions r WHERE r.id = p.id), 0)`);
+
+    // Tags of somebody's own files, which belong to others now
+    await tx.query(`DELETE FROM ${s}.tags t USING revisions r, ${s}.spaces p WHERE r.id = t.space_id AND p.id = t.space_id AND r.person_id IS NOT NULL AND p.person_id IS NULL`);
 
     // Removed since. Whoever has files here that exist nowhere else stays as a disabled account that no password opens.
     await tx.query(`CREATE TEMP TABLE empty ON COMMIT DROP AS SELECT p.id FROM ${s}.spaces p JOIN removed r ON r.id = p.person_id AND NOT r.kept`);

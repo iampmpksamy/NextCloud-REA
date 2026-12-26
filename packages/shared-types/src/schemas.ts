@@ -593,7 +593,7 @@ export const SearchSchema = z.object({
   days: z.coerce.number().int().min(1).max(36_500).optional(),
   /** `mine`: the personal files, `shared`: what others have shared, or the ID of a workspace. */
   where: z.union([z.enum(['mine', 'shared']), IdSchema]).optional(),
-  offset: z.coerce.number().int().min(0).max(10_000).default(0)
+  offset: z.coerce.number().int().min(0).max(2_000_000).default(0)
 }).refine((s) => s.q !== '' || s.tag !== undefined, { message: 'Type what you look for.', path: ['q'] });
 export type Search = z.input<typeof SearchSchema>;
 export interface SearchHit extends FileItem {
@@ -613,17 +613,21 @@ export interface SearchResults {
   reading: boolean;
 }
 
-const TagNameSchema = line(50).transform((s) => s.normalize('NFC'));
+/** One space between words, and nothing that cannot be seen. Some scripts need two or three signs for one letter. */
+const TagNameSchema = z
+  .string()
+  .transform((s) => s.normalize('NFC').replace(/[\u00ad\u200b\u2060\ufeff]/g, '').replace(/[ \u00a0]+/g, ' '))
+  .pipe(line(100));
 /** Without a space: for the personal files. */
 export const CreateTagSchema = z.strictObject({ spaceId: SpaceIdSchema, name: TagNameSchema });
 export type CreateTag = z.input<typeof CreateTagSchema>;
 export const RenameTagSchema = z.strictObject({ name: TagNameSchema });
-const SomeIdsSchema = z.array(IdSchema).max(200).transform((ids) => [...new Set(ids)]);
+const tagIds = (most: number) => z.array(IdSchema).max(most).transform((ids) => [...new Set(ids)]).default([]);
 /** All items and tags have to belong to the same space. */
 export const AssignTagsSchema = z.strictObject({
   ids: z.array(IdSchema).min(1).max(1000).transform((ids) => [...new Set(ids)]),
-  add: SomeIdsSchema.default([]),
-  remove: SomeIdsSchema.default([])
+  add: tagIds(20),
+  remove: tagIds(200)
 });
 export type AssignTags = z.input<typeof AssignTagsSchema>;
 export interface TagRef {

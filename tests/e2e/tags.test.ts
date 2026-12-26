@@ -103,6 +103,34 @@ describe('Tags in the browser', () => {
     await clear();
   });
 
+  it('keeps what was typed before the tags were there, and gives the focus back', async () => {
+    const open = web.hold(/\/api\/v1\/tags$/);
+    await tick('photo.txt').check();
+    await button('Tags').click();
+    await page.getByLabel('New tag').fill('Quick');
+    await page.keyboard.press('Enter');
+    await page.getByLabel('New tag').fill('CLIENT');
+    await page.keyboard.press('Enter');
+    open();
+    await box('Client').waitFor();
+    expect(await Promise.all(['Quick', 'Client'].map((n) => box(n).isChecked()))).toEqual([true, true]);
+    expect(await box('CLIENT').count()).toBe(0);
+    await button('Save').click();
+    await expect.poll(() => tagsOf('photo.txt')).toEqual(['Tag Client', 'Tag Quick']);
+    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe('Tags');
+    // Somebody else deletes one while this box is open
+    await button('Tags').click();
+    await box('Quick').uncheck();
+    await box('Quick').check();
+    await server.storage.pool.query(`DELETE FROM tags WHERE name = 'Quick'`);
+    await button('Save').click();
+    await page.getByText('This tag does not exist any more.').waitFor();
+    await box('Quick').waitFor({ state: 'detached' });
+    await button('Save').click();
+    await dialog().waitFor({ state: 'detached' });
+    await clear();
+  });
+
   it('changes them beside the details, and shows them in the grid', async () => {
     await button('Details of photo.txt').click();
     await button('Change tags').click();
@@ -132,6 +160,7 @@ describe('Tags in the browser', () => {
     await page.getByLabel('New name for To sign').fill('Signed');
     await button('Save').click();
     await button('Rename Signed').waitFor();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Rename Signed');
     await button('Delete Client').click();
     await page.getByText('Delete “Client” from 2 items?').waitFor();
     await shot('tags-manage');

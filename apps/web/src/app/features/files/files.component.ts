@@ -634,21 +634,23 @@ export class FilesComponent {
     return { spaceId: this.space() ?? null, folderId: this.folderId };
   }
 
+  private request = 0;
   async load(): Promise<void> {
     const wanted = this.place;
-    const stillHere = () => wanted.folderId === this.folderId && wanted.spaceId === this.place.spaceId;
+    const request = (this.request += 1);
+    const stillHere = () => request === this.request && wanted.folderId === this.folderId && wanted.spaceId === this.place.spaceId;
     this.loading.set(true);
     const { marks } = this;
     try {
       const listing = await this.state.client.listFolder(wanted.folderId, wanted.spaceId);
-      if (!stillHere()) return; // Another folder was opened meanwhile
+      if (!stillHere()) return; // Another folder was opened meanwhile, or it was asked for again
       if (marks !== this.marks) return void this.load(); // Asked for before a star was changed
       this.listing.set(listing);
       this.error.set(null);
     } catch (err) {
       if (stillHere()) this.error.set(this.state.errorText(err));
     } finally {
-      this.loading.set(false);
+      if (request === this.request) this.loading.set(false);
     }
   }
 

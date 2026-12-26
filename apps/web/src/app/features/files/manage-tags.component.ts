@@ -17,26 +17,26 @@ import { DialogComponent } from './dialog.component';
           <li>
             @if (editing() === t.id) {
               <form (ngSubmit)="rename(t)">
-                <input class="form-input" name="tagName" [attr.aria-label]="'New name for ' + t.name" maxlength="50" autocomplete="off" [(ngModel)]="name" />
+                <input class="form-input" name="tagName" [attr.aria-label]="'New name for ' + t.name" [id]="'name-' + t.id" maxlength="100" autocomplete="off" [(ngModel)]="name" />
                 <button type="submit" class="btn btn-primary btn-sm" [disabled]="busy()">Save</button>
-                <button type="button" class="btn btn-secondary btn-sm" (click)="editing.set(null)">Cancel</button>
+                <button type="button" class="btn btn-secondary btn-sm" (click)="editing.set(null); focus('rename-' + t.id)">Cancel</button>
               </form>
             } @else if (deleting() === t.id) {
               <span class="text">Delete “{{ t.name }}”{{ t.items ? ' from ' + (t.items === 1 ? 'one item' : t.items + ' items') : '' }}?</span>
               <button type="button" class="btn btn-danger btn-sm" [disabled]="busy()" (click)="remove(t)">Delete tag</button>
-              <button type="button" class="btn btn-secondary btn-sm" (click)="deleting.set(null)">Keep</button>
+              <button type="button" class="btn btn-secondary btn-sm" [id]="'keep-' + t.id" (click)="deleting.set(null); focus('delete-' + t.id)">Keep</button>
             } @else {
               <span class="text">{{ t.name }}<small>{{ t.space.kind === 'personal' ? 'My files' : t.space.name }}, {{ t.items === 1 ? '1 item' : t.items + ' items' }}</small></span>
               @if (t.canManage) {
-                <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Rename ' + t.name" (click)="edit(t)">Rename</button>
-                <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Delete ' + t.name" (click)="editing.set(null); deleting.set(t.id)">Delete</button>
+                <button type="button" class="btn btn-secondary btn-sm" [id]="'rename-' + t.id" [attr.aria-label]="'Rename ' + t.name" (click)="edit(t)">Rename</button>
+                <button type="button" class="btn btn-secondary btn-sm" [id]="'delete-' + t.id" [attr.aria-label]="'Delete ' + t.name" (click)="editing.set(null); deleting.set(t.id); focus('keep-' + t.id)">Delete</button>
               }
             }
           </li>
         } @empty { <li>There are no tags yet. Select a file and choose “Tags”.</li> }
       </ul>
       <div aria-live="polite">@if (error()) { <div class="alert-banner" data-tone="error"><span>{{ error() }}</span></div> }</div>
-      <div class="dialog-actions"><button type="button" class="btn btn-primary" (click)="closed.emit()">Done</button></div>
+      <div class="dialog-actions"><button type="button" id="tags-done" class="btn btn-primary" (click)="closed.emit()">Done</button></div>
     </app-dialog>
   `,
   styles: [`
@@ -63,17 +63,23 @@ export class ManageTagsComponent {
     this.name = t.name;
     this.deleting.set(null);
     this.editing.set(t.id);
+    this.focus(`name-${t.id}`);
+  }
+
+  /** What was pressed is gone. */
+  focus(id: string): void {
+    setTimeout(() => document.getElementById(id)?.focus());
   }
 
   rename(t: Tag): Promise<void> {
-    return this.run(() => this.state.client.renameTag(t.id, this.name));
+    return this.run(() => this.state.client.renameTag(t.id, this.name), `rename-${t.id}`);
   }
 
   remove(t: Tag): Promise<void> {
-    return this.run(() => this.state.client.deleteTag(t.id));
+    return this.run(() => this.state.client.deleteTag(t.id), 'tags-done');
   }
 
-  private async run(work: () => Promise<unknown>): Promise<void> {
+  private async run(work: () => Promise<unknown>, then: string): Promise<void> {
     this.busy.set(true);
     this.error.set(null);
     try {
@@ -81,6 +87,7 @@ export class ManageTagsComponent {
       this.editing.set(null);
       this.deleting.set(null);
       this.changed.emit();
+      this.focus(then);
     } catch (err) {
       this.error.set(this.state.errorText(err));
     } finally {

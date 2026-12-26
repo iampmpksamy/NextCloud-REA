@@ -2,12 +2,14 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { AssignTagsSchema, CreateTagSchema, RenameTagSchema, type SpaceKind, type Tag, type TagRef, type FileItem } from '@dainas/shared-types';
 import { conflict, fail, notFound } from '../../common/errors';
 import { Database, type Queryable } from '../../database/database.service';
+import { Turns } from '../../common/turns';
 import { rowsOf, SpacesService, UUID } from '../spaces/spaces.service';
 
 const MOST_IN_SPACE = 200;
 const MOST_ON_ITEM = 20;
 const GONE = 'This tag does not exist any more.';
-const keyOf = (name: string) => name.toLowerCase();
+/** Names that look the same are the same. */
+const keyOf = (name: string) => name.normalize('NFKC').replace(/[\u200c\u200d]/g, '').toLowerCase();
 
 /** Only for items in spaces of which this person is a member: a tag can say something that a share does not. */
 export async function showTags(db: Database, items: FileItem[]): Promise<void> {
@@ -36,27 +38,36 @@ export async function carryTags(tx: Queryable, ids: string[], newIds: string[], 
 /** Every space has its own. All members see and use them; only owners and managers change them for everybody. */
 @Injectable()
 export class TagsService {
+  private readonly turns = new Turns(2, 5);
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(SpacesService) private readonly spaces: SpacesService
   ) {}
 
-  async list(userId: string): Promise<Tag[]> {
-    const rows = await this.db.query(
+  list(userId: string): Promise<Tag[]> {
+    return this.turns.run(userId, () => this.listNow(userId));
+  }
+
+  private async listNow(userId: string): Promise<Tag[]> {
+    const rows = await this.db.tx(async (tx) => {
+      await tx.query("SET LOCAL statement_timeout = '10s'; SET LOCAL jit = off");
+      return rowsOf(
+        tx,
       `WITH RECURSIVE mine AS (
          SELECT s.id, s.kind, s.name, m.role FROM memberships m JOIN spaces s ON s.id = m.space_id WHERE m.user_id = $1 AND EXISTS (SELECT 1 FROM tags t WHERE t.space_id = s.id)
        ), dead AS (
          SELECT id FROM nodes WHERE space_id IN (SELECT id FROM mine) AND trashed_at IS NOT NULL AND purged_at IS NULL
          UNION SELECT c.id FROM nodes c JOIN dead ON c.parent_id = dead.id
        ), counts AS (
-         SELECT g.tag_id, COUNT(*) AS n FROM node_tags g WHERE g.tag_id IN (SELECT t.id FROM tags t JOIN mine ON mine.id = t.space_id)
-           AND NOT EXISTS (SELECT 1 FROM dead WHERE dead.id = g.node_id) GROUP BY g.tag_id
+         SELECT g.tag_id, COUNT(*) FILTER (WHERE dead.id IS NULL) AS n FROM node_tags g JOIN tags t ON t.id = g.tag_id JOIN mine ON mine.id = t.space_id
+           LEFT JOIN dead ON dead.id = g.node_id GROUP BY g.tag_id
        )
        SELECT t.id, t.name, mine.id AS space_id, mine.kind, mine.name AS space_name, mine.role, COALESCE(counts.n, 0) AS items
        FROM tags t JOIN mine ON mine.id = t.space_id LEFT JOIN counts ON counts.tag_id = t.id
        ORDER BY mine.kind <> 'personal', LOWER(mine.name), mine.id, t.name_key`,
-      [userId]
-    );
+        [userId]
+      );
+    });
     return rows.map((r) => ({
       id: String(r['id']),
       name: String(r['name']),
@@ -113,8 +124,12 @@ export class TagsService {
   }
 
   /** On several items of one space. Only what was asked for changes, so that two people do not undo each other. */
-  async assign(userId: string, body: unknown): Promise<void> {
-    const { ids, add, remove } = AssignTagsSchema.parse(body);
+  assign(userId: string, body: unknown): Promise<void> {
+    const wanted = AssignTagsSchema.parse(body);
+    return this.turns.run(userId, () => this.assignNow(userId, wanted));
+  }
+
+  private async assignNow(userId: string, { ids, add, remove }: { ids: string[]; add: string[]; remove: string[] }): Promise<void> {
     const spaceId = await this.spaces.ofNode(userId, ids[0]!);
     await this.db.tx(async (tx) => {
       await this.spaces.lock(tx, userId, spaceId);

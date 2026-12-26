@@ -172,5 +172,10 @@ export const CASES = [
   ['a tag of another space on an item', 'apps/api/src/modules/files/tags.service.ts', '      if (known.length < add.length) notFound(GONE);\n', '', tags],
   ['a tag on items of another space', 'apps/api/src/modules/files/tags.service.ts', '      if (open.length < ids.length) notFound(', '      if (!open.length) notFound(', tags],
   ['private tags are carried into a workspace', 'apps/api/src/modules/files/tags.service.ts', 'JOIN tags there ON there.space_id = $3 AND there.name_key = t.name_key', 'JOIN tags there ON there.id = t.id AND $3::uuid IS NOT NULL', tags],
-  ['tags stay as they are when the files go back', 'apps/api/src/modules/backup/copies.ts', '[\'blobs\', \'node_tags\', \'nodes\', \'tags\',', '[\'blobs\', \'nodes\',', tags]
+  ['tags stay as they are when the files go back', 'apps/api/src/modules/backup/copies.ts', '[\'blobs\', \'node_tags\', \'nodes\', \'tags\',', '[\'blobs\', \'nodes\',', tags],
+  ['a guest sees tags among the favourites', 'apps/api/src/modules/files/search.service.ts', '    await showTags(this.db, items.filter((i) => i.space));\n    return items;', '    await showTags(this.db, items);\n    return items;', tags],
+  ['a guest brings own words into a shared folder', 'apps/api/src/modules/files/files.service.ts', 'if (!source.share && !target.share) await', 'if (!source.share) await', tags],
+  ['two people pass the limit of tags together', 'apps/api/src/modules/files/tags.service.ts', '      await this.spaces.lock(tx, userId, spaceId);\n      // Also', '      // Also', tags],
+  ['private tags of a removed person are given away', 'apps/api/src/modules/spaces/spaces.service.ts', '    await tx.query(\'DELETE FROM tags WHERE space_id = $1\', [rows[0]![\'id\']]); // Private until now\n', '', tags],
+  ['private tags come back into a workspace with a backup', 'apps/api/src/modules/backup/copies.ts', 'AND r.person_id IS NOT NULL AND p.person_id IS NULL`', 'AND FALSE`', tags]
 ];

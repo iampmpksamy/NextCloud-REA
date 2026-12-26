@@ -96,4 +96,8 @@ it('a tag on very many files stays fast', async () => {
   expect((await timed('/tags'))[0]!.items).toBe(FILES / 2);
   expect(await timed(`/search?tag=${id}`)).toHaveLength(50);
   expect(await timed(`/search?tag=${id}&q=f777`)).toHaveLength(50);
+  // Many of them in the trash, each by itself
+  await server.storage.pool.query(`INSERT INTO node_tags SELECT md5('n' || i)::uuid, $1 FROM generate_series(${FILES / 2 + 1}, ${FILES}) i`, [id]);
+  await server.storage.pool.query(`UPDATE nodes SET trashed_at = NOW() WHERE id IN (SELECT md5('n' || i)::uuid FROM generate_series(1, 100000) i)`);
+  expect((await timed('/tags'))[0]!.items).toBe(FILES / 2);
 });

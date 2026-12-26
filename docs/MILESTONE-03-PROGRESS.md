@@ -325,14 +325,29 @@ These fixes were checked by tests and by us, not by the reviewer again. Not trie
 | Shared folders | Guests do not see tags, cannot set them, and cannot ask for them: a name can say something that the share does not. The same for copies that they make |
 | Moving and copying | Within one place the tags go along. Into another place only those that exist there by the same name, so that private words do not end up in a workspace |
 | Trash, backup | They wait with the item in the trash, and end when it is deleted for good. Going back to a backup brings the tags of that time |
-| Limits | 200 tags in one place, 20 on one item, 50 characters |
+| Removed people | If their files are given to somebody, their private tags are deleted. Going back to a backup does not bring them back there |
+| Limits | 200 tags in one place, 20 on one item, 100 characters |
 
-Measured with 200,000 files, half of them with one tag: the list of tags took 0.1 s, everything with that tag 0.3 s.
+Measured with 200,000 files, half of them with one tag: the list of tags took 0.1 s, with 100,000 tagged items in the trash 0.3 s, and everything with that tag 0.3 s.
 
 Different from the design:
 - `POST /tags/assign` with what to add and what to remove, for several items at once, instead of `PUT /files/{id}/tags` with the whole list.
 - Tags have no colours. A tag on a folder does not count for what lies inside.
 - Tags are not part of the changes for sync apps yet.
+
+Known limit: whoever joined a workspace since can read its old tag names after going back to a backup. The page before going back names the new members and files, but not the tags.
+
+An independent reviewer tried to break this. No P0 or P1, and no way to see or change tags without the right. 4 P2 and smaller points; all are changed.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P2 | One request with 200 tags for 1000 items kept a workspace busy for 11 s, and some at once took all connections | At most 20 tags to add, and people take turns |
+| P2 | With a large trash the list of tags took up to 9 s | Another query |
+| P2 | Private tags of a removed person were readable for whoever got the files | Deleted, also after going back to a backup |
+| P2 | A tag typed before the list had arrived was lost | It stays |
+| P3 | Closing the box while it saves; an error in the middle of very many items; a tag deleted meanwhile; the lost place of the keyboard; names that look the same; no more than 10,000 results; some rules without a test | Fixed |
+
+These fixes were checked by tests and by us, not by the reviewer again.
 
 ## Review of backup and restore
 

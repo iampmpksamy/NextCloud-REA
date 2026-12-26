@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FileItem, SearchHit, Tag } from '@dainas/shared-types';
 import { call, machine, type Machine, newest, put } from '../helpers/machine';
-import type { Person } from '../helpers/test-server';
+import { PASSWORD, type Person } from '../helpers/test-server';
 
 describe('Tags', () => {
   let m: Machine;
@@ -62,19 +62,22 @@ describe('Tags', () => {
   it('have a name once, and limits', async () => {
     const res = await call(tom, 'post', '/tags', { name: ' INVOICE ' }).expect(409);
     expect(res.body).toMatchObject({ code: 'TAG_EXISTS', details: { existing: { name: 'Invoice' } } });
-    for (const name of ['', '  ', 'x'.repeat(51), 'a\nb']) await call(tom, 'post', '/tags', { name }).expect(400);
+    for (const name of ['  invoice', 'Invoice\u200b', 'In\u200cvoice']) expect((await call(tom, 'post', '/tags', { name })).status).toBe(409);
+    for (const name of ['', '  ', '\u200b', 'x'.repeat(101), 'a\nb']) await call(tom, 'post', '/tags', { name }).expect(400);
     const draft = await make(tom, 'Draft');
     await call(tom, 'patch', `/tags/${draft}`, { name: 'invoice' }).expect(409);
     await call(tom, 'patch', `/tags/${draft}`, { name: 'DRAFT' }).expect(200);
     const file = await put(tom, 'many.txt', 'many');
     const some: string[] = [];
     for (let i = 0; i < 21; i += 1) some.push(await make(tom, `t${i}`));
-    expect((await assign(tom, [file.id], some)).body.code).toBe('TOO_MANY_TAGS');
-    expect(await shown(tom, '', 'many.txt')).toEqual([]);
-    await assign(tom, [file.id], some.slice(1)).expect(204);
-    await m.server.storage.pool.query(`INSERT INTO tags (space_id, name, name_key) SELECT id, 'x' || i, 'x' || i FROM spaces, generate_series(1, 177) i WHERE person_id = $1`, [tom.id]);
-    expect((await call(tom, 'post', '/tags', { name: 'one too many' }).expect(422)).body.code).toBe('TOO_MANY_TAGS');
-    await m.server.storage.pool.query(`DELETE FROM tags WHERE name LIKE 'x%' OR name LIKE 't%'`);
+    await assign(tom, [file.id], some).expect(400); // Never more than one item can have
+    // At the same moment, each of them alone would be allowed
+    const answers = await Promise.all([some.slice(0, 11), some.slice(11)].map((add) => assign(tom, [file.id], add).then((r) => r.body.code ?? 'ok')));
+    expect(answers.sort()).toEqual(['TOO_MANY_TAGS', 'ok']);
+    await m.server.storage.pool.query(`INSERT INTO tags (space_id, name, name_key) SELECT id, 'x' || i, 'x' || i FROM spaces, generate_series(1, 175) i WHERE person_id = $1`, [tom.id]);
+    const last = await Promise.all(Array.from({ length: 6 }, (_, i) => call(tom, 'post', '/tags', { name: `last ${i}` }).then((r) => r.status)));
+    expect(last.sort()).toEqual([201, 422, 422, 422, 422, 422].sort());
+    await m.server.storage.pool.query(`DELETE FROM tags WHERE name ~ '^(x|t|last )[0-9]'`);
     await call(tom, 'delete', `/tags/${draft}`).expect(204);
     await call(tom, 'delete', `/tags/${draft}`).expect(404);
   });
@@ -108,20 +111,26 @@ describe('Tags', () => {
     const secret = await make(tom, 'Secret plan');
     await assign(tom, [box, file.id], [secret]).expect(204);
     await call(tom, 'post', '/shares', { kind: 'person', itemId: box, userId: mira.id, rights: 'edit' }).expect(201);
+    await call(mira, 'put', `/files/${file.id}/favourite`).expect(204);
     const answers = [
-      await call(mira, 'get', `/files?folder=${box}`), await call(mira, 'get', `/files/${file.id}`), await call(mira, 'get', '/search?q=inside'),
+      await call(mira, 'get', '/favourites'), await call(mira, 'get', `/files?folder=${box}`), await call(mira, 'get', `/files/${file.id}`), await call(mira, 'get', '/search?q=inside'),
       await call(mira, 'get', `/search?tag=${secret}`), await call(mira, 'get', '/tags'), await call(mira, 'get', `/sync/changes?item=${box}`)
     ];
     for (const a of answers) {
       expect(a.status).toBe(200);
       expect(JSON.stringify(a.body)).not.toMatch(/Secret|"tags"/);
     }
-    expect(answers[3]!.body.items).toEqual([]);
+    expect(answers[4]!.body.items).toEqual([]);
     expect((await assign(mira, [file.id], [], [secret])).status).toBe(404);
     // A copy does not say it either, not even when she has such a tag
     await make(mira, 'secret PLAN');
     await call(mira, 'post', '/files/batch', { action: 'copy', ids: [file.id], parentId: null }).expect(200);
     expect(await shown(mira, '', 'inside.txt')).toEqual([]);
+    // Nor does what she puts there bring her own words along
+    const hers = await put(mira, 'hers.txt', 'hers');
+    await assign(mira, [hers.id], [(await list(mira))[0]!.id]).expect(204);
+    await call(mira, 'post', '/files/batch', { action: 'copy', ids: [hers.id], parentId: box }).expect(200);
+    expect(await shown(tom, `?folder=${box}`, 'hers.txt')).toEqual([]);
   });
 
   it('go along to another place only where the same tag is known', async () => {
@@ -153,6 +162,28 @@ describe('Tags', () => {
     expect(await m.job(admin, 'post', '/admin/restores/replaced/promote', { confirm: 'localhost:4200' })).toMatchObject({ state: 'done', error: null });
     tom = await m.server.signIn('tom');
     expect(await shown(tom, '', 'marked.txt')).toEqual(['Later']);
+  });
+
+  it('of somebody who is removed are not told to whoever gets the files', async () => {
+    const admin = await m.server.signIn('admin');
+    await call(admin, 'post', '/admin/users', { username: 'gone', displayName: 'Gone', password: PASSWORD }).expect(201);
+    await m.server.storage.pool.query('UPDATE users SET password_given = FALSE');
+    const gone = await m.server.signIn('gone');
+    const file = await put(gone, 'cv.txt', 'cv');
+    await assign(gone, [file.id], [await make(gone, 'Looking for a new job')]).expect(204);
+    expect(await m.job(admin, 'post', '/admin/backups')).toMatchObject({ state: 'done' });
+    await call(admin, 'delete', `/admin/users/${gone.id}`, { files: 'give', to: 'mira' }).expect(204);
+    const hers = async () => JSON.stringify([await list(mira), (await call(mira, 'get', '/search?q=cv').expect(200)).body]);
+    mira = await m.server.signIn('mira');
+    expect(await hers()).toMatch(/cv\.txt/);
+    expect(await hers()).not.toMatch(/new job/);
+    // Nor by going back to the time before
+    expect(await m.job(admin, 'delete', '/admin/restores/replaced')).toMatchObject({ state: 'done' });
+    expect(await m.job(admin, 'post', '/admin/restores', { name: await newest(m, admin) })).toMatchObject({ state: 'done' });
+    expect(await m.job(admin, 'post', '/admin/restores/copy/promote', { confirm: 'localhost:4200' })).toMatchObject({ state: 'done', error: null });
+    [mira, tom] = [await m.server.signIn('mira'), await m.server.signIn('tom')];
+    expect(await hers()).toMatch(/cv\.txt/);
+    expect(await hers()).not.toMatch(/new job/);
   });
 
   it('go with the workspace', async () => {
