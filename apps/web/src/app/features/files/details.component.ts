@@ -1,7 +1,9 @@
 import { Component, type ElementRef, afterNextRender, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
-import type { FileItem, FileVersion } from '@dainas/shared-types';
+import type { FileItem, FileVersion, ItemDetails } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
+import { placeOf } from '../../core/places';
+import { ThumbComponent } from './thumb.component';
 import { TagsComponent } from './tags.component';
 import { formatBytes, formatFull, formatWhen } from '../../core/format';
 
@@ -9,7 +11,7 @@ import { formatBytes, formatFull, formatWhen } from '../../core/format';
 @Component({
   selector: 'app-details',
   standalone: true,
-  imports: [DainasIconComponent, TagsComponent],
+  imports: [DainasIconComponent, TagsComponent, ThumbComponent],
   template: `
     <aside class="surface-card" aria-label="Details" (keydown.escape)="closed.emit()">
       <div class="top">
@@ -24,13 +26,24 @@ import { formatBytes, formatFull, formatWhen } from '../../core/format';
       }
       <div id="details-panel" [attr.role]="item().kind === 'file' && withVersions() ? 'tabpanel' : null" [attr.aria-labelledby]="item().kind === 'file' && withVersions() ? 'tab-' + tab() : null">
         @if (tab() === 'details') {
+          @if (item().kind === 'file') { <app-thumb [item]="item()" /> }
           <dl class="kv-list">
             <div class="kv-item"><dt>Kind</dt><dd>{{ item().kind === 'folder' ? 'Folder' : (item().mimeType ?? 'File') }}</dd></div>
             @if (item().kind === 'file') {
               <div class="kv-item"><dt>Size</dt><dd>{{ bytes(item().size) }}</dd></div>
             }
-            <div class="kv-item"><dt>Changed</dt><dd>{{ full(item().modifiedAt) }}</dd></div>
+            <div class="kv-item"><dt>Changed</dt><dd>{{ full(item().modifiedAt) }}@if (more()?.changedBy; as p) { <small>by {{ nameOf(p) === 'You' ? 'you' : nameOf(p) }}</small> }</dd></div>
             <div class="kv-item"><dt>Added</dt><dd>{{ full(item().createdAt) }}</dd></div>
+            @if (more(); as m) {
+              @if (m.contents; as c) {
+                <div class="kv-item"><dt>Contents</dt><dd>{{ c.files === 1 ? '1 file' : c.files + ' files' }}{{ c.folders ? ', ' + (c.folders === 1 ? '1 folder' : c.folders + ' folders') : '' }}, {{ bytes(c.bytes) }}</dd></div>
+              }
+              @if (m.owner || m.space) { <div class="kv-item"><dt>{{ m.space ? 'Owner' : 'Shared by' }}</dt><dd>{{ m.owner ? nameOf(m.owner) : 'Workspace ' + m.space?.name }}</dd></div> }
+              @if (access(); as text) { <div class="kv-item"><dt>Access</dt><dd>{{ text }}</dd></div> }
+              <div class="kv-item"><dt>Place</dt><dd>{{ place(m) }}</dd></div>
+            } @else if (unknown()) {
+              <div class="kv-item"><dt>Owner, place</dt><dd>This could not be loaded.</dd></div>
+            }
             @if (item().tags; as tags) {
               <div class="kv-item"><dt>Tags</dt><dd>
                 @if (tags.length) { <app-tags [tags]="tags" /> }
@@ -80,6 +93,8 @@ import { formatBytes, formatFull, formatWhen } from '../../core/format';
     li small { display: block; color: var(--dainas-text-secondary); }
     .current { color: var(--dainas-text-secondary); }
     .edit { margin-top: 0.4rem; }
+    dd small { display: block; color: var(--dainas-text-secondary); }
+    app-thumb { margin: 0.8rem 0; max-height: 200px; }
     .sum { overflow-wrap: anywhere; font-size: 0.8rem; }
   `]
 })
@@ -88,6 +103,8 @@ export class DetailsComponent {
   readonly item = input.required<FileItem>();
   /** Not for a shared item: what it said before is not part of the share. */
   readonly withVersions = input(true);
+  /** Who can open it, as the list says it. */
+  readonly access = input<string | null>(null);
   readonly closed = output<void>();
   readonly changed = output<void>();
   readonly tagging = output<void>();
@@ -103,7 +120,25 @@ export class DetailsComponent {
   readonly full = formatFull;
   readonly when = formatWhen;
   readonly day = (iso: string) => formatWhen(iso).replace(/^Today .*/, 'today');
+  readonly more = signal<ItemDetails | null>(null);
+  readonly unknown = signal(false);
   private shown = '';
+
+  nameOf(p: { id: string; displayName: string }): string {
+    return p.id === this.state.user()?.id ? 'You' : p.displayName;
+  }
+
+  place(m: ItemDetails): string {
+    return placeOf({ ...m, by: m.owner?.displayName ?? null });
+  }
+
+  private async ask(): Promise<void> {
+    const { id } = this.item();
+    const more = await this.state.client.getDetails(id).catch(() => null);
+    if (id !== this.item().id) return; // Another one is shown by now
+    this.more.set(more);
+    this.unknown.set(!more);
+  }
 
   constructor() {
     afterNextRender(() => this.heading().nativeElement.focus());
@@ -115,8 +150,10 @@ export class DetailsComponent {
           this.notice.set(null);
           this.error.set(null);
           this.versions.set([]);
+          this.more.set(null);
           if (kind === 'folder' || !this.withVersions()) this.tab.set('details');
         }
+        void this.ask(); // Also when the same one has changed
         if (versionId && this.tab() === 'versions') void this.load();
       });
     });

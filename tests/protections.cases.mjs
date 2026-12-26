@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags, leftovers, files, notifications] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags', 'leftovers', 'files', 'notifications'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags, leftovers, files, notifications, recent] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags', 'leftovers', 'files', 'notifications', 'recent'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -212,5 +212,11 @@ export const CASES = [
   ['uploads of apps are offered in the browser', 'apps/api/src/modules/files/files.service.ts', 'AND u.by_browser AND', 'AND', uploads],
   ['an upload is taken over by somebody who knows its ID', 'apps/api/src/modules/files/files.service.ts', 'same[0][\'user_id\'] !== userId || ', '', uploads],
   ['a file that changes while it is being sent is stored as a mixture', 'packages/cloud-sdk/src/client.ts', '      await mustBeUnchanged();\n', '', 'tests/unit/cloud-sdk.test.ts'],
-  ['an upload that was finished and deleted elsewhere counts as done', 'packages/cloud-sdk/src/client.ts', 'known?.finished && memory.fromList', 'false', 'tests/unit/cloud-sdk.test.ts']
+  ['an upload that was finished and deleted elsewhere counts as done', 'packages/cloud-sdk/src/client.ts', 'known?.finished && memory.fromList', 'false', 'tests/unit/cloud-sdk.test.ts'],
+  ['recent files of places that somebody cannot open', 'apps/api/src/modules/files/search.service.ts', '|| !this.within(r, own, lent, above)) continue;', ') continue;', recent],
+  ['recent files show what lies in the trash', 'apps/api/src/modules/files/search.service.ts', 'path.some((p) => p.gone) || !this.within', '!this.within', recent],
+  ['a guest learns who else works in a shared folder', 'apps/api/src/modules/files/search.service.ts', '&& (own.has(String(r[\'space_id\'])) || r[\'by_id\'] === userId) ?', '?', recent],
+  ['details tell a guest who changed a file', 'apps/api/src/modules/files/search.service.ts', 'access.share && changedBy?.id !== userId ? null : changedBy', 'changedBy', recent],
+  ['details tell a guest the folders above', 'apps/api/src/modules/files/search.service.ts', 'const from = access.share ? path.findIndex((p) => p.id === access.share!.rootId) : 0;', 'const from = 0;', recent],
+  ['the trash names whoever deleted something before it was restored', 'apps/api/src/modules/files/files.service.ts', 'trashed_at = NULL, trashed_by = NULL,', 'trashed_at = NULL,', recent]
 ];

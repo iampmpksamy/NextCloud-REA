@@ -179,7 +179,7 @@ import { ViewerComponent } from './viewer.component';
       </div>
       }
       @if (detailed(); as item) {
-        <app-details [item]="item" [withVersions]="!listing()?.share" (closed)="closeDetails()" (changed)="load()" (tagging)="tagging.set([item])" />
+        <app-details [item]="item" [access]="canShare() ? accessOf(item) : null" [withVersions]="!listing()?.share" (closed)="closeDetails()" (changed)="load()" (tagging)="tagging.set([item])" />
       }
       </div>
     </div>

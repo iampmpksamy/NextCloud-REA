@@ -101,3 +101,29 @@ it('a tag on very many files stays fast', async () => {
   await server.storage.pool.query(`UPDATE nodes SET trashed_at = NOW() WHERE id IN (SELECT md5('n' || i)::uuid FROM generate_series(1, 100000) i)`);
   expect((await timed('/tags'))[0]!.items).toBe(FILES / 2);
 });
+
+it('recent files, details of a large folder and a large trash stay fast', async () => {
+  const time = async (url: string) => {
+    const from = performance.now();
+    const { body } = await call(tom, 'get', url).expect(200);
+    return { body, ms: performance.now() - from };
+  };
+  const newest = await put(tom, 'newest.txt', 'x');
+  const recent = await time('/recent');
+  expect(recent.body.items[0].id).toBe(newest.id);
+  expect(recent.ms).toBeLessThan(1000);
+  const box = String((await call(tom, 'post', '/files/folders', { parentId: null, name: 'large' }).expect(201)).body.id);
+  await server.storage.pool.query('UPDATE nodes SET trashed_at = NULL');
+  await server.storage.pool.query(`UPDATE nodes SET parent_id = $1 WHERE id IN (SELECT md5('n' || i)::uuid FROM generate_series(1, 100000) i)`, [box]);
+  const large = await time(`/files/${box}/details`);
+  expect(large.body.contents).toEqual({ files: 100_000, folders: 0, bytes: 500_000_000 });
+  expect(large.ms).toBeLessThan(3000);
+  await call(tom, 'delete', `/files/${box}`).expect(204);
+  const trash = await time('/trash');
+  expect(trash.body.items).toMatchObject([{ id: box, bytes: 500_000_000 }]);
+  expect(trash.ms).toBeLessThan(3000);
+  const again = await time('/recent'); // The last changed ones lie in the trash now
+  expect(again.body.items[0].id).toBe(newest.id);
+  expect(again.ms).toBeLessThan(1000);
+  console.info(`recent ${Math.round(recent.ms)} and ${Math.round(again.ms)} ms, details ${Math.round(large.ms)} ms, trash ${Math.round(trash.ms)} ms`);
+});

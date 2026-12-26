@@ -505,5 +505,16 @@ ALTER TABLE uploads ADD COLUMN by_browser BOOLEAN NOT NULL DEFAULT FALSE;
     down: `
 ALTER TABLE uploads DROP COLUMN by_browser;
 `
+  },
+  {
+    id: 12,
+    name: 'who_deleted',
+    up: `
+ALTER TABLE nodes ADD COLUMN trashed_by UUID REFERENCES users ON DELETE SET NULL;
+CREATE INDEX nodes_trashed_by ON nodes (trashed_by);
+`,
+    down: `
+ALTER TABLE nodes DROP COLUMN trashed_by;
+`
   }
 ];

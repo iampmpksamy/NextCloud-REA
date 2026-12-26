@@ -21,7 +21,7 @@ import {
 import { conflict, fail, notFound } from '../../common/errors';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database, type Queryable } from '../../database/database.service';
-import { type Access, addUsed, rowsOf, SpacesService, USED_BY_SPACE, UUID } from '../spaces/spaces.service';
+import { type Access, type Locked, addUsed, rowsOf, SpacesService, USED_BY_SPACE, UUID } from '../spaces/spaces.service';
 import { AuditService } from '../system/audit.service';
 import { backupWorks } from '../backup/limit';
 import { BACKUP_LOCK } from '../backup/lock';
@@ -384,13 +384,13 @@ export class FilesService {
   private change<T>(
     userId: string,
     spaceId: string,
-    work: (tx: Queryable, space: Access & { revision: string }) => Promise<T>
+    work: (tx: Queryable, space: Locked) => Promise<T>
   ): Promise<T> {
     return this.db.tx(async (tx) => work(tx, await this.spaces.lock(tx, userId, spaceId)));
   }
 
   /** The same at one item, which may also have been shared for editing. */
-  private changeAt<T>(userId: string, nodeId: string, work: (tx: Queryable, space: Access & { revision: string }) => Promise<T>): Promise<T> {
+  private changeAt<T>(userId: string, nodeId: string, work: (tx: Queryable, space: Locked) => Promise<T>): Promise<T> {
     return this.db.tx(async (tx) => work(tx, await this.spaces.lockAt(tx, userId, nodeId)));
   }
 
@@ -436,7 +436,7 @@ export class FilesService {
   }
 
   /** The name to use at the new place. Whatever was there before stays, unless `taken` says otherwise. */
-  private async settleName(tx: Queryable, space: Access & { revision: string }, parentId: string | null, path: Row[], name: string, taken: Settle, copying = false): Promise<string> {
+  private async settleName(tx: Queryable, space: Locked, parentId: string | null, path: Row[], name: string, taken: Settle, copying = false): Promise<string> {
     const node = path.at(-1)!;
     const existing = await this.childNamed(tx, space.spaceId, parentId, name);
     if (!existing) return name;
@@ -452,7 +452,7 @@ export class FilesService {
     if (path.some((r) => r['id'] === existing['id'])) {
       conflict('REPLACES_ITS_FOLDER', `"${String(existing['name'])}" cannot be replaced, because this item lies inside it.`);
     }
-    await this.toTrash(tx, String(existing['id']), space.revision);
+    await this.toTrash(tx, String(existing['id']), space.revision, space.userId);
     return name;
   }
 
@@ -462,7 +462,7 @@ export class FilesService {
 
   async createFolder(userId: string, body: unknown): Promise<FileItem> {
     const { spaceId, parentId, name } = CreateFolderSchema.parse(body);
-    const create = async (tx: Queryable, space: Access & { revision: string }): Promise<FileItem> => {
+    const create = async (tx: Queryable, space: Locked): Promise<FileItem> => {
       await this.mustNotBeTooDeep(tx, await this.folderPath(tx, space.spaceId, parentId), null);
       const taken = await this.childNamed(tx, space.spaceId, parentId, name);
       if (taken) this.nameTaken(taken);
@@ -542,7 +542,7 @@ export class FilesService {
   }
 
   /** Under the lock of the space. */
-  private async rename(tx: Queryable, space: Access & { revision: string }, path: Row[], wanted: string, parentId: string | null, taken: Settle): Promise<FileItem> {
+  private async rename(tx: Queryable, space: Locked, path: Row[], wanted: string, parentId: string | null, taken: Settle): Promise<FileItem> {
     const id = String(path.at(-1)!['id']);
     const target = await this.folderPath(tx, space.spaceId, parentId);
     if (target.some((r) => r['id'] === id)) {
@@ -591,7 +591,7 @@ export class FilesService {
   ): Promise<FileItem> {
     return this.db.tx(async (tx) => {
       // Always in the same order, so that two moves in opposite directions cannot block each other.
-      const locked = new Map<string, Access & { revision: string }>();
+      const locked = new Map<string, Locked>();
       for (const spaceId of [from, to].sort()) locked.set(spaceId, await this.spaces.lock(tx, userId, spaceId));
       const [source, target] = [locked.get(from)!, locked.get(to)!];
       this.spaces.mustManage(source); // For the others the files are gone
@@ -945,7 +945,7 @@ export class FilesService {
     const place = this.placeOf(upload);
     const at = place.fileId ?? place.parentId;
     const [member] = await this.db.query('SELECT 1 FROM memberships WHERE space_id = $1 AND user_id = $2', [place.spaceId, userId]);
-    const finish = async (tx: Queryable, { spaceId, revision, share }: Access & { revision: string }): Promise<FileItem> => {
+    const finish = async (tx: Queryable, { spaceId, revision, share }: Locked): Promise<FileItem> => {
       if (spaceId !== place.spaceId) notFound(UPLOAD_GONE);
       const open = await tx.query('SELECT 1 FROM uploads WHERE id = $1 AND result IS NULL FOR UPDATE', [id]);
       if (!open.rowCount) notFound('This upload does not exist or has expired.');
@@ -1003,35 +1003,44 @@ export class FilesService {
       const { spaceId, revision } = access;
       const node = (await this.pathTo(tx, spaceId, id)).at(-1)!;
       this.mustStillBe(node, { versionId }, access.share?.rootId);
-      await this.toTrash(tx, id, revision);
+      await this.toTrash(tx, id, revision, userId);
     });
   }
 
-  private async toTrash(tx: Queryable, id: string, revision: string): Promise<void> {
+  private async toTrash(tx: Queryable, id: string, revision: string, by: string): Promise<void> {
     // Nobody sees in the trash that there is a link, so it must not begin to work again by itself
     await tx.query(
       `WITH RECURSIVE down AS (SELECT $1::uuid AS id UNION ALL SELECT n.id FROM nodes n JOIN down ON n.parent_id = down.id)
        DELETE FROM shares WHERE kind = 'link' AND node_id IN (SELECT id FROM down)`,
       [id]
     );
-    await tx.query('UPDATE nodes SET trashed_at = NOW(), revision = $2 WHERE id = $1', [id, revision]);
+    await tx.query('UPDATE nodes SET trashed_at = NOW(), trashed_by = $3, revision = $2 WHERE id = $1', [id, revision, by]);
   }
 
   async listTrash(userId: string, wantedSpace: string | null): Promise<TrashItem[]> {
     const { spaceId } = await this.spaces.enter(this.db, userId, wantedSpace);
     const rows = await this.db.query(
-      `SELECT ${ITEM}, (
+      // Older versions too: that is what emptying the trash gives back. What was deleted before its folder has its own line.
+      `WITH RECURSIVE down AS (
+         SELECT id AS root, id FROM nodes WHERE space_id = $1 AND trashed_at IS NOT NULL AND purged_at IS NULL
+         UNION ALL SELECT down.root, c.id FROM nodes c JOIN down ON c.parent_id = down.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
+       ), sizes AS (SELECT down.root, SUM(o.size) AS bytes FROM down JOIN versions o ON o.node_id = down.id GROUP BY down.root)
+       SELECT ${ITEM}, n.trashed_at + ${TRASH_LIFETIME} AS until, z.bytes, u.id AS by_id, u.display_name AS by_name, (
          WITH RECURSIVE up AS (
            SELECT p.parent_id, p.name, 1 AS depth FROM nodes p WHERE p.id = n.parent_id
            UNION ALL SELECT p.parent_id, p.name, up.depth + 1 FROM nodes p JOIN up ON p.id = up.parent_id
          ) SELECT string_agg(name, '/' ORDER BY depth DESC) FROM up
        ) AS location
-       ${ITEM_FROM} WHERE n.space_id = $1 AND n.trashed_at IS NOT NULL AND n.purged_at IS NULL ORDER BY n.trashed_at DESC`,
+       ${ITEM_FROM} LEFT JOIN sizes z ON z.root = n.id LEFT JOIN users u ON u.id = n.trashed_by
+       WHERE n.space_id = $1 AND n.trashed_at IS NOT NULL AND n.purged_at IS NULL ORDER BY n.trashed_at DESC`,
       [spaceId]
     );
     return rows.map((r) => ({
       ...toItem(r),
       trashedAt: iso(r['trashed_at']),
+      until: iso(r['until']),
+      bytes: Number(r['bytes'] ?? 0),
+      trashedBy: r['by_id'] ? { id: String(r['by_id']), displayName: String(r['by_name']) } : null,
       from: `/${(r['location'] as string | null) ?? ''}`
     }));
   }
@@ -1053,7 +1062,7 @@ export class FilesService {
         name = numberedName(original, n, node['kind'] === 'file');
       }
       await tx.query(
-        'UPDATE nodes SET trashed_at = NULL, parent_id = $2, name = $3, name_key = $4, revision = $5 WHERE id = $1',
+        'UPDATE nodes SET trashed_at = NULL, trashed_by = NULL, parent_id = $2, name = $3, name_key = $4, revision = $5 WHERE id = $1',
         [id, parentId, name, nameKey(name), revision]
       );
       if (parentId !== node['parent_id']) await this.moved(tx, id, [{ id: node['parent_id'] }], target, revision);

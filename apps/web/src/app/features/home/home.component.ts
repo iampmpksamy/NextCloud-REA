@@ -1,9 +1,11 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { FileItem } from '@dainas/shared-types';
+import type { RecentItem } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
+import { iconOf, viewOf } from '../../core/kinds';
+import { folderLink, hasFolder, placeOf } from '../../core/places';
 
 @Component({
   selector: 'app-home',
@@ -61,18 +63,25 @@ import { formatBytes, formatWhen } from '../../core/format';
           @if (oldNumbers()) { <p class="page-subtitle" role="status">These numbers could not be updated just now.</p> }
         </section>
         <section class="surface-card">
-          <h2>In your top folder</h2>
+          <div class="head"><h2>Continue where you left off</h2><a routerLink="/files">All files</a></div>
           @if (items().length) {
-            <ul>
+            <ul aria-label="Recent files">
               @for (item of items(); track item.id) {
                 <li>
-                  <dainas-icon [name]="item.kind === 'folder' ? 'folder' : 'file'" [size]="18" />
-                  @if (item.kind === 'folder') {
-                    <a [routerLink]="['/files', item.id]">{{ item.name }}</a>
-                  } @else {
-                    <span>{{ item.name }}</span>
-                  }
-                  <small>{{ when(item.modifiedAt) }}</small>
+                  <dainas-icon [name]="iconOf(item)" [size]="20" />
+                  <div class="text">
+                    @if (item.kind === 'folder') {
+                      <a [routerLink]="folderLink(item, item.id)">{{ item.name }}</a>
+                    } @else if (viewOf(item) && hasFolder(item)) {
+                      <a [routerLink]="folderLink(item, item.parentId)" [queryParams]="{ open: item.id }">{{ item.name }}</a>
+                    } @else {
+                      <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
+                    }
+                    <small>{{ what(item) }}</small>
+                    <small>
+                      @if (hasFolder(item)) { <a [routerLink]="folderLink(item, item.parentId)" [attr.aria-label]="'Folder of ' + item.name + ': ' + place(item)">{{ place(item) }}</a> } @else { {{ place(item) }} }
+                    </small>
+                  </div>
                 </li>
               }
             </ul>
@@ -99,6 +108,12 @@ import { formatBytes, formatWhen } from '../../core/format';
         font-size: 1.6rem;
         font-weight: 700;
       }
+      .head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 1rem;
+      }
       ul {
         list-style: none;
         margin: 0;
@@ -106,27 +121,39 @@ import { formatBytes, formatWhen } from '../../core/format';
       }
       li {
         display: flex;
-        align-items: center;
-        gap: 0.6rem;
-        min-height: 36px;
+        align-items: flex-start;
+        gap: 0.7rem;
+        padding: 0.55rem 0;
       }
-      li a,
-      li span {
+      li + li {
+        border-top: 1px solid var(--dainas-border-subtle);
+      }
+      li > dainas-icon {
+        color: var(--dainas-accent);
+        margin-top: 0.1rem;
+      }
+      .text {
         flex: 1;
         min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
+      }
+      .text > a {
+        color: var(--dainas-text-primary);
+        font-weight: 500;
       }
       small {
-        color: var(--dainas-text-muted);
+        display: block;
+        color: var(--dainas-text-secondary);
+      }
+      small a {
+        color: inherit;
       }
     `
   ]
 })
 export class HomeComponent {
   readonly state = inject(CloudStateService);
-  readonly items = signal<FileItem[]>([]);
+  readonly items = signal<RecentItem[]>([]);
   readonly loaded = signal(false);
   readonly problem = signal<string | null>(null);
   readonly oldNumbers = signal(false);
@@ -140,7 +167,18 @@ export class HomeComponent {
     return Boolean(u && u.quotaBytes && u.usedBytes > u.quotaBytes * 0.9);
   });
   readonly bytes = formatBytes;
-  readonly when = formatWhen;
+  readonly iconOf = iconOf;
+  readonly viewOf = viewOf;
+  readonly folderLink = folderLink;
+  readonly hasFolder = hasFolder;
+  readonly place = placeOf;
+
+  what(item: RecentItem): string {
+    const { what, at, who } = item.last;
+    const name = who?.id === this.state.user()?.id ? 'You' : who?.displayName;
+    const verb = what === 'shared' ? 'shared this' : 'changed this';
+    return name ? `${name} ${verb}, ${formatWhen(at)}` : `Changed ${formatWhen(at)}`;
+  }
 
   constructor() {
     if (this.state.isAdmin()) {
@@ -163,8 +201,7 @@ export class HomeComponent {
     this.problem.set(null);
     void this.state.refreshAccount().then(() => this.oldNumbers.set(false), () => this.oldNumbers.set(true));
     try {
-      const { items } = await this.state.client.listFolder(null);
-      this.items.set([...items].sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 6));
+      this.items.set(await this.state.client.listRecent());
     } catch (err) {
       this.problem.set(this.state.errorText(err));
     } finally {

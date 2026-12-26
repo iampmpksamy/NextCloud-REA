@@ -661,6 +661,26 @@ export interface SearchHit extends FileItem {
   /** Not the name fits, but what is written in the file. */
   inside?: boolean;
 }
+/** Changed last, or given to this person last. */
+export interface RecentItem extends SearchHit {
+  last: {
+    what: 'changed' | 'shared';
+    at: string;
+    /** Null: unknown, or nobody that a guest should hear about. */
+    who: { id: string; displayName: string } | null;
+  };
+}
+export interface ItemDetails {
+  /** From the top down, as far as this person may see. Without the item itself. */
+  folders: Array<{ id: string; name: string }>;
+  space: Pick<Space, 'id' | 'kind' | 'name'> | null;
+  /** Of the personal files, or whoever shared it. In a workspace: null, it belongs to all. */
+  owner: { id: string; displayName: string } | null;
+  /** Of the content. Null: unknown, a folder, or not for guests. */
+  changedBy: { id: string; displayName: string } | null;
+  /** Of a folder: what lies inside, without older versions. */
+  contents: { files: number; folders: number; bytes: number } | null;
+}
 export interface SearchResults {
   /** First those whose name fits. */
   items: SearchHit[];
@@ -874,6 +894,12 @@ export interface TrashItem extends FileItem {
   trashedAt: string;
   /** Where it was, for display. */
   from: string;
+  /** Deleted for good then. */
+  until: string;
+  /** What becomes free: everything inside, with older versions. */
+  bytes: number;
+  /** Null: from before this was noted, or somebody who was removed. */
+  trashedBy: { id: string; displayName: string } | null;
 }
 
 /** `item: null`: in the trash, deleted, or not in this place any more. Everything inside it is gone too. */

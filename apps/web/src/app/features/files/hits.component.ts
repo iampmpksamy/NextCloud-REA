@@ -5,6 +5,7 @@ import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatWhen } from '../../core/format';
 import { iconOf, viewOf } from '../../core/kinds';
+import { folderLink, hasFolder, placeOf } from '../../core/places';
 import { StarComponent } from './star.component';
 import { TagsComponent } from './tags.component';
 
@@ -56,19 +57,7 @@ export class HitsComponent {
   readonly iconOf = iconOf;
   readonly viewOf = viewOf;
   readonly when = formatWhen;
-
-  /** What was shared as a single file has no folder that could be opened. */
-  hasFolder(h: SearchHit): boolean {
-    return h.space !== null || h.parentId !== null;
-  }
-
-  folderLink(h: SearchHit, folder: string | null): string[] {
-    const top = h.space ? this.state.linkTo(h.space.kind === 'personal' ? null : h.space.id) : '/shared';
-    return folder ? [top, folder] : [top];
-  }
-
-  place(h: SearchHit): string {
-    const top = h.space ? (h.space.kind === 'personal' ? 'My files' : h.space.name) : `Shared by ${h.by}`;
-    return [top, ...h.folders.map((f) => f.name)].join(' / ');
-  }
+  readonly hasFolder = hasFolder;
+  readonly folderLink = folderLink;
+  readonly place = placeOf;
 }

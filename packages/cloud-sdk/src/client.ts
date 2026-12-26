@@ -43,6 +43,8 @@ import type {
   NotificationList,
   NotificationSettingChange,
   ReadNotifications,
+  RecentItem,
+  ItemDetails,
   NotificationSettings,
   RecoverUser,
   PublicLink,
@@ -492,6 +494,13 @@ export class DainasCloudClient {
   /** Any number of items of one space. */
   async assignTags(input: AssignTags): Promise<void> {
     for (let i = 0; i < input.ids.length; i += 1000) await this.request('/tags/assign', 'POST', { ...input, ids: input.ids.slice(i, i + 1000) });
+  }
+  /** What was changed or given last, wherever this person can open it. */
+  async listRecent(): Promise<RecentItem[]> {
+    return (await this.request<{ items: RecentItem[] }>('/recent')).items;
+  }
+  getDetails(id: string): Promise<ItemDetails> {
+    return this.request(`/files/${encodeURIComponent(id)}/details`);
   }
   async listFavourites(): Promise<SearchHit[]> {
     return (await this.request<{ items: SearchHit[] }>('/favourites')).items;

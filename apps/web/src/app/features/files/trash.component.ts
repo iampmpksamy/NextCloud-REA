@@ -4,7 +4,7 @@ import { CloudApiError } from '@dainas/cloud-sdk';
 import type { TrashItem } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
-import { formatWhen } from '../../core/format';
+import { formatBytes, formatWhen } from '../../core/format';
 import { DialogComponent } from './dialog.component';
 import { RestoreDialogComponent } from './restore-dialog.component';
 
@@ -17,7 +17,7 @@ import { RestoreDialogComponent } from './restore-dialog.component';
       <div class="page-header">
         <div>
           <h1>{{ space() ? 'Trash of ' + (state.space()?.name ?? 'the workspace') : 'Trash' }}</h1>
-          <p class="page-subtitle">Items are deleted for good 30 days after they arrive here. Until then they use storage.</p>
+          <p class="page-subtitle">Items are deleted for good 30 days after they arrive here. Until then they use storage{{ total() ? ': ' + bytes(total()) + ' now' : '' }}.</p>
         </div>
         @if (mayDelete()) {
           <button type="button" class="btn btn-secondary" [disabled]="!items().length" (click)="ask(null)">Empty trash</button>
@@ -34,7 +34,8 @@ import { RestoreDialogComponent } from './restore-dialog.component';
             <dainas-icon [name]="item.kind === 'folder' ? 'folder' : 'file'" />
             <div class="text">
               <strong>{{ item.name }}</strong>
-              <small>From {{ item.from }} · deleted {{ when(item.trashedAt) }}</small>
+              <small>From {{ item.from }} · {{ bytes(item.bytes) }}</small>
+              <small>Deleted {{ when(item.trashedAt) }}{{ by(item) }} · {{ left(item) }}</small>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Restore ' + item.name" (click)="restore(item)">Restore</button>
             @if (mayDelete()) {
@@ -53,7 +54,7 @@ import { RestoreDialogComponent } from './restore-dialog.component';
       <app-dialog [heading]="a.item ? 'Delete for good?' : 'Empty the trash?'" (closed)="asking.set(null)">
         <form (ngSubmit)="confirm()">
           <p>
-            {{ a.item ? '“' + a.item.name + '”' : items().length === 1 ? '1 item' : items().length + ' items' }}
+            {{ a.item ? '“' + a.item.name + '”' : items().length === 1 ? '1 item' : items().length + ' items' }}{{ (a.item ? a.item.bytes : total()) ? ', ' + bytes(a.item ? a.item.bytes : total()) + ',' : '' }}
             will be deleted for good. This cannot be undone.
           </p>
           <div class="form-field">
@@ -84,6 +85,18 @@ export class TrashComponent {
   readonly asking = signal<{ item: TrashItem | null; space: string | null } | null>(null);
   word = '';
   readonly when = formatWhen;
+  readonly bytes = formatBytes;
+  readonly total = computed(() => this.items().reduce((sum, i) => sum + i.bytes, 0));
+
+  by(item: TrashItem): string {
+    if (!item.trashedBy) return '';
+    return ` by ${item.trashedBy.id === this.state.user()?.id ? 'you' : item.trashedBy.displayName}`;
+  }
+
+  left(item: TrashItem): string {
+    const days = Math.ceil((Date.parse(item.until) - Date.now()) / 86_400_000);
+    return days <= 1 ? 'less than a day left' : `${days} days left`;
+  }
 
   constructor() {
     effect(() => {

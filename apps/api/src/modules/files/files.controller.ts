@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, SearchHit, SearchResults, SyncChanges, SyncScope, Tag, TagRef, TrashItem, UnfinishedUpload, UploadState } from '@dainas/shared-types';
+import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, ItemDetails, RecentItem, SearchHit, SearchResults, SyncChanges, SyncScope, Tag, TagRef, TrashItem, UnfinishedUpload, UploadState } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
 import { IdPipe } from '../../common/id.pipe';
 import { RateLimit } from '../../common/rate-limit.guard';
@@ -54,7 +54,8 @@ export class FilesController {
     @Inject(BatchService) private readonly batches: BatchService,
     @Inject(ArchiveService) private readonly archives: ArchiveService,
     @Inject(PreviewsService) private readonly previews: PreviewsService,
-    @Inject(FavouritesService) private readonly favourites: FavouritesService
+    @Inject(FavouritesService) private readonly favourites: FavouritesService,
+    @Inject(SearchService) private readonly finder: SearchService
   ) {}
 
   @Get()
@@ -108,6 +109,11 @@ export class FilesController {
   }
 
   /** A small WebP picture. 415 if there is none: then an icon has to do. */
+  @Get(':id/details')
+  details(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<ItemDetails> {
+    return this.finder.details(req.auth!.userId, id);
+  }
+
   @Get(':id/preview')
   @RateLimit(MANY)
   async preview(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Res() res: Response): Promise<void> {
@@ -298,6 +304,18 @@ export class SearchController {
   @RateLimit({ max: 120, windowSeconds: 60 })
   search(@Req() req: AuthenticatedRequest, @Query() query: unknown): Promise<SearchResults> {
     return this.finder.search(req.auth!.userId, query);
+  }
+}
+
+@ApiTags('Files')
+@UseGuards(SessionGuard)
+@Controller('api/v1/recent')
+export class RecentController {
+  constructor(@Inject(SearchService) private readonly finder: SearchService) {}
+
+  @Get()
+  async list(@Req() req: AuthenticatedRequest): Promise<{ items: RecentItem[] }> {
+    return { items: await this.finder.recent(req.auth!.userId) };
   }
 }
 

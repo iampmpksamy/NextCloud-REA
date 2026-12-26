@@ -51,6 +51,9 @@ export interface Access {
   share: { id: string; rootId: string; rights: ShareRights; by: string; /** The workspace it was shared with. */ through: string | null } | null;
 }
 
+/** Held until the end of the transaction. */
+export type Locked = Access & { revision: string; /** Who changes something. */ userId: string };
+
 const number = (value: unknown) => (value === null ? null : Number(value));
 
 /** Runs on the pool or in an open transaction. */
@@ -114,7 +117,7 @@ export class SpacesService {
   }
 
   /** As `lock`, for a change at one item. Ending a share takes the same lock, so nothing can be finished afterwards. */
-  async lockAt(tx: Queryable, userId: string, nodeId: string): Promise<Access & { revision: string }> {
+  async lockAt(tx: Queryable, userId: string, nodeId: string): Promise<Locked> {
     const { spaceId } = await this.reach(tx, userId, nodeId);
     const { rows } = await tx.query('UPDATE spaces SET revision = revision + 1 WHERE id = $1 RETURNING revision', [spaceId]);
     if (!rows[0]) notFound();
@@ -126,7 +129,7 @@ export class SpacesService {
       const { rowCount } = await tx.query('SELECT 1 FROM memberships WHERE space_id = $1 AND user_id = $2 FOR SHARE', [access.share.through, userId]);
       if (!rowCount) notFound();
     }
-    return { ...access, revision: String(rows[0]['revision']) };
+    return { ...access, revision: String(rows[0]['revision']), userId };
   }
 
   /** Begun by people who are no members, and may not write there any more. They would take up the owner's storage. */
@@ -171,10 +174,10 @@ export class SpacesService {
    * other, revisions have no gaps, and a sync client can never miss one that was committed late.
    * Membership changes take the same lock: whoever is removed cannot finish anything afterwards.
    */
-  async lock(tx: Queryable, userId: string, spaceId: string): Promise<Access & { revision: string }> {
+  async lock(tx: Queryable, userId: string, spaceId: string): Promise<Locked> {
     const { rows } = await tx.query('UPDATE spaces SET revision = revision + 1 WHERE id = $1 RETURNING revision', [spaceId]);
     if (!rows[0]) notFound(GONE);
-    return { ...(await this.enter(tx, userId, spaceId)), revision: String(rows[0]['revision']) };
+    return { ...(await this.enter(tx, userId, spaceId)), revision: String(rows[0]['revision']), userId };
   }
 
   async createPersonal(tx: Queryable, userId: string, quotaBytes: number | null): Promise<void> {

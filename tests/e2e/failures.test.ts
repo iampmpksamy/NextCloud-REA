@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { type Browser, chromium, type Page } from 'playwright';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { call, put } from '../helpers/machine';
 import { PASSWORD, type Person, startServer, type TestServer } from '../helpers/test-server';
 import { startWeb, type TestWeb } from '../helpers/web';
@@ -40,8 +40,10 @@ describe('When something cannot be loaded or put back', () => {
     await server?.close();
   });
 
+  beforeEach(() => web.release());
+
   it('Home says so for each part, and tries again', async () => {
-    const back = web.fail(/^\/api\/v1\/(files|admin\/backups|account$)/);
+    const back = web.fail(/^\/api\/v1\/(recent|admin\/backups|account$)/);
     await open('/home');
     await page.getByText('Your files could not be loaded.').waitFor();
     await page.getByText('The state of the backup could not be loaded.').waitFor();

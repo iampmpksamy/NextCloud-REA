@@ -16,6 +16,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 10 | List of changes for sync apps: spaces and shares, large changes in pages, server generation | Done on the server, see below. The apps themselves come later |
 | 11 | Notifications and their settings | Done, see below |
 | 12 | Uploads: pause, another try, time left, going on after a reload | Done, see below |
+| 13 | Recent files on Home, more details beside a file and in the trash | Done, see below |
 
 ## Backup engine
 
@@ -406,7 +407,7 @@ These fixes were checked by tests and by us, not by the reviewer again.
 
 Known limits: a network folder is recognised by its kind, as Linux names it. One that hides behind a general name (`fuse`) or a virtual machine is not noticed. Windows folders under WSL are refused too. Not tried with a real NFS or SMB server.
 
-Still missing for 0.3.0: a script that gives the files back without this server; recent files on Home; more details in the trash and beside a file. Later: S3, and small additions such as "Undo". For sync apps (M04): protection against the same request sent twice.
+Still missing for 0.3.0: a script that gives the files back without this server. Later: S3, and small additions such as "Undo". For sync apps (M04): protection against the same request sent twice.
 
 ## Notifications
 
@@ -482,3 +483,16 @@ The reviewer looked at the fixes again. The mixture after a pause was gone in Ch
 | P3 | Focus after a question; buttons that did not fit on a phone; a shortened file offered again; one hiccup after hours counted as the second | Fixed |
 
 These last changes were checked by tests and by us only. Known: "Duplicate tab" of the browser can offer an upload that is still running in the first one; if it is sent twice, one file is stored.
+
+## Recent files and more details
+
+| Topic | Behaviour |
+|---|---|
+| Home | The eight files that were changed or shared with me last, from my files, workspaces and shares, with who, when and where. The time is that of the upload, not the date of the file. Opening a file is not noted anywhere |
+| Beside a file | A small picture, owner or workspace, place, who changed the content last, who can open it. For a folder: how many files and folders lie in it, and how large they are |
+| Trash | Who deleted it, how many days are left, and what becomes free: everything inside, with older versions. The sum stands above |
+| Guests | In a shared folder nobody learns who else works there, or what lies above it |
+
+Measured with 200,000 files: recent files 0.04 s, a folder with 100,000 files 0.9 s, a trash with 100,000 files 0.5 s.
+
+Known limits: of each place only the 100 files that were touched last are looked at, so after moving or renaming very many files others can be missing for a while. Who deleted something is known only from now on. The tab "Activity" comes with M06.
