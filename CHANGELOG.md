@@ -19,6 +19,7 @@
 - Older versions of a file: see them, download one, bring it back. They stay for 90 days after they were replaced.
 - Files as a grid with small preview pictures. The choice between list and grid is kept for the account.
 - Favourites: a star beside every file and folder, and a page with all of them.
+- Tags: private ones for the own files, shared ones in each workspace, with a page and a filter in the search.
 - Search inside text, PDF, Office and OpenDocument files, in every script that puts spaces between words.
 - Library `@hyzyla/pdfium` 3.0.1 (MIT) for reading PDF files. It contains PDFium (BSD and Apache-2.0).
 - Library `sharp` 0.35.6 for the small pictures. It contains parts under the LGPL, see `docs/LICENSE-AUDIT.md`.

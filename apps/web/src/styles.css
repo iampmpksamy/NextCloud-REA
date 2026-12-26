@@ -272,6 +272,21 @@ a {
   color: var(--dainas-text-muted);
 }
 
+.tag {
+  display: inline-block;
+  max-width: 12rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--dainas-radius-sm);
+  background: var(--dainas-bg-hover);
+  color: var(--dainas-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dialog {
   width: min(480px, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);

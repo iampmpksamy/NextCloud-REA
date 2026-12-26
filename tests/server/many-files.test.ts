@@ -81,3 +81,19 @@ it('words inside very many files are found in time, also those that are everywhe
     console.log(q, Math.round(performance.now() - from), 'ms');
   }
 });
+
+it('a tag on very many files stays fast', async () => {
+  const id = String((await call(tom, 'post', '/tags', { name: 'half' }).expect(201)).body.id);
+  await server.storage.pool.query(`INSERT INTO node_tags SELECT md5('n' || i)::uuid, $1 FROM generate_series(1, ${FILES / 2}) i`, [id]);
+  await server.storage.pool.query('ANALYZE node_tags');
+  const timed = async (url: string) => {
+    const from = performance.now();
+    const { items } = (await call(tom, 'get', url).expect(200)).body as { items: Array<{ items: number }> };
+    console.log(url, Math.round(performance.now() - from), 'ms');
+    expect(performance.now() - from).toBeLessThan(8000);
+    return items;
+  };
+  expect((await timed('/tags'))[0]!.items).toBe(FILES / 2);
+  expect(await timed(`/search?tag=${id}`)).toHaveLength(50);
+  expect(await timed(`/search?tag=${id}&q=f777`)).toHaveLength(50);
+});

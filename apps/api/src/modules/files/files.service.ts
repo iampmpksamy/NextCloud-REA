@@ -26,6 +26,7 @@ import { BACKUP_LOCK } from '../backup/lock';
 import { lockHash, neededElsewhere } from '../backup/sides';
 import { BlobStore } from './blob-store';
 import { mimeTypeOf } from './mime';
+import { carryTags, showTags } from './tags.service';
 import { readLater } from './texts.service';
 
 export const MAX_CHUNK_BYTES = 32 * 1024 * 1024;
@@ -170,6 +171,7 @@ export class FilesService {
     );
     const items = rows.map(toItem);
     await markFavourites(this.db, userId, items);
+    if (!space.share) await showTags(this.db, items);
     if (!space.share && space.role !== 'member') await this.addAccess(items, path.map((r) => String(r['id'])), userId);
     return {
       space: space.share ? null : { id: space.spaceId, kind: space.kind, name: space.name, role: space.role },
@@ -627,6 +629,8 @@ export class FilesService {
         'UPDATE versions v SET node_id = m.new_id FROM unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) WHERE v.node_id = m.old_id',
         pairs
       );
+      await carryTags(tx, pairs[0]!, pairs[1]!, to);
+      await tx.query('DELETE FROM node_tags WHERE node_id = ANY($1::uuid[])', [pairs[0]]);
       await tx.query('UPDATE favourites f SET node_id = m.new_id FROM unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) WHERE f.node_id = m.old_id', pairs);
       await addUsed(tx, from, -moved);
       await addUsed(tx, to, moved);
@@ -638,7 +642,8 @@ export class FilesService {
 
   /**
    * A second item with the same content, which is stored only once. Looking at something is enough to copy it.
-   * Older versions and shares stay with the original: they are not for whoever sees the copy.
+   * Older versions and shares stay with the original: they are not for whoever sees the copy. So do tags that are
+   * not known at the new place.
    */
   async copy(userId: string, id: string, to: { parentId: string | null; spaceId?: string | undefined }, taken: Settle): Promise<FileItem> {
     const from = (await this.spaces.reach(this.db, userId, id)).spaceId;
@@ -689,6 +694,7 @@ export class FilesService {
          FROM unnest($1::uuid[], $2::uuid[], $3::uuid[]) AS m(old_id, new_id, new_version) JOIN nodes n ON n.id = m.old_id JOIN versions v ON v.id = n.version_id`,
         [ids, newIds, newVersions, userId]
       );
+      if (!source.share && !target.share) await carryTags(tx, ids as string[], newIds as string[], target.spaceId);
       await addUsed(tx, target.spaceId, bytes);
       return this.load(tx, newIds![ids!.indexOf(id)]!);
     });
@@ -1053,7 +1059,7 @@ export class FilesService {
        WHERE id IN (SELECT id FROM down) AND purged_at IS NULL RETURNING id`,
       [roots, revision]
     );
-    for (const table of ['shares', 'favourites']) await tx.query(`DELETE FROM ${table} WHERE node_id = ANY($1::uuid[])`, [rows.map((r) => r['id'])]);
+    for (const table of ['shares', 'favourites', 'node_tags']) await tx.query(`DELETE FROM ${table} WHERE node_id = ANY($1::uuid[])`, [rows.map((r) => r['id'])]);
     const gone = await tx.query('DELETE FROM versions WHERE node_id = ANY($1::uuid[]) RETURNING blob_hash, size', [
       rows.map((r) => r['id'])
     ]);

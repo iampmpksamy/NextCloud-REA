@@ -8,6 +8,8 @@ import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
 import { iconOf, viewOf } from '../../core/kinds';
 import { droppedFiles, pickedFolder, type Place, TransfersService } from '../../core/transfers.service';
+import { TagDialogComponent } from './tag-dialog.component';
+import { TagsComponent } from './tags.component';
 import { StarComponent } from './star.component';
 import { ThumbComponent } from './thumb.component';
 import { DetailsComponent } from './details.component';
@@ -19,7 +21,7 @@ import { ViewerComponent } from './viewer.component';
 @Component({
   selector: 'app-files',
   standalone: true,
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent, MoveDialogComponent, ShareDialogComponent, StarComponent, ThumbComponent, ViewerComponent],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent, MoveDialogComponent, ShareDialogComponent, StarComponent, TagDialogComponent, TagsComponent, ThumbComponent, ViewerComponent],
   template: `
     <div class="page-stack" (dragover)="onDrag($event, true)" (dragleave)="onDrag($event, false)" (drop)="onDrop($event)">
       <h1 class="sr-only">Files</h1>
@@ -70,6 +72,7 @@ import { ViewerComponent } from './viewer.component';
           <span class="space"></span>
           <button type="button" class="btn btn-sm" (click)="moving.set(chosen())"><dainas-icon [name]="canEdit() ? 'move' : 'copy'" [size]="18" /> {{ canEdit() ? 'Move or copy' : 'Copy' }}</button>
           <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="download(chosen())"><dainas-icon name="download" [size]="18" /> Download</button>
+          @if (listing()?.space) { <button type="button" class="btn btn-sm" (click)="tagging.set(chosen())"><dainas-icon name="tag" [size]="18" /> Tags</button> }
           @if (chosen().length === 1 && canShare()) { <button type="button" class="btn btn-sm" (click)="sharing.set(chosen()[0]!)"><dainas-icon name="share" [size]="18" /> Share</button> }
           @if (chosen().length === 1 && canEdit()) { <button type="button" class="btn btn-sm" (click)="open('rename', chosen()[0])"><dainas-icon name="edit" [size]="18" /> Rename</button> }
           @if (canEdit()) { <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="trash(chosen())"><dainas-icon name="trash" [size]="18" /> Delete</button> }
@@ -107,6 +110,7 @@ import { ViewerComponent } from './viewer.component';
                 <app-thumb [item]="item" />
                 <div class="title"><ng-container [ngTemplateOutlet]="nameOf" [ngTemplateOutletContext]="{ $implicit: item }" /></div>
                 <small>{{ item.kind === 'file' ? bytes(item.size) + ', ' : '' }}{{ when(item.modifiedAt) }}</small>
+                @if (item.tags?.length) { <app-tags class="one-line" [tags]="item.tags!" [most]="2" /> }
                 <div class="foot">
                   <ng-container [ngTemplateOutlet]="pick" [ngTemplateOutletContext]="{ $implicit: item }" />
                   <span class="space"></span>
@@ -137,7 +141,10 @@ import { ViewerComponent } from './viewer.component';
                 <td>
                   <div class="name">
                     <dainas-icon [name]="iconOf(item)" />
-                    <ng-container [ngTemplateOutlet]="nameOf" [ngTemplateOutletContext]="{ $implicit: item }" />
+                    <div class="words">
+                      <ng-container [ngTemplateOutlet]="nameOf" [ngTemplateOutletContext]="{ $implicit: item }" />
+                      @if (item.tags?.length) { <app-tags class="one-line" [tags]="item.tags!" [most]="3" /> }
+                    </div>
                   </div>
                 </td>
                 @if (canShare()) { <td class="access">{{ accessOf(item) }}</td> }
@@ -172,13 +179,16 @@ import { ViewerComponent } from './viewer.component';
       </div>
       }
       @if (detailed(); as item) {
-        <app-details [item]="item" [withVersions]="!listing()?.share" (closed)="closeDetails()" (changed)="load()" />
+        <app-details [item]="item" [withVersions]="!listing()?.share" (closed)="closeDetails()" (changed)="load()" (tagging)="tagging.set([item])" />
       }
       </div>
     </div>
 
     @if (sharing(); as item) {
       <app-share-dialog [item]="item" (closed)="sharing.set(null)" (changed)="load()" />
+    }
+    @if (tagging(); as chosen) {
+      <app-tag-dialog [chosen]="chosen" [space]="space() ?? null" (closed)="tagging.set(null)" (changed)="load()" />
     }
     @if (moving(); as chosen) {
       <app-move-dialog [chosen]="chosen" [from]="listing()!" [copyOnly]="!canEdit()" (closed)="moved()" (changed)="notice.set($event || null)" />
@@ -310,7 +320,8 @@ import { ViewerComponent } from './viewer.component';
         z-index: 1;
         display: flex;
         align-items: center;
-        margin: 0.35rem -0.35rem -0.35rem 0;
+        margin: auto -0.35rem -0.35rem 0;
+        padding-top: 0.35rem;
       }
       .foot .space {
         flex: 1;
@@ -350,6 +361,17 @@ import { ViewerComponent } from './viewer.component';
       }
       .name dainas-icon {
         color: var(--dainas-accent);
+      }
+      .words {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .words app-tags {
+        margin-bottom: 0.2rem;
+      }
+      .cards app-tags {
+        margin-top: 0.4rem;
       }
       .name a {
         color: var(--dainas-text-primary);
@@ -544,6 +566,7 @@ export class FilesComponent {
   });
   private lastPicked: string | null = null;
   readonly moving = signal<FileItem[] | null>(null);
+  readonly tagging = signal<FileItem[] | null>(null);
   /** Several items are being deleted, or packed. */
   readonly busy = signal(false);
 
@@ -582,6 +605,7 @@ export class FilesComponent {
         this.sharing.set(null);
         this.selected.set([]);
         this.moving.set(null);
+        this.tagging.set(null);
         this.dialog.set(null); // It belonged to the other folder
         void this.load();
       });

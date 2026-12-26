@@ -408,5 +408,28 @@ UPDATE versions v SET mime_type = CASE WHEN n.name_key LIKE '%.htm' THEN 'text/h
     down: `
 DROP TABLE texts;
 `
+  },
+  {
+    id: 8,
+    name: 'tags',
+    up: `
+-- Each space has its own. They go back to a backup together with the files.
+CREATE TABLE tags (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  space_id UUID NOT NULL REFERENCES spaces ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  UNIQUE (space_id, name_key)
+);
+CREATE TABLE node_tags (
+  node_id UUID NOT NULL REFERENCES nodes ON DELETE CASCADE,
+  tag_id UUID NOT NULL REFERENCES tags ON DELETE CASCADE,
+  PRIMARY KEY (node_id, tag_id)
+);
+CREATE INDEX node_tags_tag ON node_tags (tag_id);
+`,
+    down: `
+DROP TABLE node_tags, tags;
+`
   }
 ];

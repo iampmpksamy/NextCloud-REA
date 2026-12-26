@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import type { SearchHit, SearchType } from '@dainas/shared-types';
+import type { SearchHit, SearchType, Tag } from '@dainas/shared-types';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { HitsComponent } from './hits.component';
 
@@ -54,7 +54,16 @@ const DAYS = [
             @for (s of workspaces(); track s.id) { <option [value]="s.id" [selected]="s.id === where()">{{ s.name }}</option> }
           </select>
         </div>
-        @if (type() || days() || where()) {
+        @if (tags().length) {
+          <div class="form-field">
+            <label for="search-tag">Tag</label>
+            <select id="search-tag" class="form-input" (change)="filter('tag', $event)">
+              <option value="">Any tag</option>
+              @for (t of tags(); track t.id) { <option [value]="t.id" [selected]="t.id === tag()">{{ t.name }}{{ t.space.kind === 'personal' ? '' : ' (' + t.space.name + ')' }}</option> }
+            </select>
+          </div>
+        }
+        @if (type() || days() || where() || tag()) {
           <a class="btn btn-secondary" routerLink="/search" [queryParams]="{ q: q() }">Clear filters</a>
         }
       </div>
@@ -79,6 +88,8 @@ export class SearchComponent {
   readonly type = input<string>();
   readonly days = input<string>();
   readonly where = input<string>();
+  readonly tag = input<string>();
+  readonly tags = signal<Tag[]>([]);
 
   readonly types = TYPES;
   readonly periods = DAYS;
@@ -91,7 +102,7 @@ export class SearchComponent {
   private request = 0;
 
   readonly summary = computed(() => {
-    if (!this.q()) return 'Type part of a name, or words from a text, in the field above.';
+    if (!this.q() && !this.tag()) return 'Type part of a name, or words from a text, in the field above.';
     if (this.loading() && !this.hits().length) return 'Searching…';
     const n = this.hits().length;
     if (!n) return this.error() ? '' : 'Nothing was found in the names, or in texts, PDF and Office files.';
@@ -99,11 +110,13 @@ export class SearchComponent {
   });
 
   constructor() {
+    this.state.client.listTags().then((all) => this.tags.set(all), () => undefined); // Without them, only this filter is missing
     effect(() => {
       this.q();
       this.type();
       this.days();
       this.where();
+      this.tag();
       untracked(() => void this.load(false));
     });
   }
@@ -113,7 +126,7 @@ export class SearchComponent {
     this.hits.update((all) => all.map((h) => (h.id === id ? { ...h, favourite: on } : h)));
   }
 
-  filter(name: 'type' | 'days' | 'where', event: Event): void {
+  filter(name: 'type' | 'days' | 'where' | 'tag', event: Event): void {
     void this.router.navigate(['/search'], { queryParams: { [name]: (event.target as HTMLSelectElement).value || null }, queryParamsHandling: 'merge' });
   }
 
@@ -122,11 +135,11 @@ export class SearchComponent {
     if (!more) this.hits.set([]);
     this.hasMore.set(false);
     this.error.set(null);
-    if (!this.q()) return;
+    if (!this.q() && !this.tag()) return;
     this.loading.set(true);
     try {
-      const [type, days, where] = [this.type(), this.days(), this.where()];
-      const found = await this.state.client.search({ q: this.q(), ...(type ? { type: type as SearchType } : {}), ...(days ? { days: Number(days) } : {}), ...(where ? { where } : {}), offset: this.hits().length });
+      const [type, days, where, tag] = [this.type(), this.days(), this.where(), this.tag()];
+      const found = await this.state.client.search({ q: this.q(), ...(type ? { type: type as SearchType } : {}), ...(days ? { days: Number(days) } : {}), ...(where ? { where } : {}), ...(tag ? { tag } : {}), offset: this.hits().length });
       if (request !== this.request) return;
       // Something changed meanwhile can come a second time
       this.hits.update((now) => [...now, ...found.items.filter((i) => !now.some((x) => x.id === i.id))]);

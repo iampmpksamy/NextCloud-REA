@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, SearchHit, SearchResults, SyncChanges, SyncScope, TrashItem, UploadState } from '@dainas/shared-types';
+import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, SearchHit, SearchResults, SyncChanges, SyncScope, Tag, TagRef, TrashItem, UploadState } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
 import { IdPipe } from '../../common/id.pipe';
 import { RateLimit } from '../../common/rate-limit.guard';
@@ -31,6 +31,7 @@ import { FilesService } from './files.service';
 import { PreviewsService } from './previews.service';
 import { SearchService } from './search.service';
 import { SyncService } from './sync.service';
+import { TagsService } from './tags.service';
 
 /** Thousands of small files at once are normal, and each one needs three requests. */
 const MANY = { max: 6000, windowSeconds: 60 };
@@ -303,5 +304,40 @@ export class FavouritesController {
   @Get()
   async list(@Req() req: AuthenticatedRequest): Promise<{ items: SearchHit[] }> {
     return { items: await this.finder.favourites(req.auth!.userId) };
+  }
+}
+
+@ApiTags('Tags')
+@UseGuards(SessionGuard)
+@Controller('api/v1/tags')
+export class TagsController {
+  constructor(@Inject(TagsService) private readonly tags: TagsService) {}
+
+  /** Of all spaces of this person, with the number of items. */
+  @Get()
+  async list(@Req() req: AuthenticatedRequest): Promise<{ items: Tag[] }> {
+    return { items: await this.tags.list(req.auth!.userId) };
+  }
+
+  @Post()
+  create(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<TagRef> {
+    return this.tags.create(req.auth!.userId, body);
+  }
+
+  @Post('assign')
+  @HttpCode(204)
+  assign(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<void> {
+    return this.tags.assign(req.auth!.userId, body);
+  }
+
+  @Patch(':id')
+  rename(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<TagRef> {
+    return this.tags.rename(req.auth!.userId, id, body);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  remove(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
+    return this.tags.remove(req.auth!.userId, id);
   }
 }

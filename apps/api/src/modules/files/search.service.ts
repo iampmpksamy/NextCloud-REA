@@ -3,6 +3,7 @@ import { type SearchHit, type SearchResults, SearchSchema, type SearchType, type
 import { fail } from '../../common/errors';
 import { Turns } from '../../common/turns';
 import { Database } from '../../database/database.service';
+import { showTags } from './tags.service';
 import { queryOf } from './words';
 import { ITEM_COLUMNS, ITEM_FROM, markFavourites, toItem } from './files.service';
 
@@ -52,9 +53,11 @@ export class SearchService {
   /** By name, folders first. Without what is in the trash, or cannot be opened any more. */
   async favourites(userId: string): Promise<SearchHit[]> {
     const { rows, own, lent, above } = await this.marked(userId);
-    return rows
+    const items = rows
       .filter((r) => this.within(r, own, lent, above) && !above.get(String(r['id']))!.some((p) => p.gone))
       .map((r) => ({ ...this.toHit(r, above.get(String(r['id']))!, own, lent), favourite: true }));
+    await showTags(this.db, items.filter((i) => i.space));
+    return items;
   }
 
   /** Marks of what cannot be opened any more. What lies in the trash may come back, so it is not among them. */
@@ -83,15 +86,15 @@ export class SearchService {
   }
 
   private async searchNow(userId: string, query: unknown): Promise<SearchResults> {
-    const { q, type, days, where, offset } = SearchSchema.parse(query);
+    const { q, type, days, where, tag, offset } = SearchSchema.parse(query);
     const spaces = await this.db.query(
       `SELECT s.id, s.kind, s.name FROM memberships m JOIN spaces s ON s.id = m.space_id WHERE m.user_id = $1
          AND ($2::text IS NULL OR ($2 = 'mine' AND s.person_id = $1) OR s.id::text = $2)`,
       [userId, where ?? null]
     );
     const roots = !where || where === 'shared' ? await this.sharedWith(userId) : [];
-    const words = [...new Set(q.toLowerCase().split(/\s+/))];
-    const named = '(SELECT bool_and(position(w IN n.name_key) > 0) FROM unnest($3::text[]) AS w)';
+    const words = [...new Set(q.toLowerCase().split(/\s+/))].filter(Boolean);
+    const named = '(SELECT COALESCE(bool_and(position(w IN n.name_key) > 0), TRUE) FROM unnest($3::text[]) AS w)';
     const rows = await this.find(
       // First what is out of reach: whatever lies in the trash, or in a folder there
       `WITH RECURSIVE dead AS (
@@ -107,8 +110,9 @@ export class SearchService {
          AND ((n.space_id = ANY($1::uuid[]) AND dead.id IS NULL) OR lent.id IS NOT NULL)
          AND (${named} OR inside.hash IS NOT NULL)
          AND ($4::int IS NULL OR n.modified_at > NOW() - make_interval(days => $4)) ${type ? `AND ${TYPES[type]}` : ''}
+         ${tag ? 'AND n.id IN (SELECT g.node_id FROM node_tags g JOIN tags t ON t.id = g.tag_id WHERE t.id = $7 AND t.space_id = ANY($1::uuid[]))' : ''}
        ORDER BY by_name DESC, n.modified_at DESC, n.id LIMIT ${PAGE + 1} OFFSET $5`,
-      [spaces.map((s) => s['id']), roots.map((r) => r['id']), words, days ?? null, offset, queryOf(q)]
+      [spaces.map((s) => s['id']), roots.map((r) => r['id']), words, days ?? null, offset, queryOf(q), ...(tag ? [tag] : [])]
     );
     const found = rows.slice(0, PAGE);
     const above = await this.above(found.map((r) => String(r['id'])));
@@ -116,6 +120,7 @@ export class SearchService {
     const lent = new Map(roots.map((r) => [String(r['id']), String(r['by_name'])]));
     const items = found.map((r) => ({ ...this.toHit(r, above.get(String(r['id']))!, own, lent), ...(r['by_name'] ? {} : { inside: true }) }));
     await markFavourites(this.db, userId, items);
+    await showTags(this.db, items.filter((i) => i.space));
     const [waiting] = await this.db.query(`SELECT 1 FROM texts WHERE read_at IS NULL AND retry_at < NOW() + INTERVAL '3 minutes' LIMIT 1`);
     return { items, hasMore: rows.length > PAGE, reading: Boolean(waiting) };
   }

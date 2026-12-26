@@ -12,7 +12,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 6 | Lift the 5 GB limit where a daily backup works | Done, see below |
 | 7 | Older versions of files | Done, see below |
 | 8 | Sharing with people and workspaces, public links | Done, see below |
-| 9 | Several items at once, copy, folders as a whole, search, viewer, grid with small pictures, favourites, search inside files | Done, see below. Open: tags |
+| 9 | Several items at once, copy, folders as a whole, search, viewer, grid with small pictures, favourites, search inside files, tags | Done, see below |
 | 10 | List of changes for sync apps: spaces and shares, large changes in pages, server generation | Done on the server, see below. The apps themselves come later |
 
 ## Backup engine
@@ -227,7 +227,7 @@ Measured with 200,000 files of one person on this machine: a search took 0.2 to 
 Different from the design:
 - There is no filter for the owner; "Where" has "Shared with me" instead.
 - The viewer keeps the address of the folder and adds the file (`?open=`), instead of an address of its own. It has no separate origin; the rules above take its place. Office files are not shown.
-- No "New folder" inside the box for moving, no shares or tags for several items at once.
+- No "New folder" inside the box for moving, no shares for several items at once.
 - Phones cannot choose whole folders.
 
 Not tried: Safari, Firefox, and opening the ZIP files on Windows and macOS.
@@ -263,7 +263,7 @@ These fixes were checked by tests and by us, not by the reviewer again. Still po
 Different from the design:
 - The server makes the small pictures itself, not the worker: they are needed at once, and the worker may be busy with a backup for a long time. They still run in a process of their own.
 - `GET /files/{id}/preview` has one size. Favourites have their own address, `GET /favourites`.
-- No tags. The cards have no menu; the bar above has the actions.
+- The cards have no menu; the bar above has the actions.
 
 Known limits: no small pictures for HEIC (photos of many iPhones), because the library leaves it out for patent reasons, and none for video, PDF, Office files and SVG. The page of a public link shows icons only. The process is given no passwords, but runs under the same user as the server. If somebody found a gap in the library, it could still read files on the disk and the settings of the server: keep it up to date. Stars are not part of the changes for sync apps. A folder with 5,000 items takes about 2 s to open as a grid, and 4 s to go back to the list.
 
@@ -313,6 +313,26 @@ An independent reviewer tried to break this. No P0, no access to words of others
 | P3 | Deleted text in OpenDocument files; a word longer than 64 letters ignored; an error for a strange sign; a first run that held up others for seconds; two workers reading the same file; content that was deleted and came again meanwhile | Fixed |
 
 These fixes were checked by tests and by us, not by the reviewer again. Not tried: files saved by Microsoft Office or LibreOffice themselves; they were made with other programs in the same formats.
+
+## Tags
+
+| Topic | Behaviour |
+|---|---|
+| Whose they are | Each place has its own: those of the personal files are private, those of a workspace belong to all its members |
+| Using them | Every member can add tags, also new ones, to one or many files and folders. Only what was changed in the box is saved, so two people do not undo each other |
+| Changing them | Renaming or deleting a tag counts for everybody, so in a workspace only owners and managers can do it. The files stay |
+| Finding | "Favourites and tags" lists everything with a tag. The search has a filter for them |
+| Shared folders | Guests do not see tags, cannot set them, and cannot ask for them: a name can say something that the share does not. The same for copies that they make |
+| Moving and copying | Within one place the tags go along. Into another place only those that exist there by the same name, so that private words do not end up in a workspace |
+| Trash, backup | They wait with the item in the trash, and end when it is deleted for good. Going back to a backup brings the tags of that time |
+| Limits | 200 tags in one place, 20 on one item, 50 characters |
+
+Measured with 200,000 files, half of them with one tag: the list of tags took 0.1 s, everything with that tag 0.3 s.
+
+Different from the design:
+- `POST /tags/assign` with what to add and what to remove, for several items at once, instead of `PUT /files/{id}/tags` with the whole list.
+- Tags have no colours. A tag on a folder does not count for what lies inside.
+- Tags are not part of the changes for sync apps yet.
 
 ## Review of backup and restore
 

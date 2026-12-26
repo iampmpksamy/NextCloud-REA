@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -163,5 +163,14 @@ export const CASES = [
   ['a disk problem hides files from the search', 'apps/api/src/modules/files/text-process.ts', 'err instanceof Error && \'syscall\' in err', 'false && err instanceof Error', texts],
   ['files stay with the words of an old reader', 'apps/api/src/modules/files/texts.service.ts', 'AND reader IS DISTINCT FROM $1', 'AND reader > $1', texts],
   ['words of deleted content are noted for its successor', 'apps/api/src/modules/files/texts.service.ts', 'WHERE hash = $1 AND queued_at = $4::timestamptz', 'WHERE hash = $1 AND $4::text IS NOT NULL', texts],
-  ['words of Indian scripts stick together in PDF files', 'apps/api/src/modules/files/pdf.ts', 'p.left > a.right - a.size / 10', 'false', texts]
+  ['words of Indian scripts stick together in PDF files', 'apps/api/src/modules/files/pdf.ts', 'p.left > a.right - a.size / 10', 'false', texts],
+  ['a guest reads the tags of a shared folder', 'apps/api/src/modules/files/files.service.ts', 'if (!space.share) await showTags(this.db, items);', 'await showTags(this.db, items);', tags],
+  ['a guest finds the tags of a shared folder', 'apps/api/src/modules/files/search.service.ts', '    await showTags(this.db, items.filter((i) => i.space));\n    const [waiting]', '    await showTags(this.db, items);\n    const [waiting]', tags],
+  ['a guest asks which shared files have a tag', 'apps/api/src/modules/files/search.service.ts', ' AND t.space_id = ANY($1::uuid[]))\' : \'\'', ')\' : \'\'', tags],
+  ['a copy tells a guest the tags', 'apps/api/src/modules/files/files.service.ts', 'if (!source.share && !target.share) await carryTags', 'await carryTags', tags],
+  ['members change tags for everybody', 'apps/api/src/modules/files/tags.service.ts', '      this.spaces.mustManage(access);\n', '      void access;\n', tags],
+  ['a tag of another space on an item', 'apps/api/src/modules/files/tags.service.ts', '      if (known.length < add.length) notFound(GONE);\n', '', tags],
+  ['a tag on items of another space', 'apps/api/src/modules/files/tags.service.ts', '      if (open.length < ids.length) notFound(', '      if (!open.length) notFound(', tags],
+  ['private tags are carried into a workspace', 'apps/api/src/modules/files/tags.service.ts', 'JOIN tags there ON there.space_id = $3 AND there.name_key = t.name_key', 'JOIN tags there ON there.id = t.id AND $3::uuid IS NOT NULL', tags],
+  ['tags stay as they are when the files go back', 'apps/api/src/modules/backup/copies.ts', '[\'blobs\', \'node_tags\', \'nodes\', \'tags\',', '[\'blobs\', \'nodes\',', tags]
 ];

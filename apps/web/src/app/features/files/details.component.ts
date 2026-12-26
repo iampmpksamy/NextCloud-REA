@@ -2,13 +2,14 @@ import { Component, type ElementRef, afterNextRender, effect, inject, input, out
 import type { FileItem, FileVersion } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
+import { TagsComponent } from './tags.component';
 import { formatBytes, formatFull, formatWhen } from '../../core/format';
 
 /** Beside the list: what is known about one item, and its older versions. */
 @Component({
   selector: 'app-details',
   standalone: true,
-  imports: [DainasIconComponent],
+  imports: [DainasIconComponent, TagsComponent],
   template: `
     <aside class="surface-card" aria-label="Details" (keydown.escape)="closed.emit()">
       <div class="top">
@@ -30,6 +31,12 @@ import { formatBytes, formatFull, formatWhen } from '../../core/format';
             }
             <div class="kv-item"><dt>Changed</dt><dd>{{ full(item().modifiedAt) }}</dd></div>
             <div class="kv-item"><dt>Added</dt><dd>{{ full(item().createdAt) }}</dd></div>
+            @if (item().tags; as tags) {
+              <div class="kv-item"><dt>Tags</dt><dd>
+                @if (tags.length) { <app-tags [tags]="tags" /> }
+                <button type="button" class="btn btn-secondary btn-sm edit" (click)="tagging.emit()">{{ tags.length ? 'Change tags' : 'Add tags' }}</button>
+              </dd></div>
+            }
             @if (item().sha256; as sum) {
               <div class="kv-item"><dt>Checksum (SHA-256)</dt><dd class="mono sum">{{ sum }}</dd></div>
             }
@@ -72,6 +79,7 @@ import { formatBytes, formatFull, formatWhen } from '../../core/format';
     li { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; padding: 0.7rem 0; border-bottom: 1px solid var(--dainas-border-subtle); }
     li small { display: block; color: var(--dainas-text-secondary); }
     .current { color: var(--dainas-text-secondary); }
+    .edit { margin-top: 0.4rem; }
     .sum { overflow-wrap: anywhere; font-size: 0.8rem; }
   `]
 })
@@ -82,6 +90,7 @@ export class DetailsComponent {
   readonly withVersions = input(true);
   readonly closed = output<void>();
   readonly changed = output<void>();
+  readonly tagging = output<void>();
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
 
   readonly tab = signal<'details' | 'versions'>('details');

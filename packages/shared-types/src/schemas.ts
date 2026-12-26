@@ -584,15 +584,17 @@ export interface Archive {
 export const SearchTypeSchema = z.enum(['folder', 'document', 'image', 'video', 'audio', 'archive']);
 export type SearchType = z.infer<typeof SearchTypeSchema>;
 export const SearchSchema = z.object({
+  /** Only with this tag. Then the words can be left out. */
+  tag: IdSchema.optional(),
   /** All of these words have to be in the name, or all inside the file. There, the beginning of a word is enough. */
-  q: z.string().trim().min(1, 'Type what you look for.').max(200).refine((s) => !s.includes('\0'), 'This sign cannot be searched.').transform((s) => s.normalize('NFC')),
+  q: z.string().trim().max(200).refine((s) => !s.includes('\0'), 'This sign cannot be searched.').transform((s) => s.normalize('NFC')).default(''),
   type: SearchTypeSchema.optional(),
   /** Changed within this many days. */
   days: z.coerce.number().int().min(1).max(36_500).optional(),
   /** `mine`: the personal files, `shared`: what others have shared, or the ID of a workspace. */
   where: z.union([z.enum(['mine', 'shared']), IdSchema]).optional(),
   offset: z.coerce.number().int().min(0).max(10_000).default(0)
-});
+}).refine((s) => s.q !== '' || s.tag !== undefined, { message: 'Type what you look for.', path: ['q'] });
 export type Search = z.input<typeof SearchSchema>;
 export interface SearchHit extends FileItem {
   /** Empty when it was shared by somebody else. */
@@ -609,6 +611,31 @@ export interface SearchResults {
   hasMore: boolean;
   /** The server still reads new files, so some may be missing. */
   reading: boolean;
+}
+
+const TagNameSchema = line(50).transform((s) => s.normalize('NFC'));
+/** Without a space: for the personal files. */
+export const CreateTagSchema = z.strictObject({ spaceId: SpaceIdSchema, name: TagNameSchema });
+export type CreateTag = z.input<typeof CreateTagSchema>;
+export const RenameTagSchema = z.strictObject({ name: TagNameSchema });
+const SomeIdsSchema = z.array(IdSchema).max(200).transform((ids) => [...new Set(ids)]);
+/** All items and tags have to belong to the same space. */
+export const AssignTagsSchema = z.strictObject({
+  ids: z.array(IdSchema).min(1).max(1000).transform((ids) => [...new Set(ids)]),
+  add: SomeIdsSchema.default([]),
+  remove: SomeIdsSchema.default([])
+});
+export type AssignTags = z.input<typeof AssignTagsSchema>;
+export interface TagRef {
+  id: string;
+  name: string;
+}
+export interface Tag extends TagRef {
+  /** Without the trash. */
+  items: number;
+  space: Pick<Space, 'id' | 'kind' | 'name'>;
+  /** May rename and delete it, for everybody in this space. */
+  canManage: boolean;
 }
 
 export const StartUploadSchema = z.object({
@@ -660,6 +687,8 @@ export interface FileItem {
   access?: { people: number; link: boolean };
   /** Only in lists: marked by the person who asks. Not part of the changes for sync apps. */
   favourite?: boolean;
+  /** Only in lists, for members of the space. */
+  tags?: TagRef[];
 }
 
 const PREVIEW_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];

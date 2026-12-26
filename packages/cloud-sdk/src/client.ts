@@ -49,6 +49,10 @@ import type {
   RestoreProgress,
   RoadmapItem,
   Search,
+  AssignTags,
+  CreateTag,
+  Tag,
+  TagRef,
   SearchHit,
   SearchResults,
   ServerInfo,
@@ -409,6 +413,23 @@ export class DainasCloudClient {
   search(query: Search): Promise<SearchResults> {
     const given = Object.entries(query).filter(([, value]) => value !== undefined && value !== '');
     return this.request(`/search?${new URLSearchParams(given.map(([name, value]): [string, string] => [name, String(value)])).toString()}`);
+  }
+  /** Of the personal files and all workspaces. For the items of one: `search({ tag })`. */
+  async listTags(): Promise<Tag[]> {
+    return (await this.request<{ items: Tag[] }>('/tags')).items;
+  }
+  createTag(input: CreateTag): Promise<TagRef> {
+    return this.request('/tags', 'POST', input);
+  }
+  renameTag(id: string, name: string): Promise<TagRef> {
+    return this.request(`/tags/${encodeURIComponent(id)}`, 'PATCH', { name });
+  }
+  deleteTag(id: string): Promise<void> {
+    return this.request(`/tags/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  /** Any number of items of one space. */
+  async assignTags(input: AssignTags): Promise<void> {
+    for (let i = 0; i < input.ids.length; i += 1000) await this.request('/tags/assign', 'POST', { ...input, ids: input.ids.slice(i, i + 1000) });
   }
   async listFavourites(): Promise<SearchHit[]> {
     return (await this.request<{ items: SearchHit[] }>('/favourites')).items;
