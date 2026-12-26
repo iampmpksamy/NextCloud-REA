@@ -3,6 +3,7 @@ import { type SearchHit, type SearchResults, SearchSchema, type SearchType, type
 import { fail } from '../../common/errors';
 import { Turns } from '../../common/turns';
 import { Database } from '../../database/database.service';
+import { queryOf } from './words';
 import { ITEM_COLUMNS, ITEM_FROM, markFavourites, toItem } from './files.service';
 
 type Row = Record<string, unknown>;
@@ -25,7 +26,7 @@ const TYPES: Record<SearchType, string> = {
 };
 const UP = `SELECT p.id, p.parent_id, p.trashed_at, p.purged_at FROM nodes p JOIN up ON p.id = up.parent_id`;
 
-/** By name, in everything a person can open: their own files, their workspaces, and what was shared with them. */
+/** By name and by the words inside, in everything a person can open: their own files, their workspaces, and what was shared with them. */
 @Injectable()
 export class SearchService {
   private readonly turns = new Turns(2, 4);
@@ -90,6 +91,7 @@ export class SearchService {
     );
     const roots = !where || where === 'shared' ? await this.sharedWith(userId) : [];
     const words = [...new Set(q.toLowerCase().split(/\s+/))];
+    const named = '(SELECT bool_and(position(w IN n.name_key) > 0) FROM unnest($3::text[]) AS w)';
     const rows = await this.find(
       // First what is out of reach: whatever lies in the trash, or in a folder there
       `WITH RECURSIVE dead AS (
@@ -98,22 +100,24 @@ export class SearchService {
        ), lent AS (
          SELECT unnest($2::uuid[]) AS id
          UNION SELECT c.id FROM nodes c JOIN lent ON c.parent_id = lent.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
-       )
-       SELECT ${ITEM_COLUMNS}, n.space_id ${ITEM_FROM} LEFT JOIN dead ON dead.id = n.id LEFT JOIN lent ON lent.id = n.id
+       ), inside AS MATERIALIZED (SELECT hash FROM texts WHERE words @@ $6::tsquery)
+       SELECT ${ITEM_COLUMNS}, n.space_id, ${named} AS by_name ${ITEM_FROM} LEFT JOIN dead ON dead.id = n.id LEFT JOIN lent ON lent.id = n.id
+         LEFT JOIN inside ON inside.hash = v.blob_hash
        WHERE n.trashed_at IS NULL AND n.purged_at IS NULL
          AND ((n.space_id = ANY($1::uuid[]) AND dead.id IS NULL) OR lent.id IS NOT NULL)
-         AND (SELECT bool_and(position(w IN n.name_key) > 0) FROM unnest($3::text[]) AS w)
+         AND (${named} OR inside.hash IS NOT NULL)
          AND ($4::int IS NULL OR n.modified_at > NOW() - make_interval(days => $4)) ${type ? `AND ${TYPES[type]}` : ''}
-       ORDER BY n.modified_at DESC, n.id LIMIT ${PAGE + 1} OFFSET $5`,
-      [spaces.map((s) => s['id']), roots.map((r) => r['id']), words, days ?? null, offset]
+       ORDER BY by_name DESC, n.modified_at DESC, n.id LIMIT ${PAGE + 1} OFFSET $5`,
+      [spaces.map((s) => s['id']), roots.map((r) => r['id']), words, days ?? null, offset, queryOf(q)]
     );
     const found = rows.slice(0, PAGE);
     const above = await this.above(found.map((r) => String(r['id'])));
     const own = new Map(spaces.map((s) => [String(s['id']), s]));
     const lent = new Map(roots.map((r) => [String(r['id']), String(r['by_name'])]));
-    const items = found.map((r) => this.toHit(r, above.get(String(r['id']))!, own, lent));
+    const items = found.map((r) => ({ ...this.toHit(r, above.get(String(r['id']))!, own, lent), ...(r['by_name'] ? {} : { inside: true }) }));
     await markFavourites(this.db, userId, items);
-    return { items, hasMore: rows.length > PAGE };
+    const [waiting] = await this.db.query('SELECT 1 FROM texts WHERE read_at IS NULL LIMIT 1');
+    return { items, hasMore: rows.length > PAGE, reading: Boolean(waiting) };
   }
 
   /** What others have shared with this person, as far as it can be reached. */

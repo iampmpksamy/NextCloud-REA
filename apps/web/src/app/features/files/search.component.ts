@@ -58,6 +58,7 @@ const DAYS = [
           <a class="btn btn-secondary" routerLink="/search" [queryParams]="{ q: q() }">Clear filters</a>
         }
       </div>
+      @if (reading()) { <p class="page-subtitle">New files are still being read, so some may be missing.</p> }
       @if (error()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div> }
       @if (hits().length) {
         <app-hits label="Results" [hits]="hits()" (starred)="mark($event)" (failed)="error.set($event)" />
@@ -84,16 +85,17 @@ export class SearchComponent {
   readonly workspaces = computed(() => this.state.spaces().filter((s) => s.kind !== 'personal'));
   readonly hits = signal<SearchHit[]>([]);
   readonly hasMore = signal(false);
+  readonly reading = signal(false);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   private request = 0;
 
   readonly summary = computed(() => {
-    if (!this.q()) return 'Type part of a name in the field above.';
+    if (!this.q()) return 'Type part of a name, or words from a text, in the field above.';
     if (this.loading() && !this.hits().length) return 'Searching…';
     const n = this.hits().length;
-    if (!n) return this.error() ? '' : 'Nothing was found. The names of your files, workspaces and shared folders were searched, not what is written in them.';
-    return this.hasMore() ? `The ${n} that were changed last` : n === 1 ? 'One item you can open' : `${n} items you can open`;
+    if (!n) return this.error() ? '' : 'Nothing was found in the names, or in texts, PDF and Office files.';
+    return this.hasMore() ? `The first ${n}` : n === 1 ? 'One item you can open' : `${n} items you can open`;
   });
 
   constructor() {
@@ -129,6 +131,7 @@ export class SearchComponent {
       // Something changed meanwhile can come a second time
       this.hits.update((now) => [...now, ...found.items.filter((i) => !now.some((x) => x.id === i.id))]);
       this.hasMore.set(found.hasMore);
+      this.reading.set(found.reading);
     } catch (err) {
       if (request === this.request) this.error.set(this.state.errorText(err));
     } finally {

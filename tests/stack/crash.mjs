@@ -170,6 +170,16 @@ async function crashes(pc, laptop) {
   const preview = await call('GET', `/files/${(await complete(pc, dotId, dot)).json.id}/preview`, { as: pc });
   check(preview.status === 200 && preview.headers.get('content-type') === 'image/webp', `a small picture is made (${preview.status})`);
 
+  // The same for the reader of words, which runs in the worker
+  const note = Buffer.from('elephant in the container');
+  const { id: noteId } = await begin(pc, 'note.txt', note);
+  await send(pc, noteId, note);
+  await complete(pc, noteId, note);
+  const asked = Date.now();
+  if (await until('words inside a file are found', async () => (await call('GET', '/search?q=elephant', { as: pc })).json.items[0]?.name === 'note.txt', 30)) {
+    check(true, `words inside a file are found after ${((Date.now() - asked) / 1000).toFixed(1)} s`);
+  }
+
   // 1. Killed while bytes arrive
   const big = crypto.randomBytes(100_000_000);
   const upload = await begin(pc, 'big.bin', big);

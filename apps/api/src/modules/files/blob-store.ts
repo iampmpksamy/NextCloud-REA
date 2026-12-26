@@ -20,6 +20,11 @@ const exists = (file: string) =>
     }
   );
 
+export const contentPath = (dataDir: string, hash: string) => {
+  if (!HASH.test(hash)) throw new Error('Invalid content hash');
+  return path.join(dataDir, 'blobs', hash.slice(0, 2), hash.slice(2, 4), hash);
+};
+
 /** Goes together with the content: somebody may have deleted it because of what it shows. */
 export const previewPath = (dataDir: string, hash: string) => path.join(dataDir, 'previews', hash.slice(0, 2), `${hash}.webp`);
 
@@ -120,8 +125,7 @@ export class BlobStore {
   }
 
   private blobPath(hash: string): string {
-    if (!HASH.test(hash)) throw new Error('Invalid content hash');
-    return path.join(this.blobs, hash.slice(0, 2), hash.slice(2, 4), hash);
+    return contentPath(this.config.dataDir, hash);
   }
 
   async createPart(uploadId: string): Promise<void> {

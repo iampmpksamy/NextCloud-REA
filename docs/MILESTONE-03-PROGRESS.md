@@ -12,7 +12,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 6 | Lift the 5 GB limit where a daily backup works | Done, see below |
 | 7 | Older versions of files | Done, see below |
 | 8 | Sharing with people and workspaces, public links | Done, see below |
-| 9 | Several items at once, copy, folders as a whole, search, viewer, grid with small pictures, favourites | Done, see below. Open: search inside files, tags |
+| 9 | Several items at once, copy, folders as a whole, search, viewer, grid with small pictures, favourites, search inside files | Done, see below. Open: tags |
 | 10 | List of changes for sync apps: spaces and shares, large changes in pages, server generation | Done on the server, see below. The apps themselves come later |
 
 ## Backup engine
@@ -225,7 +225,7 @@ The fixes were checked with the reviewer's own tests, but not reviewed again.
 Measured with 200,000 files of one person on this machine: a search took 0.2 to 1.1 s. Copying a folder with 40,000 files took 5 s, and changes in the same space wait for that long. A ZIP file of more than 4 GB was opened with two other programs (`unzip` and Python).
 
 Different from the design:
-- Search looks at names only, not into the files. There is no filter for the owner; "Where" has "Shared with me" instead.
+- There is no filter for the owner; "Where" has "Shared with me" instead.
 - The viewer keeps the address of the folder and adds the file (`?open=`), instead of an address of its own. It has no separate origin; the rules above take its place. Office files are not shown.
 - No "New folder" inside the box for moving, no shares or tags for several items at once.
 - Phones cannot choose whole folders.
@@ -279,6 +279,24 @@ An independent reviewer tried to break this. No P0, and no way to a picture or f
 | P3 | A waiting picture was given after the share had ended; leftovers after a crash; marks taken away came back with a backup; a mark on something just deleted; a star shown wrongly by a late list; no second try after a failure; a click on the picture did nothing; slow selection with thousands of items | Fixed |
 
 These fixes were checked by tests and by us, not by the reviewer again.
+
+## Search inside files
+
+| Topic | Behaviour |
+|---|---|
+| Which files | Text, HTML, PDF, Word, Excel, PowerPoint and OpenDocument. Only the current content, not older versions |
+| Finding | All words have to be in the name, or all inside the file. Inside, the beginning of a word is enough. Files whose name fits come first; the others say "In the text" |
+| Languages | Every script that puts spaces between words, without a list of languages. Tamil in PDF files is put into the right order first, because many of them hold the letters as they are drawn |
+| Who | The same rule as for names: only what the person can open |
+| When | The worker reads new files one after the other, the newest first, also beside a long backup. Until all are read, the page says so |
+| What is stored | Each word of a file once, in the database, without order. No sentences, so results show no extract. It goes away together with the content |
+| Backup | The words are not in it. After a restore onto a new machine the worker reads all files again; after going back on the running server only those that it does not know |
+| Harmful files | The same locked process as for pictures: no settings, no passwords, at most 600 MB of memory, ended after 30 s. A file that ends it twice is left alone, until the same content is uploaded again |
+| Limits | The first 20 MB of a text. PDF and Office files up to 100 MB; of a very long PDF what can be read in 15 s. About 900 KB of different words |
+
+Measured with 200,000 files, half of them with words: 0.3 to 0.7 s for a search, also for a word that is in all of them.
+
+Known limits: no scanned pages (they are pictures), no old Office files (.doc, .xls, .ppt), no protected PDF files, no mails or e-books. Chinese, Japanese and Thai have no spaces between words, so only the beginning of a whole passage is found. The words can be read by whoever can read the database, as the files can by whoever can read the disk.
 
 ## Review of backup and restore
 

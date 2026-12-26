@@ -21,7 +21,7 @@ export const SIDE_SETTING: Record<Side, string> = { copy: 'restored_copy', repla
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** The files of the server. They come from the copy. */
-const FILE_TABLES = ['blobs', 'nodes', 'versions'];
+const FILE_TABLES = ['blobs', 'nodes', 'texts', 'versions'];
 /** Never taken over by anybody: everyone signs in again, begun uploads start again, and devices compare all files. */
 const SHORT_LIVED = ['departures', 'device_logins', 'sessions', 'tickets', 'uploads'];
 /** Taken over from the running server with special care. All other tables are taken over whole. */
@@ -453,6 +453,8 @@ export class Copies {
         throw new BackupError('Files of the copy are missing on the disk of the server since it was checked. Nothing was changed. Delete the copy and make it again.');
       }
       const missingNow = await this.missingFrom('public');
+      // Before anybody has to wait. The worker finds what is left in the files themselves.
+      await client.query(`INSERT INTO ${SCHEMA[side]}.texts SELECT t.* FROM public.texts t JOIN ${SCHEMA[side]}.blobs b ON b.hash = t.hash ON CONFLICT DO NOTHING`);
       for (let attempt = 1; ; attempt += 1) {
         await client.query('BEGIN');
         try {

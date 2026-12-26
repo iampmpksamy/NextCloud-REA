@@ -125,7 +125,7 @@ describe('Small pictures', () => {
     const text = chunk('zTXt', Buffer.concat([Buffer.from('k\0\0'), zlib.deflateSync(Buffer.alloc(7_900_000, 65))]));
     const bomb = Buffer.concat([png.subarray(0, 33), ...Array<Buffer>(20).fill(text), png.subarray(33)]);
     expect(bomb.length).toBeLessThan(300_000);
-    const all = (previews as unknown as { all: Set<{ pid: number }> }).all;
+    const all = (previews.helpers.all as Set<unknown> as Set<{ pid: number }>);
     let most = 0;
     const watch = setInterval(() => {
       for (const { pid } of all) void fs.readFile(`/proc/${pid}/status`, 'utf8').then((s) => (most = Math.max(most, Number(/VmHWM:\s+(\d+)/.exec(s)?.[1] ?? 0))), () => undefined);
@@ -200,29 +200,29 @@ describe('Small pictures', () => {
   it('survive a helper that hangs or ends, and one that does not start', async () => {
     const [slow, fine, later] = [await put(tom, 'slow.png', await another()), await put(tom, 'fine.png', await another()), await put(tom, 'later.png', await another())];
     await get(tom, fine.id).expect(200);
-    const all = (previews as unknown as { all: Set<{ pid: number }> }).all;
+    const all = (previews.helpers.all as Set<unknown> as Set<{ pid: number }>);
     const before = [...all].map((c) => c.pid);
     expect(before.length).toBeGreaterThan(0);
-    previews.withinMs = 0;
+    previews.helpers.withinMs = 0;
     expect((await get(tom, slow.id)).status).toBe(415);
-    previews.withinMs = 20_000;
+    previews.helpers.withinMs = 20_000;
     await expect.poll(() => [...all].map((c) => c.pid).filter((pid) => before.includes(pid)).length).toBeLessThan(before.length);
     expect((await get(tom, slow.id)).status).toBe(415); // Remembered
     await get(tom, later.id).expect(200);
 
     for (const c of all) process.kill(c.pid, 'SIGKILL');
     await expect.poll(() => all.size).toBe(0);
-    const program = previews.program;
-    previews.program = '/nowhere.js';
+    const program = previews.helpers.program;
+    previews.helpers.program = '/nowhere.js';
     const next = await put(tom, 'next.png', await another());
     expect((await get(tom, next.id)).status).toBe(415);
-    previews.program = program;
+    previews.helpers.program = program;
     Object.assign(previews, { offUntil: 0 });
     await get(tom, next.id).expect(200); // It was not the fault of the picture
   });
 
   it('are made by a process that knows no password, and give way when memory is short', async () => {
-    const [child] = [...(previews as unknown as { all: Set<{ pid: number }> }).all];
+    const [child] = [...(previews.helpers.all as Set<unknown> as Set<{ pid: number }>)];
     const settings = (await fs.readFile(`/proc/${child!.pid}/environ`, 'utf8')).split('\0').map((s) => s.split('=')[0]).filter(Boolean);
     expect(settings.filter((s) => !/^(NODE_CHANNEL.*|PWD|OLDPWD|SHLVL|_)$/.test(s!))).toEqual([]);
     expect((await fs.readFile(`/proc/${child!.pid}/oom_score_adj`, 'utf8')).trim()).toBe('1000');

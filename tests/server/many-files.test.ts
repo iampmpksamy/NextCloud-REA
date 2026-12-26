@@ -19,6 +19,8 @@ beforeAll(async () => {
     INSERT INTO versions (id, node_id, blob_hash, size, mime_type)
       SELECT md5('v' || i)::uuid, md5('n' || i)::uuid, encode(sha256(i::text::bytea), 'hex'), 5000, 'text/plain' FROM generate_series(1, ${FILES}) i;
     UPDATE spaces SET used_bytes = ${FILES * 5000} WHERE person_id = '${tom.id}'`);
+  // Words in half of them, one in all of these
+  await server.storage.pool.query(`INSERT INTO texts (hash, words, read_at) SELECT encode(sha256(i::text::bytea), 'hex'), array_to_tsvector(ARRAY['everywhere', 'only' || i, 'w' || i % 1000]), NOW() FROM generate_series(1, ${FILES / 2}) i`);
   await server.storage.pool.query('ANALYZE');
 }, 60_000);
 afterAll(() => server.close());
@@ -68,4 +70,14 @@ it('many files make neither uploads slow nor others wait', async () => {
   expect(answers.filter((s) => s !== 201)).toEqual([]);
   expect(others.filter((s) => s !== 200)).toEqual([]);
   expect(took.tom).toBeLessThan(took.admin * 3); // It was more than ten times as much when everything was added up
+});
+
+it('words inside very many files are found in time, also those that are everywhere', async () => {
+  for (const [q, count] of [['only777', 50], ['w5', 50], ['everywhere', 50], ['everywhere only99999', 1], ['nowhere', 0]] as const) {
+    const from = performance.now();
+    const { items } = (await call(tom, 'get', `/search?q=${encodeURIComponent(q)}`).expect(200)).body as { items: unknown[] };
+    expect([q, items.length]).toEqual([q, count]);
+    expect(performance.now() - from).toBeLessThan(8000);
+    console.log(q, Math.round(performance.now() - from), 'ms');
+  }
 });

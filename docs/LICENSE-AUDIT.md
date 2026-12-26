@@ -6,7 +6,7 @@
 
 | Licence | Packages |
 |---|---:|
-| MIT | 138 |
+| MIT | 139 |
 | ISC | 8 |
 | Apache-2.0 | 5 |
 | BSD-3-Clause | 3 |
@@ -14,7 +14,7 @@
 | PSF-2.0, `argparse` | 1 |
 | MIT-0 | 1 |
 
-Counted from `package-lock.json` for all packages that are not only needed for development, dependencies of dependencies included. `busboy` and `streamsearch` name no licence there; their LICENSE files are MIT.
+Counted from `package-lock.json` for all packages that are not only needed for development, dependencies of dependencies included. `busboy` and `streamsearch` name no licence there; their LICENSE files are MIT. `unpdf` (MIT) contains PDF.js (Apache-2.0) and its decoders; their licences are in its folder `licenses`.
 
 ### The library for small pictures
 

@@ -26,6 +26,7 @@ import { BACKUP_LOCK } from '../backup/lock';
 import { lockHash, neededElsewhere } from '../backup/sides';
 import { BlobStore } from './blob-store';
 import { mimeTypeOf } from './mime';
+import { readLater } from './texts.service';
 
 export const MAX_CHUNK_BYTES = 32 * 1024 * 1024;
 const UPLOAD_LIFETIME = "INTERVAL '7 days'";
@@ -423,6 +424,8 @@ export class FilesService {
   /** The type goes by the name, so it changes together with the ending. */
   private async retype(tx: Queryable, id: string, name: string): Promise<void> {
     await tx.query('UPDATE versions SET mime_type = $2 WHERE id = (SELECT version_id FROM nodes WHERE id = $1)', [id, mimeTypeOf(name)]);
+    const { rows } = await tx.query('SELECT version_id FROM nodes WHERE id = $1 AND version_id IS NOT NULL', [id]);
+    if (rows[0]) await readLater(tx, String(rows[0]['version_id']));
   }
 
   /** The name to use at the new place. Whatever was there before stays, unless `taken` says otherwise. */
@@ -921,6 +924,7 @@ export class FilesService {
         'INSERT INTO versions (id, node_id, blob_hash, size, mime_type, created_by) VALUES ($1, $2, $3, $4, $5, $6)',
         [versionId, nodeId, hash, size, mimeTypeOf(place.fileId ? String(existing!['name']) : name), userId]
       );
+      await readLater(tx, versionId);
       await addUsed(tx, spaceId, size);
       const saved = await this.load(tx, nodeId);
       const item = share?.rootId === nodeId ? { ...saved, parentId: null } : saved;

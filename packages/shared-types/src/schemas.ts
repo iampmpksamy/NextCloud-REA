@@ -584,7 +584,7 @@ export interface Archive {
 export const SearchTypeSchema = z.enum(['folder', 'document', 'image', 'video', 'audio', 'archive']);
 export type SearchType = z.infer<typeof SearchTypeSchema>;
 export const SearchSchema = z.object({
-  /** All of these words have to be in the name. */
+  /** All of these words have to be in the name, or all inside the file. There, the beginning of a word is enough. */
   q: z.string().trim().min(1, 'Type what you look for.').max(200).transform((s) => s.normalize('NFC')),
   type: SearchTypeSchema.optional(),
   /** Changed within this many days. */
@@ -600,10 +600,15 @@ export interface SearchHit extends FileItem {
   by: string | null;
   /** From the top down, as far as this person may see. The item itself is not among them. */
   folders: Array<{ id: string; name: string }>;
+  /** Not the name fits, but what is written in the file. */
+  inside?: boolean;
 }
 export interface SearchResults {
+  /** First those whose name fits. */
   items: SearchHit[];
   hasMore: boolean;
+  /** The server still reads new files, so some may be missing. */
+  reading: boolean;
 }
 
 export const StartUploadSchema = z.object({

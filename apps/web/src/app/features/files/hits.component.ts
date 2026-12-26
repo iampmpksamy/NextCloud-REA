@@ -26,6 +26,7 @@ import { StarComponent } from './star.component';
               <a [href]="state.client.downloadUrl(h.id)" [attr.download]="h.name"><strong>{{ h.name }}</strong></a>
             }
             <small>
+              @if (h.inside) { In the text. }
               @if (hasFolder(h)) { <a [routerLink]="folderLink(h, h.parentId)" [attr.aria-label]="'Folder of ' + h.name + ': ' + place(h)">{{ place(h) }}</a> } @else { {{ place(h) }} }
             </small>
           </div>

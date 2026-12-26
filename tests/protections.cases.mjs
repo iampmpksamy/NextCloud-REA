@@ -1,6 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
-const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites'].map((t) => `tests/server/${t}.test.ts`);
+const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
@@ -106,7 +106,7 @@ export const CASES = [
   ['copies fill the database', 'apps/api/src/modules/files/files.service.ts', "if (Number(there.rows[0]!['n']) + rows.length > this.mostInSpace)", 'if (false)', several],
   ['long names in deep folders fill the memory', 'apps/api/src/modules/files/files.service.ts', 'if ((left -= path.length) < 0)', 'if (false)', several],
   ['one person takes all connections', 'apps/api/src/common/turns.ts', 'let best = [this.each, 0];', 'let best = [Infinity, 0];', 'tests/unit/turns.test.ts'],
-  ['a large trash makes every search slow', 'apps/api/src/modules/files/search.service.ts', " LEFT JOIN dead ON dead.id = n.id LEFT JOIN lent ON lent.id = n.id\n       WHERE n.trashed_at IS NULL AND n.purged_at IS NULL\n         AND ((n.space_id = ANY($1::uuid[]) AND dead.id IS NULL", " LEFT JOIN lent ON lent.id = n.id\n       WHERE n.trashed_at IS NULL AND n.purged_at IS NULL\n         AND ((n.space_id = ANY($1::uuid[]) AND n.id NOT IN (SELECT id FROM dead)", several],
+  ['a large trash makes every search slow', 'apps/api/src/modules/files/search.service.ts', " LEFT JOIN dead ON dead.id = n.id LEFT JOIN lent ON lent.id = n.id\n         LEFT JOIN inside ON inside.hash = v.blob_hash\n       WHERE n.trashed_at IS NULL AND n.purged_at IS NULL\n         AND ((n.space_id = ANY($1::uuid[]) AND dead.id IS NULL", " LEFT JOIN lent ON lent.id = n.id\n         LEFT JOIN inside ON inside.hash = v.blob_hash\n       WHERE n.trashed_at IS NULL AND n.purged_at IS NULL\n         AND ((n.space_id = ANY($1::uuid[]) AND n.id NOT IN (SELECT id FROM dead)", several],
   ['a guest is not told that something left the shared folder', 'apps/api/src/modules/files/files.service.ts', '    if (from) {\n      await tx.query(\n        `INSERT INTO departures', '    if (false) {\n      await tx.query(\n        `INSERT INTO departures', sync],
   ['what comes into a shared folder arrives empty', 'apps/api/src/modules/files/files.service.ts', 'if (rowCount) await this.tellAgain(tx, id, revision);', '', sync],
   ['a restored folder comes back empty on devices', 'apps/api/src/modules/files/files.service.ts', '      await this.tellAgain(tx, id, revision);\n      return this.load(tx, id);', '      return this.load(tx, id);', sync],
@@ -135,8 +135,8 @@ export const CASES = [
   ['a small picture is saved after the content is deleted', 'apps/api/src/modules/files/blob-store.ts', '    if (!(await exists(this.blobPath(hash)))) await fs.rm(file, { force: true });\n', '', previews],
   ['SVG files are drawn on the server', 'apps/api/src/modules/files/picture-process.ts', 'sharp.block({ operation: [\'VipsForeignLoad\'] });', '', previews],
   ['very large pictures fill the memory', 'apps/api/src/modules/files/picture-process.ts', 'format !== \'jpeg\' || isProgressive ?', 'format !== \'jpeg\' ?', previews],
-  ['the process for pictures knows the passwords', 'apps/api/src/modules/files/previews.service.ts', 'env: {},', 'env: process.env,', previews],
-  ['a picture that hangs blocks the others', 'apps/api/src/modules/files/previews.service.ts', '        child.kill(\'SIGKILL\');\n        done(', '        done(', previews],
+  ['the process for pictures knows the passwords', 'apps/api/src/common/helper-process.ts', 'env: {},', 'env: process.env,', previews],
+  ['a picture that hangs blocks the others', 'apps/api/src/common/helper-process.ts', '        child.kill(\'SIGKILL\');\n        done(', '        done(', previews],
   ['one person takes all turns for pictures', 'apps/api/src/modules/files/previews.service.ts', 'new Turns(AT_ONCE - 1, AT_ONCE, 200)', 'new Turns(AT_ONCE, AT_ONCE, 200)', previews],
   ['small pictures fill the disk', 'apps/api/src/modules/files/blob-store.ts', 'if ((await this.freeBytes()) - data.length < this.config.reservedDiskBytes) return;', '', previews],
   ['a favourite shows what cannot be opened any more', 'apps/api/src/modules/files/search.service.ts', 'this.within(r, own, lent, above) && ', '', favourites],
@@ -144,12 +144,20 @@ export const CASES = [
   ['favourites from the trash', 'apps/api/src/modules/files/search.service.ts', ' && !above.get(String(r[\'id\']))!.some((p) => p.gone)', '', favourites],
   ['others see what somebody has marked', 'apps/api/src/modules/files/files.service.ts', '\'SELECT node_id FROM favourites WHERE user_id = $1\'', '\'SELECT node_id FROM favourites WHERE $1::uuid IS NOT NULL\'', favourites],
   ['going back to a backup breaks with favourites', 'apps/api/src/modules/backup/copies.ts', 'const PEOPLE_TABLES = [\'favourites\', ', 'const PEOPLE_TABLES = [', favourites],
-  ['a small file fills the memory of the server', 'apps/api/src/modules/files/previews.service.ts', ' && ulimit -d ${MOST_MEMORY}', '', previews],
+  ['a small file fills the memory of the server', 'apps/api/src/common/helper-process.ts', ' && ulimit -d ${MOST_MEMORY}', '', previews],
   ['a waiting picture is given after the share ended', 'apps/api/src/modules/files/previews.service.ts', '      ({ hash, etag } = await this.contentOf(userId, id)); // Much can have changed while this was waiting\n', '', previews],
   ['a picture is lost for an hour because the machine was busy', 'apps/api/src/modules/files/previews.service.ts', 'let forMs = MINUTE;', 'let forMs = 60 * MINUTE;', previews],
   ['small pictures of damaged content stay after the repair', 'apps/api/src/modules/files/blob-store.ts', '    await fs.rm(previewPath(this.config.dataDir, hash), { force: true }); // Perhaps of damaged content\n', '', previews],
   ['long lists of several people hold up everybody else', 'apps/api/src/common/turns.ts', 'if (rank[0]! < best[0]! ||', 'if ((i < 0 && rank[0]! < best[0]!) ||', 'tests/unit/turns.test.ts'],
   ['marks that nobody sees use up all favourites', 'apps/api/src/modules/files/favourites.service.ts', '    await this.db.query(\'DELETE FROM favourites WHERE user_id = $1 AND node_id = ANY($2::uuid[])\', [userId, lost]);\n', '    void lost;\n', favourites],
   ['a favourite of something that is being deleted', 'apps/api/src/modules/files/favourites.service.ts', 'WHERE id = $1 AND purged_at IS NULL FOR SHARE', 'WHERE id = $1', favourites],
-  ['marks that were taken away come back with a backup', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`DELETE FROM ${s}.favourites f USING public.nodes l WHERE l.id = f.node_id AND l.purged_at IS NULL`);\n', '', favourites]
+  ['marks that were taken away come back with a backup', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`DELETE FROM ${s}.favourites f USING public.nodes l WHERE l.id = f.node_id AND l.purged_at IS NULL`);\n', '', favourites],
+  ['words from files that somebody cannot open', 'apps/api/src/modules/files/search.service.ts', 'AND ((n.space_id = ANY($1::uuid[]) AND dead.id IS NULL) OR lent.id IS NOT NULL)\n         AND (${named}', 'AND (((n.space_id = ANY($1::uuid[]) AND dead.id IS NULL) OR lent.id IS NOT NULL) OR $6::text IS NOT NULL)\n         AND (${named}', texts],
+  ['signs in a search become commands', 'apps/api/src/modules/files/words.ts', 'const WORD = /[\\p{L}\\p{M}\\p{N}]+/gu;', 'const WORD = /\\S+/gu;', texts],
+  ['an Office file unpacks without end', 'apps/api/src/modules/files/text-process.ts', '{ maxOutputLength: left }', '{}', texts],
+  ['deleted passages of a letter are found', 'apps/api/src/modules/files/text-process.ts', '(delText|instrText)', '(instrText)', texts],
+  ['a file that cannot be read is tried for ever', 'apps/api/src/modules/files/texts.service.ts', 'if (Number(next[\'tries\']) <= MOST_TRIES) {', 'if (next[\'tries\']) {', texts],
+  ['the reader is broken and all files count as read', 'apps/api/src/modules/files/texts.service.ts', 'if (this.stopping || err instanceof NotStarted) {', 'if (this.stopping) {', texts],
+  ['words of deleted files stay', 'apps/api/src/database/migrations.ts', 'hash TEXT PRIMARY KEY REFERENCES blobs ON DELETE CASCADE,\n  -- Empty: not read yet', 'hash TEXT PRIMARY KEY,\n  -- Empty: not read yet', texts],
+  ['words of all files lie in the backup', 'apps/api/src/database/snapshot.ts', '.filter((t) => !DERIVED.includes(t))', '', texts]
 ];

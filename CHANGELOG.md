@@ -19,8 +19,11 @@
 - Older versions of a file: see them, download one, bring it back. They stay for 90 days after they were replaced.
 - Files as a grid with small preview pictures. The choice between list and grid is kept for the account.
 - Favourites: a star beside every file and folder, and a page with all of them.
+- Search inside text, PDF, Office and OpenDocument files, in every script that puts spaces between words.
+- Library `unpdf` 3.1.0 (MIT, with parts of PDF.js under Apache-2.0) for reading PDF files.
 - Library `sharp` 0.35.6 for the small pictures. It contains parts under the LGPL, see `docs/LICENSE-AUDIT.md`.
 ### Changed
+- Node 22.18 or newer is needed for development. The containers bring their own.
 - `GET /sync/changes` works with a cursor instead of a number, and names deleted items only by their ID.
 - The limit of 5 GB ends when a daily backup works and one was restored as a test. It returns when none was made for 72 hours; files that are there stay usable.
 - The space that is used is kept as a running total, so uploads stay fast with very many files.

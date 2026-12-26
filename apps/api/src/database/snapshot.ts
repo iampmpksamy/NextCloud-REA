@@ -23,6 +23,8 @@ const KEEP = 5;
 /** Marks the copy of an upgrade that has not succeeded yet. */
 const PENDING = '.pending';
 const BATCH = 2000;
+/** Can be made again from the files. Without them a backup is much smaller. */
+const DERIVED = ['texts'];
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** Tables of the schema this connection works in, in an order in which rows can be inserted. Deferred references do not matter here. */
@@ -51,7 +53,7 @@ export async function tablesInOrder(client: PoolClient): Promise<string[]> {
 export async function* snapshotLines(client: PoolClient, version: number): AsyncGenerator<string> {
   yield `${JSON.stringify({ dainas: 1, version })}\n`;
   let count = 0;
-  for (const table of await tablesInOrder(client)) {
+  for (const table of (await tablesInOrder(client)).filter((t) => !DERIVED.includes(t))) {
     yield `${JSON.stringify({ table })}\n`;
     await client.query(`DECLARE snapshot_rows NO SCROLL CURSOR FOR SELECT row_to_json(t)::text AS row FROM ${quote(table)} t`);
     for (;;) {

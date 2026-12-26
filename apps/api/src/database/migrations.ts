@@ -379,5 +379,28 @@ ALTER TABLE preferences ADD COLUMN files_view TEXT NOT NULL DEFAULT 'list' CHECK
 ALTER TABLE preferences DROP COLUMN files_view;
 DROP TABLE favourites;
 `
+  },
+  {
+    id: 7,
+    name: 'words_in_files',
+    up: `
+-- The words in each content, once and without order, for the search. Not in a backup: they can be found again.
+CREATE TABLE texts (
+  hash TEXT PRIMARY KEY REFERENCES blobs ON DELETE CASCADE,
+  -- Empty: not read yet, or there are none
+  words TSVECTOR,
+  queued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  tries INTEGER NOT NULL DEFAULT 0,
+  read_at TIMESTAMPTZ
+);
+CREATE INDEX texts_waiting ON texts (queued_at) WHERE read_at IS NULL;
+CREATE INDEX texts_words ON texts USING gin (words);
+-- These endings were not known as text before
+UPDATE versions v SET mime_type = 'text/plain' FROM nodes n
+  WHERE n.version_id = v.id AND v.mime_type = 'application/octet-stream' AND n.name_key ~ '\\.(log|ini|conf|cfg|toml|yml|yaml|sh|py|sql|srt)$';
+`,
+    down: `
+DROP TABLE texts;
+`
   }
 ];

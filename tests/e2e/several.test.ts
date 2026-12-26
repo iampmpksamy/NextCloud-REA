@@ -255,7 +255,13 @@ describe('Several files, search and the viewer in the browser', () => {
     await page.keyboard.press('Escape');
     await page.getByRole('navigation', { name: 'Folder path' }).getByRole('link', { name: 'Show' }).waitFor();
     await page.goto(`${web.url}/search?q=nowhere`);
-    await page.getByText('Nothing was found.').waitFor();
+    await page.getByText('Nothing was found in the names, or in texts, PDF and Office files.').waitFor();
+    // As the worker does it
+    await server.storage.pool.query(`UPDATE texts SET read_at = NOW(), words = array_to_tsvector(ARRAY['nowhere', 'else']) WHERE hash = (SELECT v.blob_hash FROM nodes n JOIN versions v ON v.id = n.version_id WHERE n.name = 'new.txt' LIMIT 1)`);
+    await page.reload();
+    await page.getByRole('list', { name: 'Results' }).getByText('In the text.').first().waitFor();
+    await page.getByText('New files are still being read').waitFor();
+    await shot('search-inside');
     await page.setViewportSize({ width: 375, height: 700 });
     expect(await fits()).toBe(true);
     await shot('search-phone');
