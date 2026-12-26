@@ -148,7 +148,7 @@ export const CASES = [
   ['a waiting picture is given after the share ended', 'apps/api/src/modules/files/previews.service.ts', '      ({ hash, etag } = await this.contentOf(userId, id)); // Much can have changed while this was waiting\n', '', previews],
   ['a picture is lost for an hour because the machine was busy', 'apps/api/src/modules/files/previews.service.ts', 'let forMs = MINUTE;', 'let forMs = 60 * MINUTE;', previews],
   ['small pictures of damaged content stay after the repair', 'apps/api/src/modules/files/blob-store.ts', '    await fs.rm(previewPath(this.config.dataDir, hash), { force: true }); // Perhaps of damaged content\n', '', previews],
-  ['long lists of several people hold up everybody else', 'apps/api/src/common/turns.ts', 'rank[1]! < best[1]!', 'false', 'tests/unit/turns.test.ts'],
+  ['long lists of several people hold up everybody else', 'apps/api/src/common/turns.ts', 'if (rank[0]! < best[0]! ||', 'if ((i < 0 && rank[0]! < best[0]!) ||', 'tests/unit/turns.test.ts'],
   ['marks that nobody sees use up all favourites', 'apps/api/src/modules/files/favourites.service.ts', '    await this.db.query(\'DELETE FROM favourites WHERE user_id = $1 AND node_id = ANY($2::uuid[])\', [userId, lost]);\n', '    void lost;\n', favourites],
   ['a favourite of something that is being deleted', 'apps/api/src/modules/files/favourites.service.ts', 'WHERE id = $1 AND purged_at IS NULL FOR SHARE', 'WHERE id = $1', favourites],
   ['marks that were taken away come back with a backup', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`DELETE FROM ${s}.favourites f USING public.nodes l WHERE l.id = f.node_id AND l.purged_at IS NULL`);\n', '', favourites]

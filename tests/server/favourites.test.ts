@@ -109,13 +109,16 @@ describe('Favourites', () => {
   });
 
   it('are not given to something that is deleted or moved at this moment', async () => {
-    for (let i = 0; i < 15; i += 1) {
-      const id = await folder(tom, `quick ${i}`);
-      await call(tom, 'delete', `/files/${id}`).expect(204);
-      await call(tom, 'post', `/trash/${id}/restore`).expect(200);
-      const gone = call(tom, 'delete', `/files/${id}`).then(() => call(tom, 'delete', `/trash/${id}`));
-      await Promise.all([gone, ...Array.from({ length: 6 }, (_, n) => new Promise((r) => setTimeout(r, n * 4)).then(() => mark(tom, id)))]);
-    }
+    const id = await folder(tom, 'quick');
+    // Deleted for good, but not finished yet
+    const other = await m.server.storage.pool.connect();
+    await other.query('BEGIN');
+    await other.query('UPDATE nodes SET purged_at = NOW() WHERE id = $1', [id]);
+    const answer = mark(tom, id).then((r) => r.status);
+    await new Promise((r) => setTimeout(r, 300));
+    await other.query('COMMIT');
+    other.release();
+    expect(await answer).toBe(404);
     expect((await m.server.storage.pool.query('SELECT 1 FROM favourites f JOIN nodes n ON n.id = f.node_id WHERE n.purged_at IS NOT NULL')).rowCount).toBe(0);
     await clear();
   });
