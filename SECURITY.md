@@ -4,7 +4,8 @@
 
 | Version | State |
 |---|---|
-| 0.2.0 | Test version, for test files only |
+| 0.3.0 | Test version. Keep a copy of your files somewhere else |
+| 0.2.0 | Ended. Update to 0.3.0 |
 | 0.1.0 | Ended. It connected to another server |
 
 ## Report a problem
@@ -25,8 +26,8 @@
 
 ## Known limits
 
-- Version 0.2.0 has no backup and stores at most 5 GB. From 0.3.0 on this limit holds only while no daily backup works.
-- Files and the database are not encrypted on the disk. Encrypt the disk if somebody could take it.
+- The server stores at most 5 GB while no daily backup works.
+- Backups are encrypted. Files and the database on the disk of the server are not. Encrypt the disk if somebody could take it.
 - Whoever controls the server machine controls the server.
 - The audit log holds network addresses for one year.
 - Rate limits count in memory: they start again after a restart, and only one API process may run.

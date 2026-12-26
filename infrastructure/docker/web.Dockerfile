@@ -12,4 +12,6 @@ RUN npm run build:packages && npm run build:web
 FROM nginx:1.27-alpine
 COPY infrastructure/docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /workspace/apps/web/dist/browser /usr/share/nginx/html
+COPY licenses /usr/share/licenses/6dainas
+COPY --from=builder /workspace/apps/web/dist/3rdpartylicenses.txt /usr/share/licenses/6dainas/
 EXPOSE 80

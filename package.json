@@ -1,6 +1,6 @@
 {
   "name": "dainas-cloud-monorepo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "6DAiNAS Cloud: your own cloud server",
   "scripts": {
@@ -20,6 +20,7 @@
     "test:protections": "node tests/protections.mjs",
     "test:stack": "node tests/stack/crash.mjs crash && node tests/stack/crash.mjs rescue && node tests/stack/crash.mjs backup && node tests/stack/crash.mjs replace && node tests/stack/crash.mjs full && node tests/stack/crash.mjs out",
     "test:uploads": "node tests/stack/crash.mjs uploads",
+    "test:upgrade": "node tests/stack/crash.mjs upgrade",
     "test:large": "node tests/stack/crash.mjs large",
     "test": "npm run test:unit && npm run test:security && npm run test:server && npm run test:rust"
   },

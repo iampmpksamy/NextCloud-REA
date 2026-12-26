@@ -155,11 +155,13 @@ Never unpack a copy into a volume that still holds something: old and new files 
 2. Get the new version of this folder and keep your `.env`.
 3. Run `docker compose build --pull`, then `docker compose up -d`.
 
+From 0.2.0 nothing in `.env` has to change. People and devices stay signed in. Afterwards set up the [backup](#backup).
+
 A database of version 0.1 cannot be used; start with empty volumes.
 
 ## Go back after an update
 
-Before the database changes, the server writes a copy of it to `before-upgrades` in the volume `dainas_files`; `docker compose logs api` names the file. **Going back loses everything that was changed since the update.** It works only if no file was deleted for good since. If you copied both volumes, putting those copies back is simpler and complete.
+Before the database changes, the server writes a copy of it to `before-upgrades` in the volume `dainas_files`; `docker compose logs api` names the file. If the update stopped half way, `.pending` is added to its name. **Going back loses everything that was changed since the update.** It works only if no file was deleted for good since. If you copied both volumes, putting those copies back is simpler and complete.
 
 ```bash
 docker compose down

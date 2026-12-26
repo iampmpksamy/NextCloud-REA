@@ -8,6 +8,8 @@ COPY scripts/ scripts/
 
 RUN npm ci --ignore-scripts
 RUN npm run build:packages && npm run build:api
+# Tools for building and testing are not delivered. The second step brings back our own packages, which npm does not know.
+RUN npm prune --omit=dev --ignore-scripts && node scripts/link-internal-packages.mjs
 
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
@@ -19,6 +21,7 @@ COPY --from=builder /workspace/node_modules ./node_modules
 COPY --from=builder /workspace/packages ./packages
 COPY --from=builder /workspace/apps/api/dist ./apps/api/dist
 COPY --from=builder /workspace/apps/api/package.json ./apps/api/package.json
+COPY licenses ./licenses
 
 VOLUME /data
 EXPOSE 3000

@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased] - Milestone 03
+## [0.3.0] - Milestone 03, test version, 27 December 2026
+Backup with a tested restore, sharing, older versions and search. A database of 0.2.0 is brought up to date at the first start; how to update and go back is in `docs/INSTALL.md`.
+
 ### Added
 - Encrypted backup to another disk: every day by itself, while people work, only what is new, with a recovery key. Old backups are tidied up, the newest is checked every week, and problems are reported.
 - Restore onto a new machine in the browser, with a review of who may still come in.
@@ -44,6 +46,8 @@
 - Tinted backgrounds in the light theme are a little paler, so that text on them is easy to read.
 - Words in Tamil PDF files are also found where the letters of the font overlap.
 - The checksum of an upload is calculated about half as fast again in the browser.
+- The image of the server has half the size. Tools for building and testing were in it by mistake; now only what the server needs is delivered.
+- Both images contain the licence texts of the libraries in them, see `licenses`.
 
 ## [0.2.0] - Milestone 02, test version, 23 December 2026
 6DAiNAS Cloud is now a server of its own. **It does not connect to Nextcloud any more, and does not read a database of version 0.1.** Start with empty volumes. For test files only.

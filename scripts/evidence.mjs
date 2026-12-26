@@ -1,5 +1,5 @@
 // Runs every check of the plan on this checkout and writes commit, date, commands and results.
-// Usage, in a fresh clone: TEST_DATABASE_URL=… node scripts/evidence.mjs docs/evidence/0.2.0.md
+// Usage, in a fresh clone: TEST_DATABASE_URL=… node scripts/evidence.mjs docs/evidence/0.3.0.md
 import { exec, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -32,6 +32,11 @@ const GROUPS = [
     ['Real containers: machine lost, restored from the backup', 'STACK_SUBNET=10.213.81.0/28 node tests/stack/crash.mjs backup'],
     ['Real containers: killed while a copy replaces the server', 'STACK_SUBNET=10.213.82.0/28 node tests/stack/crash.mjs replace'],
     ['Real containers: the backup disk fills up', 'STACK_SUBNET=10.213.83.0/28 node tests/stack/crash.mjs full']
+  ],
+  [
+    ['Real containers: all files out, without the server', 'STACK_SUBNET=10.213.84.0/28 node tests/stack/crash.mjs out'],
+    ['Real containers: updated from 0.2.0, back, and again', 'STACK_SUBNET=10.213.85.0/28 node tests/stack/crash.mjs upgrade'],
+    ['Real containers: 2 GB, interrupted at every part', 'STACK_SUBNET=10.213.86.0/28 node tests/stack/crash.mjs uploads']
   ]
 ];
 const LAST = /Tests\s+.*(passed|failed)|test result: ok\. [1-9]\d* passed|\d+ of \d+ noticed|found \d+ vulnerabilities|All passed|\d+ failed|added \d+ packages/;

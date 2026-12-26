@@ -1,6 +1,6 @@
 /**
  * Runs the real Docker Compose project, kills it at bad moments and checks that nothing is lost.
- *   node tests/stack/crash.mjs crash|rescue|backup|replace|full|out|uploads|large [--no-build]
+ *   node tests/stack/crash.mjs crash|rescue|backup|replace|full|out|uploads|upgrade|large [--no-build]
  * crash:  killed while files arrive and while they are saved, database gone, everything started again.
  * rescue: every instruction of docs/INSTALL.md for bad days.
  * backup: backup while files are saved, machine lost, everything back onto an empty one.
@@ -8,6 +8,7 @@
  * full:   the backup disk fills up, at any point of a backup.
  * out:    all files out of the volumes, without the server.
  * uploads: the client of the web app sends 2 GB and is interrupted at every single part. Needs the packages built, and 6 GB of space.
+ * upgrade: version 0.2.0 with files in it, updated to this one, back again, and updated once more. Needs the whole git history.
  * large:  LARGE_GB (default 50, at least 12) in total on the disk, half files and half backup, then the machine is lost. Takes long.
  * The parts can run at the same time, except large.
  * Uses its own project name, volumes and port, and removes all of them at the end.
@@ -26,8 +27,10 @@ import { promisify } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const part = process.argv[2];
-const PORTS = { crash: '14210', rescue: '14211', backup: '14212', replace: '14213', full: '14214', large: '14215', out: '14216', uploads: '14217' };
-if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup|replace|full|out|uploads|large [--no-build]');
+const PORTS = { crash: '14210', rescue: '14211', backup: '14212', replace: '14213', full: '14214', large: '14215', out: '14216', uploads: '14217', upgrade: '14218' };
+/** The last commit of the version before this one. */
+const BEFORE = '63782a87c545b105e781ce609a0f011aaaadee13';
+if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup|replace|full|out|uploads|upgrade|large [--no-build]');
 const project = `dainas-stack-test-${part}`;
 const port = process.env.STACK_PORT ?? PORTS[part];
 const base = `http://localhost:${port}/api/v1`;
@@ -35,6 +38,8 @@ const SMALL_DISK = 120_000_000;
 const CHUNK = 32 * 1024 * 1024;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dainas-stack-'));
 const run = promisify(execFile);
+/** Where the version lies that runs at the moment. */
+let source = root;
 
 fs.writeFileSync(
   path.join(tmp, 'env'),
@@ -61,7 +66,7 @@ const composeArgs = (...args) => [
   ...(['backup', 'replace', 'large'].includes(part) ? ['-f', 'infrastructure/docker/backup.yml'] : []), ...args
 ];
 const compose = (...args) =>
-  execFileSync('docker', composeArgs(...args), { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  execFileSync('docker', composeArgs(...args), { cwd: source, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 const kill = (service) => run('docker', ['kill', '-s', 'KILL', `${project}-${service}-1`]);
 // The logger colours its lines.
 const apiLog = () => compose('logs', '--no-color', 'api').replace(/\u001b\[[0-9;]*m/g, '');
@@ -145,6 +150,11 @@ async function main() {
   // What an interrupted run may have left. A single command of it can still be running.
   const old = execFileSync('docker', ['ps', '-aq', '--filter', `label=com.docker.compose.project=${project}`], { encoding: 'utf8' }).split('\n').filter(Boolean);
   if (old.length) execFileSync('docker', ['rm', '-f', ...old], { stdio: 'ignore' });
+  if (part === 'upgrade') {
+    source = path.join(tmp, 'before');
+    fs.mkdirSync(source);
+    execFileSync('tar', ['x', '-C', source], { input: execFileSync('git', ['archive', BEFORE], { cwd: root, maxBuffer: 512e6 }) });
+  }
   compose('down', '-v');
   compose('up', '-d', ...(process.argv.includes('--no-build') ? [] : ['--build']));
   if (!(await until('first start', healthy, 120))) return;
@@ -159,7 +169,7 @@ async function main() {
   const owner = { Cookie: /dainas_sid=[^;]+/.exec(cookie)?.[0] ?? '', 'X-CSRF-Token': setup.json.csrfToken };
   const [pc, laptop] = [await connect(owner, 'windows', 'OFFICE-PC'), await connect(owner, 'linux', 'laptop')];
 
-  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(owner, pc), replace: () => replacements(owner, pc), full: () => fullDisk(owner, pc), large: () => large(owner, pc), out: () => filesOut(owner, pc), uploads: () => uploads(pc) }[part]();
+  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(owner, pc), replace: () => replacements(owner, pc), full: () => fullDisk(owner, pc), large: () => large(owner, pc), out: () => filesOut(owner, pc), uploads: () => uploads(pc), upgrade: () => upgrades(owner, pc) }[part]();
 
   const page = await fetch(`http://localhost:${port}/`);
   check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
@@ -990,6 +1000,86 @@ async function uploads(pc) {
   await right('server killed', killed, small);
   check(audit() === 0, 'nothing is stored that does not belong to a file');
   check(compose('exec', '-T', 'api', 'sh', '-c', 'ls /data/uploads | wc -l').trim() === '0', 'no unfinished uploads are left');
+}
+
+/** As docs/INSTALL.md describes it: "Update" and "Go back after an update". */
+async function upgrades(owner, pc) {
+  const old = source;
+  const version = async () => (await call('GET', '/health')).json.version;
+  const inside = (res) => ({ Cookie: /dainas_sid=[^;]+/.exec(res.headers.get('set-cookie') ?? '')?.[0] ?? '', 'X-CSRF-Token': res.json?.csrfToken ?? '' });
+  const save = async (name, data, where = {}, replaces) => {
+    const { json: u } = await call('POST', '/uploads', { as: pc, body: { parentId: null, name, size: data.length, ...where, ...(replaces ? { replaces } : {}) } });
+    await send(pc, u.id, data);
+    return (await complete(pc, u.id, data)).json;
+  };
+  const from = await version();
+
+  const folder = (await call('POST', '/files/folders', { as: pc, body: { parentId: null, name: 'Papers' } })).json;
+  const office = (await call('POST', '/workspaces', { as: owner, body: { name: 'Office' } })).json;
+  const first = Buffer.from('A letter about a giraffe');
+  const letter = await save('letter.txt', first, { parentId: folder.id });
+  const second = Buffer.from('A letter about a giraffe and a zebra');
+  await save('letter.txt', second, { parentId: folder.id }, letter.versionId);
+  const film = crypto.randomBytes(40_000_000);
+  const kept = [
+    [letter.id, sha256(second)],
+    [(await save('film.bin', film)).id, sha256(film)],
+    [(await save('plan.txt', Buffer.from('The plan of the office'), { spaceId: office.id })).id, sha256(Buffer.from('The plan of the office'))]
+  ];
+  const thrown = await save('thrown away.txt', Buffer.from('not needed'));
+  await call('DELETE', `/files/${thrown.id}`, { as: pc });
+  const half = await begin(pc, 'half.bin', film);
+  await call('PUT', `/uploads/${half.id}?offset=0`, { as: pc, body: film.subarray(0, CHUNK) });
+  const right = async (as) => {
+    for (const [id, sum] of kept) if ((await download(as, id)) !== sum) return false;
+    return (await call('GET', '/trash', { as })).json.items.some((i) => i.id === thrown.id);
+  };
+  check(Boolean(from) && (await right(pc)), `version ${from} is filled: folder, workspace, trash, two versions of a file, half an upload`);
+
+  // Update
+  source = root;
+  compose('build');
+  const started = Date.now();
+  compose('up', '-d', '--no-build');
+  if (!(await until('start of the new version', async () => (await healthy()) && (await version()) !== from, 120))) return;
+  const to = await version();
+  check(true, `updated from ${from} to ${to}, answering again after ${Math.round((Date.now() - started) / 1000)} s`);
+  const copy = /A copy of it is in (\S+)/.exec(apiLog())?.[1];
+  check(Boolean(copy), 'the log names the copy of the database');
+  check((await call('GET', '/files', { as: owner })).status === 200 && (await right(pc)), 'people and devices stay signed in, every file and the trash are there');
+  const versions = (await call('GET', `/files/${letter.id}/versions`, { as: pc })).json.items;
+  const earlier = await fetch(`${base}/files/${letter.id}/versions/${versions.find((v) => !v.current)?.id}/content`, { headers: pc });
+  check(versions.length === 2 && first.equals(Buffer.from(await earlier.arrayBuffer())), 'the earlier version of a file, saved before the update, can be opened');
+  await send(pc, half.id, film);
+  check((await complete(pc, half.id, film)).json.sha256 === sha256(film), 'an upload that began before the update is finished after it');
+  await until('words in files from before the update are found', async () => (await call('GET', '/search?q=zebra', { as: pc })).json.items[0]?.name === 'letter.txt', 60);
+  await save('after.txt', Buffer.from('written after the update'));
+  audit();
+
+  // Back
+  compose('down');
+  source = old;
+  compose('build');
+  execFileSync('docker', ['volume', 'rm', `${project}_dainas_database`], { stdio: 'ignore' });
+  compose('up', '-d', '--wait', 'postgres');
+  compose('run', '--rm', '-T', 'api', 'node', 'apps/api/dist/database/migrate.js', 'restore', copy);
+  compose('up', '-d', '--no-build');
+  if (!(await until('start of the old version', healthy, 90))) return;
+  const signIn = async () => inside(await call('POST', '/auth/login', { body: { username: 'meera', password: 'correct horse battery' } }));
+  let me = await signIn();
+  const names = async () => (await call('GET', '/files', { as: me })).json.items.map((i) => i.name);
+  check((await version()) === from && (await right(me)) && !(await names()).includes('after.txt'), `back on ${from}, as it was before the update`);
+  await call('POST', '/files/folders', { as: me, body: { parentId: null, name: 'made in between' } });
+
+  // And once more
+  compose('down');
+  source = root;
+  compose('build');
+  compose('up', '-d', '--no-build');
+  if (!(await until('second start of the new version', healthy, 120))) return;
+  const next = /A copy of it is in (\S+)/.exec(apiLog())?.[1];
+  check((await version()) === to && (await right(me)) && (await names()).includes('made in between'), 'the second update keeps what was done in between');
+  check(Boolean(next) && next !== copy, 'and made a new copy of the database');
 }
 
 async function rescues(owner, pc) {

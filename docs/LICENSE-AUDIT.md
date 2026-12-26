@@ -22,20 +22,23 @@ Counted from `package-lock.json` for all packages that are not only needed for d
 
 - It stays a file of its own in `node_modules`, unchanged, and is loaded when needed. Everybody can replace it, and nothing in our code forbids that. Our own code does not fall under the LGPL because of it.
 - Its list of parts, versions and licences is in the package (`README.md`, `versions.json`). The sources are at https://github.com/lovell/sharp-libvips.
-- **To do before a release:** the packages only link to the licence texts. Whoever gives the server to others has to add the texts of the LGPL and GPL version 3, a note that the library is used, and the place of the sources.
+- `cairo` inside it is under the MPL 1.1.
+- The packages only link to the licence texts. Since 0.3.0 the folder [`licenses`](../licenses/README.md) holds the texts of LGPL 3, GPL 3 and MPL 1.1, a note that the library is used, and the place of the sources. It is in both images.
+- **Still open before the server is given to others:** the copyright notices of the smaller parts inside that file (such as libpng or libtiff) are only linked, not included. The same for five small MIT packages without a licence file of their own: `@tokenizer/token`, `cookie-signature`, `pg-types`, `pgpass`, `qrcode-generator`. A lawyer should look at it once.
 
 This is our reading and no legal advice.
 
 | Part | Licence |
 |---|---|
-| Icons in `packages/ui/src/icon.component.ts` | Lucide, ISC, © Lucide Contributors; parts from Feather, MIT © Cole Bemis. Full text in `design/10-generation-scripts/LUCIDE-LICENSE.txt` |
+| Icons in `packages/ui/src/icon.component.ts` | Lucide, ISC, © Lucide Contributors; parts from Feather, MIT © Cole Bemis. Full text in `licenses/LUCIDE.txt` |
+| Libraries in the web app | Their texts are in `3rdpartylicenses.txt` in the image of the web server |
 | PostgreSQL, separate container | PostgreSQL License |
 | nginx, separate container | BSD-2-Clause |
 | Node.js, in the API container | MIT |
 
 `crates/sync-contracts` has no dependencies that are delivered yet.
 
-`axe-core` (MPL-2.0) checks the pages in the tests. It is used unchanged and is not delivered.
+`axe-core` (MPL-2.0) checks the pages in the tests. It is used unchanged and is not delivered. Until 0.3.0 was prepared, the image of the server contained all development tools by mistake. Looking into the finished image showed it; now they are removed while it is built.
 
 ## Rules
 

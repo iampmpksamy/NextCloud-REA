@@ -1,6 +1,6 @@
 # Milestone 03 progress
 
-Own drive, sharing and backup, after the approved design M01-R2. Branch `milestone/03-backup`, made from 0.2.0. Not released. Backup comes first: real files only after a passed restore.
+Own drive, sharing and backup, after the approved design M01-R2. Branch `milestone/03-backup`, made from 0.2.0. Version 0.3.0, a test version, not published. Backup comes first: real files only after a passed restore.
 
 | # | Work | State |
 |---:|---|---|
@@ -19,6 +19,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 13 | Recent files on Home, more details beside a file and in the trash | Done, see below |
 | 14 | Script that gives the files back without the server | Done, see below |
 | 15 | Every page checked for accessibility; uploads interrupted at every part, with 2 GB | Done, see below |
+| 16 | Release 0.3.0 as a test version | [Release notes](RELEASE.md), [installation](INSTALL.md), see below |
 
 ## Backup engine
 
