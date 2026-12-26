@@ -520,9 +520,21 @@ These fixes were checked by tests and by us, not by the reviewer again.
 | Needs | Docker and the image of the database. Nothing of this project, no Node, no network |
 | How | The database is copied into a container and started there. The volumes are mounted for reading only. It refuses while the server runs |
 | Gives | `Files`, on request also `Trash` and `Older versions`, with a folder for each person and each workspace. Empty folders and dates are kept |
-| Checks | Every file with its checksum. Missing and damaged ones are named. A name that the other disk does not take gets another one, and a list |
+| Checks | Every file with its checksum. Missing and damaged ones are named. A name that the other disk does not take gets another one, and a list. Two names that are one for that disk never overwrite each other. What cannot be reached in the database lies in `Lost` |
 | Again | Goes on after an interruption, and repairs what was cut off |
 
 Measured: 20,000 small files in 65 s, so about 300 in a second.
 
 Known limits: the backups are encrypted and need this server to be read. Without the database there are no names, only contents.
+
+An independent reviewer tried to break the first version. All findings are changed.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P1 | With workspaces named "Same", "Same" and "Same (2)" one file overwrote another, and the script said that all was right | Names with a part of the ID, and a check that no two files are one on the disk, also for disks that do not tell "a" from "A" |
+| P2 | Files that cannot be reached in a damaged database were left out in silence | `Lost`, and a line for those without content |
+| P2 | A closed terminal, Docker without an answer, a full disk here or there: misleading messages, or no list of what is missing | Each has its own message, and the list always comes |
+| P2 | Very slow with many damaged files, or without the statistics of the database | Fixed |
+| P3 | Folders inside each other, short paths, a second run with other options, files that belonged to root | Fixed |
+
+These fixes were checked by a test with a real server and by us, not by the reviewer again. Not tried: real FAT, NTFS and network disks, Docker without root.

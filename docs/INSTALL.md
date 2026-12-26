@@ -175,7 +175,7 @@ Keep this order: a server that starts with an empty database first makes the res
 
 ## Get the files out without the server
 
-If the server cannot run any more, but its two volumes are there, one script writes all files with their names and folders into a normal folder. It needs Docker and the image of the database, nothing else of this project. The volumes are only read.
+If the server cannot run any more, but its two volumes are there, one script writes all files with their names and folders into a normal folder. It needs Docker and the image of the database, nothing else of this project. The volumes are only read. **Never use `docker compose down -v` before: it deletes them.**
 
 ```bash
 docker compose down
@@ -183,13 +183,17 @@ sh scripts/get-files-out.sh /path/to/an/empty/folder
 ```
 
 - Add `--trash` and `--versions` for the trash and older versions.
-- Volumes with other names, or unpacked copies of them: `--files` and `--database`, each with the name of a volume or the path of a folder.
+- Volumes with other names, or unpacked copies of them: `--files` and `--database`, each with the name of a volume or the full path of a folder.
+- The disk of Docker needs room for a copy of the database. Too full? Add `--work` with an empty folder on another disk.
+- "Docker does not answer"? Put `sudo` in front.
 - Every file is compared with its checksum. What is missing or damaged stands in `PROBLEMS.txt`.
 - Names that the other disk does not take are listed in `Under another name.txt`.
-- Interrupted? Start it again with the same folder.
+- Files whose folder is lost in the database lie in `Lost`.
+- Interrupted? Start it again with the same folder. If it says that an earlier run is still going, end that one: `docker stop dainas-get-files-out`.
+- Take a USB disk away only after "Done."
 - The files are not encrypted there. Shares, tags and people are not part of it.
 
-Keep a copy of the script beside your backups. The backups themselves are encrypted and need this server: see [Backup](#backup).
+Keep a copy of the script beside your backups. The image of the database is on every machine that has run the server; a new one fetches it from the internet once. The backups themselves are encrypted and need this server: see [Backup](#backup).
 
 ## Files that the database does not know
 

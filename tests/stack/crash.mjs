@@ -764,20 +764,24 @@ async function filesOut(owner, pc) {
   await keep(own, 'plan.txt', random(800), { replaces: versionId });
   const thrown = random(900);
   await call('DELETE', `/files/${(await put('thrown away.txt', thrown)).id}`, { as: pc });
-  for (const name of ['Team A/B', 'Same', 'Same']) {
+  const spaces = new Map(); // The ID, and the checksum of its file
+  for (const name of ['Team A/B', 'Same', 'same', 'Same (2)']) {
     const spaceId = (await call('POST', '/workspaces', { as: owner, body: { name, kind: 'business' } })).json.id;
     const data = random(300);
-    const label = `Files/Workspace ${name.replace('/', '_')}`;
-    expected.set(`${expected.has(`${label}/w.bin`) ? `${label} (2)` : label}/w.bin`, sha256(data));
     await put('w.bin', data, { spaceId });
+    const label = `Files/Workspace ${name.replace('/', '_')}${/^same$/i.test(name) ? ` ${spaceId.slice(0, 8)}` : ''}`;
+    spaces.set(spaceId, name);
+    expected.set(`${label}/w.bin`, sha256(data));
   }
+  // Its folder has been deleted for good, only the database does not know it. The API never does this.
+  const gone = await folder('gone');
+  const orphan = random(350);
+  await put('orphan.txt', orphan, { parentId: gone });
   let parentId = null;
   for (let i = 0; i < 20; i += 1) parentId = await folder(`${i} ${'x'.repeat(240)}`, { parentId });
   const far = random(400);
   await put('far away.txt', far, { parentId });
 
-  // The two workspaces have the same name; which one is "(2)" is not important
-  const same = ['Files/Workspace Same/w.bin', 'Files/Workspace Same (2)/w.bin'];
   const sums = (dir) => {
     const found = new Map();
     for (const e of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) if (e.isFile()) {
@@ -786,17 +790,14 @@ async function filesOut(owner, pc) {
     }
     return found;
   };
-  const right = (found) => {
-    const wrong = [...expected].filter(([p, sum]) => !same.includes(p) && found.get(p) !== sum).map(([p]) => p);
-    if (same.map((p) => found.get(p)).sort().join() !== same.map((p) => expected.get(p)).sort().join()) wrong.push('Same');
-    return wrong;
-  };
+  const right = (found) => [...expected].filter(([p, sum]) => found.get(p) !== sum).map(([p]) => p);
   const script = path.join(root, 'scripts/get-files-out.sh');
   const names = ['--files', `${project}_dainas_files`, '--database', `${project}_dainas_database`];
   const get = (...args) => run('sh', [script, ...names, ...args], { maxBuffer: 64e6 }).then((r) => ({ code: 0, text: r.stdout + r.stderr }), (err) => ({ code: err.code, text: err.stdout + err.stderr }));
   const out = path.join(tmp, 'out');
 
   check(/still runs/.test((await get(out)).text) && !fs.existsSync(out), 'nothing is taken from a server that runs');
+  compose('exec', '-T', 'postgres', 'psql', '-U', 'dainas', '-d', 'dainas', '-qc', `UPDATE nodes SET purged_at = NOW() WHERE id = '${gone}'`);
   await kill('postgres'); // Not even stopped in order
   compose('down');
   const print = () => ['dainas_files', 'dainas_database'].map((v) => execFileSync('docker', ['run', '--rm', '--network', 'none', '-v', `${project}_${v}:/v:ro`, 'postgres:17-alpine', 'sh', '-c', 'cd /v && find . -type f -exec sha256sum {} + | sort | sha256sum; find . -exec stat -c "%n %Y %Z %s %a %u" {} + | sort | sha256sum'], { encoding: 'utf8' })).join();
@@ -813,6 +814,8 @@ async function filesOut(owner, pc) {
   check(first.code === 0 && !right(found).length, `every file is out, under its name, with the right content ${right(found).join(', ')}${first.code ? first.text : ''}`);
   const list = found.has('Under another name.txt') ? fs.readFileSync(path.join(out, 'Under another name.txt'), 'utf8') : '';
   check([...found].some(([p, sum]) => p.startsWith('Under another name/') && sum === sha256(far)) && list.includes('far away.txt'), 'a path that is too long gets another name, and the list says which');
+  check([...found].some(([p, sum]) => p.startsWith('Lost/') && p.endsWith('/orphan.txt') && sum === sha256(orphan)), 'a file without its folder lies in "Lost"');
+  check(first.text.includes('1 files in the trash'), 'what was left out is said');
   check(fs.existsSync(path.join(out, `${own}/Photos/Größe & mehr/nothing inside`)), 'empty folders are there');
   check(fs.statSync(path.join(out, `${own}/big.bin`)).mtime.toISOString() === '2024-05-06T07:08:09.000Z', 'the files keep their dates');
   check(![...found.keys()].some((p) => /^(Trash|Older versions)\//.test(p)) && !found.has('PROBLEMS.txt'), 'trash and older versions only on request');
@@ -830,6 +833,17 @@ async function filesOut(owner, pc) {
   const has = (start, sum) => [...found].some(([p, s]) => p.startsWith(start) && s === sum);
   check(has('Trash/Files of Meera (meera)/', sha256(thrown)) && has(`Older versions/${own}/plan.txt/`, sha256(old)), 'the trash and older versions');
 
+  // A disk for which "a" and "A" are the same name: here two names lead to one file
+  const twin = path.join(tmp, 'twin');
+  await get(twin);
+  const pair = ['Files/Workspace Team A_B', 'Files/Workspace Same (2)'];
+  fs.rmSync(path.join(twin, pair[1]), { recursive: true });
+  fs.symlinkSync('Workspace Team A_B', path.join(twin, pair[1]));
+  const merged = await get(twin);
+  const apart = [...sums(twin)];
+  const lost = pair.map((p) => expected.get(`${p}/w.bin`)).filter((sum) => !apart.some(([, s]) => s === sum));
+  check(merged.code === 0 && !lost.length && apart.filter(([p]) => p.startsWith('Under another name/')).length === 2, 'two names that are one for the disk lose nothing');
+
   // The disk was not good to the server
   const blob = (p) => `/v/blobs/${expected.get(p).slice(0, 2)}/${expected.get(p).slice(2, 4)}/${expected.get(p)}`;
   execFileSync('docker', ['run', '--rm', '-v', `${project}_dainas_files:/v`, 'postgres:17-alpine', 'sh', '-c', `rm ${blob(`${own}/-rf *`)}; printf ruined | dd of=${blob(`${own}/plan.txt`)} conv=notrunc 2>/dev/null`]);
@@ -840,6 +854,9 @@ async function filesOut(owner, pc) {
   expected.delete(`${own}/plan.txt`);
   expected.delete(`${own}/-rf *`);
   check(!right(sums(bad)).length, 'all others are out');
+  const small = path.join(tmp, 'small-work');
+  fs.mkdirSync(small);
+  check((await get('--work', small, out)).code === 1 && fs.readdirSync(small).length === 0 && fs.statSync(small).uid === process.getuid(), 'the copy of the database can lie elsewhere, and is taken away again');
   compose('up', '-d', '--no-build');
   await until('start after it', healthy, 90);
 }
