@@ -255,17 +255,30 @@ These fixes were checked by tests and by us, not by the reviewer again. Still po
 | When | Made when somebody first looks, and only for what is in sight. Kept beside the content, not in the backup, and not counted as used storage. When the disk is almost full, they are shown but not kept |
 | Who | The same rule as for the file, asked each time. If a share ends, its small pictures end too, also in a browser that has them already |
 | Deleting | They go away together with the content |
-| Harmful pictures | Read in a process of its own, without settings and passwords. It is ended after 20 s, and if memory gets short, the system ends it first. Only these five kinds are opened, whatever the name says. Very large ones are refused before they are read |
-| Heavy work | At most three at a time, two of one person |
+| Harmful pictures | Read in a process of its own, without settings and passwords. It is ended after 20 s. The system gives it no more than 600 MB, whatever the file asks for. Only these five kinds are opened, whatever the name says. Refused from their size alone: more than 300 megapixels, or 40 where all of it would lie in memory (everything but plain JPEG), or 16 for AVIF |
+| Heavy work | At most three at a time, two of one person. Whoever has the fewest running comes next, so long lists do not hold up the others |
 | Old processors | If the library does not run, everything else works, with icons |
-| Favourites | Files and folders from everywhere, up to 1000. Only the person sees them. They give no access: what cannot be opened any more is not shown. They move along into another workspace, wait while something is in the trash, and survive going back to a backup |
+| Favourites | Files and folders from everywhere, up to 1000. Only the person sees them. They give no access: what cannot be opened any more is not shown, and does not count once the limit is reached. They move along into another workspace, wait while something is in the trash, and survive going back to a backup |
 
 Different from the design:
 - The server makes the small pictures itself, not the worker: they are needed at once, and the worker may be busy with a backup for a long time. They still run in a process of their own.
 - `GET /files/{id}/preview` has one size. Favourites have their own address, `GET /favourites`.
 - No tags. The cards have no menu; the bar above has the actions.
 
-Known limits: no small pictures for HEIC (photos of many iPhones), because the library leaves it out for patent reasons, and none for video, PDF, Office files and SVG. The page of a public link shows icons only. The process has no passwords, but runs under the same user as the server, so it could still read files on the disk if somebody found a gap in the library: keep it up to date. Stars are not part of the changes for sync apps.
+Known limits: no small pictures for HEIC (photos of many iPhones), because the library leaves it out for patent reasons, and none for video, PDF, Office files and SVG. The page of a public link shows icons only. The process has no passwords, but runs under the same user as the server, so it could still read files on the disk if somebody found a gap in the library: keep it up to date. Stars are not part of the changes for sync apps. A folder with 5,000 items takes about 2 s to open as a grid, and 4 s to go back to the list.
+
+An independent reviewer tried to break this. No P0, and no way to a picture or file without the right. 1 P1, 3 P2 and smaller points; all are changed.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P1 | A PNG of 780 KB with hidden texts made the process use 3.9 GB of memory | A hard limit by the system, and lower limits for the size |
+| P2 | File names had no room in the list on tablets and small laptops. Older than this part, but made worse by the star | Columns go by the width of the list itself |
+| P2 | Marks in a share that had ended were not shown, but used up the limit | They are removed when the limit is reached |
+| P2 | Two people with long lists kept a third one waiting to the end | Turns go to whoever has the fewest |
+| P2 | A failure that was not the fault of the picture was remembered for an hour, for everybody | Only what the library itself refuses. Otherwise a minute |
+| P3 | A waiting picture was given after the share had ended; leftovers after a crash; marks taken away came back with a backup; a mark on something just deleted; a star shown wrongly by a late list; no second try after a failure; a click on the picture did nothing; slow selection with thousands of items | Fixed |
+
+These fixes were checked by tests and by us, not by the reviewer again.
 
 ## Review of backup and restore
 

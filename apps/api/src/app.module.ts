@@ -35,6 +35,7 @@ import { BlobStore } from './modules/files/blob-store';
 import { ArchiveService } from './modules/files/archive.service';
 import { BatchService } from './modules/files/batch.service';
 import { FavouritesController, FilesController, SearchController, SyncController, TrashController, UploadsController } from './modules/files/files.controller';
+import { FavouritesService } from './modules/files/favourites.service';
 import { FilesService } from './modules/files/files.service';
 import { PreviewsService } from './modules/files/previews.service';
 import { SearchService } from './modules/files/search.service';
@@ -201,6 +202,7 @@ export class AppModule {
         BatchService,
         ArchiveService,
         PreviewsService,
+        FavouritesService,
         SearchService,
         SyncService,
         SharesService,

@@ -214,6 +214,7 @@ export class BlobStore {
     const dir = path.dirname(target);
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
     await fs.rename(this.partPath(uploadId), target);
+    await fs.rm(previewPath(this.config.dataDir, hash), { force: true }); // Perhaps of damaged content
     await syncDirectory(dir);
     await syncDirectory(path.dirname(dir));
     await syncDirectory(this.blobs);
@@ -235,6 +236,25 @@ export class BlobStore {
 
   async readPreview(hash: string): Promise<Buffer | null> {
     return fs.readFile(previewPath(this.config.dataDir, hash)).catch(() => null);
+  }
+
+  private swept = 0;
+  /** What a crash in the middle of saving or deleting has left behind. Once a day, because it looks at every file. */
+  async sweepPreviews(stopping: () => boolean): Promise<void> {
+    if (Date.now() - this.swept < 24 * 60 * 60_000) return;
+    const root = path.join(this.config.dataDir, 'previews');
+    for (const dir of await fs.readdir(root).catch(() => [])) {
+      for (const name of await fs.readdir(path.join(root, dir))) {
+        if (stopping()) return;
+        const file = path.join(root, dir, name);
+        const hash = name.slice(0, 64);
+        const left = name.endsWith('.part')
+          ? await fs.stat(file).then((s) => Date.now() - s.mtimeMs > 60 * 60_000, () => false)
+          : !HASH.test(hash) || !(await exists(this.blobPath(hash)));
+        if (left) await fs.rm(file, { force: true });
+      }
+    }
+    this.swept = Date.now();
   }
 
   /** Takes no space that is kept free for the rest of the server. */

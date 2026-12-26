@@ -9,7 +9,9 @@ import sharp from 'sharp';
 const EDGE = 512;
 /** Phones make pictures of 200 megapixels. Only plain JPEG files can be read in a smaller size from the start. */
 const MOST_PIXELS = 300_000_000;
-const MOST_PIXELS_IN_MEMORY = 60_000_000;
+const MOST_PIXELS_IN_MEMORY = 40_000_000;
+/** AVIF needs about 20 bytes for each. */
+const MOST_PIXELS_AVIF = 16_000_000;
 
 // If memory gets short, the system ends this process and not the server
 try {
@@ -27,7 +29,8 @@ sharp.unblock({ operation: ['VipsForeignLoadJpeg', 'VipsForeignLoadPng', 'VipsFo
 async function small(file: string): Promise<Buffer> {
   const picture = sharp(file, { limitInputPixels: MOST_PIXELS, failOn: 'truncated' });
   const { width, height, format, isProgressive } = await picture.metadata();
-  if ((format !== 'jpeg' || isProgressive) && width * height > MOST_PIXELS_IN_MEMORY) throw new Error('This picture is too large.');
+  const most = format === 'heif' ? MOST_PIXELS_AVIF : format !== 'jpeg' || isProgressive ? MOST_PIXELS_IN_MEMORY : MOST_PIXELS;
+  if (width * height > most) throw new Error('This picture is too large.');
   // Turned as the camera was held. Everything else that it noted, such as the place, is left out.
   return picture.rotate().resize(EDGE, EDGE, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 75 }).toBuffer();
 }

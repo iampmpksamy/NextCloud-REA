@@ -26,6 +26,7 @@ import { AuditService } from '../system/audit.service';
 import { ArchiveService } from './archive.service';
 import { BatchService } from './batch.service';
 import { sendContent } from './content';
+import { FavouritesService } from './favourites.service';
 import { FilesService } from './files.service';
 import { PreviewsService } from './previews.service';
 import { SearchService } from './search.service';
@@ -51,7 +52,8 @@ export class FilesController {
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(BatchService) private readonly batches: BatchService,
     @Inject(ArchiveService) private readonly archives: ArchiveService,
-    @Inject(PreviewsService) private readonly previews: PreviewsService
+    @Inject(PreviewsService) private readonly previews: PreviewsService,
+    @Inject(FavouritesService) private readonly favourites: FavouritesService
   ) {}
 
   @Get()
@@ -123,13 +125,13 @@ export class FilesController {
   @Put(':id/favourite')
   @HttpCode(204)
   addFavourite(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
-    return this.files.addFavourite(req.auth!.userId, id);
+    return this.favourites.add(req.auth!.userId, id);
   }
 
   @Delete(':id/favourite')
   @HttpCode(204)
   removeFavourite(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
-    return this.files.removeFavourite(req.auth!.userId, id);
+    return this.favourites.remove(req.auth!.userId, id);
   }
 
   @Get(':id/versions')

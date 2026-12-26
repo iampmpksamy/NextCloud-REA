@@ -275,13 +275,11 @@ import { ViewerComponent } from './viewer.component';
         padding: 0;
       }
       .cards li {
+        position: relative;
         display: flex;
         flex-direction: column;
         min-width: 0;
         padding: 0.75rem;
-        /* What is out of sight costs nothing, also with thousands of files */
-        content-visibility: auto;
-        contain-intrinsic-size: auto 15rem;
       }
       .cards .title {
         margin-top: 0.6rem;
@@ -295,6 +293,12 @@ import { ViewerComponent } from './viewer.component';
         color: var(--dainas-text-primary);
         text-decoration: none;
       }
+      /* The whole card opens the item, except what lies in the last line */
+      .cards .title a::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+      }
       .cards .title a:hover {
         text-decoration: underline;
       }
@@ -302,6 +306,8 @@ import { ViewerComponent } from './viewer.component';
         color: var(--dainas-text-secondary);
       }
       .cards .foot {
+        position: relative;
+        z-index: 1;
         display: flex;
         align-items: center;
         margin: 0.35rem -0.35rem -0.35rem 0;
@@ -314,6 +320,7 @@ import { ViewerComponent } from './viewer.component';
         background: var(--dainas-accent-tint);
       }
       .table-card {
+        container-type: inline-size; /* The name needs room, beside the details and on tablets too */
         padding: 0;
         overflow: hidden;
       }
@@ -389,10 +396,6 @@ import { ViewerComponent } from './viewer.component';
         .with-details {
           grid-template-columns: minmax(0, 1fr) 21rem;
         }
-        .with-details .size,
-        .with-details .access {
-          display: none;
-        }
       }
       @media (max-width: 1099px) {
         .with-details app-details {
@@ -443,12 +446,22 @@ import { ViewerComponent } from './viewer.component';
       .selection .btn:hover {
         background: var(--dainas-bg-hover);
       }
-      @media (max-width: 639px) {
-        .size,
-        .access,
+      @container (max-width: 930px) {
+        .access {
+          display: none;
+        }
+      }
+      @container (max-width: 790px) {
+        .size {
+          display: none;
+        }
+      }
+      @container (max-width: 690px) {
         .date {
           display: none;
         }
+      }
+      @media (max-width: 639px) {
         .tools,
         .tools .btn {
           flex: 1;
@@ -456,6 +469,8 @@ import { ViewerComponent } from './viewer.component';
         .tools .for-folders {
           display: none; /* Phones cannot choose folders */
         }
+      }
+      @container (max-width: 540px) {
         thead,
         tbody {
           display: block;
@@ -599,9 +614,11 @@ export class FilesComponent {
     const wanted = this.place;
     const stillHere = () => wanted.folderId === this.folderId && wanted.spaceId === this.place.spaceId;
     this.loading.set(true);
+    const { marks } = this;
     try {
       const listing = await this.state.client.listFolder(wanted.folderId, wanted.spaceId);
       if (!stillHere()) return; // Another folder was opened meanwhile
+      if (marks !== this.marks) return void this.load(); // Asked for before a star was changed
       this.listing.set(listing);
       this.error.set(null);
     } catch (err) {
@@ -617,7 +634,9 @@ export class FilesComponent {
     document.getElementById(`details-${id}`)?.focus();
   }
 
+  private marks = 0;
   mark(id: string, favourite: boolean): void {
+    this.marks += 1;
     this.listing.update((l) => l && { ...l, items: l.items.map((i) => (i.id === id ? { ...i, favourite } : i)) });
   }
 
@@ -630,8 +649,9 @@ export class FilesComponent {
 
   // ── Selection ──
 
+  private readonly picked = computed(() => new Set(this.selected()));
   isSelected(id: string): boolean {
-    return this.selected().includes(id);
+    return this.picked().has(id);
   }
 
   /** With Shift: everything from the last one to this one. */
@@ -640,7 +660,8 @@ export class FilesComponent {
     const all = this.items().map((i) => i.id);
     const [a, b] = [event.shiftKey && this.lastPicked ? all.indexOf(this.lastPicked) : -1, all.indexOf(id)];
     const ids = a < 0 ? [id] : all.slice(Math.min(a, b), Math.max(a, b) + 1);
-    this.selected.update((now) => (on ? [...new Set([...now, ...ids])] : now.filter((x) => !ids.includes(x))));
+    const these = new Set(ids);
+    this.selected.update((now) => (on ? [...new Set([...now, ...ids])] : now.filter((x) => !these.has(x))));
     this.lastPicked = id;
   }
 

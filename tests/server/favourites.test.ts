@@ -92,15 +92,42 @@ describe('Favourites', () => {
     );
     expect((await mark(tom, last).expect(422)).body.code).toBe('TOO_MANY_FAVOURITES');
     expect(await hits(tom)).toHaveLength(1000);
+    // Marks of what she cannot open any more do not count against her
+    const share = (await call(tom, 'post', '/shares', { kind: 'person', itemId: all, userId: lena.id, rights: 'view' }).expect(201)).body;
+    await m.server.storage.pool.query('INSERT INTO favourites SELECT $1, node_id FROM favourites WHERE user_id = $2', [lena.id, tom.id]);
+    const own = await folder(lena, 'her own');
+    await mark(lena, own).expect(422);
+    await call(tom, 'delete', `/shares/${share.id}`).expect(204);
+    await mark(lena, own).expect(204);
+    expect(await marked(lena)).toEqual(['her own']);
+    // The trash can give them back
+    await call(tom, 'delete', `/files/${all}`).expect(204);
+    await mark(tom, last).expect(422);
+    await call(tom, 'post', `/trash/${all}/restore`).expect(200);
+    expect(await hits(tom)).toHaveLength(1000);
+    await clear();
+  });
+
+  it('are not given to something that is deleted or moved at this moment', async () => {
+    for (let i = 0; i < 15; i += 1) {
+      const id = await folder(tom, `quick ${i}`);
+      await call(tom, 'delete', `/files/${id}`).expect(204);
+      await call(tom, 'post', `/trash/${id}/restore`).expect(200);
+      const gone = call(tom, 'delete', `/files/${id}`).then(() => call(tom, 'delete', `/trash/${id}`));
+      await Promise.all([gone, ...Array.from({ length: 6 }, (_, n) => new Promise((r) => setTimeout(r, n * 4)).then(() => mark(tom, id)))]);
+    }
+    expect((await m.server.storage.pool.query('SELECT 1 FROM favourites f JOIN nodes n ON n.id = f.node_id WHERE n.purged_at IS NOT NULL')).rowCount).toBe(0);
     await clear();
   });
 
   it('survive going back to a backup and putting the server back', async () => {
-    const [old, gone] = [await put(tom, 'old.txt', 'old'), await put(tom, 'deleted later.txt', 'gone')];
+    const [old, gone, unmarked] = [await put(tom, 'old.txt', 'old'), await put(tom, 'deleted later.txt', 'gone'), await put(tom, 'no more.txt', 'n')];
     await mark(tom, gone.id).expect(204);
+    await mark(tom, unmarked.id).expect(204);
     expect(await m.job(m.admin, 'post', '/admin/backups')).toMatchObject({ state: 'done' });
     await call(tom, 'delete', `/files/${gone.id}`).expect(204);
     await call(tom, 'delete', `/trash/${gone.id}`).expect(200);
+    await call(tom, 'delete', `/files/${unmarked.id}/favourite`).expect(204);
     const young = await put(tom, 'young.txt', 'young');
     for (const f of [old, young]) await mark(tom, f.id).expect(204);
     expect(await marked(tom)).toEqual(['old.txt', 'young.txt']);

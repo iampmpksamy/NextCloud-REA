@@ -35,7 +35,6 @@ const VERSION_LIFETIME = "INTERVAL '90 days'";
 const MAX_OPEN_UPLOADS = 200;
 /** Most items that are copied, or packed for a download, at once. */
 export const MOST_ITEMS = 50_000;
-export const MOST_FAVOURITES = 1000;
 /** Of all paths in one download. */
 const MOST_PATH_CHARS = 32_000_000;
 /** Folders in folders. Each step costs time with everything that asks for the way to an item. */
@@ -256,26 +255,6 @@ export class FilesService {
 
   async publicTree(rootId: string, id: string): Promise<TreeEntry[]> {
     return this.treeOf((await this.insideOf(rootId, id)).path.at(-1)!);
-  }
-
-  // ── Favourites ──
-
-  /** Everything that a person can open, also what others have shared with them. */
-  async addFavourite(userId: string, id: string): Promise<void> {
-    await this.get(userId, id);
-    await this.db.tx(async (tx) => {
-      await tx.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]); // One after the other, so that the number is right
-      const { rows } = await tx.query('SELECT COUNT(*) AS n FROM favourites WHERE user_id = $1 AND node_id <> $2', [userId, id]);
-      if (Number(rows[0]!['n']) >= MOST_FAVOURITES) {
-        fail(HttpStatus.UNPROCESSABLE_ENTITY, 'TOO_MANY_FAVOURITES', `You can have up to ${MOST_FAVOURITES.toLocaleString('en')} favourites. Take some away first.`);
-      }
-      await tx.query('INSERT INTO favourites (user_id, node_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, id]);
-    });
-  }
-
-  async removeFavourite(userId: string, id: string): Promise<void> {
-    const gone = UUID.test(id) ? await this.db.query('DELETE FROM favourites WHERE user_id = $1 AND node_id = $2 RETURNING 1', [userId, id]) : [];
-    if (!gone.length) await this.get(userId, id); // Nothing to take away, or nothing that they may know about
   }
 
   // ── Through a public link ──
@@ -1132,6 +1111,7 @@ export class FilesService {
       }
     }
     await this.expireVersions();
+    await this.blobs.sweepPreviews(() => this.stopping);
     // Until nothing is left, because it counts against the space. The next run goes on after five minutes.
     for (const end = Date.now() + 5 * 60_000; !this.stopping && Date.now() < end; ) {
       const unused = await this.db.query(

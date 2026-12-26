@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { hasPreview, type FileItem } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
@@ -13,7 +13,7 @@ import { iconOf } from '../../core/kinds';
     <!-- Lies over the icon as soon as it is there -->
     <dainas-icon [name]="iconOf(item())" [size]="26" />
     @if (address(); as url) {
-      <img loading="lazy" decoding="async" alt="" [src]="url" [class.there]="loaded() === url" (load)="loaded.set(url)" (error)="missing.set(url)" />
+      <img loading="lazy" decoding="async" alt="" [src]="url" [class.there]="loaded() === url" (load)="loaded.set(url)" (error)="failed(url)" />
     }
   `,
   styles: [`
@@ -33,4 +33,16 @@ export class ThumbComponent {
     return url === this.missing() ? null : url;
   });
   readonly iconOf = iconOf;
+  private again: ReturnType<typeof setTimeout> | null = null;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.again ?? undefined));
+  }
+
+  /** Once more after a moment, because the server may have been busy. */
+  failed(url: string): void {
+    this.missing.set(url);
+    if (this.again) return;
+    this.again = setTimeout(() => this.missing.set(null), 8000);
+  }
 }

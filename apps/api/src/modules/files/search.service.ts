@@ -50,21 +50,35 @@ export class SearchService {
 
   /** By name, folders first. Without what is in the trash, or cannot be opened any more. */
   async favourites(userId: string): Promise<SearchHit[]> {
+    const { rows, own, lent, above } = await this.marked(userId);
+    return rows
+      .filter((r) => this.within(r, own, lent, above) && !above.get(String(r['id']))!.some((p) => p.gone))
+      .map((r) => ({ ...this.toHit(r, above.get(String(r['id']))!, own, lent), favourite: true }));
+  }
+
+  /** Marks of what cannot be opened any more. What lies in the trash may come back, so it is not among them. */
+  async lostFavourites(userId: string): Promise<string[]> {
+    const { rows, own, lent, above } = await this.marked(userId);
+    return rows.filter((r) => r['purged_at'] !== null || !this.within(r, own, lent, above)).map((r) => String(r['id']));
+  }
+
+  private within(r: Row, own: Map<string, Row>, lent: Map<string, string>, above: Map<string, Above[]>): boolean {
+    return own.has(String(r['space_id'])) || above.get(String(r['id']))!.some((p) => lent.has(p.id));
+  }
+
+  private async marked(userId: string): Promise<{ rows: Row[]; own: Map<string, Row>; lent: Map<string, string>; above: Map<string, Above[]> }> {
     const rows = await this.db.query(
       `SELECT ${ITEM_COLUMNS}, n.space_id ${ITEM_FROM} JOIN favourites f ON f.node_id = n.id AND f.user_id = $1 ORDER BY n.kind = 'file', n.name_key, n.id`,
       [userId]
     );
-    if (!rows.length) return [];
+    if (!rows.length) return { rows, own: new Map(), lent: new Map(), above: new Map() };
     const spaces = await this.db.query('SELECT s.id, s.kind, s.name FROM memberships m JOIN spaces s ON s.id = m.space_id WHERE m.user_id = $1', [userId]);
-    const own = new Map(spaces.map((s) => [String(s['id']), s]));
-    const lent = new Map((await this.sharedWith(userId)).map((r) => [String(r['id']), String(r['by_name'])]));
-    const above = await this.above(rows.map((r) => String(r['id'])));
-    return rows
-      .filter((r) => {
-        const path = above.get(String(r['id']))!;
-        return !path.some((p) => p.gone) && (own.has(String(r['space_id'])) || path.some((p) => lent.has(p.id)));
-      })
-      .map((r) => ({ ...this.toHit(r, above.get(String(r['id']))!, own, lent), favourite: true }));
+    return {
+      rows,
+      own: new Map(spaces.map((s) => [String(s['id']), s])),
+      lent: new Map((await this.sharedWith(userId)).map((r) => [String(r['id']), String(r['by_name'])])),
+      above: await this.above(rows.map((r) => String(r['id'])))
+    };
   }
 
   private async searchNow(userId: string, query: unknown): Promise<SearchResults> {

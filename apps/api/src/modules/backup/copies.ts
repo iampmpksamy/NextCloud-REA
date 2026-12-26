@@ -256,6 +256,7 @@ export class Copies {
     try {
       await pipeline(source, createWriteStream(`${file}.part`, { mode: 0o600, flush: true }));
       await fs.rename(`${file}.part`, file);
+      await fs.rm(previewPath(this.dataDir, hash), { force: true }); // Perhaps of the damaged content
       await syncDirectory(dir);
       await syncDirectory(path.dirname(dir));
       return true;
@@ -571,7 +572,8 @@ export class Copies {
          JOIN ${s}.nodes c ON c.id = h.node_id AND c.space_id = l.space_id AND c.purged_at IS NULL WHERE h.kind <> 'link'`
     );
 
-    // Favourites of both, where their item exists. They give no access, so nothing can come back with them.
+    // Favourites as they are now. Those of the backup only for items that come back with it. They give no access.
+    await tx.query(`DELETE FROM ${s}.favourites f USING public.nodes l WHERE l.id = f.node_id AND l.purged_at IS NULL`);
     await tx.query(
       `INSERT INTO ${s}.favourites SELECT f.* FROM public.favourites f JOIN ${s}.nodes c ON c.id = f.node_id AND c.purged_at IS NULL ON CONFLICT DO NOTHING`
     );

@@ -37,3 +37,19 @@ describe('Turns for heavy work', () => {
     await Promise.all([first, ...more]);
   });
 });
+
+it('gives somebody new the next turn, however long the lists of several others are', async () => {
+  const turns = new Turns(2, 3, 200);
+  const order: string[] = [];
+  const job = (who: string) => turns.run(who, () => new Promise<void>((r) => setTimeout(() => (order.push(who), r()), 5)));
+  const all = ['a', 'b'].flatMap((who) => Array.from({ length: 30 }, () => job(who)));
+  await new Promise((r) => setTimeout(r, 12));
+  const before = order.length;
+  await job('c');
+  expect(order.length - before).toBeLessThan(9);
+  await Promise.all(all);
+  // And the two share the turns
+  const half = order.slice(0, 30).filter((w) => w === 'a').length;
+  expect(half).toBeGreaterThan(10);
+  expect(half).toBeLessThan(20);
+});

@@ -159,7 +159,7 @@ describe('Grid, small pictures and favourites in the browser', () => {
     const from = Date.now();
     await phone.reload();
     await cards(phone).first().waitFor();
-    await expect.poll(() => shown('beach.jpg', phone)).toEqual([512]);
+    await expect.poll(() => shown('beach.jpg', phone), { timeout: 5000 }).toEqual([512]);
     expect(Date.now() - from).toBeLessThan(6000);
     expect(await cards(phone).count()).toBe(2005);
     expect(asked).toBeLessThan(150);
@@ -168,10 +168,29 @@ describe('Grid, small pictures and favourites in the browser', () => {
     await phone.context().close();
   });
 
-  it('goes back to the list', async () => {
+  it('opens an item by a click on its picture', async () => {
     await link('Files').click();
+    await cards().filter({ has: link('beach.jpg') }).locator('app-thumb').click({ force: true });
+    await page.getByRole('dialog', { name: 'File beach.jpg' }).waitFor();
+    await page.keyboard.press('Escape');
+  });
+
+  it('goes back to the list, where the names stay readable at every width', async () => {
     await button('List').click();
     await page.getByRole('table').waitFor();
+    for (const details of [false, true]) {
+      if (details) await button('Details of beach.jpg').click();
+      for (const width of [1440, 1280, 1100, 1024, 900, 768, 700, 640, 600, 390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        const room = await page.locator('tbody .name').first().evaluate((e) => e.clientWidth);
+        expect([width, details, room >= 170, room]).toEqual([width, details, true, room]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      }
+      await page.setViewportSize({ width: 768, height: 900 });
+      await shot(`list-768-${details}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await button('Close details').click();
     await shot('list-with-stars');
   });
 });
