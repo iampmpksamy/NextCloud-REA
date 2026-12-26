@@ -59,7 +59,7 @@ import { formatBytes, formatFull, formatWhen } from '../../core/format';
             @for (v of versions(); track v.id) {
               <li>
                 <div>
-                  <a [href]="state.client.versionUrl(item().id, v.id)" [attr.download]="item().name" [attr.aria-label]="'Download the version of ' + full(v.createdAt)">{{ when(v.createdAt) }}</a>
+                  <a [href]="state.client.versionUrl(item().id, v.id)" [attr.download]="item().name" [attr.aria-label]="when(v.createdAt) + ', download the version of ' + full(v.createdAt)">{{ when(v.createdAt) }}</a>
                   <small>{{ v.author ? (v.author.id === state.user()?.id ? 'You' : v.author.displayName) : 'Somebody who was removed' }}, {{ bytes(v.size) }}</small>
                   @if (v.keptUntil) { <small>Kept until {{ day(v.keptUntil) }}</small> }
                 </div>

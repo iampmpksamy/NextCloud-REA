@@ -59,16 +59,20 @@ jobs:
 
       # Also for the server tests: they print PDF files in many scripts, and need letters for them
       - name: Browser and fonts
-        run: npx playwright install --with-deps chromium && sudo apt-get install -y fonts-noto-core
+        id: ready
+        run: npx playwright install --with-deps chromium && sudo apt-get install -y fonts-noto-core fonts-freefont-ttf
 
       - name: Server tests on PostgreSQL 17
         run: npm run test:server
 
       - name: Browser tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: npm run test:e2e
 
       - name: Protections switched off one by one
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: npm run test:protections
 
       - name: Real containers, killed at bad moments
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: npm run test:stack

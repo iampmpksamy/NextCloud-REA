@@ -147,6 +147,9 @@ import { folderLink, hasFolder, placeOf } from '../../core/places';
       }
       small a {
         color: inherit;
+        display: inline-block;
+        min-width: 24px;
+        line-height: 24px;
       }
     `
   ]

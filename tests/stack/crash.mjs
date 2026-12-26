@@ -1,12 +1,13 @@
 /**
  * Runs the real Docker Compose project, kills it at bad moments and checks that nothing is lost.
- *   node tests/stack/crash.mjs crash|rescue|backup|replace|full|out|large [--no-build]
+ *   node tests/stack/crash.mjs crash|rescue|backup|replace|full|out|uploads|large [--no-build]
  * crash:  killed while files arrive and while they are saved, database gone, everything started again.
  * rescue: every instruction of docs/INSTALL.md for bad days.
  * backup: backup while files are saved, machine lost, everything back onto an empty one.
  * replace: the database or the worker killed while a restored copy replaces the server.
  * full:   the backup disk fills up, at any point of a backup.
  * out:    all files out of the volumes, without the server.
+ * uploads: the client of the web app sends 2 GB and is interrupted at every single part. Needs the packages built, and 6 GB of space.
  * large:  LARGE_GB (default 50, at least 12) in total on the disk, half files and half backup, then the machine is lost. Takes long.
  * The parts can run at the same time, except large.
  * Uses its own project name, volumes and port, and removes all of them at the end.
@@ -14,8 +15,10 @@
  */
 import { execFile, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,8 +26,8 @@ import { promisify } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const part = process.argv[2];
-const PORTS = { crash: '14210', rescue: '14211', backup: '14212', replace: '14213', full: '14214', large: '14215', out: '14216' };
-if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup|replace|full|out|large [--no-build]');
+const PORTS = { crash: '14210', rescue: '14211', backup: '14212', replace: '14213', full: '14214', large: '14215', out: '14216', uploads: '14217' };
+if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup|replace|full|out|uploads|large [--no-build]');
 const project = `dainas-stack-test-${part}`;
 const port = process.env.STACK_PORT ?? PORTS[part];
 const base = `http://localhost:${port}/api/v1`;
@@ -151,7 +154,7 @@ async function main() {
   const owner = { Cookie: /dainas_sid=[^;]+/.exec(cookie)?.[0] ?? '', 'X-CSRF-Token': setup.json.csrfToken };
   const [pc, laptop] = [await connect(owner, 'windows', 'OFFICE-PC'), await connect(owner, 'linux', 'laptop')];
 
-  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(owner, pc), replace: () => replacements(owner, pc), full: () => fullDisk(owner, pc), large: () => large(owner, pc), out: () => filesOut(owner, pc) }[part]();
+  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(owner, pc), replace: () => replacements(owner, pc), full: () => fullDisk(owner, pc), large: () => large(owner, pc), out: () => filesOut(owner, pc), uploads: () => uploads(pc) }[part]();
 
   const page = await fetch(`http://localhost:${port}/`);
   check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
@@ -859,6 +862,129 @@ async function filesOut(owner, pc) {
   check((await get('--work', small, out)).code === 1 && fs.readdirSync(small).length === 0 && fs.statSync(small).uid === process.getuid(), 'the copy of the database can lie elsewhere, and is taken away again');
   compose('up', '-d', '--no-build');
   await until('start after it', healthy, 90);
+}
+
+/**
+ * With the client that the web app uses. Its requests go through here, where they are cut off.
+ * `cut` does the damage to every single one that carries content, and says how much it had sent.
+ */
+async function interrupted(pc, name, size, cut, half) {
+  const { DainasCloudClient, UploadMemory, PAUSED } = createRequire(import.meta.url)(path.join(root, 'packages/cloud-sdk/dist/index.js'));
+  const file = path.join(tmp, name);
+  const digest = crypto.createHash('sha256');
+  const out = fs.createWriteStream(file);
+  for (let at = 0; at < size; at += CHUNK) {
+    const data = crypto.randomBytes(Math.min(CHUNK, size - at));
+    digest.update(data);
+    if (!out.write(data)) await once(out, 'drain');
+  }
+  out.end();
+  await once(out, 'finish');
+  const seen = { cuts: 0, parts: new Set(), sent: 0, lost: 0, confirmed: 0, again: 0 };
+  const real = globalThis.fetch;
+  const stop = new AbortController();
+  globalThis.fetch = async (url, init = {}) => {
+    const options = { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), ...pc } };
+    if (init.method !== 'PUT') return real(url, options);
+    const offset = Number(new URL(url).searchParams.get('offset'));
+    const body = Buffer.from(await init.body.arrayBuffer());
+    if (offset < seen.confirmed) seen.again += 1;
+    if (half && offset >= size / 2 && !stop.signal.aborted) {
+      stop.abort(PAUSED); // The page is closed
+      throw stop.signal.reason;
+    }
+    const lost = await cut(url, options.headers, body, seen.cuts, real);
+    if (lost instanceof Response) return lost; // Still busy with the part before: the client deals with it
+    seen.cuts += 1;
+    seen.parts.add(Math.floor((offset + lost - 1) / PART));
+    seen.sent += lost;
+    if (lost < body.length) seen.lost += lost;
+    else seen.confirmed = offset + lost; // Only the answer was lost
+    throw new TypeError('The connection was cut');
+  };
+  try {
+    const client = new DainasCloudClient(base);
+    const source = () => Object.assign(blob, { name, lastModified: Date.now() });
+    const blob = await fs.openAsBlob(file);
+    const memory = new UploadMemory();
+    let saved = await client.upload(source(), { parentId: null, memory, signal: stop.signal }).catch((err) => {
+      if (!stop.signal.aborted) throw err;
+      return null;
+    });
+    // Later, on a new page, which knows nothing but the upload
+    if (!saved) saved = await client.upload(source(), { parentId: null, memory: new UploadMemory(memory.id, true) });
+    return { ...seen, saved, sha: digest.digest('hex') };
+  } finally {
+    globalThis.fetch = real;
+    fs.rmSync(file);
+  }
+}
+const PART = 8 * 1024 * 1024; // As the client sends them
+
+async function uploads(pc) {
+  const { bavail, bsize } = fs.statfsSync(tmp);
+  if (bavail * bsize < 6e9) return check(false, '6 GB of free space are needed');
+  const cutAfter = (url, headers, body, bytes) =>
+    new Promise((resolve) => {
+      const req = http.request(url, { method: 'PUT', headers: { ...headers, 'content-type': 'application/octet-stream', 'content-length': body.length } });
+      req.on('error', () => undefined);
+      req.write(body.subarray(0, bytes), () => {
+        req.destroy();
+        resolve(bytes);
+      });
+    });
+  const stored = async (id) => {
+    const res = await fetch(`${base}/files/${id}/content`, { headers: pc });
+    const digest = crypto.createHash('sha256');
+    for await (const data of res.body) digest.update(data);
+    return digest.digest('hex');
+  };
+  const right = async (what, r, size) => {
+    check(r.parts.size === Math.ceil(size / PART), `${what}: ${r.cuts} requests, all interrupted, in each of ${r.parts.size} parts of ${Math.ceil(size / PART)}`);
+    check(r.saved?.sha256 === r.sha && (await stored(r.saved.id)) === r.sha, `${what}: the final checksum matches, also of the download`);
+    // What was cut off is sent once more, nothing else
+    check(r.again === 0 && r.sent <= size + r.lost, `${what}: no finished part was sent again (${Math.round(r.sent / 1e6)} MB for ${Math.round(size / 1e6)} MB)`);
+  };
+
+  // The client waits a second after each cut. Hundreds of times would only make this test slow.
+  const wait = globalThis.setTimeout;
+  globalThis.setTimeout = (work, ms, ...rest) => wait(work, ms === 1000 ? 150 : ms, ...rest);
+  const size = 2 * 1024 ** 3;
+  const from = Date.now();
+  const long = await interrupted(pc, 'film.bin', size, async (url, headers, body, turn, whole) => {
+    // At the beginning, in the middle, shortly before the end; and all arrived, but the answer was lost
+    if (turn % 4 < 3) return cutAfter(url, headers, body, Math.floor(body.length * [0.02, 0.5, 0.98][turn % 4]));
+    const res = await whole(url, { method: 'PUT', headers, body });
+    if (res.status === 409) return res;
+    if (!res.ok) throw new Error(`A part was refused: ${res.status}`);
+    await res.arrayBuffer();
+    return body.length;
+  }, true).finally(() => (globalThis.setTimeout = wait));
+  console.log(`     2 GB in ${Math.round((Date.now() - from) / 1000)} s`);
+  await right('2 GB, and the page closed in the middle', long, size);
+
+  // The server dies at every part
+  let back = Promise.resolve();
+  const small = 9.5 * PART;
+  const killed = await interrupted(pc, 'killed.bin', small, async (url, headers, body, turn) => {
+    await back;
+    const lost = Math.floor(body.length * (turn % 2 ? 1 : 0.9));
+    const req = http.request(url, { method: 'PUT', headers: { ...headers, 'content-type': 'application/octet-stream', 'content-length': body.length } });
+    req.on('error', () => undefined);
+    req.write(body.subarray(0, lost));
+    await sleep(150);
+    await kill('api');
+    req.destroy();
+    back = (async () => {
+      await run('docker', composeArgs('up', '-d', '--no-build'), { cwd: root });
+      await until('return after a crash', healthy);
+    })();
+    await back;
+    return lost;
+  }, false);
+  await right('server killed', killed, small);
+  check(audit() === 0, 'nothing is stored that does not belong to a file');
+  check(compose('exec', '-T', 'api', 'sh', '-c', 'ls /data/uploads | wc -l').trim() === '0', 'no unfinished uploads are left');
 }
 
 async function rescues(owner, pc) {

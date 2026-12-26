@@ -143,7 +143,7 @@ describe('Versions and sharing in the browser', () => {
     await lena.getByLabel('Choose the new version of plan.txt').setInputFiles(file('something else.txt', 'written by lena'));
     await lena.getByText('15 B · from tom').waitFor();
     expect(await downloaded(lena, 'plan.txt')).toBe('written by lena');
-    await button(lena, 'Remove plan.txt from this list').click();
+    await button(lena, 'Leave plan.txt').click();
     await lena.getByText('is no longer in your list').waitFor();
     await lena.context().close();
   });

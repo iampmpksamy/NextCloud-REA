@@ -26,6 +26,7 @@
 - Tags: private ones for the own files, shared ones in each workspace, with a page and a filter in the search.
 - Search inside text, PDF, Office and OpenDocument files, in every script that puts spaces between words.
 - Content on the disk that the database does not know is deleted after the server has found it on seven days, never while a backup, a copy or a restore needs it. More than 20 such files stay until an administrator decides.
+- An automatic check of every page, in light and dark, against the rules for accessibility that a program can check (library `axe-core` 4.14.1, MPL-2.0, only for tests, not delivered).
 - Library `@hyzyla/pdfium` 3.0.1 (MIT) for reading PDF files. It contains PDFium (BSD and Apache-2.0).
 - Library `sharp` 0.35.6 for the small pictures. It contains parts under the LGPL, see `docs/LICENSE-AUDIT.md`.
 ### Changed
@@ -39,6 +40,10 @@
 - Public links end when somebody goes back to a backup or restores onto a new machine.
 - After a restore onto a new machine, trash and older versions get their full time again.
 - Content is not deleted for good while a backup copies it.
+- Escape closes every box again. Animations stop for people who have asked their device for less movement.
+- Tinted backgrounds in the light theme are a little paler, so that text on them is easy to read.
+- Words in Tamil PDF files are also found where the letters of the font overlap.
+- The checksum of an upload is calculated about half as fast again in the browser.
 
 ## [0.2.0] - Milestone 02, test version, 23 December 2026
 6DAiNAS Cloud is now a server of its own. **It does not connect to Nextcloud any more, and does not read a database of version 0.1.** Start with empty volumes. For test files only.

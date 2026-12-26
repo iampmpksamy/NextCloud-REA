@@ -125,8 +125,12 @@ describe('Search inside files', () => {
       await page.setContent(`<p>${text}</p><p style="break-before: page">page two ${name}</p>`);
       await put(tom, `${name}.pdf`, await page.pdf());
     }
+    // Its letters overlap a little, and each group of them says which text it stands for
+    await page.setContent(`<p style="font-family: FreeSans">${all['tamil']}</p>`);
+    await put(tom, 'overlapping.pdf', await page.pdf());
     await browser.close();
     await readAll();
+    for (const q of all['tamil']!.split(' ')) expect([q, (await found(tom, q)).includes('overlapping.pdf')]).toEqual([q, true]);
     for (const [name, text] of Object.entries(all)) {
       for (const q of [...text.split(' '), `two ${name}`]) expect([q, (await found(tom, q)).includes(`${name}.pdf`)]).toEqual([q, true]);
     }

@@ -82,7 +82,7 @@ const UNUSED_AFTER_DAYS = 21;
                   {{ s.secondFactor ? 'On. ' + s.recoveryCodesLeft + ' recovery codes left.' : 'Off. A stolen password alone opens your account.' }}
                 </p>
               </div>
-              <a routerLink="/settings/security/second-factor" class="btn btn-secondary btn-sm" aria-label="Manage second factor">{{ s.secondFactor ? 'Manage' : 'Turn on' }}</a>
+              <a routerLink="/settings/security/second-factor" class="btn btn-secondary btn-sm" [attr.aria-label]="(s.secondFactor ? 'Manage' : 'Turn on') + ' second factor'">{{ s.secondFactor ? 'Manage' : 'Turn on' }}</a>
             </div>
             <div class="row">
               <div>

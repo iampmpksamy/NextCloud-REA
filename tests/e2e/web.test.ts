@@ -307,7 +307,7 @@ describe('6DAiNAS Cloud in the browser', () => {
 
     // Removed while the page is open
     await page.goto(`${web.url}/settings/workspaces`);
-    await link('Manage Studio North').click();
+    await link('People in Studio North').click();
     await button('Remove Tom Okafor').click();
     await button('Remove').click();
     await page.getByText('Tom Okafor has no access any more.').waitFor();

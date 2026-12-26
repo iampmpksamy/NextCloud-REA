@@ -78,6 +78,7 @@ const ADMIN_NAV: NavItem[] = [
           <a
             routerLink="/home"
             class="brand-link"
+            aria-label="6DAiNAS Cloud, home"
             (click)="closeMobileNav()"
           >
             <dainas-brand-mark [compact]="true" />

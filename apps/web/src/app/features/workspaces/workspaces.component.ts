@@ -32,7 +32,7 @@ export const KIND_NAMES: Record<SpaceKind, string> = { personal: 'Personal', bus
               <small>{{ kinds[s.kind] }} · {{ roles[s.role] }} · {{ bytes(s.usedBytes) }}{{ s.quotaBytes === null ? '' : ' of ' + bytes(s.quotaBytes) }}</small>
             </div>
             <a [routerLink]="state.linkTo(s.id)" class="btn btn-secondary btn-sm" [attr.aria-label]="'Files of ' + s.name">Files</a>
-            <a [routerLink]="['/settings/workspaces', s.id]" class="btn btn-secondary btn-sm" [attr.aria-label]="'Manage ' + s.name">People</a>
+            <a [routerLink]="['/settings/workspaces', s.id]" class="btn btn-secondary btn-sm" [attr.aria-label]="'People in ' + s.name">People</a>
           </li>
         } @empty {
           <li class="none">{{ failed() ? 'This could not be loaded.' : !loaded() ? 'Loading…' : 'You are in no workspace yet.' }}</li>

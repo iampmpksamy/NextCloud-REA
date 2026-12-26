@@ -160,6 +160,11 @@
   color: var(--dainas-warning);
 }
 
+.alert-banner a:not(.btn) {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .mono {
   font-family: var(--dainas-font-mono);
 }
@@ -347,4 +352,16 @@ a {
 .start h1 {
   margin: 0;
   font-size: 1.6rem;
+}
+
+/* Whoever has asked their device for less movement */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
 }

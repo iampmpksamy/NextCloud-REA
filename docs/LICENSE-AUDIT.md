@@ -35,6 +35,8 @@ This is our reading and no legal advice.
 
 `crates/sync-contracts` has no dependencies that are delivered yet.
 
+`axe-core` (MPL-2.0) checks the pages in the tests. It is used unchanged and is not delivered.
+
 ## Rules
 
 1. No source code, icons, styles or branding of Nextcloud or other AGPL and GPL projects. They were read as references for the design; the list and the reasoning are in `design/00-discovery`.

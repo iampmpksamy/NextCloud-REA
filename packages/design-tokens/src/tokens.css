@@ -18,11 +18,11 @@
   --dainas-accent: #006ebb;
   --dainas-accent-hover: #0061a8;
   --dainas-accent-neon: #00a8ff;
-  --dainas-accent-tint: rgba(0, 168, 255, 0.12);
+  --dainas-accent-tint: rgba(0, 168, 255, 0.08);
   --dainas-accent-ring: rgba(0, 168, 255, 0.35);
 
   --dainas-success: #0b7a48;
-  --dainas-success-tint: rgba(13, 138, 82, 0.12);
+  --dainas-success-tint: rgba(13, 138, 82, 0.08);
   --dainas-warning: #a14a08;
   --dainas-warning-tint: rgba(180, 83, 9, 0.12);
   --dainas-danger: #c81e1e;

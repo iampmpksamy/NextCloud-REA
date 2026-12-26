@@ -18,6 +18,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 12 | Uploads: pause, another try, time left, going on after a reload | Done, see below |
 | 13 | Recent files on Home, more details beside a file and in the trash | Done, see below |
 | 14 | Script that gives the files back without the server | Done, see below |
+| 15 | Every page checked for accessibility; uploads interrupted at every part, with 2 GB | Done, see below |
 
 ## Backup engine
 
@@ -538,3 +539,22 @@ An independent reviewer tried to break the first version. All findings are chang
 | P3 | Folders inside each other, short paths, a second run with other options, files that belonged to root | Fixed |
 
 These fixes were checked by a test with a real server and by us, not by the reviewer again. Not tried: real FAT, NTFS and network disks, Docker without root.
+
+## Accessibility
+
+`tests/e2e/accessibility.test.ts` opens every page of `app.routes.ts` with something in every list, and also boxes, menus, errors and the size of a phone, in light and dark. The rules are those of WCAG 2.2, levels A and AA, as far as `axe-core` can check them. A page that is added without being looked at makes the test fail.
+
+| Found | Fix |
+|---|---|
+| Escape did not close any box of `DialogComponent`, against the design. Angular reads a result of `false` as "do not" | Fixed. The test closes the boxes with Escape |
+| Blue and green text on their tints: 4.2 to 4.4 to 1 on the grey background, 4.5 is needed | The two tints of the light theme have 8 % instead of 12 %. **This differs a little from the approved design tokens**, which were calculated on white only |
+| Links inside a coloured message were blue | In the colour of the message, underlined |
+| Colours faded for people who want less movement | They change at once |
+| Small links to a folder were 15 pixels high | 24 |
+| Names of four links and buttons did not contain what is written on them; the logo had no name on a phone | Fixed |
+
+A program finds only a part of what matters. A person with a screen reader has not tried it yet; the design plans that for milestone 12.
+
+## Interrupted uploads
+
+`npm run test:uploads` sends 2 GB with the client of the web app through real containers. Not one request gets through undisturbed: cut at the beginning, in the middle or shortly before the end, or everything arrives and the answer is lost. In the middle the page is closed and opened again. Then a smaller file, while the server is killed during every request. In both cases the checksum of the stored and of the downloaded file is right, nothing that had arrived was sent again, and nothing is left behind.

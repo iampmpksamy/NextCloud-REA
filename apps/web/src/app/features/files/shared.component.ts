@@ -56,7 +56,7 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
                 <input #picker type="file" hidden [attr.aria-label]="'Choose the new version of ' + s.item.name" (change)="replace(s, picker)" />
               }
               @if (s.kind === 'person') {
-                <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Remove ' + s.item.name + ' from this list'" (click)="end(s)">Leave</button>
+                <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Leave ' + s.item.name" (click)="end(s)">Leave</button>
               }
             } @else {
               <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Change how ' + s.item.name + ' is shared'" (click)="sharing.set(s.item)">Change</button>

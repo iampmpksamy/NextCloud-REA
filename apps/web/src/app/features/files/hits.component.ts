@@ -43,7 +43,7 @@ import { TagsComponent } from './tags.component';
     .date { color: var(--dainas-text-secondary); white-space: nowrap; }
     .text a { color: var(--dainas-text-primary); }
     app-tags { margin-top: 0.3rem; }
-    small a { color: inherit; }
+    small a { color: inherit; display: inline-block; min-width: 24px; line-height: 24px; }
     li > dainas-icon { color: var(--dainas-accent); }
     app-star { margin-block: -0.3rem; }
   `]

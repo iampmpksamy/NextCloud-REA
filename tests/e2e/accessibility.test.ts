@@ -1,0 +1,230 @@
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import type { AxeResults } from 'axe-core';
+import { type Browser, chromium, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { call, type Machine, machine, newest, put } from '../helpers/machine';
+import { PASSWORD, type Person, startServer, type TestServer } from '../helpers/test-server';
+import { root, startWeb, type TestWeb } from '../helpers/web';
+
+const AXE = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+/** What can be checked by a program. Whether it is good to use with a screen reader, only a person can say. */
+const RULES = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+/** Each page of the web app, and where it was looked at. */
+const seen = new Set<string>();
+const routes = [...fs.readFileSync(path.join(root, 'apps/web/src/app/app.routes.ts'), 'utf8').matchAll(/path: '([^']+)'(?!, pathMatch)/g)].map((m) => m[1]!).filter((p) => p !== '**');
+
+describe('Every page follows the rules for accessibility that a program can check', () => {
+  let m: Machine;
+  let web: TestWeb;
+  let browser: Browser;
+  let page: Page;
+  let tom: Person;
+  const ids: Record<string, string> = {};
+  const button = (name: string | RegExp, on = page) => on.getByRole('button', { name, exact: typeof name === 'string' });
+
+  /** In light and dark. Names the rule, the element and why. */
+  async function look(what: string, on = page): Promise<string[]> {
+    const wrong: string[] = [];
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await on.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await on.evaluate(AXE); // Not as a script in the page: its rules forbid that
+      const { violations } = await on.evaluate((values) => (window as unknown as { axe: { run(o: object): Promise<AxeResults> } }).axe.run({ runOnly: { type: 'tag', values }, resultTypes: ['violations'] }), RULES);
+      for (const v of violations) for (const n of v.nodes) wrong.push(`${what} (${colorScheme}) ${v.id}: ${n.target.join(' ')} ${n.html.slice(0, 160)} — ${(n.any[0] ?? n.all[0] ?? n.none[0])?.message ?? v.help}`);
+    }
+    await on.emulateMedia({ colorScheme: 'light' });
+    return wrong;
+  }
+  const open = async (address: string, on = page) => {
+    await on.goto(web.url + address);
+    await on.locator('h1').first().waitFor({ state: 'attached' });
+    await on.waitForLoadState('networkidle');
+    expect(await on.getByText('Loading…', { exact: true }).count(), address).toBe(0);
+  };
+  /** `route` as it stands in app.routes.ts. */
+  const visit = async (route: string, address = `/${route}`, on = page) => {
+    await open(address, on);
+    seen.add(route);
+    return look(address.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'ID'), on);
+  };
+  const signIn = async (on: Page, username: string) => {
+    await on.getByLabel('Username').fill(username);
+    await on.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await on.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await on.getByRole('heading', { name: `Hello, ${username}` }).waitFor();
+  };
+  const newPage = async () => {
+    const p = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+    p.setDefaultTimeout(10_000);
+    return p;
+  };
+
+  beforeAll(async () => {
+    m = await machine(['admin', 'tom', 'lena']);
+    const { server, admin } = m;
+    tom = await server.signIn('tom');
+    const lena = await server.signIn('lena');
+    await server.app.listen(0, '127.0.0.1');
+    web = await startWeb((server.app.getHttpServer().address() as AddressInfo).port);
+    browser = await chromium.launch();
+    // Something of everything, so that no list is empty
+    const folder = async (p: Person, name: string, more: object = {}) => String((await call(p, 'post', '/files/folders', { parentId: null, name, ...more }).expect(201)).body.id);
+    ids['team'] = String((await call(admin, 'post', '/workspaces', { name: 'Team', kind: 'business' }).expect(201)).body.id);
+    for (const username of ['tom', 'lena']) await call(admin, 'post', `/workspaces/${ids['team']}/members`, { username, role: 'member' }).expect(201);
+    ids['plans'] = await folder(admin, 'Plans', { spaceId: ids['team'] });
+    await put(admin, 'agenda.txt', 'one, two', { parentId: ids['plans'] });
+    ids['box'] = await folder(admin, 'Box');
+    const file = await put(admin, 'letter.txt', 'dear all', { parentId: ids['box'] });
+    await put(admin, 'letter.txt', 'dear all, again', { parentId: ids['box'], replaces: file.versionId });
+    ids['file'] = file.id;
+    ids['lent'] = await folder(tom, 'From Tom');
+    await put(tom, 'inside.txt', 'x', { parentId: ids['lent'] });
+    await call(tom, 'post', '/shares', { kind: 'person', itemId: ids['lent'], userId: admin.id, rights: 'edit' }).expect(201);
+    await call(admin, 'post', '/shares', { kind: 'person', itemId: ids['box'], userId: lena.id, rights: 'view' }).expect(201);
+    ids['link'] = String((await call(admin, 'post', '/shares', { kind: 'link', itemId: ids['box'], expiresAt: new Date(Date.now() + 86_400_000).toISOString() }).expect(201)).body.token);
+    ids['locked'] = String((await call(admin, 'post', '/shares', { kind: 'link', itemId: file.id, password: 'long enough', expiresAt: new Date(Date.now() + 86_400_000).toISOString() }).expect(201)).body.token);
+    await call(admin, 'put', `/files/${ids['box']}/favourite`).expect(204);
+    const tag = String((await call(admin, 'post', '/tags', { name: 'Invoice' }).expect(201)).body.id);
+    await call(admin, 'post', '/tags/assign', { ids: [ids['box'], file.id], add: [tag] }).expect(204);
+    for (const [p, more] of [[admin, {}], [admin, { spaceId: ids['team'] }]] as const) await call(p, 'delete', `/files/${(await put(p, 'thrown away.txt', 'x', more)).id}`).expect(204);
+    ids['tom'] = tom.id;
+    await m.job(admin, 'post', '/admin/backups');
+    await m.job(admin, 'post', '/admin/restores', { name: await newest(m) });
+    page = await newPage();
+  });
+  afterAll(async () => {
+    await browser?.close();
+    await web?.close();
+    await m?.close();
+  });
+
+  it('before the sign-in, and for guests', async () => {
+    const wrong = [
+      ...(await visit('sign-in')),
+      ...(await visit('sign-in/forgotten')),
+      ...(await visit('sign-in/new-password', '/sign-in/new-password?token=x')),
+      ...(await visit('s/:token', `/s/${ids['link']}`)),
+      ...(await visit('s/:token', `/s/${ids['locked']}`)),
+      ...(await visit('s/:token', '/s/does-not-exist'))
+    ];
+    expect(wrong).toEqual([]);
+  });
+
+  it('on a new server', async () => {
+    const fresh: TestServer = await startServer();
+    await fresh.app.listen(0, '127.0.0.1');
+    const other = await startWeb((fresh.app.getHttpServer().address() as AddressInfo).port);
+    const p = await newPage();
+    try {
+      const wrong: string[] = [];
+      for (const route of ['setup', 'setup/restore']) {
+        await p.goto(`${other.url}/${route}`);
+        await p.locator('h1').waitFor();
+        await p.waitForLoadState('networkidle');
+        seen.add(route);
+        wrong.push(...(await look(`/${route}`, p)));
+      }
+      expect(wrong).toEqual([]);
+    } finally {
+      await p.context().close();
+      await other.close();
+      await fresh.close();
+    }
+  });
+
+  it('for everybody who is signed in', async () => {
+    await page.goto(`${web.url}/sign-in`);
+    await signIn(page, 'admin');
+    const wrong = [
+      ...(await visit('home')),
+      ...(await visit('files')),
+      ...(await visit('files/:folder', `/files/${ids['box']}`)),
+      ...(await visit('shared')),
+      ...(await visit('shared', '/shared?view=by-me')),
+      ...(await visit('shared', '/shared?view=links')),
+      ...(await visit('shared/:folder', `/shared/${ids['lent']}`)),
+      ...(await visit('favourites')),
+      ...(await visit('search', '/search?q=letter')),
+      ...(await visit('trash')),
+      ...(await visit('w/:space/files', `/w/${ids['team']}/files`)),
+      ...(await visit('w/:space/files/:folder', `/w/${ids['team']}/files/${ids['plans']}`)),
+      ...(await visit('w/:space/trash', `/w/${ids['team']}/trash`)),
+      ...(await visit('add-account')),
+      ...(await visit('diagnostics')),
+      ...(await visit('link'))
+    ];
+    expect(wrong).toEqual([]);
+  }, 60_000);
+
+  it('in the settings', async () => {
+    const wrong: string[] = [];
+    for (const route of routes.filter((r) => r.startsWith('settings/'))) wrong.push(...(await visit(route, `/${route.replace(':id', ids['team']!)}`)));
+    expect(wrong).toEqual([]);
+  }, 60_000);
+
+  it('in the administration', async () => {
+    const wrong: string[] = [];
+    for (const route of routes.filter((r) => r.startsWith('admin/'))) {
+      wrong.push(...(await visit(route, `/${route.replace('restores/:id', 'restores/copy').replace(':id', ids['tom']!)}`)));
+    }
+    expect(wrong).toEqual([]);
+  }, 60_000);
+
+  it('in boxes, menus and other states', async () => {
+    const wrong: string[] = [];
+    const escape = () => page.keyboard.press('Escape');
+    const step = async (what: string, go: () => Promise<unknown>, back: () => Promise<unknown> = escape) => {
+      await go();
+      await page.waitForLoadState('networkidle');
+      wrong.push(...(await look(what)));
+      await back();
+      if (back === escape) await expect.poll(() => page.locator('dialog[open]').count(), { message: `${what}: Escape closes it` }).toBe(0);
+    };
+    await open(`/files/${ids['box']}`);
+    await step('account menu', () => button(/^Account menu/).click());
+    await step('notifications', () => button(/^Notifications/).click());
+    await step('new folder', () => button('New folder').click());
+    await step('details', () => button('Details of letter.txt').click(), () => page.getByRole('tab', { name: 'Versions' }).click());
+    await step('versions', () => page.getByText('Current', { exact: true }).waitFor(), () => button('Close details').click());
+    await step('share', () => button('Share letter.txt').click());
+    await step('move', () => button('Move letter.txt').click());
+    await step('selected', () => page.getByRole('checkbox', { name: 'Select letter.txt' }).check(), async () => undefined);
+    await step('tags', () => button('Tags').click());
+    await step('viewer', () => page.getByRole('link', { name: 'letter.txt', exact: true }).click());
+    await step('grid', () => button('Grid').click(), () => button('List').click());
+    await step('taken name', async () => {
+      await page.getByLabel('Choose files to upload').setInputFiles([{ name: 'letter.txt', mimeType: 'text/plain', buffer: Buffer.from('other') }, { name: 'fine.txt', mimeType: 'text/plain', buffer: Buffer.from('fine') }]);
+      await page.getByRole('dialog', { name: 'This name is already used' }).waitFor();
+    }, () => button('Skip').click());
+    await step('uploads', () => page.getByText('Uploaded', { exact: true }).waitFor(), () => button('Clear').click());
+    await open('/files');
+    await step('empty trash', async () => {
+      await open('/trash');
+      await button('Empty trash').click();
+    });
+    await step('manage tags', async () => {
+      await open('/favourites');
+      await button('Manage tags').click();
+    });
+    await step('error', async () => {
+      web.fail(/^\/api\/v1\/(recent|files|trash)/);
+      await open('/home');
+      await page.getByText('Your files could not be loaded.').waitFor();
+    }, async () => web.release());
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const address of ['/home', `/files/${ids['box']}`, '/settings/devices', '/admin/people']) {
+      await open(address);
+      wrong.push(...(await look(`${address.replace(ids['box']!, 'ID')} on a phone`)));
+    }
+    await step('menu on a phone', () => button('Toggle navigation menu').click());
+    expect(wrong).toEqual([]);
+  }, 90_000);
+
+  it('and none of them was forgotten', () => {
+    expect(routes.length).toBeGreaterThan(38);
+    expect(routes.filter((r) => !seen.has(r))).toEqual([]);
+  });
+});

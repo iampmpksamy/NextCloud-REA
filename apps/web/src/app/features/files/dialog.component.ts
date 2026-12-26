@@ -5,7 +5,7 @@ import { Component, DestroyRef, ElementRef, afterNextRender, inject, input, outp
   selector: 'app-dialog',
   standalone: true,
   template: `
-    <dialog #box class="dialog" [attr.aria-label]="heading()" (cancel)="locked() && $event.preventDefault()" (close)="onClose()">
+    <dialog #box class="dialog" [attr.aria-label]="heading()" (cancel)="onCancel($event)" (close)="onClose()">
       <h2>{{ heading() }}</h2>
       <ng-content />
     </dialog>
@@ -27,6 +27,11 @@ export class DialogComponent {
         if (document.activeElement === document.body && before instanceof HTMLElement && before.isConnected) before.focus();
       })
     );
+  }
+
+  /** Not written into the template: Angular takes a result of `false` there for "do not close". */
+  onCancel(event: Event): void {
+    if (this.locked()) event.preventDefault();
   }
 
   onClose(): void {

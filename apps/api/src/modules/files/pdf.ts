@@ -19,6 +19,10 @@ interface Pdfium {
   _FPDFText_GetText(text: number, from: number, count: number, to: number): number;
   _FPDFText_GetUnicode(text: number, i: number): number;
   _FPDFText_IsGenerated(text: number, i: number): number;
+  _FPDFText_GetTextObject(text: number, i: number): number;
+  _FPDFPageObj_CountMarks(object: number): number;
+  _FPDFPageObj_GetMark(object: number, i: number): number;
+  _FPDFPageObjMark_GetParamStringValue(mark: number, key: number, to: number, bytes: number, needed: number): number;
   _FPDFText_GetFontSize(text: number, i: number): number;
   _FPDFText_GetCharBox(text: number, i: number, left: number, right: number, bottom: number, top: number): number;
   _FPDFPage_CountObjects(page: number): number;
@@ -58,6 +62,34 @@ function isDivided(pieces: Piece[], a: Letter, b: Letter): boolean {
   return Math.max(widest, b.left - at) > a.size / 4;
 }
 
+/**
+ * A program can say which text a group of shapes stands for. PDFium gives this text for the group, but where two
+ * groups overlap a little, as in Tamil with some fonts, it gives each of them again and again.
+ */
+function repeated(m: Pdfium, text: number, at: number): (i: number) => boolean {
+  const key = at + 40; // Behind the places that bySight uses
+  m.HEAPU8.set(Buffer.from('ActualText\0'), key);
+  const groupOf = (object: number): number => {
+    for (let n = m._FPDFPageObj_CountMarks(object) - 1; n >= 0; n -= 1) {
+      const mark = m._FPDFPageObj_GetMark(object, n);
+      if (m._FPDFPageObjMark_GetParamStringValue(mark, key, 0, 0, at + 32)) return mark;
+    }
+    return 0; // Other marks, such as those of a paragraph, say nothing about the text
+  };
+  const done = new Set<number>();
+  let [object, group, again] = [0, 0, false];
+  return (i) => {
+    const now = m._FPDFText_GetTextObject(text, i);
+    if (now === object) return again;
+    object = now;
+    const next = now ? groupOf(now) : 0;
+    if (next !== group) again = done.has(next);
+    group = next;
+    if (next) done.add(next);
+    return again;
+  };
+}
+
 /** By where the letters stand, for scripts in which their order in the file says too little. */
 function bySight(m: Pdfium, page: number, text: number, count: number, at: number): string {
   const pieces: Piece[] = [];
@@ -70,6 +102,7 @@ function bySight(m: Pdfium, page: number, text: number, count: number, at: numbe
   }
   pieces.sort((a, b) => a.left - b.left);
 
+  const isRepeated = repeated(m, text, at);
   let found = '';
   let word: Letter[] = [];
   const end = (sign: string) => {
@@ -85,6 +118,7 @@ function bySight(m: Pdfium, page: number, text: number, count: number, at: numbe
       if (/[\r\n]/.test(sign) || !m._FPDFText_IsGenerated(text, i) || !last || !INDIC.test(last.sign)) end(sign);
       continue;
     }
+    if (isRepeated(i)) continue;
     m._FPDFText_GetCharBox(text, i, at, at + 8, at + 16, at + 24);
     const [left, right, bottom, top] = m.HEAPF64.subarray(at / 8, at / 8 + 4) as unknown as [number, number, number, number];
     const letter = { sign, left, right, bottom, top, size: m._FPDFText_GetFontSize(text, i) };

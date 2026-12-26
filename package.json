@@ -19,6 +19,7 @@
     "test:e2e": "vitest run tests/e2e",
     "test:protections": "node tests/protections.mjs",
     "test:stack": "node tests/stack/crash.mjs crash && node tests/stack/crash.mjs rescue && node tests/stack/crash.mjs backup && node tests/stack/crash.mjs replace && node tests/stack/crash.mjs full && node tests/stack/crash.mjs out",
+    "test:uploads": "node tests/stack/crash.mjs uploads",
     "test:large": "node tests/stack/crash.mjs large",
     "test": "npm run test:unit && npm run test:security && npm run test:server && npm run test:rust"
   },
@@ -62,6 +63,7 @@
     "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
+    "axe-core": "4.14.1",
     "eslint": "10.16.0",
     "playwright": "1.65.1",
     "supertest": "7.3.2",

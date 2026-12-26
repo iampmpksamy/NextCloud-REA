@@ -88,7 +88,7 @@ describe('Protecting an account in the browser', () => {
     await typePassword('meera');
     await page.waitForURL('**/home');
     await open('/settings/devices');
-    await page.getByRole('link', { name: 'Manage second factor' }).click();
+    await page.getByRole('link', { name: 'Turn on second factor' }).click();
     await button('Set it up').click();
     secret = (await page.locator('#second-factor-secret').innerText()).replace(/\s/g, '');
     recoveryCodes = await page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem').allInnerTexts();
