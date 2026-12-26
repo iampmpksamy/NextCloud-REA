@@ -896,8 +896,10 @@ export interface TrashItem extends FileItem {
   from: string;
   /** Deleted for good then. */
   until: string;
-  /** What becomes free: everything inside, with older versions. */
+  /** Everything inside, with older versions, but without what has its own line in the trash. */
   bytes: number;
+  /** Deleted from this folder before, each with its own line. They go together with it. */
+  before: { items: number; bytes: number };
   /** Null: from before this was noted, or somebody who was removed. */
   trashedBy: { id: string; displayName: string } | null;
 }

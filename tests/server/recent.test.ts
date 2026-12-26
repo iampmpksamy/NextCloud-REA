@@ -65,6 +65,37 @@ describe('Recent files, details and the trash', () => {
     expect((await recent(mira!)).map((i) => i.name)).toEqual(['n8', 'n7', 'n6', 'n5', 'n4', 'n3', 'n2', 'n1'].map((n) => `${n}.txt`));
   });
 
+  it('are found also when most of what was touched last lies in the trash, or is not shared', async () => {
+    const box = await folder(mira!, 'many');
+    const lentBox = await folder(mira!, 'for tom');
+    await put(mira!, 'news.txt', 'x', { parentId: lentBox });
+    await share(mira!, lentBox, tom!, 'view');
+    await sql(
+      `WITH one AS (SELECT n.space_id, s.revision, v.blob_hash FROM nodes n JOIN versions v ON v.id = n.version_id JOIN spaces s ON s.id = n.space_id WHERE n.name = 'news.txt'),
+         made AS (INSERT INTO nodes (id, space_id, parent_id, name, name_key, kind, version_id, revision) SELECT md5('m' || i)::uuid, space_id, $1, 'm' || i, 'm' || i, 'file', md5('w' || i)::uuid, revision + 1 FROM one, generate_series(1, 1500) i)
+       INSERT INTO versions (id, node_id, blob_hash, size, mime_type) SELECT md5('w' || i)::uuid, md5('m' || i)::uuid, blob_hash, 0, 'text/plain' FROM one, generate_series(1, 1500) i`,
+      [box]
+    );
+    expect(await short(tom!)).toContain('news.txt: changed by -');
+    await call(mira!, 'delete', `/files/${box}`).expect(204);
+    expect((await recent(mira!)).map((i) => i.name)).toHaveLength(8);
+    expect((await recent(mira!))[0]!.name).toBe('news.txt');
+    await call(mira!, 'delete', `/trash/${box}`).expect(200);
+  });
+
+  it('name the same giver everywhere when two people have shared something', async () => {
+    const both = String((await call(lena!, 'post', '/workspaces', { name: 'Both', kind: 'business' }).expect(201)).body.id);
+    await call(lena!, 'post', `/workspaces/${both}/members`, { username: 'mira', role: 'member' }).expect(201);
+    await call(tom!, 'put', `/workspaces/${team}/members/${lena!.id}`, { role: 'manager' }).expect(200);
+    const box = await folder(tom!, 'given twice', { spaceId: team });
+    await share(tom!, box, mira!, 'view');
+    await call(lena!, 'post', '/shares', { kind: 'space', itemId: box, spaceId: both, rights: 'edit' }).expect(201);
+    expect(await short(mira!)).toContain('given twice: shared by lena'); // The better right
+    expect((await details(mira!, box)).owner?.displayName).toBe('lena');
+    await call(tom!, 'delete', `/files/${box}`).expect(204);
+    await call(tom!, 'delete', `/trash/${box}`).expect(200);
+  });
+
   it('details say to whom it belongs, who changed it, and what a folder holds', async () => {
     const box = await folder(tom!, 'counted');
     const deep = await folder(tom!, 'deep', { parentId: box });
@@ -88,6 +119,8 @@ describe('Recent files, details and the trash', () => {
     await call(lena!, 'delete', `/files/${box}`).expect(204);
     const items = await trash(tom!, `?space=${team}`);
     const [folderRow, fileRow] = [items.find((i) => i.id === box)!, items.find((i) => i.id === first.id)!];
+    expect(folderRow.before).toEqual({ items: 1, bytes: 3 });
+    expect(fileRow.before).toEqual({ items: 0, bytes: 0 });
     expect(folderRow).toMatchObject({ bytes: 12, trashedBy: { displayName: 'lena' } }); // With the older version, without what has its own line
     expect(fileRow).toMatchObject({ bytes: 3, trashedBy: { displayName: 'tom' } });
     expect(Date.parse(folderRow.until) - Date.parse(folderRow.trashedAt)).toBe(30 * 86_400_000);

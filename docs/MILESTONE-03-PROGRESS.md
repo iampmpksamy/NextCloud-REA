@@ -490,9 +490,23 @@ These last changes were checked by tests and by us only. Known: "Duplicate tab" 
 |---|---|
 | Home | The eight files that were changed or shared with me last, from my files, workspaces and shares, with who, when and where. The time is that of the upload, not the date of the file. Opening a file is not noted anywhere |
 | Beside a file | A small picture, owner or workspace, place, who changed the content last, who can open it. For a folder: how many files and folders lie in it, and how large they are |
-| Trash | Who deleted it, how many days are left, and what becomes free: everything inside, with older versions. The sum stands above |
+| Trash | Who deleted it, how many days are left, and what becomes free: everything inside, with older versions. The sum stands above. Who deletes a folder for good is told what was deleted from it before and goes too |
 | Guests | In a shared folder nobody learns who else works there, or what lies above it |
 
 Measured with 200,000 files: recent files 0.04 s, a folder with 100,000 files 0.9 s, a trash with 100,000 files 0.5 s.
 
-Known limits: of each place only the 100 files that were touched last are looked at, so after moving or renaming very many files others can be missing for a while. Who deleted something is known only from now on. The tab "Activity" comes with M06.
+A trash with 100,000 separate items takes a few seconds, and after 20 it gives up with a message.
+
+Known limits: of each place the 100 files that were touched last are looked at, and up to 5,000 if too few of them can be opened. After even larger changes files can be missing for a while. Who deleted something is known only from now on. The tab "Activity" comes with M06.
+
+An independent reviewer tried to break this. No P0, and no way to a name or a file without the right. All findings are changed.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P1 | With very many separate items in the trash its page took minutes | Another query, an end after 20 s, and one list at a time for each person |
+| P2 | After deleting a folder with 100 new files Home was empty and said "Upload your first file" | More is looked at, and another text |
+| P2 | Private work of the owner pushed the news of a shared folder out of the list of guests | The same |
+| P2 | "Delete for good" named too little for a folder from which something had been deleted before | Named, with its size |
+| P3 | Two names for the same share; own requests waiting for each other; a wrong text when another item was chosen; a large folder counted again and again | Fixed |
+
+These fixes were checked by tests and by us, not by the reviewer again.

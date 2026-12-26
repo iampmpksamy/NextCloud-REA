@@ -19,6 +19,7 @@ import {
   type UploadState
 } from '@dainas/shared-types';
 import { conflict, fail, notFound } from '../../common/errors';
+import { Turns } from '../../common/turns';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database, type Queryable } from '../../database/database.service';
 import { type Access, type Locked, addUsed, rowsOf, SpacesService, USED_BY_SPACE, UUID } from '../spaces/spaces.service';
@@ -1017,29 +1018,56 @@ export class FilesService {
     await tx.query('UPDATE nodes SET trashed_at = NOW(), trashed_by = $3, revision = $2 WHERE id = $1', [id, revision, by]);
   }
 
-  async listTrash(userId: string, wantedSpace: string | null): Promise<TrashItem[]> {
+  private readonly trashTurns = new Turns(1, 3);
+  listTrash(userId: string, wantedSpace: string | null): Promise<TrashItem[]> {
+    return this.trashTurns.run(userId, () => this.listTrashNow(userId, wantedSpace));
+  }
+
+  private async listTrashNow(userId: string, wantedSpace: string | null): Promise<TrashItem[]> {
     const { spaceId } = await this.spaces.enter(this.db, userId, wantedSpace);
-    const rows = await this.db.query(
-      // Older versions too: that is what emptying the trash gives back. What was deleted before its folder has its own line.
-      `WITH RECURSIVE down AS (
-         SELECT id AS root, id FROM nodes WHERE space_id = $1 AND trashed_at IS NOT NULL AND purged_at IS NULL
-         UNION ALL SELECT down.root, c.id FROM nodes c JOIN down ON c.parent_id = down.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
-       ), sizes AS (SELECT down.root, SUM(o.size) AS bytes FROM down JOIN versions o ON o.node_id = down.id GROUP BY down.root)
-       SELECT ${ITEM}, n.trashed_at + ${TRASH_LIFETIME} AS until, z.bytes, u.id AS by_id, u.display_name AS by_name, (
-         WITH RECURSIVE up AS (
-           SELECT p.parent_id, p.name, 1 AS depth FROM nodes p WHERE p.id = n.parent_id
-           UNION ALL SELECT p.parent_id, p.name, up.depth + 1 FROM nodes p JOIN up ON p.id = up.parent_id
-         ) SELECT string_agg(name, '/' ORDER BY depth DESC) FROM up
-       ) AS location
-       ${ITEM_FROM} LEFT JOIN sizes z ON z.root = n.id LEFT JOIN users u ON u.id = n.trashed_by
-       WHERE n.space_id = $1 AND n.trashed_at IS NOT NULL AND n.purged_at IS NULL ORDER BY n.trashed_at DESC`,
-      [spaceId]
-    );
+    const { rows, sizes } = await this.db.tx(async (tx) => {
+      await tx.query("SET LOCAL statement_timeout = '20s'; SET LOCAL jit = off");
+      const items = await tx.query(
+        `SELECT ${ITEM}, n.trashed_at + ${TRASH_LIFETIME} AS until, u.id AS by_id, u.display_name AS by_name, (
+           WITH RECURSIVE up AS (
+             SELECT p.parent_id, p.name, 1 AS depth FROM nodes p WHERE p.id = n.parent_id
+             UNION ALL SELECT p.parent_id, p.name, up.depth + 1 FROM nodes p JOIN up ON p.id = up.parent_id
+           ) SELECT string_agg(name, '/' ORDER BY depth DESC) FROM up
+         ) AS location
+         ${ITEM_FROM} LEFT JOIN users u ON u.id = n.trashed_by
+         WHERE n.space_id = $1 AND n.trashed_at IS NOT NULL AND n.purged_at IS NULL ORDER BY n.trashed_at DESC, n.id`,
+        [spaceId]
+      );
+      // By itself: joined with the items, PostgreSQL takes the longest way when there are many
+      const inside = await tx.query(
+        // Older versions too: that is what emptying the trash gives back
+        `WITH RECURSIVE down AS MATERIALIZED (
+           SELECT id AS root, id FROM nodes WHERE space_id = $1 AND trashed_at IS NOT NULL AND purged_at IS NULL
+           UNION ALL SELECT down.root, c.id FROM nodes c JOIN down ON c.parent_id = down.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
+         ) SELECT down.root AS id, NULL::uuid AS inside, SUM(o.size) AS bytes FROM down JOIN versions o ON o.node_id = down.id GROUP BY down.root
+         UNION ALL SELECT n.id, down.root, NULL FROM nodes n JOIN down ON down.id = n.parent_id WHERE n.space_id = $1 AND n.trashed_at IS NOT NULL AND n.purged_at IS NULL`,
+        [spaceId]
+      );
+      return { rows: items.rows as Row[], sizes: inside.rows as Row[] };
+    }).catch((err: { code?: string }) => {
+      if (err.code !== '57014') throw err;
+      return fail(HttpStatus.SERVICE_UNAVAILABLE, 'TRASH_TOO_SLOW', 'There is so much in the trash that listing it took too long. Try again later.');
+    });
+    const bytes = new Map(sizes.filter((r) => !r['inside']).map((r) => [String(r['id']), Number(r['bytes'])]));
+    const upper = new Map(sizes.filter((r) => r['inside']).map((r) => [String(r['id']), String(r['inside'])]));
+    const before = new Map<string, { items: number; bytes: number }>();
+    for (const id of upper.keys()) {
+      for (let at = upper.get(id); at; at = upper.get(at)) {
+        const sum = before.get(at) ?? { items: 0, bytes: 0 };
+        before.set(at, { items: sum.items + 1, bytes: sum.bytes + (bytes.get(id) ?? 0) });
+      }
+    }
     return rows.map((r) => ({
       ...toItem(r),
       trashedAt: iso(r['trashed_at']),
       until: iso(r['until']),
-      bytes: Number(r['bytes'] ?? 0),
+      bytes: bytes.get(String(r['id'])) ?? 0,
+      before: before.get(String(r['id'])) ?? { items: 0, bytes: 0 },
       trashedBy: r['by_id'] ? { id: String(r['by_id']), displayName: String(r['by_name']) } : null,
       from: `/${(r['location'] as string | null) ?? ''}`
     }));

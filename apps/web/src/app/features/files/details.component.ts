@@ -132,10 +132,11 @@ export class DetailsComponent {
     return placeOf({ ...m, by: m.owner?.displayName ?? null });
   }
 
-  private async ask(): Promise<void> {
-    const { id } = this.item();
-    const more = await this.state.client.getDetails(id).catch(() => null);
-    if (id !== this.item().id) return; // Another one is shown by now
+  private asked = '';
+  private async ask(what: string): Promise<void> {
+    this.asked = what;
+    const more = await this.state.client.getDetails(this.item().id).catch(() => null);
+    if (what !== this.asked) return; // Something else is shown by now
     this.more.set(more);
     this.unknown.set(!more);
   }
@@ -151,9 +152,12 @@ export class DetailsComponent {
           this.error.set(null);
           this.versions.set([]);
           this.more.set(null);
+          this.unknown.set(false);
           if (kind === 'folder' || !this.withVersions()) this.tab.set('details');
         }
-        void this.ask(); // Also when the same one has changed
+        // Not for every new list: counting a large folder takes a moment
+        const now = JSON.stringify([id, versionId, this.item().name, this.item().parentId]);
+        if (now !== this.asked) void this.ask(now);
         if (versionId && this.tab() === 'versions') void this.load();
       });
     });

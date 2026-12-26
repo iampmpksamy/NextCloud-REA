@@ -19,8 +19,9 @@ interface Above {
 const named = (path: Above[]) => path.map(({ id, name }) => ({ id, name }));
 const PAGE = 50;
 const RECENT = 8;
-/** Files of each place, by their last change of any kind. */
-const LOOKED_AT = 100;
+/** Files of each place, by their last change of any kind: at first, and if too few of them can be opened. */
+const LOOKED_AT = [100, 1000, 5000];
+const LOOKED_AT_IN_ALL = 20_000;
 /** Fixed parts of the query, never something that was sent. */
 const TYPES: Record<SearchType, string> = {
   folder: "n.kind = 'folder'",
@@ -36,6 +37,7 @@ const UP = `SELECT p.id, p.parent_id, p.trashed_at, p.purged_at FROM nodes p JOI
 @Injectable()
 export class SearchService {
   private readonly turns = new Turns(2, 4);
+  private readonly homeTurns = new Turns(2, 4);
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(SpacesService) private readonly spaces: SpacesService
@@ -93,23 +95,47 @@ export class SearchService {
     };
   }
 
-  /** The newest first. Of each place only what was touched last is looked at, so it stays fast with very many files. */
-  async recent(userId: string): Promise<RecentItem[]> {
+  /** The newest first. */
+  recent(userId: string): Promise<RecentItem[]> {
+    return this.homeTurns.run(userId, () => this.recentNow(userId));
+  }
+
+  private async recentNow(userId: string): Promise<RecentItem[]> {
     const spaces = await this.db.query('SELECT s.id, s.kind, s.name FROM memberships m JOIN spaces s ON s.id = m.space_id WHERE m.user_id = $1', [userId]);
     const roots = await this.sharedWith(userId);
     const own = new Map(spaces.map((s) => [String(s['id']), s]));
     const lent = new Map(roots.map((r) => [String(r['id']), String(r['by_name'])]));
-    const rows = await this.db.query(
-      `SELECT ${ITEM_COLUMNS}, n.space_id, v.created_at AS changed_at, u.id AS by_id, u.display_name AS by_name
-       FROM (
-         SELECT t.id FROM (SELECT DISTINCT space_id AS id FROM nodes WHERE id = ANY($2::uuid[]) UNION SELECT unnest($1::uuid[])) p,
-           LATERAL (SELECT id FROM nodes WHERE space_id = p.id AND kind = 'file' AND trashed_at IS NULL AND purged_at IS NULL ORDER BY revision DESC, id DESC LIMIT ${LOOKED_AT}) t
-         UNION SELECT unnest($2::uuid[])
-       ) c JOIN nodes n ON n.id = c.id LEFT JOIN versions v ON v.id = n.version_id LEFT JOIN users u ON u.id = v.created_by`,
-      [[...own.keys()], [...lent.keys()]]
-    );
     const given = new Map(roots.map((r) => [String(r['id']), r]));
-    const dated = rows
+    const paths = new Map<string, Above[]>();
+    const open = new Map<string, Row>();
+    const look = async (rows: Row[]) => {
+      const fresh = rows.filter((r) => !paths.has(String(r['id'])));
+      for (const [id, path] of await this.above(fresh.map((r) => String(r['id'])))) paths.set(id, path);
+      for (const r of fresh) if (!paths.get(String(r['id']))!.some((p) => p.gone) && this.within(r, own, lent, paths)) open.set(String(r['id']), r);
+    };
+    const columns = `SELECT ${ITEM_COLUMNS}, n.space_id, v.created_at AS changed_at, u.id AS by_id, u.display_name AS by_name`;
+    const joined = 'JOIN nodes n ON n.id = c.id LEFT JOIN versions v ON v.id = n.version_id LEFT JOIN users u ON u.id = v.created_by';
+    if (lent.size) await look(await this.db.query(`${columns} FROM (SELECT unnest($1::uuid[]) AS id) c ${joined}`, [[...lent.keys()]]));
+    /*
+     * Of each place first what was touched last. Often that is enough. If most of it lies in the trash,
+     * or outside of what was shared, more is looked at there, up to an end.
+     */
+    let places = [...new Set([...own.keys(), ...roots.map((r) => String(r['space_id']))])];
+    for (const step of LOOKED_AT) {
+      if (!places.length) break;
+      const most = Math.min(step, Math.ceil(LOOKED_AT_IN_ALL / places.length));
+      const rows = await this.db.query(
+        `${columns} FROM (SELECT t.id FROM unnest($1::uuid[]) AS p(id),
+           LATERAL (SELECT id FROM nodes WHERE space_id = p.id AND kind = 'file' AND trashed_at IS NULL AND purged_at IS NULL ORDER BY revision DESC, id DESC LIMIT $2) t) c ${joined}`,
+        [places, most]
+      );
+      await look(rows);
+      places = places.filter((id) => {
+        const here = rows.filter((r) => r['space_id'] === id);
+        return here.length >= most && here.filter((r) => open.has(String(r['id']))).length < RECENT;
+      });
+    }
+    return [...open.values()]
       .flatMap((r): Dated[] => {
         const gift = given.get(String(r['id']));
         const shared = gift ? (gift['shared_at'] as Date) : null;
@@ -119,26 +145,13 @@ export class SearchService {
         const who = r['by_id'] && (own.has(String(r['space_id'])) || r['by_id'] === userId) ? { id: String(r['by_id']), displayName: String(r['by_name']) } : null;
         return [{ r, last: { what: 'changed', at: changed, who } }];
       })
-      .sort((a, b) => b.last.at.getTime() - a.last.at.getTime() || String(a.r['id']).localeCompare(String(b.r['id'])));
-    const found: RecentItem[] = [];
-    for (let i = 0; i < dated.length && found.length < RECENT; i += PAGE) {
-      const some = dated.slice(i, i + PAGE);
-      const above = await this.above(some.map(({ r }) => String(r['id'])));
-      for (const { r, last } of some) {
-        const path = above.get(String(r['id']))!;
-        if (found.length >= RECENT || path.some((p) => p.gone) || !this.within(r, own, lent, above)) continue;
-        found.push({ ...this.toHit(r, path, own, lent), last: { ...last, at: last.at.toISOString() } });
-      }
-    }
-    return found;
+      .sort((a, b) => b.last.at.getTime() - a.last.at.getTime() || String(a.r['id']).localeCompare(String(b.r['id'])))
+      .slice(0, RECENT)
+      .map(({ r, last }) => ({ ...this.toHit(r, paths.get(String(r['id']))!, own, lent), last: { ...last, at: last.at.toISOString() } }));
   }
 
   /** What the list does not say. */
-  details(userId: string, id: string): Promise<ItemDetails> {
-    return this.turns.run(userId, () => this.detailsNow(userId, id));
-  }
-
-  private async detailsNow(userId: string, id: string): Promise<ItemDetails> {
+  async details(userId: string, id: string): Promise<ItemDetails> {
     const access = await this.spaces.reach(this.db, userId, id);
     const [[r], above] = await Promise.all([
       this.db.query(
@@ -156,13 +169,14 @@ export class SearchService {
     const changedBy = person('changed');
     let contents: ItemDetails['contents'] = null;
     if (r['kind'] === 'folder') {
-      const [c] = await this.find(
+      // Only this takes long, so only this waits for its turn
+      const [c] = await this.turns.run(userId, () => this.find(
         `WITH RECURSIVE down AS (SELECT id FROM nodes WHERE id = $1
            UNION ALL SELECT c.id FROM nodes c JOIN down ON c.parent_id = down.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL)
          SELECT COUNT(*) FILTER (WHERE n.kind = 'file') AS files, COUNT(*) FILTER (WHERE n.kind = 'folder') - 1 AS folders, COALESCE(SUM(v.size), 0) AS bytes
          FROM down JOIN nodes n ON n.id = down.id LEFT JOIN versions v ON v.id = n.version_id`,
         [id]
-      );
+      ));
       contents = { files: Number(c!['files']), folders: Number(c!['folders']), bytes: Number(c!['bytes']) };
     }
     return {
@@ -217,13 +231,13 @@ export class SearchService {
   /** What others have shared with this person, as far as it can be reached. */
   private sharedWith(userId: string): Promise<Row[]> {
     return this.db.query(
-      `SELECT DISTINCT ON (n.id) n.id, u.id AS by_id, u.display_name AS by_name, h.created_at AS shared_at FROM shares h JOIN nodes n ON n.id = h.node_id JOIN users u ON u.id = h.created_by
+      `SELECT DISTINCT ON (n.id) n.id, n.space_id, u.id AS by_id, u.display_name AS by_name, h.created_at AS shared_at FROM shares h JOIN nodes n ON n.id = h.node_id JOIN users u ON u.id = h.created_by
        WHERE h.kind <> 'link' AND (h.expires_at IS NULL OR h.expires_at > NOW())
          AND (h.user_id = $1 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = h.space_id AND m.user_id = $1))
          AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = n.space_id AND m.user_id = $1)
          AND NOT EXISTS (WITH RECURSIVE up AS (SELECT n.id, n.parent_id, n.trashed_at, n.purged_at UNION ALL ${UP})
            SELECT 1 FROM up WHERE up.trashed_at IS NOT NULL OR up.purged_at IS NOT NULL)
-       ORDER BY n.id, h.created_at`,
+       ORDER BY n.id, h.rights = 'edit' DESC, h.created_at`,
       [userId]
     );
   }

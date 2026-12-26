@@ -54,7 +54,7 @@ import { RestoreDialogComponent } from './restore-dialog.component';
       <app-dialog [heading]="a.item ? 'Delete for good?' : 'Empty the trash?'" (closed)="asking.set(null)">
         <form (ngSubmit)="confirm()">
           <p>
-            {{ a.item ? '“' + a.item.name + '”' : items().length === 1 ? '1 item' : items().length + ' items' }}{{ (a.item ? a.item.bytes : total()) ? ', ' + bytes(a.item ? a.item.bytes : total()) + ',' : '' }}
+            {{ a.item ? '“' + a.item.name + '”' : items().length === 1 ? '1 item' : items().length + ' items' }}{{ a.item?.before?.items ? ' and ' + (a.item!.before.items === 1 ? 'one item that was' : a.item!.before.items + ' items that were') + ' deleted from it before' : '' }}{{ size(a.item) ? ', ' + bytes(size(a.item)) + ',' : '' }}
             will be deleted for good. This cannot be undone.
           </p>
           <div class="form-field">
@@ -87,6 +87,11 @@ export class TrashComponent {
   readonly when = formatWhen;
   readonly bytes = formatBytes;
   readonly total = computed(() => this.items().reduce((sum, i) => sum + i.bytes, 0));
+
+  /** What becomes free. */
+  size(item: TrashItem | null): number {
+    return item ? item.bytes + item.before.bytes : this.total();
+  }
 
   by(item: TrashItem): string {
     if (!item.trashedBy) return '';

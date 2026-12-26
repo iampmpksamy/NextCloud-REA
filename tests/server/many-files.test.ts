@@ -127,3 +127,16 @@ it('recent files, details of a large folder and a large trash stay fast', async 
   expect(again.ms).toBeLessThan(1000);
   console.info(`recent ${Math.round(recent.ms)} and ${Math.round(again.ms)} ms, details ${Math.round(large.ms)} ms, trash ${Math.round(trash.ms)} ms`);
 });
+
+it('a trash with very many separate items stays fast', async () => {
+  await server.storage.pool.query(`UPDATE nodes SET trashed_at = NULL`);
+  await server.storage.pool.query(`UPDATE nodes SET trashed_at = NOW() WHERE id IN (SELECT md5('n' || i)::uuid FROM generate_series(1, 100000) i)`);
+  const box = (await server.storage.pool.query(`SELECT id FROM nodes WHERE name = 'large'`)).rows[0].id as string;
+  await call(tom, 'delete', `/files/${box}`).expect(204);
+  const from = performance.now();
+  const { items } = (await call(tom, 'get', '/trash').expect(200)).body as { items: Array<{ id: string; bytes: number; before: object }> };
+  expect(performance.now() - from).toBeLessThan(10_000);
+  expect(items).toHaveLength(100_001);
+  expect(items.find((i) => i.id === box)).toMatchObject({ bytes: 0, before: { items: 100_000, bytes: 500_000_000 } });
+  expect(items.reduce((sum, i) => sum + i.bytes, 0)).toBe(500_000_000);
+});

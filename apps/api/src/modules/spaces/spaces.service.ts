@@ -103,7 +103,7 @@ export class SpacesService {
        FROM up JOIN shares h ON h.node_id = up.id AND h.kind <> 'link' JOIN spaces s ON s.id = up.space_id JOIN users u ON u.id = h.created_by
        WHERE (h.user_id = $2 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = h.space_id AND m.user_id = $2))
          AND (h.expires_at IS NULL OR h.expires_at > NOW()) AND NOT EXISTS (SELECT 1 FROM up WHERE trashed_at IS NOT NULL OR purged_at IS NOT NULL)
-       ORDER BY h.rights = 'edit' DESC, up.depth DESC LIMIT 1`,
+       ORDER BY h.rights = 'edit' DESC, up.depth DESC, h.created_at LIMIT 1`,
       [nodeId, userId]
     );
     if (!r) notFound();

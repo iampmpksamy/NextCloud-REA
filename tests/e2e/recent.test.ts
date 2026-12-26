@@ -104,6 +104,15 @@ describe('Recent files, details and the trash in the browser', () => {
     await page.getByText(/by lena · less than a day left/).waitFor();
     await page.getByText('Until then they use storage: 8 B now.').waitFor();
     await shot('trash-more');
+    // A folder from which something was deleted before
+    const box = await folder(tom, 'Box');
+    const early = await put(tom, 'early.txt', '12345', { parentId: box });
+    await put(tom, 'late.txt', '123', { parentId: box });
+    for (const id of [early.id, box]) await call(tom, 'delete', `/files/${id}`).expect(204);
+    await page.goto(`${web.url}/trash`);
+    await button('Delete Box for good').click();
+    await page.getByText(/“Box” and one item that was deleted from it before, 8 B,\s+will be deleted for good/).waitFor();
+    await button('Cancel').click();
     await page.setViewportSize({ width: 360, height: 740 });
     for (const address of [`/w/${team}/trash`, '/home']) {
       await page.goto(web.url + address);

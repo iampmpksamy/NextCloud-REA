@@ -91,7 +91,7 @@ import { folderLink, hasFolder, placeOf } from '../../core/places';
               <button type="button" class="btn btn-secondary btn-sm" (click)="load()">Try again</button>
             </div>
           } @else {
-            <p class="page-subtitle">{{ loaded() ? 'Nothing here yet. Upload your first file.' : 'Loading…' }}</p>
+            <p class="page-subtitle">{{ !loaded() ? 'Loading…' : state.user()?.usedBytes ? 'Nothing was changed lately.' : 'Nothing here yet. Upload your first file.' }}</p>
           }
         </section>
       </div>
