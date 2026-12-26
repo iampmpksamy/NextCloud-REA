@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { NotificationList, NotificationSettings, Share } from '@dainas/shared-types';
 import { Lifecycle } from '../../apps/api/src/app.module';
 import { BackupsService } from '../../apps/api/src/modules/backup/backups.service';
@@ -59,7 +59,7 @@ describe('Notifications', () => {
     await call(lena, 'delete', `/notifications/${id}`).expect(204);
     expect((await list(lena)).items).toEqual([]);
     expect((await call(lena, 'get', '/shares?view=with-me').expect(200)).body.items).toHaveLength(1); // Only the notice is gone
-    for (const body of [{}, { ids: 'all' }, { ids: ['x'] }]) await call(lena, 'post', '/notifications/read', body).expect(400);
+    for (const body of [{}, { ids: 'all' }, { ids: ['x'] }, { until: 'now' }, { ids: [], until: new Date().toISOString() }]) await call(lena, 'post', '/notifications/read', body).expect(400);
   });
 
   it('show what is true now, and vanish with the access', async () => {
@@ -95,13 +95,16 @@ describe('Notifications', () => {
     expect((await list(tom)).items).toMatchObject([{ kind: 'share', by: 'lena', through: 'Team' }]);
     expect(await short(mira)).toEqual(['lena: Other', 'tom: Team']); // In "Other" herself, so nothing was shared with her
     expect(await short(lena)).toEqual(['tom: Team']);
+    const own = await folder(lena, 'For the team');
+    await share(lena, own, { spaceId: team });
+    expect((await short(mira))[0]).toBe('lena: For the team, view');
     // Not in the team any more, so neither the workspace nor what was shared with it
     const third = await folder(tom, 'third');
     await share(tom, third, { userId: mira.id });
     await call(tom, 'delete', `/workspaces/${team}/members/${mira.id}`).expect(204);
     expect(await short(mira)).toEqual(['tom: third, view', 'lena: Other']);
     await call(tom, 'post', `/workspaces/${team}/members`, { username: 'mira', role: 'member' }).expect(201);
-    expect(await short(mira)).toEqual(['tom: Team', 'tom: third, view', 'lena: Other']); // New again, not twice
+    expect(await short(mira)).toEqual(['tom: Team', 'tom: third, view', 'lena: For the team, view', 'lena: Other']); // New again, not twice, and with the access
 
     const orphan = await workspace(people['boss']!, 'Orphan');
     await call(m.admin, 'patch', `/admin/workspaces/${orphan}`, { owner: 'lena' }).expect(204);
@@ -139,7 +142,9 @@ describe('Notifications', () => {
     const save = (p: Person, kind: string, inApp: boolean, byMail: boolean) => call(p, 'put', '/notifications/settings', { kind, inApp, mail: byMail }).expect(200);
     expect(await settings(lena)).toEqual({ mailWorks: true, hasAddress: true, kinds: [{ kind: 'share', inApp: true, mail: false }, { kind: 'workspace', inApp: true, mail: false }] });
     expect((await settings(m.admin)).kinds).toContainEqual({ kind: 'backup', inApp: true, mail: true });
-    await save(lena, 'share', false, true);
+    await call(lena, 'put', '/notifications/settings', { kind: 'share', inApp: false }).expect(200);
+    await call(lena, 'put', '/notifications/settings', { kind: 'share', mail: true }).expect(200); // From another page
+    await call(lena, 'put', '/notifications/settings', { kind: 'share' }).expect(400);
     expect((await settings(lena)).kinds[0]).toEqual({ kind: 'share', inApp: false, mail: true });
     expect((await settings(mira)).kinds[0]).toEqual({ kind: 'share', inApp: true, mail: false });
     await call(lena, 'put', '/notifications/settings', { kind: 'nonsense', inApp: true, mail: true }).expect(400);
@@ -149,6 +154,9 @@ describe('Notifications', () => {
     const sent = await mails();
     expect(sent.map((x) => x.to)).toEqual(['lena@example.com']); // Three at once, one mail
     expect(JSON.stringify(sent[0])).toContain('/shared');
+    await save(mira, 'share', true, false); // Has chosen, but no mails
+    await share(tom, await folder(tom, 'For Mira'), { userId: mira.id });
+    expect(await mails()).toEqual([]);
     await sql(`UPDATE notification_settings SET mailed_at = NOW() - INTERVAL '16 minutes'`);
     await share(tom, await folder(tom, 'Later'), { userId: lena.id });
     expect(await mails()).toHaveLength(1);
@@ -171,6 +179,75 @@ describe('Notifications', () => {
     expect(await seen()).toEqual({ old: true, ending: true });
     await call(mira, 'get', '/notifications').expect(200);
     expect(await seen()).toEqual({ old: false, ending: false });
+  });
+
+  it('that are quiet are only this one question', async () => {
+    await sql(`UPDATE sessions SET last_seen_at = NOW() - INTERVAL '1 hour' WHERE user_id = $1`, [mira.id]);
+    await call(mira, 'get', '/files').set('X-Quiet', '1').expect(200);
+    expect((await sql(`SELECT last_seen_at > NOW() - INTERVAL '1 minute' AS now FROM sessions WHERE user_id = $1`, [mira.id])).rows[0].now).toBe(true);
+  });
+
+  it('of one kind never push out another, and are all marked at once', async () => {
+    await clear();
+    await sql(`INSERT INTO notifications (user_id, kind, topic, title, text, created_at) VALUES ($1, 'backup', 'old', 'Backup failed', 'x', NOW() - INTERVAL '1 day')`, [m.admin.id]);
+    const box = await folder(tom, 'Flood');
+    await sql(
+      `WITH made AS (INSERT INTO nodes (space_id, parent_id, name, name_key, kind, revision, modified_at)
+         SELECT space_id, id, 'n' || i, 'n' || i, 'folder', revision, NOW() FROM nodes, generate_series(1, 250) i WHERE id = $1 RETURNING id),
+       lent AS (INSERT INTO shares (node_id, kind, user_id, rights, created_by) SELECT id, 'person', $2, 'view', $3 FROM made RETURNING id)
+       INSERT INTO notifications (user_id, kind, share_id) SELECT $2, 'share', id FROM lent`,
+      [box, m.admin.id, tom.id]
+    );
+    const before = await list(m.admin);
+    expect(before.items).toHaveLength(100);
+    expect(before.unread).toBe(201);
+    await new Promise((r) => setTimeout(r, 5));
+    await share(tom, await folder(tom, 'Came since'), { userId: m.admin.id });
+    await call(m.admin, 'post', '/notifications/read', { until: before.items[0]!.createdAt }).expect(204);
+    const after = await list(m.admin);
+    expect(after.unread).toBe(1);
+    expect(after.items[0]).toMatchObject({ item: { name: 'Came since' }, read: false });
+    await call(tom, 'delete', `/files/${box}`).expect(204);
+    expect(await short(m.admin)).toEqual(['tom: Came since, view', 'Backup failed']);
+  });
+
+  it('by mail say only what holds, and carry no links of others', async () => {
+    await mails();
+    await sql(`UPDATE users SET email = 'lena@example.com' WHERE username = 'lena'`);
+    for (const p of [lena, mira]) await call(p, 'put', '/notifications/settings', { kind: 'share', mail: true }).expect(200);
+    const ready = () => sql('UPDATE notification_settings SET mailed_at = NULL');
+    const team = await workspace(tom, 'Mail team');
+    for (const username of ['lena', 'mira']) await call(tom, 'post', `/workspaces/${team}/members`, { username, role: 'member' }).expect(201);
+    await mails();
+    await ready();
+    const service = m.server.app.get(MailService);
+    const real = service.send.bind(service);
+    let first = true;
+    // While the first of two mails is on its way, the sharing ends
+    const own = await folder(tom, 'Short time');
+    let shareId = '';
+    const spy = vi.spyOn(service, 'send').mockImplementation(async (...args) => {
+      if (first) {
+        first = false;
+        while (!shareId) await new Promise((r) => setTimeout(r, 5));
+        await call(tom, 'delete', `/shares/${shareId}`).expect(204);
+      }
+      return real(...args);
+    });
+    shareId = (await share(tom, own, { spaceId: team })).id;
+    expect(await mails()).toHaveLength(1);
+    // One that did not go out does not use up the quarter of an hour
+    await ready();
+    spy.mockRejectedValue(new Error('away'));
+    await share(tom, await folder(tom, 'Mail away'), { userId: lena.id });
+    expect(await mails()).toEqual([]);
+    spy.mockRestore();
+    await call(tom, 'patch', '/account', { displayName: 'Go to https://evil.example/login' }).expect(200);
+    await share(tom, await folder(tom, 'www.evil.example'), { userId: lena.id });
+    const [sent] = await mails();
+    expect(JSON.stringify(sent)).toContain('Somebody shared something with you');
+    expect(JSON.stringify(sent)).not.toContain('evil');
+    await call(tom, 'patch', '/account', { displayName: 'tom' }).expect(200);
   });
 
   it('are deleted after 90 days', async () => {

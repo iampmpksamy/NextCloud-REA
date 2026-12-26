@@ -41,7 +41,8 @@ import type {
   PasskeySignIn,
   Reach,
   NotificationList,
-  NotificationSetting,
+  NotificationSettingChange,
+  ReadNotifications,
   NotificationSettings,
   RecoverUser,
   PublicLink,
@@ -660,8 +661,8 @@ export class DainasCloudClient {
   listNotifications(quietly = false): Promise<NotificationList> {
     return quietly ? this.send('/notifications', 'GET', undefined, undefined, true) : this.request('/notifications');
   }
-  readNotifications(ids: string[]): Promise<void> {
-    return this.request('/notifications/read', 'POST', { ids });
+  readNotifications(which: ReadNotifications): Promise<void> {
+    return this.request('/notifications/read', 'POST', which);
   }
   removeNotification(id: string): Promise<void> {
     return this.request(`/notifications/${encodeURIComponent(id)}`, 'DELETE');
@@ -669,7 +670,7 @@ export class DainasCloudClient {
   getNotificationSettings(): Promise<NotificationSettings> {
     return this.request('/notifications/settings');
   }
-  saveNotificationSetting(setting: NotificationSetting): Promise<NotificationSettings> {
+  saveNotificationSetting(setting: NotificationSettingChange): Promise<NotificationSettings> {
     return this.request('/notifications/settings', 'PUT', setting);
   }
 

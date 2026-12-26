@@ -38,9 +38,22 @@ export interface NotificationList {
   items: Notification[];
   unread: number;
 }
-export const ReadNotificationsSchema = z.strictObject({ ids: z.array(z.uuid()).max(100) });
-export const NotificationSettingsSchema = z.strictObject({ kind: z.enum(NOTICE_KINDS), inApp: z.boolean(), mail: z.boolean() });
-export type NotificationSetting = z.infer<typeof NotificationSettingsSchema>;
+/** These, or everything up to a moment: that of the newest one somebody has seen. */
+export const ReadNotificationsSchema = z
+  .strictObject({ ids: z.array(z.uuid()).max(100), until: z.iso.datetime() })
+  .partial()
+  .refine((v) => (v.ids === undefined) !== (v.until === undefined), 'Send ids or until.');
+export type ReadNotifications = z.input<typeof ReadNotificationsSchema>;
+/** Only what changes, so that two open pages do not undo each other. */
+export const NotificationSettingsSchema = z
+  .strictObject({ kind: z.enum(NOTICE_KINDS), inApp: z.boolean().optional(), mail: z.boolean().optional() })
+  .refine((v) => v.inApp !== undefined || v.mail !== undefined, 'Nothing to change.');
+export type NotificationSettingChange = z.infer<typeof NotificationSettingsSchema>;
+export interface NotificationSetting {
+  kind: NoticeKind;
+  inApp: boolean;
+  mail: boolean;
+}
 export interface NotificationSettings {
   kinds: NotificationSetting[];
   /** The server can send mail. */

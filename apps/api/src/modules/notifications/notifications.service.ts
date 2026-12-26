@@ -23,11 +23,29 @@ const DEFAULTS: Record<NoticeKind, { inApp: boolean; mail: boolean }> = {
   backup: { inApp: true, mail: true }
 };
 const KEPT = "INTERVAL '90 days'";
-/** Older ones are not looked at. */
+/** Of each kind, so that many shares cannot push out a warning about the backup. Older ones are not looked at. */
 const MOST = 200;
 const SHOWN = 100;
 /** Somebody who shares a hundred things should not send a hundred mails. */
 const MAIL_PAUSE = "INTERVAL '15 minutes'";
+
+/** `x` is the notice, `$1` the person, `admin` whether the person is an administrator: is the access still there? */
+const JOINED = `LEFT JOIN shares h ON h.id = x.share_id LEFT JOIN nodes n ON n.id = h.node_id LEFT JOIN spaces t ON t.id = h.space_id
+  LEFT JOIN spaces s ON s.id = x.space_id LEFT JOIN users b ON b.id = COALESCE(h.created_by, x.by_user)`;
+const holds = (admin: string) => `CASE x.kind
+  WHEN 'share' THEN h.id IS NOT NULL AND (h.expires_at IS NULL OR h.expires_at > NOW())
+    AND (h.user_id = $1 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = h.space_id AND m.user_id = $1))
+    AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = n.space_id AND m.user_id = $1)
+    AND NOT EXISTS (WITH RECURSIVE a AS (SELECT n.id, n.parent_id, n.trashed_at, n.purged_at
+      UNION ALL SELECT p.id, p.parent_id, p.trashed_at, p.purged_at FROM nodes p JOIN a ON p.id = a.parent_id)
+      SELECT 1 FROM a WHERE a.trashed_at IS NOT NULL OR a.purged_at IS NOT NULL)
+  WHEN 'workspace' THEN EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = x.space_id AND m.user_id = $1)
+  ELSE ${admin} END`;
+
+/** People choose these names. In a mail from this server a link in one would look as if it came from the server. */
+const harmless = (name: unknown, instead: string) => (typeof name !== 'string' || /[/@]|[^\s.]\.[^\s.]{2,}/.test(name) ? instead : name);
+/** Of files: an ending is fine, but nothing that mail programs make a link of. They cannot contain a slash. */
+const harmlessFile = (name: unknown) => (typeof name !== 'string' || /www\.|@|\.[^\s.]+\./i.test(name) ? 'something' : `“${name}”`);
 
 /** `u` are the people. True where they have not switched it off. */
 const wants = (kind: NoticeKind, way: 'in_app' | 'mail') =>
@@ -60,8 +78,7 @@ export class NotificationsService {
        ) SELECT id FROM told`,
       [shareId]
     );
-    const names = (await tx.query('SELECT n.name, b.display_name AS by FROM shares h JOIN nodes n ON n.id = h.node_id JOIN users b ON b.id = h.created_by WHERE h.id = $1', [shareId])).rows[0] as Row;
-    return () => this.write('share', rows.map((r) => String(r['id'])), 'Something was shared with you', `${String(names['by'])} shared “${String(names['name'])}” with you.`, '/shared');
+    return () => this.write('share', rows.map((r) => String(r['id'])), shareId);
   }
 
   /** Inside the transaction that adds somebody. */
@@ -72,43 +89,56 @@ export class NotificationsService {
        ON CONFLICT (user_id, space_id) DO UPDATE SET by_user = EXCLUDED.by_user, created_at = NOW(), read_at = NULL`,
       [userId, spaceId, by]
     );
-    const { rows } = await tx.query('SELECT s.name, u.display_name AS by FROM spaces s, users u WHERE s.id = $1 AND u.id = $2', [spaceId, by]);
-    return () => this.write('workspace', [userId], 'You are in a workspace', `${String(rows[0]!['by'])} added you to “${String(rows[0]!['name'])}”.`, `/w/${spaceId}/files`);
+    return () => this.write('workspace', [userId], spaceId, by);
   }
 
-  /** Of the same topic only the newest is kept. */
+  /** Of the same topic only the newest is kept. The mails come first: they must not depend on anything else. */
   async administrators(topic: string, title: string, text: string): Promise<void> {
-    await this.db.query(
-      `INSERT INTO notifications (user_id, kind, topic, title, text) SELECT u.id, 'backup', $1, $2, $3 FROM users u
-         WHERE u.role = 'admin' AND u.disabled_at IS NULL AND ${wants('backup', 'in_app')}
-       ON CONFLICT (user_id, topic) DO UPDATE SET title = EXCLUDED.title, text = EXCLUDED.text, created_at = NOW(), read_at = NULL`,
-      [topic, title, text]
-    );
     const rows = await this.db.query(`SELECT email FROM users u WHERE role = 'admin' AND disabled_at IS NULL AND email IS NOT NULL AND ${wants('backup', 'mail')}`);
     for (const r of rows) {
       this.mail.inBackground(async () => {
         if (await this.mail.isReady()) await this.mail.send(String(r['email']), title, `${text}\n\nMore: Administration, Backup.`);
       });
     }
+    await this.db.query(
+      `INSERT INTO notifications (user_id, kind, topic, title, text)
+         SELECT u.id, 'backup', $1, $2, $3 FROM users u WHERE u.role = 'admin' AND u.disabled_at IS NULL AND ${wants('backup', 'in_app')} FOR KEY SHARE OF u
+       ON CONFLICT (user_id, topic) DO UPDATE SET title = EXCLUDED.title, text = EXCLUDED.text, created_at = NOW(), read_at = NULL`,
+      [topic, title, text]
+    );
   }
 
-  private write(kind: NoticeKind, userIds: string[], subject: string, text: string, path: string): void {
+  private write(kind: 'share' | 'workspace', userIds: string[], about: string, by: string | null = null): void {
     if (!userIds.length) return;
     this.mail.inBackground(async () => {
       if (!(await this.mail.isReady())) return;
       // Only who has asked for it. Claimed in one step, so that two at the same moment send one mail.
-      const rows = await this.db.query(
+      const claimed = await this.db.query(
         `UPDATE notification_settings p SET mailed_at = NOW() FROM users u
          WHERE u.id = p.user_id AND p.user_id = ANY($1::uuid[]) AND p.kind = $2 AND p.mail AND u.email IS NOT NULL AND u.disabled_at IS NULL
-           AND (p.mailed_at IS NULL OR p.mailed_at NOT BETWEEN NOW() - ${MAIL_PAUSE} AND NOW()) RETURNING u.email`,
+           AND (p.mailed_at IS NULL OR p.mailed_at NOT BETWEEN NOW() - ${MAIL_PAUSE} AND NOW()) RETURNING u.id, u.email`,
         [userIds, kind]
       );
-      for (const r of rows) {
-        await this.mail
-          .send(String(r['email']), subject, `${text}\n\nOpen: ${this.config.webOrigin}${path}\n\nIf there is more within a quarter of an hour, it is only listed on the server. You can turn these mails off under Settings, Notifications.`)
-          .catch(() => undefined); // Written to the log there. The others still get theirs.
+      for (const r of claimed) {
+        // Looked at again before each one: with many people the first mail can be minutes before the last
+        const [now] = await this.db.query(
+          `SELECT n.name AS item, s.name AS space, b.display_name AS by_name
+           FROM (SELECT $2::text AS kind, CASE WHEN $2 = 'share' THEN $3::uuid END AS share_id, CASE WHEN $2 = 'workspace' THEN $3::uuid END AS space_id, $4::uuid AS by_user) x
+           ${JOINED} WHERE ${holds('FALSE')}`,
+          [r['id'], kind, about, by]
+        );
+        const sent = now && (await this.mail.send(String(r['email']), ...this.words(kind, about, now)).then(() => true, () => false)); // Why not is in the log
+        if (!sent) await this.db.query('UPDATE notification_settings SET mailed_at = NULL WHERE user_id = $1 AND kind = $2', [r['id'], kind]);
       }
     });
+  }
+
+  private words(kind: 'share' | 'workspace', about: string, r: Row): [subject: string, text: string] {
+    const by = harmless(r['by_name'], 'Somebody');
+    const end = 'At most one such mail comes in a quarter of an hour, so look there for more. You can turn them off under Settings, Notifications.';
+    return kind === 'share'
+      ? ['Something was shared with you', `${by} shared ${harmlessFile(r['item'])} with you.\n\nOpen: ${this.config.webOrigin}/shared\n\n${end}`]
+      : ['You are in a workspace', `${by} added you to ${harmless(r['space'], 'a workspace')}.\n\nOpen: ${this.config.webOrigin}/w/${about}/files\n\n${end}`];
   }
 
   // ── Reading ──
@@ -118,18 +148,8 @@ export class NotificationsService {
     const rows = await this.db.query(
       `SELECT x.*, h.rights, h.space_id AS through_id, t.name AS through, n.id AS node_id, n.name AS item_name, n.kind AS item_kind,
          s.name AS space_name, b.display_name AS by_name
-       FROM (SELECT * FROM notifications WHERE user_id = $1 AND created_at > NOW() - ${KEPT} ORDER BY created_at DESC, id LIMIT ${MOST}) x
-         LEFT JOIN shares h ON h.id = x.share_id LEFT JOIN nodes n ON n.id = h.node_id LEFT JOIN spaces t ON t.id = h.space_id
-         LEFT JOIN spaces s ON s.id = x.space_id LEFT JOIN users b ON b.id = COALESCE(h.created_by, x.by_user)
-       WHERE CASE x.kind
-         WHEN 'share' THEN (h.expires_at IS NULL OR h.expires_at > NOW())
-           AND (h.user_id = $1 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = h.space_id AND m.user_id = $1))
-           AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = n.space_id AND m.user_id = $1)
-           AND NOT EXISTS (WITH RECURSIVE a AS (SELECT n.id, n.parent_id, n.trashed_at, n.purged_at
-             UNION ALL SELECT p.id, p.parent_id, p.trashed_at, p.purged_at FROM nodes p JOIN a ON p.id = a.parent_id)
-             SELECT 1 FROM a WHERE a.trashed_at IS NOT NULL OR a.purged_at IS NOT NULL)
-         WHEN 'workspace' THEN EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = x.space_id AND m.user_id = $1)
-         ELSE $2 END
+       FROM (${NOTICE_KINDS.map((kind) => `(SELECT * FROM notifications WHERE user_id = $1 AND kind = '${kind}' AND created_at > NOW() - ${KEPT} ORDER BY created_at DESC LIMIT ${MOST})`).join(' UNION ALL ')}) x
+         ${JOINED} WHERE ${holds('$2::boolean')}
        ORDER BY x.created_at DESC, x.id`,
       [userId, role === 'admin']
     );
@@ -137,8 +157,12 @@ export class NotificationsService {
   }
 
   async read(userId: string, body: unknown): Promise<void> {
-    const { ids } = ReadNotificationsSchema.parse(body);
-    await this.db.query('UPDATE notifications SET read_at = NOW() WHERE user_id = $1 AND id = ANY($2::uuid[]) AND read_at IS NULL', [userId, ids]);
+    const { ids, until } = ReadNotificationsSchema.parse(body);
+    // `until` was cut to milliseconds on its way
+    await this.db.query(
+      `UPDATE notifications SET read_at = NOW() WHERE user_id = $1 AND read_at IS NULL AND (id = ANY($2::uuid[]) OR created_at < $3::timestamptz + INTERVAL '1 millisecond')`,
+      [userId, ids ?? [], until ?? null]
+    );
   }
 
   async remove(userId: string, id: string): Promise<void> {
@@ -169,8 +193,8 @@ export class NotificationsService {
     const { kind, inApp, mail } = NotificationSettingsSchema.parse(body);
     await this.db.query(
       `INSERT INTO notification_settings (user_id, kind, in_app, mail) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (user_id, kind) DO UPDATE SET in_app = EXCLUDED.in_app, mail = EXCLUDED.mail`,
-      [userId, kind, inApp, mail]
+       ON CONFLICT (user_id, kind) DO UPDATE SET in_app = COALESCE($5, notification_settings.in_app), mail = COALESCE($6, notification_settings.mail)`,
+      [userId, kind, inApp ?? DEFAULTS[kind].inApp, mail ?? DEFAULTS[kind].mail, inApp ?? null, mail ?? null]
     );
     return this.settings(userId, role);
   }

@@ -77,6 +77,7 @@ describe('Notifications in the browser', () => {
     await button('Notifications, 1 unread').click();
     await button('Mark all read').click();
     await panel().getByText('Nothing unread').waitFor();
+    expect(await focused()).toBe('notifications-title');
     await button('Remove: tom added you to Team').click();
     await expect.poll(() => panel().getByRole('listitem').count()).toBe(3);
     expect(await focused()).toBe('notifications-title');
@@ -85,6 +86,19 @@ describe('Notifications in the browser', () => {
     await call(tom, 'delete', `/shares/${items.find((s) => s.item.name === 'first.txt')!.id}`).expect(204);
     await button('tom shared first.txt').click();
     await page.getByText('This is not shared with you any more.').waitFor();
+    await button('Notifications').click();
+    await button('tom shared letter.txt').click();
+    await page.getByText('This is not shared with you any more.').waitFor({ state: 'detached' });
+    // Own shares never stand under "With me", where the button means something else
+    await call(lena, 'post', '/shares', { kind: 'person', itemId: (await put(lena, 'my own.txt', 'x')).id, userId: tom.id, rights: 'view' }).expect(201);
+    await page.getByRole('link', { name: 'By me' }).click();
+    await page.getByRole('main').getByText('my own.txt').waitFor();
+    const broken = web.fail(/\/shares$/);
+    await button('Notifications').click();
+    await button('tom shared letter.txt').click();
+    await page.getByRole('main').getByText('This could not be loaded.').waitFor();
+    expect(await page.getByRole('main').getByText('my own.txt').count()).toBe(0);
+    broken();
     const back = web.fail(/\/notifications/);
     await button('Notifications').click();
     await panel().getByRole('alert').waitFor();
@@ -104,8 +118,13 @@ describe('Notifications in the browser', () => {
     expect(await page.getByText('Backup problems').count()).toBe(0);
     expect(await box.isChecked()).toBe(true);
     const saved = page.waitForResponse((r) => r.request().method() === 'PUT');
-    await box.click();
+    await box.focus();
+    await page.keyboard.press('Space');
     await saved;
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Files shared with me, in the app');
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Space');
+    await page.waitForLoadState('networkidle');
     await page.reload();
     await expect.poll(() => box.isChecked()).toBe(false);
     const back = web.fail(/\/notifications\/settings/);

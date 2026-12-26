@@ -477,9 +477,10 @@ CREATE TABLE notifications (
   CHECK ((kind = 'workspace') = (space_id IS NOT NULL)),
   CHECK ((kind = 'backup') = (topic IS NOT NULL AND title IS NOT NULL AND text IS NOT NULL))
 );
-CREATE INDEX notifications_newest ON notifications (user_id, created_at DESC);
+CREATE INDEX notifications_newest ON notifications (user_id, kind, created_at DESC);
 CREATE INDEX notifications_share ON notifications (share_id);
 CREATE INDEX notifications_space ON notifications (space_id);
+CREATE INDEX notifications_by ON notifications (by_user);
 -- Only of those who have chosen something else than usual
 CREATE TABLE notification_settings (
   user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,

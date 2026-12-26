@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { NoticeKind, NotificationSetting, NotificationSettings } from '@dainas/shared-types';
+import type { NoticeKind, NotificationSettings } from '@dainas/shared-types';
 import { CloudStateService } from '../../core/cloud-state.service';
 
 const NAMES: Record<NoticeKind, { title: string; text: string }> = {
@@ -38,14 +38,14 @@ const NAMES: Record<NoticeKind, { title: string; text: string }> = {
               @for (k of s.kinds; track k.kind) {
                 <tr>
                   <th scope="row">{{ names[k.kind].title }}<small>{{ names[k.kind].text }}</small></th>
-                  <td class="way"><input type="checkbox" role="switch" [attr.aria-label]="names[k.kind].title + ', in the app'" [checked]="k.inApp" [disabled]="busy()" (change)="save(k, { inApp: !k.inApp }, $event)" /></td>
-                  <td class="way"><input type="checkbox" role="switch" [attr.aria-label]="names[k.kind].title + ', by email'" [checked]="k.mail" [disabled]="busy()" (change)="save(k, { mail: !k.mail }, $event)" /></td>
+                  <td class="way"><input type="checkbox" role="switch" [attr.aria-label]="names[k.kind].title + ', in the app'" [checked]="k.inApp" (change)="save(k.kind, 'inApp', $event)" /></td>
+                  <td class="way"><input type="checkbox" role="switch" [attr.aria-label]="names[k.kind].title + ', by email'" [checked]="k.mail" (change)="save(k.kind, 'mail', $event)" /></td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
-        <p class="page-subtitle">At most one mail about the same kind in a quarter of an hour. Mails about your password, your address and your devices always come, because they protect your account.</p>
+        <p class="page-subtitle">About shares and workspaces at most one mail of each kind comes in a quarter of an hour. Mails about your password, your address and your devices always come, because they protect your account.</p>
       } @else if (!error()) {
         <p role="status">Loading…</p>
       }
@@ -66,22 +66,25 @@ export class NotificationSettingsComponent {
   readonly state = inject(CloudStateService);
   readonly names = NAMES;
   readonly settings = signal<NotificationSettings | null>(null);
-  readonly busy = signal(false);
+  private last: Promise<unknown> = Promise.resolve();
   readonly error = signal<string | null>(null);
 
   constructor() {
     void this.run(() => this.state.client.getNotificationSettings());
   }
 
-  async save(old: NotificationSetting, change: Partial<NotificationSetting>, event: Event): Promise<void> {
-    if (!(await this.run(() => this.state.client.saveNotificationSetting({ ...old, ...change })))) {
-      const box = event.target as HTMLInputElement; // Back to what is stored
-      box.checked = !box.checked;
-    }
+  /** One after the other, so that the last click counts. */
+  save(kind: NoticeKind, way: 'inApp' | 'mail', event: Event): void {
+    const box = event.target as HTMLInputElement;
+    const on = box.checked;
+    this.last = this.last.then(async () => {
+      if (!(await this.run(() => this.state.client.saveNotificationSetting({ kind, [way]: on })))) {
+        box.checked = this.settings()?.kinds.find((k) => k.kind === kind)?.[way] ?? !on; // Back to what is stored
+      }
+    });
   }
 
   private async run(work: () => Promise<NotificationSettings>): Promise<boolean> {
-    this.busy.set(true);
     try {
       this.settings.set(await work());
       this.error.set(null);
@@ -89,8 +92,6 @@ export class NotificationSettingsComponent {
     } catch (err) {
       this.error.set(this.state.errorText(err));
       return false;
-    } finally {
-      this.busy.set(false);
     }
   }
 }

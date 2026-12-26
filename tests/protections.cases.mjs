@@ -197,11 +197,14 @@ export const CASES = [
   ['a notice stays after the share has ended', 'apps/api/src/modules/notifications/notifications.service.ts', '(h.expires_at IS NULL OR h.expires_at > NOW())', 'TRUE', notifications],
   ['a notice stays after leaving the workspace that something was shared with', 'apps/api/src/modules/notifications/notifications.service.ts', '(h.user_id = $1 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = h.space_id AND m.user_id = $1))', 'TRUE', notifications],
   ['a notice about a workspace stays after leaving it', 'apps/api/src/modules/notifications/notifications.service.ts', 'WHEN \'workspace\' THEN EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = x.space_id AND m.user_id = $1)', 'WHEN \'workspace\' THEN TRUE', notifications],
-  ['a former administrator reads notices about the server', 'apps/api/src/modules/notifications/notifications.service.ts', 'ELSE $2 END', 'ELSE $2::boolean IS NOT NULL END', notifications],
-  ['somebody marks the notices of others as read', 'apps/api/src/modules/notifications/notifications.service.ts', 'WHERE user_id = $1 AND id = ANY($2::uuid[]) AND read_at IS NULL', 'WHERE $1::uuid IS NOT NULL AND id = ANY($2::uuid[]) AND read_at IS NULL', notifications],
+  ['a former administrator reads notices about the server', 'apps/api/src/modules/notifications/notifications.service.ts', 'ELSE ${admin} END', 'ELSE ${admin} IS NOT NULL END', notifications],
+  ['somebody marks the notices of others as read', 'apps/api/src/modules/notifications/notifications.service.ts', 'WHERE user_id = $1 AND read_at IS NULL AND (id', 'WHERE $1::uuid IS NOT NULL AND read_at IS NULL AND (id', notifications],
   ['somebody removes the notices of others', 'apps/api/src/modules/notifications/notifications.service.ts', 'DELETE FROM notifications WHERE user_id = $1 AND id = $2', 'DELETE FROM notifications WHERE $1::uuid IS NOT NULL AND id = $2', notifications],
   ['many shares send many mails', 'apps/api/src/modules/notifications/notifications.service.ts', ' AND (p.mailed_at IS NULL OR p.mailed_at NOT BETWEEN NOW() - ${MAIL_PAUSE} AND NOW())', '', notifications],
   ['mails that nobody has asked for', 'apps/api/src/modules/notifications/notifications.service.ts', 'AND p.kind = $2 AND p.mail AND', 'AND p.kind = $2 AND', notifications],
   ['an open page keeps a forgotten session alive', 'apps/api/src/modules/auth/sessions.service.ts', 'r[\'stale\'] && !quietly', 'r[\'stale\']', notifications],
-  ['going back to a backup loses the notices', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`INSERT INTO ${s}.notifications SELECT', '    if (!s) await tx.query(`INSERT INTO ${s}.notifications SELECT', notifications]
+  ['going back to a backup loses the notices', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`INSERT INTO ${s}.notifications SELECT', '    if (!s) await tx.query(`INSERT INTO ${s}.notifications SELECT', notifications],
+  ['quiet requests hide what somebody does', 'apps/api/src/modules/auth/session.guard.ts', ' && req.method === \'GET\' && req.path === \'/api/v1/notifications\'', '', notifications],
+  ['a mail tells about a share that has ended', 'apps/api/src/modules/notifications/notifications.service.ts', '${JOINED} WHERE ${holds(\'FALSE\')}', '${JOINED} WHERE $1::uuid IS NOT NULL', notifications],
+  ['links of others in mails of the server', 'apps/api/src/modules/notifications/notifications.service.ts', 'const by = harmless(r[\'by_name\'], \'Somebody\');', 'const by = String(r[\'by_name\']);', notifications]
 ];

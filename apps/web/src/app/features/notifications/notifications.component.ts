@@ -91,6 +91,7 @@ export class NotificationsComponent {
   readonly when = formatWhen;
   private request = 0;
   private asked = 0;
+  private loading = 0;
 
   constructor() {
     void this.ask();
@@ -120,7 +121,7 @@ export class NotificationsComponent {
 
   /** In the background: an error is no reason to disturb anybody. */
   private async ask(): Promise<void> {
-    if (document.hidden || this.state.isOffline() || this.state.sessionEnded() || this.state.accountChanged()) return;
+    if (this.loading || document.hidden || this.state.isOffline() || this.state.sessionEnded() || this.state.accountChanged()) return;
     this.asked = Date.now();
     const request = (this.request += 1);
     const list = await this.state.client.listNotifications(true).catch(() => null);
@@ -132,6 +133,7 @@ export class NotificationsComponent {
 
   async load(): Promise<void> {
     const request = (this.request += 1);
+    this.loading += 1;
     try {
       const list = await this.state.client.listNotifications();
       if (request !== this.request) return;
@@ -140,6 +142,8 @@ export class NotificationsComponent {
       this.error.set(null);
     } catch (err) {
       if (request === this.request) this.error.set(this.state.errorText(err));
+    } finally {
+      this.loading -= 1;
     }
   }
 
@@ -175,8 +179,10 @@ export class NotificationsComponent {
   }
 
   readAll(): Promise<void> {
-    const ids = (this.items() ?? []).filter((n) => !n.read).map((n) => n.id);
-    return this.change(() => this.state.client.readNotifications(ids));
+    const newest = this.items()?.[0];
+    if (!newest) return Promise.resolve();
+    this.heading()?.nativeElement.focus(); // The button goes away
+    return this.change(() => this.state.client.readNotifications({ until: newest.createdAt })); // Not what came since
   }
 
   remove(n: Notification): Promise<void> {
@@ -186,7 +192,7 @@ export class NotificationsComponent {
 
   go(n: Notification): void {
     this.open.set(false);
-    if (!n.read) void this.change(() => this.state.client.readNotifications([n.id]));
+    if (!n.read) void this.change(() => this.state.client.readNotifications({ ids: [n.id] }));
     if (n.kind === 'workspace') void this.router.navigate(['/w', n.workspace.id, 'files']);
     else if (n.kind === 'backup') void this.router.navigate(['/admin/backup']);
     else if (n.item.kind === 'folder') void this.router.navigate(['/shared', n.item.id]);

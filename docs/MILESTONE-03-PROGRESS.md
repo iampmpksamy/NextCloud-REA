@@ -416,8 +416,8 @@ Still missing for 0.3.0: a script that gives the files back without this server;
 | Opening one | Leads to the shared folder, to the file in the list "Shared", to the workspace, or to the backup page |
 | What is stored | Which share or workspace it is about, never a copy of the name. So it always says what is true now, and is gone together with the access, in the trash too |
 | Settings | For each kind: in the app, by mail. At first all in the app, and only backup problems by mail |
-| Mail | At most one about the same kind in a quarter of an hour. Mails that protect the account (password, address, devices) cannot be turned off |
-| Kept | 90 days, and the newest 200 |
+| Mail | About shares and workspaces at most one of each kind in a quarter of an hour. Before each one it is checked again whether it still holds. Names that look like a link or an address are left out. Mails that protect the account (password, address, devices) cannot be turned off |
+| Kept | 90 days, and of each kind the newest 200, so that many shares cannot push out a warning about the backup |
 | Forgotten tabs | Asking for news does not count as use, so a session still ends after seven days |
 | Going back to a backup | They stay as they are now, without those about shares that are gone |
 
@@ -428,3 +428,17 @@ Different from the design:
 - `POST /notifications/read` marks as read; settings have their own address, `/notifications/settings`.
 
 Known limits: they arrive up to a minute late. Whoever joins a workspace later hears nothing about what was shared with it before.
+
+An independent reviewer tried to break this. No P0 or P1, and no way to read or change anything without the right. 3 P2 and 9 P3; all are changed.
+
+| Class | Finding | Fix |
+|---|---|---|
+| P2 | With more than 100 notices "Mark all read" left some unread for good | Everything up to the newest one shown is marked |
+| P2 | 200 shares of one person pushed a warning about the backup out of the list | Each kind has its own room |
+| P2 | On the page "Shared", own shares could stand under "With me" after an error, where the button ends them | Rows of another view are cleared first |
+| P3 | A warning could be lost if an administrator was removed at that moment | Mails go first, and the note that it was told last |
+| P3 | Mails after the access had ended, or with links in names; a failed mail used up the quarter of an hour | Fixed |
+| P3 | Any request could be marked as quiet | Only the question for notices |
+| P3 | Lost keyboard focus; a message that stayed; two pages undoing each other's settings; a list that kept loading | Fixed |
+
+These fixes were checked by tests and by us, not by the reviewer again. With 100,000 notices one list took 40 to 70 ms, and 100 at the same instant 1.5 s.

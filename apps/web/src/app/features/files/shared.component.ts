@@ -120,7 +120,7 @@ export class SharedComponent {
 
   private point(id: string): void {
     if (!this.items().some((s) => s.id === id)) {
-      if (!this.failed()) this.notice.set('This is not shared with you any more.');
+      if (!this.failed()) this.error.set('This is not shared with you any more.');
       return;
     }
     setTimeout(() => document.getElementById(`share-${id}`)?.focus()); // Scrolls to it as well
@@ -136,19 +136,26 @@ export class SharedComponent {
     return parts.join(' · ');
   }
 
+  private request = 0;
+  private shown: View | null = null;
   async load(view: View): Promise<void> {
-    if (view !== this.view()) this.items.set([]);
+    const request = (this.request += 1);
+    // Rows of another view have other buttons
+    if (view !== this.shown) this.items.set([]);
+    this.shown = view;
     this.loading.set(true);
     try {
       const items = await this.state.client.listShares(view);
-      if (view === this.view() || !this.items().length) this.items.set(items);
+      if (request !== this.request) return;
+      this.items.set(items);
       this.failed.set(false);
       this.error.set(null);
     } catch (err) {
+      if (request !== this.request) return;
       this.failed.set(true);
       this.error.set(this.state.errorText(err));
     } finally {
-      this.loading.set(false);
+      if (request === this.request) this.loading.set(false);
     }
   }
 

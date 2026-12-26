@@ -188,9 +188,9 @@ export class BackupsService {
     const told = (await this.read<Record<string, string>>(WARNED_SETTING)) ?? {};
     const before = Date.parse(told[kind] ?? '');
     if (before <= now.getTime() && now.getTime() - before < DAY) return;
+    await this.notifications.administrators(kind, subject, text);
     told[kind] = now.toISOString();
     await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [WARNED_SETTING, JSON.stringify(told)]);
-    await this.notifications.administrators(kind, subject, text);
   }
 
   /** After a good backup, new trouble is told at once again. */
