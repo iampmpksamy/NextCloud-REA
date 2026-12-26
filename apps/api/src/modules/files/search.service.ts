@@ -166,7 +166,7 @@ export class SearchService {
       contents = { files: Number(c!['files']), folders: Number(c!['folders']), bytes: Number(c!['bytes']) };
     }
     return {
-      folders: named(path.slice(from, -1)),
+      folders: named(path.slice(from, path.length - 1)),
       space: access.share ? null : { id: access.spaceId, kind: access.kind, name: access.name },
       owner: person(access.share ? 'giver' : 'owner'),
       changedBy: access.share && changedBy?.id !== userId ? null : changedBy,
