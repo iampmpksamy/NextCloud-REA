@@ -1,11 +1,12 @@
 /**
  * Runs the real Docker Compose project, kills it at bad moments and checks that nothing is lost.
- *   node tests/stack/crash.mjs crash|rescue|backup|replace|full|large [--no-build]
+ *   node tests/stack/crash.mjs crash|rescue|backup|replace|full|out|large [--no-build]
  * crash:  killed while files arrive and while they are saved, database gone, everything started again.
  * rescue: every instruction of docs/INSTALL.md for bad days.
  * backup: backup while files are saved, machine lost, everything back onto an empty one.
  * replace: the database or the worker killed while a restored copy replaces the server.
  * full:   the backup disk fills up, at any point of a backup.
+ * out:    all files out of the volumes, without the server.
  * large:  LARGE_GB (default 50, at least 12) in total on the disk, half files and half backup, then the machine is lost. Takes long.
  * The parts can run at the same time, except large.
  * Uses its own project name, volumes and port, and removes all of them at the end.
@@ -22,8 +23,8 @@ import { promisify } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const part = process.argv[2];
-const PORTS = { crash: '14210', rescue: '14211', backup: '14212', replace: '14213', full: '14214', large: '14215' };
-if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup|replace|full|large [--no-build]');
+const PORTS = { crash: '14210', rescue: '14211', backup: '14212', replace: '14213', full: '14214', large: '14215', out: '14216' };
+if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup|replace|full|out|large [--no-build]');
 const project = `dainas-stack-test-${part}`;
 const port = process.env.STACK_PORT ?? PORTS[part];
 const base = `http://localhost:${port}/api/v1`;
@@ -150,7 +151,7 @@ async function main() {
   const owner = { Cookie: /dainas_sid=[^;]+/.exec(cookie)?.[0] ?? '', 'X-CSRF-Token': setup.json.csrfToken };
   const [pc, laptop] = [await connect(owner, 'windows', 'OFFICE-PC'), await connect(owner, 'linux', 'laptop')];
 
-  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(owner, pc), replace: () => replacements(owner, pc), full: () => fullDisk(owner, pc), large: () => large(owner, pc) }[part]();
+  await { crash: () => crashes(pc, laptop), rescue: () => rescues(owner, pc), backup: () => backups(owner, pc), replace: () => replacements(owner, pc), full: () => fullDisk(owner, pc), large: () => large(owner, pc), out: () => filesOut(owner, pc) }[part]();
 
   const page = await fetch(`http://localhost:${port}/`);
   check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
@@ -731,6 +732,116 @@ async function large(owner, pc) {
   check(left === 0, 'nothing too much and nothing too little on the disk');
   check((await call('GET', '/files', { as: pc })).status === 401, 'nobody comes in before the server is opened');
   console.log(`     most memory: ${Object.entries(memory).map(([k, v]) => `${k} ${v} MB`).join(', ')}; least free space ${Math.round(lowest / 1e9)} GB`);
+}
+
+/** As docs/INSTALL.md describes it. The server is gone, only its two volumes are there. */
+async function filesOut(owner, pc) {
+  const put = async (name, data, more = {}) => {
+    const { json: u } = await call('POST', '/uploads', { as: pc, body: { parentId: null, name, size: data.length, modifiedAt: '2024-05-06T07:08:09.000Z', ...more } });
+    if (data.length) await send(pc, u.id, data);
+    return (await complete(pc, u.id, data)).json;
+  };
+  const folder = async (name, more = {}) => (await call('POST', '/files/folders', { as: pc, body: { parentId: null, name, ...more } })).json.id;
+  const random = (n) => crypto.randomBytes(n);
+  const expected = new Map(); // path, checksum
+  const own = 'Files/Files of Meera (meera)';
+  const keep = async (dir, name, data, more) => {
+    expected.set(`${dir}/${name}`, sha256(data));
+    return put(name, data, more);
+  };
+  const strange = [`it's "quoted" $(touch oops) \`id\``, '-rf *', ' படங்கள் 2026 ', '% & ; | < > ? : #', 'trailing dot.'];
+  for (const name of strange) await keep(own, name, random(500));
+  await keep(own, 'empty.txt', Buffer.alloc(0));
+  await keep(own, 'big.bin', random(20_000_000));
+  const deep = await folder('Photos');
+  const inner = await folder('Größe & mehr', { parentId: deep });
+  await folder('nothing inside', { parentId: inner });
+  const twice = random(1000);
+  await keep(`${own}/Photos/Größe & mehr`, 'beach.jpg', twice, { parentId: inner });
+  await keep(`${own}/Photos`, 'the same.jpg', twice, { parentId: deep });
+  const old = random(700);
+  const { versionId } = await put('plan.txt', old);
+  await keep(own, 'plan.txt', random(800), { replaces: versionId });
+  const thrown = random(900);
+  await call('DELETE', `/files/${(await put('thrown away.txt', thrown)).id}`, { as: pc });
+  for (const name of ['Team A/B', 'Same', 'Same']) {
+    const spaceId = (await call('POST', '/workspaces', { as: owner, body: { name, kind: 'business' } })).json.id;
+    const data = random(300);
+    const label = `Files/Workspace ${name.replace('/', '_')}`;
+    expected.set(`${expected.has(`${label}/w.bin`) ? `${label} (2)` : label}/w.bin`, sha256(data));
+    await put('w.bin', data, { spaceId });
+  }
+  let parentId = null;
+  for (let i = 0; i < 20; i += 1) parentId = await folder(`${i} ${'x'.repeat(240)}`, { parentId });
+  const far = random(400);
+  await put('far away.txt', far, { parentId });
+
+  // The two workspaces have the same name; which one is "(2)" is not important
+  const same = ['Files/Workspace Same/w.bin', 'Files/Workspace Same (2)/w.bin'];
+  const sums = (dir) => {
+    const found = new Map();
+    for (const e of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) if (e.isFile()) {
+      const file = path.join(e.parentPath, e.name);
+      found.set(path.relative(dir, file), sha256(fs.readFileSync(file)));
+    }
+    return found;
+  };
+  const right = (found) => {
+    const wrong = [...expected].filter(([p, sum]) => !same.includes(p) && found.get(p) !== sum).map(([p]) => p);
+    if (same.map((p) => found.get(p)).sort().join() !== same.map((p) => expected.get(p)).sort().join()) wrong.push('Same');
+    return wrong;
+  };
+  const script = path.join(root, 'scripts/get-files-out.sh');
+  const names = ['--files', `${project}_dainas_files`, '--database', `${project}_dainas_database`];
+  const get = (...args) => run('sh', [script, ...names, ...args], { maxBuffer: 64e6 }).then((r) => ({ code: 0, text: r.stdout + r.stderr }), (err) => ({ code: err.code, text: err.stdout + err.stderr }));
+  const out = path.join(tmp, 'out');
+
+  check(/still runs/.test((await get(out)).text) && !fs.existsSync(out), 'nothing is taken from a server that runs');
+  await kill('postgres'); // Not even stopped in order
+  compose('down');
+  const print = () => ['dainas_files', 'dainas_database'].map((v) => execFileSync('docker', ['run', '--rm', '--network', 'none', '-v', `${project}_${v}:/v:ro`, 'postgres:17-alpine', 'sh', '-c', 'cd /v && find . -type f -exec sha256sum {} + | sort | sha256sum; find . -exec stat -c "%n %Y %Z %s %a %u" {} + | sort | sha256sum'], { encoding: 'utf8' })).join();
+  const before = print();
+
+  const full = path.join(tmp, 'full');
+  fs.mkdirSync(full);
+  fs.writeFileSync(path.join(full, 'mine.txt'), 'x');
+  check(/not empty/.test((await get(full)).text) && fs.readdirSync(full).length === 1, 'a folder with other things is refused');
+  check(/no Docker volume/.test((await run('sh', [script, '--files', 'no-such-volume', out]).catch((err) => ({ text: err.stderr }))).text), 'a wrong name is refused, and makes no empty volume');
+
+  const first = await get(out);
+  let found = sums(out);
+  check(first.code === 0 && !right(found).length, `every file is out, under its name, with the right content ${right(found).join(', ')}${first.code ? first.text : ''}`);
+  const list = found.has('Under another name.txt') ? fs.readFileSync(path.join(out, 'Under another name.txt'), 'utf8') : '';
+  check([...found].some(([p, sum]) => p.startsWith('Under another name/') && sum === sha256(far)) && list.includes('far away.txt'), 'a path that is too long gets another name, and the list says which');
+  check(fs.existsSync(path.join(out, `${own}/Photos/Größe & mehr/nothing inside`)), 'empty folders are there');
+  check(fs.statSync(path.join(out, `${own}/big.bin`)).mtime.toISOString() === '2024-05-06T07:08:09.000Z', 'the files keep their dates');
+  check(![...found.keys()].some((p) => /^(Trash|Older versions)\//.test(p)) && !found.has('PROBLEMS.txt'), 'trash and older versions only on request');
+  check(fs.statSync(path.join(out, own, 'big.bin')).uid === process.getuid(), 'the files belong to whoever asked for them');
+  check(print() === before, 'the volumes are exactly as before');
+
+  // Cut off in the middle, and started again with more
+  fs.truncateSync(path.join(out, `${own}/big.bin`), 5000);
+  fs.writeFileSync(path.join(out, `${own}/empty.txt`), 'x');
+  fs.rmSync(path.join(out, `${own}/plan.txt`));
+  fs.writeFileSync(path.join(out, `${own}/-rf *`), Buffer.alloc(500));
+  const second = await get('--trash', '--versions', out);
+  found = sums(out);
+  check(second.code === 0 && !right(found).length, `goes on after an interruption, and repairs what was cut off ${right(found).join(', ')}`);
+  const has = (start, sum) => [...found].some(([p, s]) => p.startsWith(start) && s === sum);
+  check(has('Trash/Files of Meera (meera)/', sha256(thrown)) && has(`Older versions/${own}/plan.txt/`, sha256(old)), 'the trash and older versions');
+
+  // The disk was not good to the server
+  const blob = (p) => `/v/blobs/${expected.get(p).slice(0, 2)}/${expected.get(p).slice(2, 4)}/${expected.get(p)}`;
+  execFileSync('docker', ['run', '--rm', '-v', `${project}_dainas_files:/v`, 'postgres:17-alpine', 'sh', '-c', `rm ${blob(`${own}/-rf *`)}; printf ruined | dd of=${blob(`${own}/plan.txt`)} conv=notrunc 2>/dev/null`]);
+  const bad = path.join(tmp, 'bad');
+  const third = await get(bad);
+  const problems = fs.readFileSync(path.join(bad, 'PROBLEMS.txt'), 'utf8').trim().split('\n').sort();
+  check(third.code === 1 && problems.join() === [`DAMAGED: ${own}/plan.txt`, `MISSING on the server: ${own}/-rf *`].join(), `missing and damaged files are named, and only these (${problems.join('; ')})`);
+  expected.delete(`${own}/plan.txt`);
+  expected.delete(`${own}/-rf *`);
+  check(!right(sums(bad)).length, 'all others are out');
+  compose('up', '-d', '--no-build');
+  await until('start after it', healthy, 90);
 }
 
 async function rescues(owner, pc) {

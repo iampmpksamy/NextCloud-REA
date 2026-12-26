@@ -19,6 +19,7 @@
 - Older versions of a file: see them, download one, bring it back. They stay for 90 days after they were replaced.
 - Files as a grid with small preview pictures. The choice between list and grid is kept for the account.
 - Favourites: a star beside every file and folder, and a page with all of them.
+- `scripts/get-files-out.sh` writes all files with their names into a normal folder, without the server.
 - Home shows the files that were changed or shared last. Details name owner, place and who changed a file; the trash says who deleted something, how long it stays and how much becomes free.
 - Uploads can be paused, tried again and continued after a reload, and tell how long they take.
 - Notifications behind a bell: what was shared with me, new workspaces, and backup problems for administrators. Each kind can be turned on and off, in the app and by mail.

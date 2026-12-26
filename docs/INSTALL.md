@@ -173,6 +173,24 @@ docker compose up -d
 
 Keep this order: a server that starts with an empty database first makes the restore impossible. Everybody has to sign in again.
 
+## Get the files out without the server
+
+If the server cannot run any more, but its two volumes are there, one script writes all files with their names and folders into a normal folder. It needs Docker and the image of the database, nothing else of this project. The volumes are only read.
+
+```bash
+docker compose down
+sh scripts/get-files-out.sh /path/to/an/empty/folder
+```
+
+- Add `--trash` and `--versions` for the trash and older versions.
+- Volumes with other names, or unpacked copies of them: `--files` and `--database`, each with the name of a volume or the path of a folder.
+- Every file is compared with its checksum. What is missing or damaged stands in `PROBLEMS.txt`.
+- Names that the other disk does not take are listed in `Under another name.txt`.
+- Interrupted? Start it again with the same folder.
+- The files are not encrypted there. Shares, tags and people are not part of it.
+
+Keep a copy of the script beside your backups. The backups themselves are encrypted and need this server: see [Backup](#backup).
+
 ## Files that the database does not know
 
 A crash can leave a few files on the disk that belong to nothing. The server deletes them after it has found them on seven days. If there are more than 20, it deletes nothing and tells the administrators: probably the database is an older copy than the files.

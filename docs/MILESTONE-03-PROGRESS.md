@@ -17,6 +17,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 11 | Notifications and their settings | Done, see below |
 | 12 | Uploads: pause, another try, time left, going on after a reload | Done, see below |
 | 13 | Recent files on Home, more details beside a file and in the trash | Done, see below |
+| 14 | Script that gives the files back without the server | Done, see below |
 
 ## Backup engine
 
@@ -407,7 +408,7 @@ These fixes were checked by tests and by us, not by the reviewer again.
 
 Known limits: a network folder is recognised by its kind, as Linux names it. One that hides behind a general name (`fuse`) or a virtual machine is not noticed. Windows folders under WSL are refused too. Not tried with a real NFS or SMB server.
 
-Still missing for 0.3.0: a script that gives the files back without this server. Later: S3, and small additions such as "Undo". For sync apps (M04): protection against the same request sent twice.
+Later: S3, and small additions such as "Undo". For sync apps (M04): protection against the same request sent twice.
 
 ## Notifications
 
@@ -510,3 +511,18 @@ An independent reviewer tried to break this. No P0, and no way to a name or a fi
 | P3 | Two names for the same share; own requests waiting for each other; a wrong text when another item was chosen; a large folder counted again and again | Fixed |
 
 These fixes were checked by tests and by us, not by the reviewer again.
+
+## Files without the server
+
+| Topic | Behaviour |
+|---|---|
+| For | The day when the server cannot run any more, but its two volumes are there. `scripts/get-files-out.sh`, described in INSTALL.md |
+| Needs | Docker and the image of the database. Nothing of this project, no Node, no network |
+| How | The database is copied into a container and started there. The volumes are mounted for reading only. It refuses while the server runs |
+| Gives | `Files`, on request also `Trash` and `Older versions`, with a folder for each person and each workspace. Empty folders and dates are kept |
+| Checks | Every file with its checksum. Missing and damaged ones are named. A name that the other disk does not take gets another one, and a list |
+| Again | Goes on after an interruption, and repairs what was cut off |
+
+Measured: 20,000 small files in 65 s, so about 300 in a second.
+
+Known limits: the backups are encrypted and need this server to be read. Without the database there are no names, only contents.
