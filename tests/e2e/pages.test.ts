@@ -90,7 +90,7 @@ describe('Pages when something goes wrong', () => {
     await p.getByRole('link', { name: 'Shared', exact: true }).click();
     await p.getByText('Nobody has shared anything with you.').waitFor();
     await p.getByRole('link', { name: 'By me' }).click();
-    await p.getByText('a4.txt').waitFor();
+    await p.getByRole('list', { name: 'Shared items' }).getByText('a4.txt').waitFor();
     await p.goBack();
     await p.waitForTimeout(1000);
     const list = p.getByRole('list', { name: 'Shared items' });
