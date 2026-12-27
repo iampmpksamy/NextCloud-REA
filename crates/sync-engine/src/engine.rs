@@ -1919,9 +1919,10 @@ impl Engine {
             let inside = matches!(v.at.get(other), Some(At::Here(m)) if v.tree.is_inside(*m, *n));
             (!v.owner.contains_key(n) && inside).then_some(other)
         });
-        let Some(id) = circle.or(came_out).or(went_in) else {
+        let Some(id) = circle.or(came_out).or(went_in).cloned() else {
             return Ok(());
         };
+        let id = &id;
         let Some(At::Here(n)) = v.at.get(id).copied() else {
             return Ok(());
         };
