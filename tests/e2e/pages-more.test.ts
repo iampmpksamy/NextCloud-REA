@@ -178,7 +178,7 @@ describe('More pages when something goes wrong', () => {
     });
     await p.getByLabel('Choose files to upload').setInputFiles(big);
     const box = p.getByRole('dialog', { name: 'Your session ended' });
-    await box.waitFor();
+    await box.waitFor({ timeout: 40_000 }); // After the first 8 MB
     const before = (await server.storage.pool.query('SELECT count(*)::int AS n FROM uploads')).rows[0].n;
     await p.keyboard.press('Escape');
     await box.waitFor({ state: 'hidden' });
@@ -192,8 +192,8 @@ describe('More pages when something goes wrong', () => {
     const after = (await server.storage.pool.query('SELECT count(*)::int AS n FROM uploads')).rows[0].n;
     expect(after).toBe(before);
     await p.getByRole('region', { name: 'Uploads' }).getByRole('button', { name: /^(Go on|Resume|Continue)/ }).first().click();
-    await expect.poll(async () => (await server.storage.pool.query("SELECT count(*)::int AS n FROM nodes WHERE name = 'big10.bin'")).rows[0].n, { timeout: 10_000 }).toBe(1);
-  });
+    await expect.poll(async () => (await server.storage.pool.query("SELECT count(*)::int AS n FROM nodes WHERE name = 'big10.bin'")).rows[0].n, { timeout: 40_000 }).toBe(1);
+  }, 100_000);
 
   it('older entries of the log come once', async () => {
     const p = await visit('admin');

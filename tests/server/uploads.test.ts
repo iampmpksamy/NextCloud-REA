@@ -184,6 +184,13 @@ describe('Uploads under attack and after accidents', () => {
       expect((await start(p, name, size, { id }).expect(409)).body.code).toBe('ID_TAKEN');
     }
     expect((await server.storage.pool.query('SELECT 1 FROM uploads WHERE name = $1', ['twice.txt'])).rowCount).toBe(1);
+    // Also not to somebody who may write into the same folder
+    const folder = (await call(tom, 'post', '/files/folders').send({ parentId: null, name: 'together' }).expect(201)).body.id as string;
+    await call(tom, 'post', '/shares').send({ kind: 'person', itemId: folder, userId: lena.id, rights: 'edit' }).expect(201);
+    const shared = { id: crypto.randomUUID(), parentId: folder };
+    await start(tom, 'shared.txt', data.length, shared).expect(201);
+    expect((await start(lena, 'shared.txt', data.length, shared).expect(409)).body.code).toBe('ID_TAKEN');
+    await call(tom, 'delete', `/uploads/${shared.id}`).expect(204);
     await send(tom, id, 4, data.subarray(4)).expect(200);
     await complete(tom, id, data).expect(200);
     await start(tom, 'twice.txt', data.length, { id }).expect(409); // Finished: the ID is used up

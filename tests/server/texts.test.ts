@@ -52,6 +52,7 @@ describe('Search inside files', () => {
     app = await createWorker(loadConfig({ nodeEnv: 'test', databaseUrl: m.server.storage.databaseUrl, dataDir: m.server.storage.dataDir, reservedDiskBytes: 0 }));
     await app.init();
     texts = app.get(TextsService);
+    texts.helpers.withinMs = 120_000; // Many tests run beside this one. What the limit does has a test of its own.
   });
   afterAll(async () => {
     await app.close();
@@ -112,7 +113,7 @@ describe('Search inside files', () => {
       expect([q, await found(tom, q)]).toEqual([q, [name]]);
     }
     for (const q of ['removed', '914400', 'withdrawn', '70001', 'sumformula', 'stylish', 'scripted']) expect([q, await found(tom, q)]).toEqual([q, []]);
-  });
+  }, 120_000); // Reads 60 MB of text, which takes long on a busy machine
 
   it('reads PDF files in many scripts, as somebody would type the words', async () => {
     const all: Record<string, string> = {
@@ -170,7 +171,7 @@ describe('Search inside files', () => {
     expect(await rows(`SELECT 1 FROM texts t JOIN versions v ON v.blob_hash = t.hash WHERE v.mime_type LIKE 'image/%'`)).toEqual([]);
     await readAll();
     expect(await found(tom, 'renamed')).toEqual(['data.txt']);
-  });
+  }, 120_000); // Reads 60 MB of text, which takes long on a busy machine
 
   it('goes on after files that are broken, hang, or want all memory', async () => {
     const bad = [
@@ -199,7 +200,7 @@ describe('Search inside files', () => {
       await rows('UPDATE texts SET retry_at = NOW() WHERE hash = $1', [slow.sha256]);
       await readAll();
     }
-    texts.helpers.withinMs = 30_000;
+    texts.helpers.withinMs = 120_000;
     expect(await state()).toMatchObject([{ words: null, tries: 3, done: true }]);
     // The same content once more is another chance
     await put(tom, 'slow again.txt', long);
