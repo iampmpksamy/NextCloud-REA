@@ -4,19 +4,27 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-fn tool(action: &str, folder: &str) -> Command {
+/// The address belongs to it: whoever changes the notes in the folder must not get the key sent somewhere else.
+fn tool(action: &str, folder: &str, server: &str) -> Command {
     let mut command = Command::new("secret-tool");
     command.arg(action);
     if action == "store" {
         command.arg(format!("--label=6DAiNAS Cloud, {folder}"));
     }
-    command.args(["service", "6dainas-sync", "folder", folder]);
+    command.args([
+        "service",
+        "6dainas-sync",
+        "folder",
+        folder,
+        "server",
+        server,
+    ]);
     command
 }
 
 /// False: there is no keyring, for example on a server without a desktop.
-pub fn store(folder: &str, token: &str) -> bool {
-    let started = tool("store", folder)
+pub fn store(folder: &str, server: &str, token: &str) -> bool {
+    let started = tool("store", folder, server)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -30,12 +38,11 @@ pub fn store(folder: &str, token: &str) -> bool {
     child.wait().is_ok_and(|s| s.success()) && written
 }
 
-pub fn find(folder: &str) -> Option<String> {
-    let out = tool("lookup", folder).stderr(Stdio::null()).output().ok()?;
+pub fn find(folder: &str, server: &str) -> Option<String> {
+    let out = tool("lookup", folder, server)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     let token = String::from_utf8(out.stdout).ok()?.trim().to_string();
     (out.status.success() && !token.is_empty()).then_some(token)
-}
-
-pub fn remove(folder: &str) {
-    let _ = tool("clear", folder).stderr(Stdio::null()).status();
 }

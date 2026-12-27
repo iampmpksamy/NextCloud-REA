@@ -46,6 +46,9 @@ pub struct Upload {
     pub received: u64,
     pub size: u64,
     pub max_chunk_bytes: u64,
+    /// Stored already. The answer to `complete` is that of the first time.
+    #[serde(default)]
+    pub finished: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -68,6 +71,8 @@ pub struct Login {
 pub enum Error {
     /// No answer, or one that says "later". The same request may work in a moment.
     Later(String),
+    /// An answer, but only an error. Perhaps only for this one item.
+    Failed(String),
     /// The device was signed out.
     SignedOut,
     /// Ask from the beginning.
@@ -96,6 +101,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Later(why) => write!(f, "The server cannot be reached: {why}"),
+            Error::Failed(why) => write!(f, "The server has an error: {why}"),
             Error::SignedOut => write!(f, "This device was signed out. Connect it again."),
             Error::StartOver | Error::GenerationChanged => {
                 write!(f, "All files have to be compared again.")
@@ -214,7 +220,8 @@ impl Api {
         let code = said["code"].as_str().unwrap_or("").to_string();
         let message = said["message"].as_str().unwrap_or("").to_string();
         match (status, code.as_str()) {
-            (401, _) => Error::SignedOut,
+            // Only if it is the server that says so, and not the page of a hotel in between
+            (401, "SESSION_REQUIRED") => Error::SignedOut,
             (410, "GENERATION_CHANGED") => Error::GenerationChanged,
             (410, "START_OVER") => Error::StartOver,
             (507, _) => Error::Refused {
@@ -222,8 +229,13 @@ impl Api {
                 code,
                 message,
             },
-            (429 | 500..=599, _) => Error::Later(format!("answer {status} {message}")),
-            // Whoever answers here does not speak for the server: a proxy, or the page of a hotel
+            (429 | 502..=504, _) => Error::Later(format!("answer {status} {message}")),
+            (500..=599, _) => Error::Failed(format!("answer {status}")),
+            // Too large for something in between. The others may still fit.
+            (413, _) => {
+                Error::Failed("it is too large for the server or for something in between".into())
+            }
+            // Whoever answers here does not speak for the server
             _ if code.is_empty() => Error::Later(format!("unexpected answer {status}")),
             _ => Error::Refused {
                 status,
@@ -330,8 +342,11 @@ impl Api {
     /// Into the trash of the server. A file only while it has this version.
     pub fn trash(&self, id: &str, version: Option<&str>) -> Result<()> {
         let only = version.map(|v| format!("?version={v}")).unwrap_or_default();
-        self.send("DELETE", &format!("/files/{id}{only}"), None, None)
-            .map(|_| ())
+        match self.send("DELETE", &format!("/files/{id}{only}"), None, None)? {
+            Answer { status: 204, .. } => Ok(()),
+            // A page of something in between
+            Answer { status, .. } => Err(Error::Later(format!("unexpected answer {status}"))),
+        }
     }
 
     /// One piece of a file, and only if the file is still the one with this checksum.

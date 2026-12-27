@@ -47,6 +47,21 @@ pub struct Stamp {
     pub born: i64,
 }
 
+impl Stamp {
+    /// After this program has moved a file: its stamp, if only the move can be seen in it. If somebody has written to
+    /// it since `before`, one that fits no file, so that the content is compared the next time.
+    pub fn if_only_moved(self, before: Stamp) -> Stamp {
+        if (self.inode, self.size, self.mtime) == (before.inode, before.size, before.mtime) {
+            self
+        } else {
+            Stamp {
+                mtime: i64::MIN,
+                ..self
+            }
+        }
+    }
+}
+
 /// The last state in which this device and the server agreed about an item.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Base {
@@ -342,6 +357,14 @@ impl Journal {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
+    }
+
+    /// All that were begun: place, ID, what they were about.
+    pub fn uploads(&self) -> Result<Vec<(String, String, String)>> {
+        self.db
+            .prepare("SELECT place, id, about FROM uploads")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect()
     }
 
     pub fn note_upload(&self, place: &str, id: &str, about: &str) -> Result<()> {

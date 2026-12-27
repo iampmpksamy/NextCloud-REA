@@ -28,9 +28,13 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 /// Left free on the disk of this computer.
 const RESERVE: u64 = 200 * 1024 * 1024;
 const TRASH_DAYS: i64 = 30;
+/// So many items in a row for which the server only has an error: then it is the server.
+const MOST_FAILURES: u32 = 5;
 
 #[derive(Debug)]
 pub enum Stop {
+    /// The server went back to a backup, or something like that. At once again.
+    Again,
     /// Without the server nothing can go on. Later again.
     Offline(String),
     /// Somebody has to do something first.
@@ -40,7 +44,8 @@ pub enum Stop {
 impl From<api::Error> for Stop {
     fn from(e: api::Error) -> Stop {
         match e {
-            api::Error::Later(_) => Stop::Offline(e.to_string()),
+            api::Error::Later(_) | api::Error::Failed(_) => Stop::Offline(e.to_string()),
+            api::Error::GenerationChanged | api::Error::StartOver => Stop::Again,
             _ => Stop::Needs(e.to_string()),
         }
     }
@@ -86,12 +91,16 @@ struct View {
     owner: HashMap<usize, String>,
     /// `None`: it cannot be read, or changes while it is read.
     hashes: HashMap<usize, Option<String>>,
+    /// Of folders that were asked about: which names lie in them, as the server compares them.
+    keys: HashMap<usize, HashMap<String, Vec<usize>>>,
 }
 
 pub struct Options {
     /// A file rests this long before it is sent.
     pub settle: Duration,
     pub allow_deletes: bool,
+    /// Names every step.
+    pub verbose: bool,
 }
 
 pub struct Engine {
@@ -108,6 +117,14 @@ pub struct Engine {
     missing_since: Instant,
     held: HashMap<String, (Instant, u32, Problem)>,
     trash: Option<PathBuf>,
+    failures: u32,
+    /// When everything was last asked for again because the notes did not fit.
+    asked_all: Option<Instant>,
+    /// Rounds in which nothing could be done although something waits.
+    idle: u32,
+    /// Items that cannot go to their new place because another one is still there, and that one's ID.
+    in_the_way: Vec<(usize, String)>,
+    cleaned: Instant,
     out: Round,
 }
 
@@ -142,6 +159,11 @@ impl Engine {
             missing_since: Instant::now(),
             held: HashMap::new(),
             trash: None,
+            failures: 0,
+            asked_all: None,
+            idle: 0,
+            in_the_way: Vec::new(),
+            cleaned: Instant::now(),
             out: Round::default(),
         };
         engine.empty_old_trash();
@@ -153,13 +175,26 @@ impl Engine {
     pub fn round(&mut self) -> Res<Round> {
         self.out = Round::default();
         self.trash = None;
+        self.failures = 0;
         self.still_here()?;
+        if self.cleaned.elapsed() > Duration::from_secs(86_400) {
+            self.cleaned = Instant::now();
+            self.empty_old_trash();
+            self.remove_old_parts();
+        }
         self.pull()?;
+        self.after_untie()?;
         let mut view = self.look()?;
+        self.recall(&mut view)?;
         self.down(&mut view)?;
         if self.out.changed == 0 {
             self.up(&mut view)?;
         }
+        self.idle = if self.out.changed == 0 && self.out.waiting > 0 {
+            self.idle + 1
+        } else {
+            0
+        };
         self.out.problems.sort();
         self.out.problems.dedup();
         Ok(std::mem::take(&mut self.out))
@@ -172,6 +207,32 @@ impl Engine {
             _ => Err(Stop::Needs(
                 "The folder is not there any more. Is its disk connected?".into(),
             )),
+        }
+    }
+
+    /// Something was changed, here or on the server.
+    fn step(&mut self, what: &str, id: &str) {
+        self.out.changed += 1;
+        if self.options.verbose {
+            let place = |parent: &Option<String>, name: &str| {
+                let above = parent.as_ref().and_then(|p| self.journal.remote.get(p));
+                format!("{}/{name}", above.map_or("", |p| &p.name))
+            };
+            let here = self.journal.base.get(id).map(|b| place(&b.parent, &b.name));
+            let there = self
+                .journal
+                .remote
+                .get(id)
+                .map(|r| place(&r.parent, &r.name));
+            println!("  {what}: {:.4} here {here:?}, server {there:?}", id);
+        }
+    }
+
+    /// Not now. The next look decides again.
+    fn wait(&mut self, why: &str) {
+        self.out.waiting += 1;
+        if self.options.verbose {
+            println!("  waits: {why}");
         }
     }
 
@@ -264,6 +325,7 @@ impl Engine {
             at: HashMap::new(),
             owner: HashMap::new(),
             hashes: HashMap::new(),
+            keys: HashMap::new(),
         };
         self.recognise(&mut view);
         Ok(view)
@@ -278,6 +340,21 @@ impl Engine {
         let fits = |b: &Base, what: What| match b.kind {
             Kind::File => what == What::File,
             Kind::Folder => what == What::Folder,
+        };
+        // Another known file may have taken the name of this one. A program that saves a new file under the old name
+        // is something else: nobody knows that file yet, so it is new content for the old one.
+        let known: HashMap<(u64, i64), &str> = self
+            .journal
+            .base
+            .values()
+            .filter(|b| b.stamp.born != 0)
+            .map(|b| ((b.stamp.inode, b.stamp.born), b.id.as_str()))
+            .collect();
+        let is_other = |b: &Base, s: Stamp| {
+            s.inode != b.stamp.inode
+                && known
+                    .get(&(s.inode, s.born))
+                    .is_some_and(|id| *id != b.id.as_str())
         };
         let mut open: Vec<(Option<&str>, usize)> = vec![(None, 0)];
         for (id, &at) in &v.tree.moving {
@@ -314,7 +391,11 @@ impl Engine {
                         continue;
                     }
                     match v.tree.child(here, &b.local_name) {
-                        Some(n) if !v.owner.contains_key(&n) && fits(b, v.tree.nodes[n].what) => {
+                        Some(n)
+                            if !v.owner.contains_key(&n)
+                                && fits(b, v.tree.nodes[n].what)
+                                && !is_other(b, v.tree.nodes[n].stamp) =>
+                        {
                             v.at.insert(b.id.clone(), At::Here(n));
                             v.owner.insert(n, b.id.clone());
                             open.push((Some(&b.id), n));
@@ -345,6 +426,11 @@ impl Engine {
                     same && fits(b, node.what) && !v.owner.contains_key(&n)
                 })
             });
+            if v.tree.unreadable.contains(&(b.stamp.inode, b.stamp.born)) {
+                // It has a name now that is no valid text. That is no reason to delete it anywhere.
+                self.mark_unknown(v, &kids, &b.id);
+                continue;
+            }
             if let Some(n) = moved {
                 v.at.insert(b.id.clone(), At::Here(n));
                 v.owner.insert(n, b.id.clone());
@@ -420,6 +506,55 @@ impl Engine {
         Ok(Some(true))
     }
 
+    /// Files whose sending was finished while the answer got lost. They have to be known before anything is fetched:
+    /// if such a file was moved on the server since, it would come here a second time.
+    fn recall(&mut self, v: &mut View) -> Res<()> {
+        let begun = self.journal.uploads()?;
+        if begun.is_empty() {
+            return Ok(());
+        }
+        let mut places: HashMap<String, usize> = HashMap::new();
+        for n in 1..v.tree.nodes.len() {
+            if v.tree.nodes[n].what == What::File && !v.owner.contains_key(&n) {
+                places.insert(format!("new {}", v.tree.shown(n)), n);
+            }
+        }
+        for (place, id, note) in begun {
+            let Some(&n) = places.get(&place) else {
+                continue; // New content for a known file: that is settled when it is sent
+            };
+            let stamp = v.tree.nodes[n].stamp;
+            if !note.ends_with(&format!("{stamp:?}")) {
+                continue;
+            }
+            match self.api.upload_state(&id) {
+                Ok(state) if state.finished => {}
+                Ok(_) => continue,
+                Err(e) if e.code() == "NOT_FOUND" => {
+                    self.journal.end_upload(&place)?;
+                    continue;
+                }
+                Err(api::Error::Failed(_) | api::Error::Refused { .. }) => continue,
+                Err(e) => return Err(e.into()),
+            }
+            let Some(sha256) = self.hash(v, n) else {
+                continue;
+            };
+            match self.api.complete(&id, &sha256) {
+                Ok(item) if !self.journal.base.contains_key(&item.id) => {
+                    let r = Remote::from(&item);
+                    self.adopt(v, &r, n)?;
+                    self.journal.end_upload(&place)?;
+                    self.step("was sent before", &r.id);
+                }
+                Ok(_) | Err(api::Error::Refused { .. }) => self.journal.end_upload(&place)?,
+                Err(api::Error::Failed(_)) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    }
+
     // ── From the server to the disk ──
 
     fn down(&mut self, v: &mut View) -> Res<()> {
@@ -463,13 +598,13 @@ impl Engine {
                         if !self.throw_away(v, n)? {
                             continue;
                         }
-                        self.out.changed += 1;
+                        self.step("gone on the server", &id);
                     }
                     Some(false) => {
-                        self.out.changed += 1;
+                        self.step("gone on the server", &id);
                     }
                     None => {
-                        self.out.waiting += 1;
+                        self.wait("take_away");
                         continue;
                     }
                 }
@@ -499,7 +634,7 @@ impl Engine {
                 if !done && !last {
                     continue;
                 }
-                self.out.changed += 1;
+                self.step("gone on the server", &id);
             }
             v.owner.remove(&n);
             v.at.remove(&id);
@@ -635,11 +770,11 @@ impl Engine {
             return Ok(self.journal.save_base(b)?);
         }
         match self.untouched(v, &r.id, n)? {
-            None => self.out.waiting += 1,
+            None => self.wait("news_for"),
             Some(true) => downloads.push(r.id.clone()),
             Some(false) => {
                 let Some(hash) = self.hash(v, n) else {
-                    self.out.waiting += 1;
+                    self.wait("news_for");
                     return Ok(());
                 };
                 if Some(&hash) == r.sha256.as_ref() {
@@ -693,7 +828,7 @@ impl Engine {
                         let same_size = v.tree.nodes[n].stamp.size == r.size;
                         let hash = if same_size { self.hash(v, n) } else { None };
                         if same_size && hash.is_none() {
-                            self.out.waiting += 1;
+                            self.wait("welcome");
                             return Ok(false);
                         }
                         if hash.is_some() && hash == r.sha256 {
@@ -737,18 +872,28 @@ impl Engine {
                     unreadable_names: 0,
                 });
                 self.adopt(v, r, n)?;
-                self.out.changed += 1;
+                self.step("new folder from the server", &r.id);
                 Ok(true)
             }
         }
     }
 
     /// What has this name here, or one that the server takes for the same.
-    fn candidate(&self, v: &View, folder: usize, name: &str) -> Option<usize> {
+    fn candidate(&self, v: &mut View, folder: usize, name: &str) -> Option<usize> {
         v.tree.child(folder, name).or_else(|| {
             let key = name_key(&server_name(name).ok()?);
-            v.tree.children(folder).into_iter().find(|n| {
+            let names = v.keys.entry(folder).or_insert_with(|| {
+                let mut names: HashMap<String, Vec<usize>> = HashMap::new();
+                for n in v.tree.children(folder) {
+                    if let Ok(name) = server_name(&v.tree.nodes[n].name) {
+                        names.entry(name_key(&name)).or_default().push(n);
+                    }
+                }
+                names
+            });
+            names.get(&key)?.iter().copied().find(|n| {
                 !v.owner.contains_key(n)
+                    && v.tree.nodes[*n].parent == Some(folder)
                     && server_name(&v.tree.nodes[*n].name).is_ok_and(|x| name_key(&x) == key)
             })
         })
@@ -815,15 +960,15 @@ impl Engine {
                     return Ok(false);
                 }
             }
-            let was_untouched = v.tree.nodes[n].stamp == b.stamp;
+            let before = v.tree.nodes[n].stamp;
             if !self.shift(v, n, Some(folder), &name)? {
                 return Ok(false);
             }
             point("after-move");
-            if was_untouched {
-                b.stamp = v.tree.nodes[n].stamp;
+            if before == b.stamp {
+                b.stamp = v.tree.nodes[n].stamp.if_only_moved(before);
             }
-            self.out.changed += 1;
+            self.step("moved here", id);
         }
         b.parent = r.parent;
         b.name = r.name;
@@ -847,7 +992,7 @@ impl Engine {
             }
             Err(e) => {
                 if e.kind() == io::ErrorKind::AlreadyExists || e.kind() == io::ErrorKind::NotFound {
-                    self.out.waiting += 1; // Somebody was faster. The next look will tell.
+                    self.wait("shift"); // Somebody was faster. The next look will tell.
                 } else {
                     let shown = self.shown(&from);
                     self.problem(shown, format!("It cannot be moved: {e}"));
@@ -859,14 +1004,14 @@ impl Engine {
 
     /// Another item needs this place, and this one will find its own in a moment.
     fn aside_to_moving(&mut self, v: &mut View, n: usize, id: &str) -> Res<bool> {
-        let same = self.journal.base[id].stamp == v.tree.nodes[n].stamp;
+        let before = v.tree.nodes[n].stamp;
         if !self.shift(v, n, None, id)? {
             return Ok(false);
         }
         point("after-aside");
-        if same {
+        if before == self.journal.base[id].stamp {
             let mut b = self.journal.base[id].clone();
-            b.stamp = v.tree.nodes[n].stamp;
+            b.stamp = v.tree.nodes[n].stamp.if_only_moved(before);
             self.journal.save_base(b)?;
         }
         Ok(true)
@@ -902,7 +1047,7 @@ impl Engine {
                 .unwrap_or(0);
             let name = self.free_name(v, folder, &wanted);
             if self.shift(v, n, Some(folder), &name)? {
-                self.out.changed += 1;
+                self.step("found its place", &id);
                 if !self.journal.remote.contains_key(&id) {
                     v.owner.remove(&n);
                     v.at.remove(&id);
@@ -935,13 +1080,10 @@ impl Engine {
     fn step_aside(&mut self, v: &mut View, n: usize) -> Res<bool> {
         let folder = v.tree.nodes[n].parent.unwrap_or(0);
         let name = self.conflict_name(v, folder, &v.tree.nodes[n].name.clone());
-        let hash = v.hashes.get(&n).cloned();
+        v.hashes.remove(&n);
         let done = self.shift(v, n, Some(folder), &name)?;
         if done {
-            self.out.changed += 1;
-            if let Some(hash) = hash {
-                v.hashes.insert(n, hash);
-            }
+            self.step("second version kept", "");
         }
         Ok(done)
     }
@@ -981,25 +1123,50 @@ impl Engine {
 
     /// Where a file goes that is taken away, with its folders.
     fn place_in_trash(&mut self, path: &Path) -> io::Result<PathBuf> {
-        let to = self
-            .trash_folder()?
-            .join(path.strip_prefix(&self.root).unwrap_or(path));
-        if let Some(folder) = to.parent() {
-            fs::create_dir_all(folder)?;
+        let below = path.strip_prefix(&self.root).unwrap_or(path);
+        for _ in 0..3 {
+            let to = self.trash_folder()?.join(below);
+            let ready = to.parent().map_or(Ok(()), fs::create_dir_all);
+            if ready.is_ok() && fs::symlink_metadata(&to).is_err() {
+                return Ok(to);
+            }
+            self.trash = None; // Something with this name was thrown away a moment ago: another folder for this one
         }
-        Ok(to)
+        Err(io::Error::other("there is no free place in the trash"))
     }
 
     fn throw_away(&mut self, v: &mut View, n: usize) -> Res<bool> {
         let path = v.tree.path(n);
-        match self
-            .place_in_trash(&path)
-            .and_then(|to| disk::move_to(&path, &to))
-        {
-            Ok(()) => {
+        let seen = v.tree.nodes[n].stamp;
+        let is_file = v.tree.nodes[n].what == What::File;
+        let same = |at: &Path| -> io::Result<bool> {
+            let now = scan::stamp(&fs::symlink_metadata(at)?);
+            Ok(!is_file || now.if_only_moved(seen) == now)
+        };
+        let done = same(&path).and_then(|unchanged| {
+            if !unchanged {
+                return Ok(false);
+            }
+            let to = self.place_in_trash(&path)?;
+            disk::move_to(&path, &to)?;
+            if same(&to)? {
+                return Ok(true);
+            }
+            // Written to in this moment. The change wins.
+            if disk::move_to(&to, &path).is_err() {
+                self.give_back(&to, &path)?;
+            }
+            Ok(false)
+        });
+        match done {
+            Ok(true) => {
                 v.tree.removed(n);
                 point("after-trash");
                 Ok(true)
+            }
+            Ok(false) => {
+                self.wait("changed while it was thrown away");
+                Ok(false)
             }
             Err(e) => {
                 let shown = self.shown(&path);
@@ -1062,7 +1229,11 @@ impl Engine {
             Some(b) => b.local_name.clone(),
             None => local_name(&r.name, System::Linux),
         };
-        let target = v.tree.path(folder).join(&name);
+        // Where it lies now: somebody may have renamed it here, which is sent later
+        let target = match v.at.get(id) {
+            Some(At::Here(n)) if self.journal.base.contains_key(id) => v.tree.path(*n),
+            _ => v.tree.path(folder).join(&name),
+        };
         let shown = self.shown(&target);
         let (Some(sha256), Some(version)) = (r.sha256.clone(), r.version.clone()) else {
             return Ok(());
@@ -1080,14 +1251,22 @@ impl Engine {
                 self.hold(id, shown, message);
                 return Ok(());
             }
+            Err(Trouble::Server(api::Error::Failed(why))) => return self.failed(id, shown, why),
             // A newer version, or gone: the next question to the server tells
             Err(Trouble::Server(api::Error::Later(why))) if why.contains("just changed") => {
-                self.out.waiting += 1;
+                self.wait("fetch");
                 return Ok(());
             }
             Err(Trouble::Server(e)) => return Err(e.into()),
         }
         point("after-download");
+        let ready = match fs::symlink_metadata(&part) {
+            Ok(meta) => scan::stamp(&meta),
+            Err(e) => {
+                self.hold(id, shown, format!("It cannot be written: {e}"));
+                return Ok(());
+            }
+        };
         let done = match v.at.get(id).copied() {
             Some(At::Here(n)) if self.journal.base.contains_key(id) => {
                 self.replace(v, n, &part, &target)
@@ -1095,8 +1274,8 @@ impl Engine {
             _ => disk::move_to(&part, &target).map(|()| true),
         };
         match done.and_then(|done| fs::symlink_metadata(&target).map(|m| (done, m))) {
-            Ok((false, _)) => self.out.waiting += 1,
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => self.out.waiting += 1,
+            Ok((false, _)) => self.wait("fetch"),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => self.wait("fetch"),
             Err(e) => self.hold(id, shown, format!("It cannot be put in its place: {e}")),
             Ok((true, meta)) => {
                 point("after-place");
@@ -1109,9 +1288,10 @@ impl Engine {
                     kind: Kind::File,
                     version: Some(version),
                     sha256: Some(sha256),
-                    stamp: scan::stamp(&meta),
+                    // Somebody may have written to it already
+                    stamp: scan::stamp(&meta).if_only_moved(ready),
                 })?;
-                self.out.changed += 1;
+                self.step("fetched", id);
             }
         }
         Ok(())
@@ -1167,15 +1347,18 @@ impl Engine {
     fn replace(&mut self, v: &View, n: usize, part: &Path, target: &Path) -> io::Result<bool> {
         let seen = v.tree.nodes[n].stamp;
         let old = fs::symlink_metadata(target)?;
-        let same = |s: Stamp| s.inode == seen.inode && s.size == seen.size && s.mtime == seen.mtime;
+        let same = |s: Stamp| s.if_only_moved(seen) == s;
         if !same(scan::stamp(&old)) {
             return Ok(false);
         }
         fs::set_permissions(part, old.permissions())?;
         let kept = self.place_in_trash(target)?;
         // A second name for the old content, so that it is safe whatever happens next
-        if fs::hard_link(target, &kept).is_err() || !disk::exchange(part, target)? {
-            let _ = fs::remove_file(&kept);
+        let linked = fs::hard_link(target, &kept).is_ok();
+        if !linked || !disk::exchange(part, target)? {
+            if linked {
+                fs::remove_file(&kept)?;
+            }
             disk::move_to(target, &kept)?;
             point("during-replace");
             disk::move_to(part, target)?;
@@ -1220,6 +1403,7 @@ impl Engine {
             .values()
             .map(|r| ((r.parent.clone(), name_key(&r.name)), r.id.clone()))
             .collect();
+        self.in_the_way.clear();
         let mut files: Vec<usize> = Vec::new();
         let mut moves: Vec<usize> = Vec::new();
         let mut open: VecDeque<usize> = VecDeque::from([0]);
@@ -1245,7 +1429,7 @@ impl Engine {
                     }
                     continue;
                 }
-                if is_scratch(&v.tree.nodes[n].name) {
+                if v.tree.nodes[n].what == What::File && is_scratch(&v.tree.nodes[n].name) {
                     continue;
                 }
                 match v.tree.nodes[n].what {
@@ -1259,7 +1443,7 @@ impl Engine {
                         let shown = v.tree.shown(n);
                         self.problem(
                             shown,
-                            "Links, devices and other disks are not kept in step.",
+                            "Links, devices, other disks and folders with a connection of their own are not kept in step.",
                         );
                     }
                 }
@@ -1271,6 +1455,9 @@ impl Engine {
         self.send_deletes(v, &mut taken)?;
         for n in files {
             self.send_file(v, n, &mut taken)?;
+        }
+        if self.out.changed == 0 {
+            self.untie(v)?;
         }
         Ok(())
     }
@@ -1309,7 +1496,29 @@ impl Engine {
                             || server_name(&v.tree.nodes[*o].name).map(|x| name_key(&x)) != Ok(name_key(&name)))
                     })
                 {
-                    self.out.waiting += 1; // The other one is about to leave this place
+                    let stays = self
+                        .held
+                        .get(&format!("delete {other}"))
+                        .or(self.held.get(&format!("move {other}")))
+                        .is_some_and(|h| Instant::now() < h.0);
+                    self.in_the_way.push((n, other.clone()));
+                    if stays || self.idle > 5 {
+                        self.problem(
+                            shown,
+                            "It waits until the one that had this name before has left its place on the server.",
+                        );
+                    } else {
+                        self.wait(&format!(
+                            "{} for {:?} at {:?}, which was {:?}",
+                            v.tree.shown(n),
+                            self.journal.remote.get(other).map(|r| &r.name),
+                            v.at.get(other).map(|a| match a {
+                                At::Here(o) => v.tree.shown(*o),
+                                a => format!("{a:?}"),
+                            }),
+                            self.journal.base.get(other).map(|b| (&b.parent, &b.name, &b.local_name)),
+                        ));
+                    }
                 } else {
                     let there = self.journal.remote[other].name.clone();
                     self.problem(shown, format!("It stays on this computer, because “{there}” is there already and Windows takes both names for the same."));
@@ -1318,6 +1527,20 @@ impl Engine {
             }
             _ => Some(name),
         }
+    }
+
+    /// The server answers, but not for this item. If that happens again and again, it is not the item.
+    fn failed(&mut self, place: &str, shown: String, why: String) -> Res<()> {
+        self.failures += 1;
+        if self.failures > MOST_FAILURES {
+            return Err(Stop::Offline(why));
+        }
+        self.hold(
+            place,
+            shown,
+            format!("The server could not do it: {why}. The others go on."),
+        );
+        Ok(())
     }
 
     /// The server has refused one item. The others go on.
@@ -1330,7 +1553,7 @@ impl Engine {
                 ) && !self.held.contains_key(place) =>
             {
                 // The server has news. The next round will bring them, and decide anew.
-                self.out.waiting += 1;
+                self.wait("refused");
                 self.held.insert(
                     place.to_string(),
                     (
@@ -1344,14 +1567,25 @@ impl Engine {
                 );
                 Ok(())
             }
-            api::Error::Refused { message, .. } | api::Error::Wrong(message) => {
+            api::Error::Refused {
+                status, message, ..
+            } => {
+                // Twice the same answer: what this device believes about the server is wrong. It asks for all of it again.
+                let long_ago = self
+                    .asked_all
+                    .is_none_or(|t| t.elapsed() > Duration::from_secs(3600));
+                if matches!(status, 404 | 409) && long_ago {
+                    self.asked_all = Some(Instant::now());
+                    self.journal.forget_cursor()?;
+                }
                 self.hold(place, shown, message);
                 Ok(())
             }
-            api::Error::GenerationChanged | api::Error::StartOver => {
-                self.out.waiting += 1;
-                Err(Stop::Offline("The server went back to a backup.".into()))
+            api::Error::Wrong(message) => {
+                self.hold(place, shown, message);
+                Ok(())
             }
+            api::Error::Failed(why) => self.failed(place, shown, why),
             e => Err(e.into()),
         }
     }
@@ -1384,7 +1618,7 @@ impl Engine {
                 taken.insert((parent, name_key(&r.name)), r.id.clone());
                 self.journal.save_remote(r.clone())?;
                 self.adopt(v, &r, n)?;
-                self.out.changed += 1;
+                self.step("new folder sent", &r.id);
                 Ok(true)
             }
             Err(e) => self.refused(&place, shown, e).map(|()| false),
@@ -1431,7 +1665,7 @@ impl Engine {
                 }
                 Err(e) => return self.refused(&place, shown, e),
             }
-            self.out.changed += 1;
+            self.step("move sent", &id);
         }
         self.held.remove(&place);
         b.parent = parent;
@@ -1439,6 +1673,72 @@ impl Engine {
         b.local_name = v.tree.nodes[n].name.clone();
         self.journal.save_base(b)?;
         Ok(())
+    }
+
+    /// Items that have exchanged their names here wait for each other. One of them gets another name on the server for
+    /// a moment. Its place here does not change, so the next round sends the right one.
+    fn untie(&mut self, v: &View) -> Res<()> {
+        let waiting: HashMap<String, String> = self
+            .in_the_way
+            .iter()
+            .filter_map(|(n, other)| Some((v.owner.get(n)?.clone(), other.clone())))
+            .collect();
+        let circle = waiting.keys().find(|start| {
+            let mut at = *start;
+            for _ in 0..waiting.len() {
+                match waiting.get(at) {
+                    Some(next) if next == *start => return true,
+                    Some(next) => at = next,
+                    None => return false,
+                }
+            }
+            false
+        });
+        let Some(id) = circle else { return Ok(()) };
+        let mut b = self.journal.base[id].clone();
+        let when = disk::day_and_time(disk::now_millis());
+        let name =
+            conflict_name(&b.name, &self.device, &when, 1).replace("conflicted copy", "moving");
+        // Noted before: otherwise, after a power cut, the name for a moment would look like the wish of somebody else
+        self.journal.set("giving_way", &format!("{id} {name}"))?;
+        match self.api.move_item(
+            id,
+            (b.parent.as_deref(), &name),
+            (b.parent.as_deref(), &b.name),
+        ) {
+            Ok(item) => {
+                point("after-untie");
+                let r = Remote::from(&item);
+                b.parent = r.parent.clone();
+                b.name = r.name.clone();
+                b.local_name = name;
+                self.journal.save_remote(r)?;
+                self.journal.save_base(b)?;
+                self.step("given way", id);
+                Ok(())
+            }
+            Err(e) => self.refused(&format!("move {id}"), b.name, e),
+        }
+    }
+
+    fn after_untie(&mut self) -> Res<()> {
+        let note = self.journal.get("giving_way")?.unwrap_or_default();
+        let Some((id, name)) = note.split_once(' ') else {
+            return Ok(());
+        };
+        let there = self.journal.remote.get(id).is_some_and(|r| r.name == name);
+        if let Some(b) = self
+            .journal
+            .base
+            .get(id)
+            .filter(|b| there && b.name != name)
+        {
+            let mut b = b.clone();
+            b.name = name.to_string();
+            b.local_name = name.to_string();
+            self.journal.save_base(b)?;
+        }
+        Ok(self.journal.set("giving_way", "")?)
     }
 
     fn send_deletes(
@@ -1467,7 +1767,7 @@ impl Engine {
             if missing == before {
                 self.missing_since = since;
             }
-            self.out.waiting += 1;
+            self.wait("send_deletes");
             return Ok(());
         }
         let all = self.journal.base.len();
@@ -1533,7 +1833,34 @@ impl Engine {
         }
         let handled: usize = jobs.iter().map(Vec::len).sum();
         if handled < missing.len() {
-            self.out.waiting += missing.len() - handled; // Never without a word
+            // Never without a word
+            self.out.waiting += missing.len() - handled;
+            if self.options.verbose {
+                let done: HashSet<&String> = jobs.iter().flatten().collect();
+                for id in missing.iter().filter(|id| !done.contains(*id)) {
+                    let inside: Vec<_> = self
+                        .journal
+                        .remote
+                        .values()
+                        .filter(|r| r.parent.as_ref() == Some(id))
+                        .map(|r| {
+                            let at = v.at.get(&r.id).map(|a| match a {
+                                At::Here(n) => v.tree.shown(*n),
+                                a => format!("{a:?}"),
+                            });
+                            (
+                                &r.name,
+                                at,
+                                self.journal.base.get(&r.id).map(|b| &b.local_name),
+                            )
+                        })
+                        .collect();
+                    println!(
+                        "  waits, missing here: {:?}, in it: {inside:?}",
+                        self.journal.remote.get(id).map(|r| &r.name)
+                    );
+                }
+            }
         }
         for ids in jobs {
             let id = &ids[0];
@@ -1558,7 +1885,7 @@ impl Engine {
                 self.missing.remove(id);
             }
             self.journal.forget(&ids)?;
-            self.out.changed += 1;
+            self.step("deletion sent", &ids[0]);
         }
         Ok(())
     }
@@ -1575,7 +1902,7 @@ impl Engine {
                 Some(true) => return Ok(()),
                 Some(false) => {}
                 None => {
-                    self.out.waiting += 1;
+                    self.wait("send_file");
                     return Ok(());
                 }
             }
@@ -1583,7 +1910,7 @@ impl Engine {
             if self.journal.remote.get(id).map(|r| &r.version)
                 != Some(&self.journal.base[id].version)
             {
-                self.out.waiting += 1;
+                self.wait("send_file");
                 return Ok(());
             }
         }
@@ -1591,7 +1918,7 @@ impl Engine {
         let age = disk::now_millis() - stamp.mtime.max(stamp.ctime) / 1_000_000;
         // A time in the future says nothing. The checks before and after sending still find a change.
         if (0..self.options.settle.as_millis() as i64).contains(&age) {
-            self.out.waiting += 1;
+            self.wait("send_file");
             return Ok(());
         }
         let Ok(parent) = self.parent_id(v, n) else {
@@ -1622,7 +1949,7 @@ impl Engine {
         }
         let path = v.tree.path(n);
         match self.upload(&place, &path, stamp, about) {
-            Ok(Some((item, sha256))) => {
+            Ok(Some((item, sha256, before))) => {
                 point("after-send-file");
                 self.held.remove(&place);
                 let r = Remote::from(&item);
@@ -1641,13 +1968,18 @@ impl Engine {
                 taken.insert((r.parent.clone(), name_key(&r.name)), r.id.clone());
                 v.owner.insert(n, r.id.clone());
                 v.at.insert(r.id.clone(), At::Here(n));
-                self.journal.save_remote(r)?;
+                let id = r.id.clone();
+                // An answer from an earlier run says what was then. What the server has now was asked for at the
+                // beginning of this round, and may be something else: moved, changed or deleted since.
+                if !before {
+                    self.journal.save_remote(r)?;
+                }
                 self.journal.end_upload(&place)?;
-                self.out.changed += 1;
+                self.step("file sent", &id);
                 Ok(())
             }
             Ok(None) => {
-                self.out.waiting += 1; // It was changed while it was sent
+                self.wait("send_file"); // It was changed while it was sent
                 Ok(())
             }
             Err(Trouble::Disk(e)) => {
@@ -1659,13 +1991,14 @@ impl Engine {
     }
 
     /// `None`: the file was changed meanwhile, so nothing of it was used.
+    /// `true` at the end: it had been finished already by an earlier run, whose answer got lost.
     fn upload(
         &self,
         place: &str,
         path: &Path,
         stamp: Stamp,
         mut about: serde_json::Value,
-    ) -> Result<Option<(api::Item, String)>, Trouble> {
+    ) -> Result<Option<(api::Item, String, bool)>, Trouble> {
         let mut file = open_file(path)?;
         if scan::stamp(&file.metadata()?) != stamp {
             return Ok(None);
@@ -1696,6 +2029,7 @@ impl Engine {
                 self.api.start_upload(&about).map_err(Trouble::Server)?
             }
         };
+        let before = state.finished;
         let mut received = state.received;
         let mut sum = Sha256::new();
         let piece = api::PIECE.min(state.max_chunk_bytes.max(1));
@@ -1733,7 +2067,7 @@ impl Engine {
         let sha256 = hex(&sum.finalize());
         point("before-complete");
         match self.api.complete(&id, &sha256) {
-            Ok(item) => Ok(Some((item, sha256))),
+            Ok(item) => Ok(Some((item, sha256, before))),
             Err(e) => {
                 if matches!(e, api::Error::Refused { .. }) {
                     let _ = self.api.cancel_upload(&id);

@@ -9,7 +9,7 @@ import { type Person, startServer, type TestServer } from '../helpers/test-serve
 /** All places where the program can be ended, see `point` in the code. */
 const POINTS = [
   'before-news', 'after-folder', 'after-move', 'after-aside', 'before-aside', 'after-conflict', 'after-trash', 'after-download', 'during-download', 'after-place',
-  'during-replace', 'after-send-folder', 'after-send-move', 'after-send-delete', 'after-send-file', 'during-upload', 'before-complete'
+  'during-replace', 'after-send-folder', 'after-send-move', 'after-send-delete', 'after-send-file', 'during-upload', 'before-complete', 'after-untie'
 ];
 let server: TestServer;
 let line: Line;
@@ -39,7 +39,7 @@ describe('Ended in the middle, as by a power cut', () => {
     const [a, b] = [await Device.connect(server, line, tom, 'laptop'), await Device.connect(server, line, tom, 'tower')];
     try {
       const large = 'large '.repeat(1_600_000);
-      const start = { 'keep.txt': 'keep', 'move.txt': 'move', 'gone here.txt': 'gone here', 'gone there.txt': 'gone there', 'both.txt': 'before', 'new content.txt': 'old content', 'x.txt': 'X', 'y.txt': 'Y', 'dir/in.txt': 'in' };
+      const start = { 'keep.txt': 'keep', 'move.txt': 'move', 'gone here.txt': 'gone here', 'gone there.txt': 'gone there', 'both.txt': 'before', 'new content.txt': 'old content', 'x.txt': 'X', 'y.txt': 'Y', 'dir/in.txt': 'in', '1.txt': 'one', '2.txt': 'two' };
       for (const [n, text] of Object.entries(start)) await a.write(n, text);
       await a.ok();
       await b.ok();
@@ -48,6 +48,7 @@ describe('Ended in the middle, as by a power cut', () => {
       await fs.rename(b.path('move.txt'), b.path('new here/moved.txt'));
       await fs.rm(b.path('gone here.txt'));
       await b.write('both.txt', 'changed here');
+      for (const [from, to] of [['1.txt', 't'], ['2.txt', '1.txt'], ['t', '2.txt']] as const) await fs.rename(b.path(from), b.path(to));
       // There
       await a.write('new there/large there.bin', `${large}!`);
       await a.write('both.txt', 'changed there');
@@ -82,7 +83,7 @@ describe('Ended in the middle, as by a power cut', () => {
       expect(conflict.map(([, text]) => text)).toEqual(['changed here']);
       expect(Object.fromEntries(files.filter(([n]) => !n.includes('conflicted copy')))).toEqual({
         'keep.txt': 'keep', 'new here/moved.txt': 'move', 'new here/large here.bin': large, 'new there/large there.bin': `${large}!`, 'both.txt': 'changed there',
-        'new content.txt': 'new content', 'x.txt': 'Y', 'y.txt': 'X', 'new there/dir/in.txt': 'in'
+        'new content.txt': 'new content', 'x.txt': 'Y', 'y.txt': 'X', 'new there/dir/in.txt': 'in', '1.txt': 'two', '2.txt': 'one'
       });
       expect(await fs.readdir(b.path('.dainas-sync', 'moving'))).toEqual([]);
     } finally {

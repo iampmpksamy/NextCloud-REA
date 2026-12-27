@@ -101,8 +101,14 @@ export class Device {
     child.stdin.on('error', () => undefined);
     child.stdin.end(this.token);
     seen?.(child);
+    // Waits for something that never comes: say so with its last words, before the time of the test is over
+    const late = args.includes('--once') ? setTimeout(() => {
+      out += '\nSTUCK';
+      child.kill('SIGTERM');
+    }, 45_000) : undefined;
     return new Promise((done, wrong) => {
       child.on('error', wrong);
+      child.on('close', () => clearTimeout(late));
       child.on('close', (code, signal) => done({ code, signal, out }));
     });
   }

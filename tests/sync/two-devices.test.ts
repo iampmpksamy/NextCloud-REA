@@ -166,6 +166,22 @@ describe('Two computers of one person', () => {
     expect(Object.values(all).filter(Boolean).sort()).toEqual(['A/a.txt', 'B/b.txt', 'C/c.txt', 'f.txt', 'g.txt']);
   });
 
+  it('put new content into a file that was renamed or moved here meanwhile', async () => {
+    const [tom, a, b] = await two();
+    await a.write('old.txt', 'first');
+    await a.write('stays.txt', 'stays');
+    await a.ok();
+    await b.ok();
+    await a.write('old.txt', 'second');
+    await a.ok();
+    await fs.mkdir(b.path('box'));
+    await fs.rename(b.path('old.txt'), b.path('box/new.txt'));
+    await fs.rename(b.path('stays.txt'), b.path('old.txt'));
+    await b.ok();
+    await a.ok();
+    expect(await same(tom, a, b)).toEqual({ 'box/': '', 'box/new.txt': 'second', 'old.txt': 'stays' });
+  });
+
   it('exchange names in the browser and on the disk', async () => {
     const [tom, a, b] = await two();
     await a.write('left/in left.txt', 'L');

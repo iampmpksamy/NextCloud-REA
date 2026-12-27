@@ -22,6 +22,7 @@ const USAGE: &str = "Keeps a folder in step with a 6DAiNAS Cloud server. A test 
       --interval <seconds>  How often to look, 10 if nothing is said
       --allow-deletes       Many files are missing here on purpose: delete them on the server too
       --bring-back          Fetch again what is missing here
+      --verbose             Name every step
   dainas-sync status <folder>
 
 Both `connect` and `run` take --token-stdin, for a computer without a keyring: the key of this device is then
@@ -92,6 +93,9 @@ fn folder(args: &Args, at: usize) -> Result<PathBuf, String> {
 }
 
 fn check_address(address: &str, plain_allowed: bool) -> Result<(), String> {
+    if address.contains('@') {
+        return Err("Leave out the name and password in the address.".into());
+    }
     let host = address
         .strip_prefix("http://")
         .map(|rest| rest.split(['/', ':']).next().unwrap_or(""));
@@ -119,9 +123,14 @@ fn connect(mut args: Args) -> Result<(), String> {
     let root = folder(&args, 1)?;
     check_address(&address, plain)?;
     let hidden = root.join(HIDDEN);
-    if journal_file(&root).exists() {
-        return Err("This folder is connected already.".into());
-    }
+    // Connected already: then this only brings a new key, after the device was signed out or the folder was moved
+    let known = if journal_file(&root).exists() {
+        let held = lock(&root)?;
+        Some((open_journal(&root)?, held))
+    } else {
+        not_nested(&root)?;
+        None
+    };
     let device = name
         .or_else(|| {
             fs::read_to_string("/proc/sys/kernel/hostname")
@@ -161,6 +170,25 @@ fn connect(mut args: Args) -> Result<(), String> {
         Some(w) => spaces.iter().find(|s| s.kind != "personal" && s.name == *w),
     }
     .ok_or("There is no workspace with this name.")?;
+    let no_keyring = "This computer has no keyring that could hold the key of this device. Start again with --token-stdin and keep the printed key yourself.\nRemove the device that was just connected in the browser: Settings, Security and devices.";
+    if let Some((journal, _held)) = known {
+        let same =
+            |key: &str, value: &str| journal.get(key).is_ok_and(|v| v.as_deref() == Some(value));
+        if !same("user", &user) || !same("space", &space.id) {
+            return Err("This folder is connected with other files already. Nothing was changed. Choose another folder.".into());
+        }
+        if to_output {
+            println!("{token}");
+        } else if !given && !keyring::store(&root.display().to_string(), &address, &token) {
+            return Err(no_keyring.into());
+        }
+        journal.set("server", &address).map_err(|e| e.to_string())?;
+        eprintln!(
+            "Connected again. Now: dainas-sync run \"{}\"",
+            root.display()
+        );
+        return Ok(());
+    }
 
     let io = |e: std::io::Error| format!("The folder cannot be prepared: {e}");
     fs::create_dir_all(&hidden).map_err(io)?;
@@ -180,16 +208,50 @@ fn connect(mut args: Args) -> Result<(), String> {
         journal.set(key, value).map_err(db)?;
     }
     journal.close().map_err(db)?;
+    // What an earlier journal has left behind would be played into this one
+    for old in ["journal.db-wal", "journal.db-shm"] {
+        match fs::remove_file(hidden.join(old)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(e)),
+            _ => {}
+        }
+    }
     fs::rename(&unfinished, journal_file(&root)).map_err(io)?;
     disk::sync_folder(&hidden).map_err(io)?;
 
     if to_output {
         println!("{token}");
-    } else if !given && !keyring::store(&root.display().to_string(), &token) {
+    } else if !given && !keyring::store(&root.display().to_string(), &address, &token) {
         fs::remove_file(journal_file(&root)).map_err(io)?;
-        return Err("This computer has no keyring that could hold the key of this device. Start again with --token-stdin and keep the printed key yourself.\nRemove the device that was just connected in the browser: Settings, Security and devices.".into());
+        return Err(no_keyring.into());
     }
     eprintln!("Connected. Now: dainas-sync run \"{}\"", root.display());
+    Ok(())
+}
+
+/// One synced folder inside another would be sent into itself without end.
+fn not_nested(root: &Path) -> Result<(), String> {
+    let other = |p: &Path| {
+        Err(format!(
+            "{} is connected already. A connected folder cannot lie inside another one.",
+            p.display()
+        ))
+    };
+    for above in root.ancestors().skip(1) {
+        if journal_file(above).exists() {
+            return other(above);
+        }
+    }
+    let mut open = vec![root.to_path_buf()];
+    while let Some(dir) = open.pop() {
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                if journal_file(&entry.path()).exists() {
+                    return other(&entry.path());
+                }
+                open.push(entry.path());
+            }
+        }
+    }
     Ok(())
 }
 
@@ -241,6 +303,7 @@ fn run(mut args: Args) -> Result<bool, String> {
     let interval = Duration::from_secs(number(args.value("--interval")?, 10)?.max(1));
     let settle = Duration::from_millis(number(args.value("--settle-ms")?, 2000)?);
     let allow_deletes = args.flag("--allow-deletes");
+    let verbose = args.flag("--verbose");
     let root = folder(&args, 0)?;
     let journal = open_journal(&root)?;
     let _lock = lock(&root)?;
@@ -254,8 +317,7 @@ fn run(mut args: Args) -> Result<bool, String> {
     let token = if from_input {
         read_token()?
     } else {
-        keyring::find(&root.display().to_string())
-            .ok_or("The keyring does not give out the key of this device. Is it locked?")?
+        keyring::find(&root.display().to_string(), &server).ok_or("There is no key for this folder in the keyring. Is the keyring locked? Was the folder moved? Then connect it again with: dainas-sync connect")?
     };
     let api = Api::new(&server, Some(token));
     let mut waited = Duration::from_secs(2);
@@ -272,6 +334,7 @@ fn run(mut args: Args) -> Result<bool, String> {
         }
     }
     let text = |s: Stop| match s {
+        Stop::Again => "All files have to be compared again.".into(),
         Stop::Offline(t) | Stop::Needs(t) => t,
     };
     let mut engine = Engine::new(
@@ -281,6 +344,7 @@ fn run(mut args: Args) -> Result<bool, String> {
         Options {
             settle,
             allow_deletes,
+            verbose,
         },
     )
     .map_err(text)?;
@@ -301,7 +365,15 @@ fn run(mut args: Args) -> Result<bool, String> {
                 quiet = if round.changed > 0 { 0 } else { quiet + 1 };
                 let busy = round.changed > 0 || round.waiting > 0;
                 let line = describe(&round, engine.counts());
-                write_status(&root, if busy { "working" } else { "in step" }, &round);
+                if verbose {
+                    println!("{} changed, {} waiting", round.changed, round.waiting);
+                }
+                let state = match (busy, round.problems.is_empty()) {
+                    (true, _) => "working",
+                    (_, true) => "in step",
+                    _ => "needs attention",
+                };
+                write_status(&root, state, &round);
                 if !busy && said.as_ref() != Some(&line) {
                     println!("{line}");
                     said = Some(line.clone());
@@ -320,6 +392,7 @@ fn run(mut args: Args) -> Result<bool, String> {
                     _ => interval,
                 }
             }
+            Err(Stop::Again) => Duration::from_millis(200),
             Err(Stop::Offline(why)) => {
                 if once {
                     return Err(why);
@@ -342,7 +415,11 @@ fn run(mut args: Args) -> Result<bool, String> {
 }
 
 fn describe(round: &Round, (files, folders): (usize, usize)) -> String {
-    let mut text = format!("In step: {files} files, {folders} folders.");
+    let mut text = if round.problems.is_empty() {
+        format!("In step: {files} files, {folders} folders.")
+    } else {
+        format!("{files} files and {folders} folders are known. Something needs your attention:")
+    };
     if round.waiting > 0 {
         text = format!(
             "Not finished: {} files or folders are waiting.",

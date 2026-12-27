@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { FileItem, FolderListing } from '@dainas/shared-types';
 import { call, sha } from '../helpers/machine';
 import { Device, type Line, onServer, startLine } from '../helpers/device';
-import { type Person, startServer, type TestServer } from '../helpers/test-server';
+import { startServer, type TestServer } from '../helpers/test-server';
 
 /**
  * Three computers and a browser change the same few files and folders in any order, while the programs are ended.
@@ -24,6 +24,8 @@ afterAll(async () => {
   await line.close();
   await server.close();
 });
+
+const MORE = ['--allow-deletes', '--verbose'];
 
 /** Always the same numbers for the same seed. */
 function dice(seed: number) {
@@ -92,36 +94,39 @@ it.concurrent.each(SEEDS)('three computers end up the same, whatever happens (se
       const d = some(devices)!;
       const before = await contents(d);
       const trouble = roll(4);
-      const done = await d.sync(['--allow-deletes'], {}, (child) => {
+      const done = await d.sync(MORE, {}, (child) => {
         if (trouble === 0) setTimeout(() => child.kill('SIGKILL'), 20 + roll(400));
       });
       log.push(`${d.name}: sync ${done.code ?? done.signal} ${done.out.trim().replace(/\n/g, ' | ')}`);
-      if (done.code === 1) throw new Error(done.out);
+      if (done.code === 1 || done.out.includes('STUCK')) throw new Error(`${d.name}: ${done.out.slice(-3000)}`);
       if (done.code === 0) for (const text of before) seen.add(text);
       // While the others change something
       if (roll(3) === 0) {
         const late = some(devices)!;
         // The test may look for a file that the program has just moved
-        await Promise.all([some(devices)!.sync(['--allow-deletes']), change(late).catch((e: NodeJS.ErrnoException) => log.push(`${late.name}: too late ${e.code}`))]);
+        await Promise.all([some(devices)!.sync(MORE), change(late).catch((e: NodeJS.ErrnoException) => log.push(`${late.name}: too late ${e.code}`))]);
       }
     }
     for (const d of devices) for (const text of await contents(d)) seen.add(text);
     // Names that differ only in capital letters stay where they are, so they get other ones first
     const settle = async (d: Device) => {
       const { files, folders } = await onDisk(d);
-      for (const n of [...files, ...folders].map((x) => x.replace(/\/$/, '')).filter((x) => /(^|\/)f\.txt$/.test(x)).sort((x, y) => y.length - x.length)) await fs.rename(d.path(n), d.path(`${n}-${d.name}`));
+      const all = [...files, ...folders].map((x) => x.replace(/\/$/, '')).sort();
+      const twice = all.filter((x, i) => all.findIndex((y) => y.toLowerCase() === x.toLowerCase() && path.dirname(y) === path.dirname(x)) < i);
+      for (const n of twice.sort((x, y) => y.length - x.length)) await fs.rename(d.path(n), d.path(`${n}-${d.name}${(made += 1)}`));
     };
     for (let i = 0; i < 4; i += 1) {
       for (const d of devices) {
         await settle(d);
-        const done = await d.sync(['--allow-deletes']);
+        const done = await d.sync(MORE);
         log.push(`end, ${d.name}: ${done.code} ${done.out.trim().replace(/\n/g, ' | ')} ${Object.keys(await d.tree()).join(' ')}`);
       }
       log.push(`end, server: ${Object.keys(await onServer(tom)).join(' ')}`);
     }
     const all = await onServer(tom);
     for (const d of devices) {
-      const last = await d.sync(['--allow-deletes']);
+      const last = await d.sync(MORE);
+      log.push(`last, ${d.name}: ${last.out}`);
       expect(last.code, last.out).toBe(0);
       expect(await d.tree(), d.name).toEqual(all);
       expect(await fs.readdir(d.path('.dainas-sync', 'moving'))).toEqual([]);

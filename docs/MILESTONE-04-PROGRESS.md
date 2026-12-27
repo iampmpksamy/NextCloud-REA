@@ -1,0 +1,61 @@
+# Milestone 04: progress
+
+Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun; nothing of it is released.**
+
+| # | Work package | State |
+|---|---|---|
+| 1 | One rule for names on all systems | Built: [ADR-024](adr/ADR-024-names-that-fit-every-system.md), migration 13. The owner decides about the ADR |
+| 2 | Sync program for Linux without a window | Built: [guide](SYNC.md) |
+| 3 | Tests with made-up files: several computers, bad line, ended at bad moments | Built, see below |
+| 4 | Window, tray, choosing folders, shared folders | Open |
+| 5 | Windows | Open |
+| 6 | WebDAV, file locks (ADR-020, ADR-022) | Open |
+| 7 | Packages, signed updates | Open |
+
+## How it works
+
+`crates/sync-engine`. Three states are compared: what the server has, what lies on the disk, and what both had when they last agreed. The last one is the journal, a SQLite file in the synced folder itself. If the folder is away, so is the journal, and nothing looks deleted.
+
+| Rule | Why |
+|---|---|
+| The journal is written after the disk and after the server | After a power cut it knows too little, never too much. What it does not know is compared by checksum and found equal |
+| What cannot be read is unknown, not missing | A folder without rights, or a disk with errors, must not delete anything |
+| Missing means: missing in two looks | A file can move while the disk is read |
+| Every request that changes something names what this device believes | If the server has something newer, it refuses, and the program looks again |
+| Files on the disk are exchanged in one step, and the old one keeps a second name in the trash until then | No moment without the file, and a program that writes in this moment loses nothing |
+| No request follows a redirect | The key of the device never reaches another address |
+
+Different from the design: the journal is new, because the draft of milestone 01 was made for WebDAV and went by paths. This one goes by the IDs of the server.
+
+## Tests
+
+`npm run test:sync` runs the real program against a real server.
+
+- Two and three computers: 16 situations, among them both changing, moving and deleting the same things, exchanged names, folders moved into each other, a disk that is taken out, a folder that cannot be read, and going back to a backup
+- Ended at each of 17 places in the code, several times, as by a power cut
+- A line that loses requests, answers, and halves of both
+- Random: three computers and a browser change the same few names while programs are killed. Afterwards all are the same, and every content that a finished run has seen is still somewhere
+
+- Everything that the independent review found, see below
+
+Found by the random runs, and fixed: items that got stuck when their folder had been deleted on the other side; items that had exchanged their names here and waited for each other; new content for a file that had been renamed here meanwhile. In the first case the program even said "In step". Now everything that waits is counted, and named when it goes on for long.
+
+## Independent review of the sync program
+
+A reviewer who had not written it looked for ways to lose files, on 27 December 2026. No P0. 4 P1, 7 P2, smaller points; all are changed except the last lines below, and 20 tests of the reviewer were taken over.
+
+| | Found | Now |
+|---|---|---|
+| P1 | What somebody wrote in the moment in which the program moved or replaced a file was noted as "in step" and never sent | The content is compared again whenever more than the move can be seen in a file |
+| P1 | A new name that is no valid text deleted the file on the server and everywhere else | Such a file is recognised and stays where it is |
+| P1 | One damaged file on the server, or one that is too large for something in between, stopped all others | It is named and tried again later, the others go on |
+| P1 | After a journal had been removed by hand, files could go into the personal files instead of a workspace | What an old journal leaves behind is removed first |
+| P2 | A device that was signed out could not be connected again | `connect` brings a new key for the same files |
+| P2 | Two files with one name in the trash: the first was lost | Each finds its own place |
+| P2 | Written to in the moment in which it was thrown away: the change went to the trash | The change wins |
+| P2 | An answer that had got lost was believed later, although the file had been moved or deleted since | It counts only for what this device had sent |
+| P2 | A connected folder inside another one grew without end | Refused, and left alone if it comes later |
+| P2 | Folders called `x.part` were left out without a word | Only files are |
+| P2 | Went to its end when the server went back to a backup during a download, or when a page of something in between answered | Goes on, or waits |
+
+Known and left open: a clock that is far ahead empties the trash of the folder too early; only the first start and once a day are looked at. Not tried: FAT and network disks, a disk that is pulled out in the middle of a round, a real keyring in the tests, 100,000 files. The changes after the review were checked by tests only.

@@ -36,7 +36,7 @@ This is our reading and no legal advice.
 | nginx, separate container | BSD-2-Clause |
 | Node.js, in the API container | MIT |
 
-`crates/sync-contracts` has no dependencies that are delivered yet.
+The sync program (`crates`, milestone 04, not delivered yet) uses SQLite (public domain, through `rusqlite`, MIT), `ureq`, `rustls`, `serde`, `sha2`, `rustix` and what these need. All of them are under MIT, Apache-2.0, ISC, BSD, Zlib, Unlicense, CC0 or Unicode-3.0, or offer one of these; the list of certificate authorities in `webpki-roots` is under CDLA-Permissive-2.0. Checked on 27 December 2026 with `cargo metadata`. Before a package is made, their texts have to be added to it.
 
 `axe-core` (MPL-2.0) checks the pages in the tests. It is used unchanged and is not delivered. Until 0.3.0 was prepared, the image of the server contained all development tools by mistake. Looking into the finished image showed it; now they are removed while it is built.
 

@@ -1,7 +1,7 @@
 //! What lies on the disk. Whatever cannot be seen is marked as unknown, never as missing.
 
 use crate::journal::Stamp;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -39,6 +39,8 @@ pub struct Tree {
     pub nodes: Vec<Node>,
     /// Of each folder, by their names.
     children: Vec<BTreeMap<String, usize>>,
+    /// What the disk calls the files whose names are no valid text: number, and when it was made.
+    pub unreadable: HashSet<(u64, i64)>,
     /// Where the items on the way are, by their ID.
     pub moving: HashMap<String, usize>,
 }
@@ -72,6 +74,7 @@ impl Tree {
             root: root.to_path_buf(),
             nodes: Vec::new(),
             children: Vec::new(),
+            unreadable: HashSet::new(),
             moving: HashMap::new(),
         };
         tree.add(Node {
@@ -131,6 +134,13 @@ impl Tree {
                 };
                 let Ok(name) = entry.file_name().into_string() else {
                     self.nodes[at].unreadable_names += 1;
+                    match fs::symlink_metadata(entry.path()) {
+                        Ok(meta) => {
+                            let s = stamp(&meta);
+                            self.unreadable.insert((s.inode, s.born));
+                        }
+                        Err(_) => self.nodes[at].unknown = true,
+                    }
                     continue;
                 };
                 if top && at == first && name == HIDDEN {
@@ -143,8 +153,10 @@ impl Tree {
                         continue;
                     }
                 };
-                // A disk that is connected inside the folder may be away tomorrow
-                let what = if meta.dev() == device {
+                // A disk that is connected inside the folder may be away tomorrow. And a folder with a connection of
+                // its own would be sent twice, into each other, without end.
+                let own = meta.is_dir() && entry.path().join(HIDDEN).join("journal.db").exists();
+                let what = if meta.dev() == device && !own {
                     what(&meta)
                 } else {
                     What::Other
@@ -276,6 +288,6 @@ pub fn is_scratch(name: &str) -> bool {
             .any(|e| lower.ends_with(e))
         || matches!(
             lower.as_str(),
-            ".ds_store" | "thumbs.db" | "desktop.ini" | ".directory" | HIDDEN
+            ".ds_store" | "thumbs.db" | "desktop.ini" | ".directory"
         )
 }
