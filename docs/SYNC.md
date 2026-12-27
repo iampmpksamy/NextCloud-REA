@@ -52,7 +52,7 @@ dainas-sync choose ~/6DAiNAS --leave-out "Photos/2019"
 dainas-sync choose ~/6DAiNAS --take-in "Photos/2019"
 ```
 
-A folder that is left out stays on the server and on your other devices. Only the copy on this computer goes, after everything in it has been sent. Files that are never sent, such as `film.part`, go to the trash of the folder with it; `choose` says so before. You can choose before the first `run` too: then it is never fetched. The choice belongs to the folder and not to its name, so it stays when somebody renames or moves it.
+A folder that is left out stays on the server and on your other devices. Only the copy on this computer goes, after everything in it has been sent. Files that are never sent, such as `film.part`, go to the trash of the folder with it; `choose` says so before. In a folder that was shared with you for viewing, move your own files out first: they cannot be sent. You can choose before the first `run` too: then it is never fetched. The choice belongs to the folder and not to its name, so it stays when somebody renames or moves it.
 
 ## What it does when both sides have changed something
 
@@ -87,7 +87,7 @@ If two people have shared a folder with the same name, add `--by "Name of the pe
 | Change a file that its owner changes later | Both stay. Yours is called `(conflicted copy …)` |
 | Move, rename or delete something | It comes back to its place |
 
-If the owner allows editing later, what was waiting is sent, within a minute or so. If the sharing ends, the program stops and all files stay on your computer as they are. What had not been sent is then only there.
+If the owner allows editing later, your changes and new files are sent, within a minute or so. What you had moved, renamed or deleted before that still comes back to its place first, and nothing is deleted for the others. If the sharing ends, the program stops and all files stay on your computer as they are. What had not been sent is then only there.
 
 ## What stays on your computer
 

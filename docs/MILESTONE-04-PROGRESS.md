@@ -8,7 +8,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 2 | Sync program for Linux without a window | Built: [guide](SYNC.md) |
 | 3 | Tests with made-up files: several computers, bad line, ended at bad moments | Built, see below |
 | 4 | Choosing folders, noticing changes at once, starting with the sign-in | Built and reviewed, see below |
-| 5 | Folders that others have shared | Built, see below. Not reviewed yet |
+| 5 | Folders that others have shared | Built and reviewed, see below |
 | 6 | Window and tray | Open |
 | 7 | Windows | Open |
 | 8 | WebDAV, file locks (ADR-020, ADR-022) | Open |
@@ -48,6 +48,8 @@ Found by the random runs, and fixed: items that got stuck when their folder had 
 
 The top folder here is the shared folder on the server. In questions and answers it has its ID, everywhere else in the program it is the top, as in a space. So the same code runs for both, and nothing outside of the shared folder can be named. Whether editing is allowed is asked every minute, and again when the server refuses. For viewing only, another step takes the place of sending: it puts back what was moved, fetches what was deleted, and names what was written here.
 
+If editing is allowed later, the program first puts back what was moved or deleted while it was not, also when it did not run in between.
+
 Tests: 13 situations, the random runs also with a guest at three computers while the owner takes things out and puts them in, and random runs with a guest who may only look.
 
 **Different from the approved design (ADR-021), for the owner to decide:** the design says that when access ends, the program moves unsent edits to the personal files and removes the rest. Built is what workspaces do already: the program stops, says so, and all files stay. Removing them would not take anything away from a person who wanted to keep a copy, and it could remove files because of a mistake that is corrected a minute later.
@@ -86,3 +88,27 @@ A second reviewer looked at choosing folders, watching, starting by itself and t
 | P3 | Files that are never sent, such as `film.part`, left without a word; a file kept as `x.bak` lost its history; `autostart --off` did not work for a folder that is gone; wrong messages | Changed |
 
 Not tried: thousands of folders with the limit of the system, real systemd and a real keyring, FAT and network disks. The changes after this review were checked by tests only.
+
+## Independent review of shared folders and of the fixes above
+
+Two reviewers, one for each, on 27 December 2026. No P0. 2 P1, 8 P2, 7 P3. All are changed except the last lines below, and their tests were taken over (`review-shared`, `review-choose-2`).
+
+| | Found | Now |
+|---|---|---|
+| P1 | A file that came into a folder while it was being left out, and that held a `*.part` as well, went to the trash unsent | Only what was seen goes, one by one. A folder is never thrown away as a whole |
+| P1 | Ended while leaving out, taken in again, and the folder could not be read for a moment: a file was deleted on the server | The note about it stays until the folder can be read |
+| P2 | A file moved out of the folder to keep it was taken away from its new place | The move is sent first |
+| P2 | A folder never left when somebody had put a known file into a new folder inside it | The new folder is made, and both leave |
+| P2 | Names that wait for each other through new folders, or through a deleted folder, stayed stuck | One search for all circles. A name of a deleted folder is only given up when the deletion may be sent |
+| P2 | Viewing only: a crash at every start, when a renamed file could not be read and its owner had deleted it | It waits |
+| P2 | Viewing only: with one unreadable folder nothing that was deleted came back, and the program did not say so | It says so |
+| P2 | A deletion sent in the moment in which access ended was believed to be done: "In step", and the file was missing | The server is asked again |
+| P2 | Deleted while only viewing was allowed, and deleted for the owner when editing was allowed later | It comes back first |
+| P3 | Fetching went on after a folder had been left out; a large changed file was read again in every round; `autostart --off` with `/` or `..`; `autostart` a second time; two wrong messages | Changed |
+
+- If editing ends in the moment in which two names are exchanged, a name with "(moving …)" stays at the owner. The guest may not repair it, so the program names it
+- Choices made with the version of commit b029c31 are not taken over. It was never released
+
+A file that cannot be read is named and tried again at the usual interval. Before, a single run waited a minute for it.
+
+Not tried: many pages of changes in a shared folder, a disabled account, thousands of folders. The changes after this review were checked by tests only.

@@ -658,21 +658,34 @@ fn asked(question: &str) -> Result<bool, String> {
     Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
 }
 
+/// Without links and `..`, also if the last parts of it are not there any more.
+fn real_path(path: &Path) -> Option<PathBuf> {
+    fs::canonicalize(path)
+        .ok()
+        .or_else(|| Some(real_path(path.parent()?)?.join(path.file_name()?)))
+}
+
 fn start_by_itself(mut args: Args) -> Result<(), String> {
     let off = args.flag("--off");
     if off {
         // The folder may be gone, and its service must go all the same
         let given = args.words.first().ok_or(USAGE)?;
-        let root = fs::canonicalize(given)
-            .or_else(|_| std::path::absolute(given))
-            .map_err(|e| e.to_string())?;
+        let given = std::path::absolute(given).map_err(|e| e.to_string())?;
+        let root = real_path(&given).unwrap_or(given);
         autostart::turn_off(&root)?;
         println!("It does not start by itself any more.");
         return Ok(());
     }
     let root = folder(&args, 0)?;
     let journal = open_journal(&root)?;
-    drop(lock(&root).map_err(|_| "It runs already in another place. End that first.")?);
+    match lock(&root) {
+        Ok(lock) => drop(lock),
+        Err(_) if autostart::is_on(&root) => {
+            println!("It starts with your sign-in already, and runs now.");
+            return Ok(());
+        }
+        Err(_) => return Err("It runs already in another place. End that first.".into()),
+    }
     let server = journal.get("server").ok().flatten().unwrap_or_default();
     if keyring::find(&root.display().to_string(), &server).is_none() {
         return Err(

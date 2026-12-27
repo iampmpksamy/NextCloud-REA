@@ -36,6 +36,9 @@ it.concurrent.each(SEEDS)('a guest who may only look changes nothing and loses n
   const d = await Device.connect(server, line, guest, 'guest', ['--shared', 'Look']);
   const log: string[] = [];
   const wrote = new Set<string>();
+  // Moved away, and then something new was written in the old place: that one counts as the file, the other as a copy
+  const movedFrom = new Map<string, string>();
+  const copies = new Set<string>();
   let made = 0;
   const all = async (id = top): Promise<FileItem[]> => {
     const { items } = (await call(owner, 'get', `/files?folder=${id}`).expect(200)).body as FolderListing;
@@ -67,13 +70,17 @@ it.concurrent.each(SEEDS)('a guest who may only look changes nothing and loses n
     if (what < 2 && !there) {
       await d.write(to, text);
       wrote.add(text);
+      if (movedFrom.has(to)) copies.add(movedFrom.get(to)!);
       done = `write ${to}`;
     } else if (what === 2 && file && !wrote.has(await d.read(file))) {
       await fs.writeFile(d.path(file), text);
       wrote.add(text);
       done = `change ${file}`;
-    } else if (what === 3 && file && !there) await fs.rename(d.path(file), d.path((done = to))).then(() => (done = `move ${file} -> ${to}`));
-    else if (what === 4 && folder && !there && !to.startsWith(folder)) await fs.rename(d.path(folder), d.path(to)).then(() => (done = `move ${folder} -> ${to}`));
+    } else if (what === 3 && file && !there) {
+      movedFrom.set(file, await d.read(file));
+      await fs.rename(d.path(file), d.path(to));
+      done = `move ${file} -> ${to}`;
+    } else if (what === 4 && folder && !there && !to.startsWith(folder)) await fs.rename(d.path(folder), d.path(to)).then(() => (done = `move ${folder} -> ${to}`));
     else if (what === 5 && file && !wrote.has(await d.read(file))) await fs.rm(d.path(file)).then(() => (done = `rm ${file}`));
     else if (what === 6 && folder && !Object.entries(await d.tree()).some(([n, x]) => n.startsWith(folder) && wrote.has(x))) {
       await fs.rm(d.path(folder), { recursive: true }).then(() => (done = `rm -r ${folder}`));
@@ -90,6 +97,7 @@ it.concurrent.each(SEEDS)('a guest who may only look changes nothing and loses n
         if (kill) setTimeout(() => child.kill('SIGKILL'), 20 + roll(300));
       });
       log.push(`sync ${done.code ?? done.signal} ${done.out.trim().replace(/\n/g, ' | ')}`);
+      if (done.code !== null) movedFrom.clear();
       expect(done.out).not.toContain('STUCK');
       expect(done.code).not.toBe(1);
       expect(await onServer(owner, '', top)).toEqual(before);
@@ -103,7 +111,7 @@ it.concurrent.each(SEEDS)('a guest who may only look changes nothing and loses n
     // Everything of the owner lies in its place, except where the guest wrote something into the file
     expect(Object.entries(there).filter(([n, x]) => here[n] !== x && !wrote.has(here[n] ?? ''))).toEqual([]);
     // And whatever else lies there is the guest's own
-    expect(Object.entries(here).filter(([n, x]) => !(n in there) && !n.endsWith('/') && !wrote.has(x))).toEqual([]);
+    expect(Object.entries(here).filter(([n, x]) => !(n in there) && !n.endsWith('/') && !wrote.has(x) && !copies.has(x))).toEqual([]);
   } catch (err) {
     console.log(`seed ${seed}\n${log.join('\n')}`);
     throw err;

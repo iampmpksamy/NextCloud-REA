@@ -92,6 +92,8 @@ struct View {
     owner: HashMap<usize, String>,
     /// `None`: it cannot be read, or changes while it is read.
     hashes: HashMap<usize, Option<String>>,
+    /// The disk refuses to read them. People are told, and looking again soon does not help.
+    refused: HashSet<usize>,
     /// Of folders that were asked about: which names lie in them, as the server compares them.
     keys: HashMap<usize, HashMap<String, Vec<usize>>>,
 }
@@ -113,6 +115,9 @@ pub struct Engine {
     device: String,
     /// Of a shared folder: only for looking at. Asked again after a while.
     view_only: bool,
+    /// Editing is allowed now, but something may have been moved or deleted here while it was not. That goes back
+    /// first: nobody could have meant it for the others.
+    tidying: bool,
     rights_asked: Option<Instant>,
     options: Options,
     /// Missing in the last look. Only what is missing twice was deleted: a file can move while the disk is read.
@@ -121,6 +126,9 @@ pub struct Engine {
     held: HashMap<String, (Instant, u32, Problem)>,
     trash: Option<PathBuf>,
     failures: u32,
+    /// Files that are known to differ from the base: how they looked, and from which content. So a large file that
+    /// stays different is not read again in every round.
+    differs: HashMap<String, (Stamp, Option<String>)>,
     /// When everything was last asked for again because the notes did not fit.
     asked_all: Option<Instant>,
     /// Rounds in which nothing could be done although something waits.
@@ -131,10 +139,22 @@ pub struct Engine {
     left_out: HashSet<String>,
     /// To be left out soon. Nothing new is fetched for it.
     wished: HashSet<String>,
+    /// Of these the ones that are made, because something that lies here has to go into them.
+    way_in: HashSet<String>,
+    /// What is missing here may be deleted on the server now.
+    deletes_ready: bool,
     /// All folders of the last look, for whoever wants to be told about changes in them.
     pub folders: Vec<PathBuf>,
     cleaned: Instant,
     out: Round,
+}
+
+const MOVING_NOTE: &str = "(moving ";
+
+/// What a name has in it that `untie` has given on this device.
+fn moving_sign(device: &str) -> String {
+    let name = conflict_name("", device, "\n", 1).replace("(conflicted copy ", MOVING_NOTE);
+    name.split('\n').next().unwrap_or_default().to_string()
 }
 
 pub fn journal_file(root: &Path) -> PathBuf {
@@ -167,6 +187,7 @@ impl Engine {
             api,
             device,
             view_only: false,
+            tidying: false,
             rights_asked: None,
             options,
             missing: HashSet::new(),
@@ -174,11 +195,14 @@ impl Engine {
             held: HashMap::new(),
             trash: None,
             failures: 0,
+            differs: HashMap::new(),
             asked_all: None,
             idle: 0,
             in_the_way: Vec::new(),
             left_out: HashSet::new(),
             wished: HashSet::new(),
+            way_in: HashSet::new(),
+            deletes_ready: false,
             folders: Vec::new(),
             cleaned: Instant::now(),
             out: Round::default(),
@@ -208,7 +232,7 @@ impl Engine {
         self.leave_out(&mut view)?;
         self.down(&mut view)?;
         if self.out.changed == 0 {
-            if self.view_only {
+            if self.view_only || self.tidying {
                 self.put_back(&mut view)?;
             } else {
                 self.up(&mut view)?;
@@ -241,13 +265,19 @@ impl Engine {
         if leaving.is_empty() {
             return Ok(());
         }
-        for id in &leaving {
-            if v.at.get(id) == Some(&At::Missing) {
-                v.at.remove(id);
-                self.journal.forget_base(id)?;
+        let mut later = Vec::new();
+        for id in leaving {
+            match v.at.get(&id) {
+                Some(At::Missing) => {
+                    v.at.remove(&id);
+                    self.journal.forget_base(&id)?;
+                }
+                // Nobody can say yet whether it has gone
+                Some(At::Unknown) => later.push(id),
+                _ => {}
             }
         }
-        Ok(self.journal.note_leaving(&[])?)
+        Ok(self.journal.note_leaving(&later)?)
     }
 
     /// What somebody does not want on this computer any more. It goes only when nothing in it waits to be sent:
@@ -277,7 +307,11 @@ impl Engine {
                 let name = r.name.clone();
                 self.problem(
                     name,
-                    "It is left out on this computer as soon as everything in it has been sent.",
+                    if self.view_only {
+                        "It is left out on this computer as soon as nothing of your own is in it any more. This folder was shared with you for viewing, so your files and changes in it cannot be sent: move them to another place first."
+                    } else {
+                        "It is left out on this computer as soon as everything in it has been sent."
+                    },
                 );
             }
         }
@@ -386,6 +420,13 @@ impl Engine {
         }
     }
 
+    /// A file that nobody can compare at the moment.
+    fn wait_for(&mut self, v: &View, n: usize, why: &str) {
+        if !v.refused.contains(&n) {
+            self.wait(why);
+        }
+    }
+
     fn problem(&mut self, path: impl Into<String>, text: impl Into<String>) {
         self.out.problems.push(Problem {
             path: path.into(),
@@ -475,6 +516,7 @@ impl Engine {
             at: HashMap::new(),
             owner: HashMap::new(),
             hashes: HashMap::new(),
+            refused: HashSet::new(),
             keys: HashMap::new(),
         };
         self.recognise(&mut view);
@@ -650,6 +692,7 @@ impl Engine {
             Err(e) => {
                 let shown = v.tree.shown(n);
                 self.problem(shown, format!("It cannot be read: {e}"));
+                v.refused.insert(n);
                 None
             }
         };
@@ -668,10 +711,15 @@ impl Engine {
             return Ok(Some(false));
         }
         let mut b = b.clone();
+        let differs = (stamp, b.sha256.clone());
+        if self.differs.get(id) == Some(&differs) {
+            return Ok(Some(false));
+        }
         let Some(hash) = self.hash(v, n) else {
             return Ok(None);
         };
         if Some(&hash) != b.sha256.as_ref() {
+            self.differs.insert(id.to_string(), differs);
             return Ok(Some(false));
         }
         b.stamp = stamp; // Only touched, not changed
@@ -735,8 +783,23 @@ impl Engine {
         let downloads = self.arrange(v)?;
         self.settle_moving(v)?;
         self.take_away(v, true)?;
+        let mut wishes = self.journal.choices(choice::WISH)?;
+        let mut skipped = false;
         for id in downloads {
+            // Fetching can take hours, and somebody may leave something out meanwhile
+            let now = self.journal.choices(choice::WISH)?;
+            if now != wishes {
+                self.wished = below(&self.journal.remote, &now.iter().cloned().collect());
+                wishes = now;
+            }
+            if self.wished.contains(&id) && !self.journal.base.contains_key(&id) {
+                skipped = true;
+                continue;
+            }
             self.fetch(v, &id)?;
+        }
+        if skipped {
+            self.wait("left out while files were fetched");
         }
         Ok(())
     }
@@ -762,8 +825,11 @@ impl Engine {
             .filter(|id| self.journal.remote.contains_key(*id))
             .cloned()
             .collect();
+        let noted = self.journal.leaving()?; // Still open from before
         if !leaving.is_empty() {
-            self.journal.note_leaving(&leaving)?;
+            let all: HashSet<String> = leaving.iter().chain(&noted).cloned().collect();
+            self.journal
+                .note_leaving(&all.into_iter().collect::<Vec<_>>())?;
         }
         for (_, id) in gone {
             let n = match v.at.get(&id) {
@@ -774,6 +840,12 @@ impl Engine {
                     continue;
                 }
             };
+            let stays_there = self.journal.remote.contains_key(&id);
+            if stays_there && !self.view_only && !self.tidying && self.is_moved(v, &id, n) {
+                // Somebody has put it somewhere else while its folder was leaving. That is sent first.
+                self.wait("moved out of what is leaving");
+                continue;
+            }
             if v.tree.nodes[n].what == What::File {
                 match self.untouched(v, &id, n)? {
                     Some(true) => {
@@ -786,7 +858,7 @@ impl Engine {
                         self.step("gone on the server", &id);
                     }
                     None => {
-                        self.wait("take_away");
+                        self.wait_for(v, n, "take_away");
                         continue;
                     }
                 }
@@ -798,7 +870,13 @@ impl Engine {
                             && !v.owner.contains_key(&c)
                             && is_scratch(&v.tree.nodes[c].name)
                     });
-                let empty = inside.is_empty()
+                // Each of them by itself: something else may have come into the folder since the last look
+                if only_scratch && last {
+                    for c in inside {
+                        self.throw_away(v, c)?;
+                    }
+                }
+                let empty = v.tree.children(n).is_empty()
                     && !v.tree.nodes[n].unknown
                     && v.tree.nodes[n].unreadable_names == 0;
                 let done = if empty {
@@ -811,9 +889,21 @@ impl Engine {
                         Err(_) => false,
                     }
                 } else {
-                    only_scratch && last && self.throw_away(v, n)?
+                    false
                 };
                 if !done && !last {
+                    continue;
+                }
+                let holds_more = stays_there
+                    && !done
+                    && (v.tree.nodes.iter().enumerate().any(|(i, node)| {
+                        i != n
+                            && (node.unknown || v.owner.contains_key(&i))
+                            && v.tree.is_inside(i, n)
+                            && v.tree.is_there(i)
+                    }) || v.tree.nodes[n].unknown);
+                if holds_more {
+                    self.wait("something in it cannot leave yet");
                     continue;
                 }
                 self.step("gone on the server", &id);
@@ -823,9 +913,19 @@ impl Engine {
             self.journal.forget_base(&id)?;
         }
         if !leaving.is_empty() {
-            self.journal.note_leaving(&[])?;
+            self.journal.note_leaving(&noted)?;
         }
         Ok(())
+    }
+
+    /// Here it is in another place, or has another name, than this program has given it.
+    fn is_moved(&self, v: &View, id: &str, n: usize) -> bool {
+        let node = &v.tree.nodes[n];
+        let b = &self.journal.base[id];
+        let parent = node.parent.filter(|p| *p != 0).map(|p| v.owner.get(&p));
+        node.parent.is_some()
+            && (node.name != b.local_name
+                || parent.map(|p| p.cloned()) != b.parent.clone().map(Some))
     }
 
     /// Folders first: everything finds its place. Gives back which files have to be fetched.
@@ -860,6 +960,22 @@ impl Engine {
                 }
             }
         }
+        // A folder that is to be left out is made all the same if something that lies here has to go into it.
+        // Only then can both leave together.
+        let mut way_in: HashSet<String> = HashSet::new();
+        if !self.wished.is_empty() {
+            for (id, r) in &self.journal.remote {
+                let moves = self.journal.base.get(id).is_some_and(|b| {
+                    b.parent != r.parent && matches!(v.at.get(id), Some(At::Here(_)))
+                });
+                let mut up = if moves { r.parent.clone() } else { None };
+                while let Some(p) = up {
+                    up = self.journal.remote.get(&p).and_then(|x| x.parent.clone());
+                    way_in.insert(p);
+                }
+            }
+        }
+        self.way_in = way_in;
         let mut downloads = Vec::new();
         let mut open: VecDeque<String> = kids.remove(&None).unwrap_or_default().into();
         while let Some(id) = open.pop_front() {
@@ -958,11 +1074,11 @@ impl Engine {
             return Ok(self.journal.save_base(b)?);
         }
         match self.untouched(v, &r.id, n)? {
-            None => self.wait("news_for"),
+            None => self.wait_for(v, n, "news_for"),
             Some(true) => downloads.push(r.id.clone()),
             Some(false) => {
                 let Some(hash) = self.hash(v, n) else {
-                    self.wait("news_for");
+                    self.wait_for(v, n, "news_for");
                     return Ok(());
                 };
                 if Some(&hash) == r.sha256.as_ref() {
@@ -1015,7 +1131,7 @@ impl Engine {
                         let same_size = v.tree.nodes[n].stamp.size == r.size;
                         let hash = if same_size { self.hash(v, n) } else { None };
                         if same_size && hash.is_none() {
-                            self.wait("welcome");
+                            self.wait_for(v, n, "welcome");
                             return Ok(false);
                         }
                         if hash.is_some() && hash == r.sha256 {
@@ -1033,7 +1149,7 @@ impl Engine {
                 }
             }
         }
-        if self.wished.contains(&r.id) {
+        if self.wished.contains(&r.id) && !self.way_in.contains(&r.id) {
             return Ok(false);
         }
         if r.kind == Kind::File {
@@ -1135,7 +1251,9 @@ impl Engine {
 
     /// Brings an item to the place that it has on the server. False: that was not possible.
     fn place(&mut self, v: &mut View, id: &str) -> Res<bool> {
-        let r = self.journal.remote[id].clone();
+        let Some(r) = self.journal.remote.get(id).cloned() else {
+            return Ok(false);
+        };
         let mut b = self.journal.base[id].clone();
         let (Some(At::Here(n)), Some(folder)) = (
             v.at.get(id).copied(),
@@ -1629,6 +1747,11 @@ impl Engine {
             self.missing.clear();
         }
         self.view_only = view_only;
+        // Noted, because the rights can change while this program does not run
+        if view_only {
+            self.journal.set("rights", "view")?;
+        }
+        self.tidying = !view_only && self.journal.get("rights")?.as_deref() == Some("view");
         self.rights_asked = Some(Instant::now());
         Ok(())
     }
@@ -1654,6 +1777,7 @@ impl Engine {
                 let Some(id) = v.owner.get(&n).cloned() else {
                     let is_top = folder == 0 || v.owner.contains_key(&folder);
                     if is_top
+                        && self.view_only
                         && (v.tree.nodes[n].what != What::File
                             || !is_scratch(&v.tree.nodes[n].name))
                     {
@@ -1666,10 +1790,11 @@ impl Engine {
                     continue;
                 };
                 let b = &self.journal.base[&id];
-                if b.local_name != v.tree.nodes[n].name
+                let elsewhere = b.local_name != v.tree.nodes[n].name
                     || b.parent.as_ref() != v.owner.get(&folder)
-                    || (folder != 0 && !v.owner.contains_key(&folder))
-                {
+                    || (folder != 0 && !v.owner.contains_key(&folder));
+                // Gone on the server, and only still here because it cannot be read: it has no place to go to
+                if elsewhere && self.is_wanted(&id) {
                     moved.push(id.clone());
                 }
                 if v.tree.nodes[n].what == What::Folder {
@@ -1678,17 +1803,34 @@ impl Engine {
                 }
                 match self.untouched(v, &id, n)? {
                     Some(true) => {}
+                    Some(false) if !self.view_only => {}
                     Some(false) => self.problem(shown, "Your change stays on this computer only: this folder was shared with you for viewing."),
-                    None => self.wait("put_back"),
+                    None => self.wait_for(v, n, "put_back"),
                 }
             }
         }
+        if self.view_only {
+            let sign = moving_sign(&self.device);
+            let mut names: Vec<String> = self
+                .journal
+                .remote
+                .values()
+                .filter(|r| r.name.contains(&sign))
+                .map(|r| r.name.clone())
+                .collect();
+            names.sort();
+            for name in names {
+                self.problem(name, "This program gave it this name for a moment, and then editing was not allowed any more. Only its owner can give it the right name again.");
+            }
+        }
+        let mut left = 0;
         for id in moved {
             if !self.place(v, &id)? {
                 if self.idle > 5 {
                     let name = self.journal.base[&id].name.clone();
                     self.problem(name, "It cannot go back to its place, and this folder was shared with you for viewing only.");
                 } else {
+                    left += 1;
                     self.wait("put_back");
                 }
             }
@@ -1700,15 +1842,31 @@ impl Engine {
                 .map(|(id, _)| id.clone())
                 .collect();
         let before = std::mem::replace(&mut self.missing, missing.clone());
+        if !missing.is_empty() && v.tree.nodes.iter().any(|n| n.unknown) {
+            // It may lie in there. That does not get better by looking again soon.
+            self.problem(
+                "",
+                format!(
+                    "{} files and folders are missing here. They are fetched again as soon as every folder can be read.",
+                    missing.len()
+                ),
+            );
+            return Ok(());
+        }
         // Two looks, as for a deletion that is sent
         for id in &missing {
-            if before.contains(id) && !v.tree.nodes.iter().any(|n| n.unknown) {
+            if before.contains(id) {
                 self.step("fetched again", id);
                 self.journal.forget_base(id)?;
                 v.at.remove(id);
             } else {
                 self.wait("put_back");
             }
+        }
+        if self.tidying && missing.is_empty() && left == 0 {
+            self.tidying = false;
+            self.journal.set("rights", "edit")?;
+            self.wait("all is back in its place, now changes are sent");
         }
         Ok(())
     }
@@ -1998,57 +2156,83 @@ impl Engine {
         Ok(())
     }
 
+    /// Something whose name is waited for, and that cannot go before the one that waits has gone itself.
+    fn in_a_circle(&self, v: &View) -> Option<String> {
+        if self.in_the_way.is_empty() {
+            return None;
+        }
+        let waits: HashMap<usize, &String> =
+            self.in_the_way.iter().map(|(n, id)| (*n, id)).collect();
+        // What has to move before the thing at this place can: itself, and new folders around it
+        let before = |at: usize| {
+            let mut found = Vec::new();
+            let mut now = Some(at);
+            while let Some(n) = now {
+                if waits.contains_key(&n) && (n == at || !v.owner.contains_key(&n)) {
+                    found.push(n);
+                }
+                now = v.tree.nodes[n].parent;
+            }
+            found
+        };
+        let mut next: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (n, other) in &self.in_the_way {
+            let first = match v.at.get(other) {
+                Some(At::Here(m)) => before(*m),
+                // It is deleted as soon as everything that came out of it has found its place
+                Some(At::Missing) if self.deletes_ready => {
+                    below(&self.journal.remote, &HashSet::from([other.clone()]))
+                        .iter()
+                        .filter_map(|id| match v.at.get(id) {
+                            Some(At::Here(m)) => Some(before(*m)),
+                            _ => None,
+                        })
+                        .flatten()
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
+            next.insert(*n, first);
+        }
+        let in_circle = |start: usize| {
+            let mut seen = HashSet::new();
+            let mut open = next[&start].clone();
+            while let Some(n) = open.pop() {
+                if n == start {
+                    return true;
+                }
+                if seen.insert(n) {
+                    open.extend(&next[&n]);
+                }
+            }
+            false
+        };
+        let mut found: Vec<&String> = self
+            .in_the_way
+            .iter()
+            .filter(|(n, _)| in_circle(*n))
+            .map(|(_, other)| other)
+            .collect();
+        // Rather something that is here than something that is about to be deleted
+        found.sort_by_key(|id| (v.at.get(*id) == Some(&At::Missing), *id));
+        found.first().map(|id| id.to_string())
+    }
+
     /// Items that have exchanged their names here wait for each other. One of them gets another name on the server for
     /// a moment. Its place here does not change, so the next round sends the right one.
     fn untie(&mut self, v: &View) -> Res<()> {
-        let waiting: HashMap<String, String> = self
-            .in_the_way
-            .iter()
-            .filter_map(|(n, other)| Some((v.owner.get(n)?.clone(), other.clone())))
-            .collect();
-        let circle = waiting.keys().find(|start| {
-            let mut at = *start;
-            for _ in 0..waiting.len() {
-                match waiting.get(at) {
-                    Some(next) if next == *start => return true,
-                    Some(next) => at = next,
-                    None => return false,
-                }
-            }
-            false
-        });
-        // Or one waits for the name of the folder that it came out of: that is deleted here, but cannot go before
-        let inside = |id: &str, folder: &str| {
-            let mut up = self.journal.remote.get(id).and_then(|r| r.parent.clone());
-            while let Some(p) = up {
-                if p == folder {
-                    return true;
-                }
-                up = self.journal.remote.get(&p).and_then(|r| r.parent.clone());
-            }
-            false
-        };
-        let came_out = waiting
-            .iter()
-            .find(|(id, other)| v.at.get(*other) == Some(&At::Missing) && inside(id, other))
-            .map(|(id, _)| id);
-        // Or a new folder waits for the name of something that was put into it
-        let went_in = self.in_the_way.iter().find_map(|(n, other)| {
-            let inside = matches!(v.at.get(other), Some(At::Here(m)) if v.tree.is_inside(*m, *n));
-            (!v.owner.contains_key(n) && inside).then_some(other)
-        });
-        let Some(id) = circle.or(came_out).or(went_in).cloned() else {
+        let Some(id) = self.in_a_circle(v) else {
             return Ok(());
         };
         let id = &id;
-        let Some(At::Here(n)) = v.at.get(id).copied() else {
-            return Ok(());
-        };
         let mut b = self.journal.base[id].clone();
-        let parent = self.parent_id(v, n).unwrap_or(b.parent.clone());
+        let parent = match v.at.get(id) {
+            Some(At::Here(n)) => self.parent_id(v, *n).unwrap_or(b.parent.clone()),
+            _ => b.parent.clone(),
+        };
         let when = disk::day_and_time(disk::now_millis());
-        let name =
-            conflict_name(&b.name, &self.device, &when, 1).replace("conflicted copy", "moving");
+        let name = conflict_name(&b.name, &self.device, &when, 1)
+            .replace("(conflicted copy ", MOVING_NOTE);
         // Noted before: otherwise, after a power cut, the name for a moment would look like the wish of somebody else
         self.journal.set("giving_way", &format!("{id} {name}"))?;
         match self.api.move_item(
@@ -2097,6 +2281,7 @@ impl Engine {
         v: &mut View,
         taken: &mut HashMap<(Option<String>, String), String>,
     ) -> Res<()> {
+        self.deletes_ready = false;
         let missing: HashSet<String> =
             v.at.iter()
                 .filter(|(id, at)| **at == At::Missing && self.is_wanted(id))
@@ -2132,6 +2317,7 @@ impl Engine {
             );
             return Ok(());
         }
+        self.deletes_ready = true;
         let mut kids: HashMap<&str, Vec<&str>> = HashMap::new();
         for r in self.journal.remote.values() {
             if let Some(p) = &r.parent {
@@ -2227,7 +2413,7 @@ impl Engine {
             }
             match self.api.trash(id, r.version.as_deref()) {
                 Ok(()) => {}
-                Err(e) if e.code() == "NOT_FOUND" => {}
+                // Also if it is not found: perhaps only the access has ended for a while. The news say which it is.
                 Err(e) => {
                     self.refused(&place, r.name.clone(), e)?;
                     continue;
@@ -2258,7 +2444,7 @@ impl Engine {
                 Some(true) => return Ok(()),
                 Some(false) => {}
                 None => {
-                    self.wait("send_file");
+                    self.wait_for(v, n, "send_file");
                     return Ok(());
                 }
             }

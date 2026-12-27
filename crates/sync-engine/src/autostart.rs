@@ -73,6 +73,12 @@ pub fn turn_on(folder: &Path) -> Result<(), String> {
         .map_err(|e| format!("The service was written, but does not run: {e}"))
 }
 
+/// Its service is there and runs.
+pub fn is_on(folder: &Path) -> bool {
+    let name = name(folder);
+    place().is_ok_and(|dir| dir.join(&name).exists()) && systemctl(&["is-active", &name]).is_ok()
+}
+
 pub fn turn_off(folder: &Path) -> Result<(), String> {
     let name = name(folder);
     let file = place()?.join(&name);
