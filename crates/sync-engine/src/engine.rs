@@ -1914,16 +1914,19 @@ impl Engine {
             .iter()
             .find(|(id, other)| v.at.get(*other) == Some(&At::Missing) && inside(id, other))
             .map(|(id, _)| id);
-        let Some(id) = circle.or(came_out) else {
+        // Or a new folder waits for the name of something that was put into it
+        let went_in = self.in_the_way.iter().find_map(|(n, other)| {
+            let inside = matches!(v.at.get(other), Some(At::Here(m)) if v.tree.is_inside(*m, *n));
+            (!v.owner.contains_key(n) && inside).then_some(other)
+        });
+        let Some(id) = circle.or(came_out).or(went_in) else {
             return Ok(());
         };
         let Some(At::Here(n)) = v.at.get(id).copied() else {
             return Ok(());
         };
-        let Ok(parent) = self.parent_id(v, n) else {
-            return Ok(());
-        };
         let mut b = self.journal.base[id].clone();
+        let parent = self.parent_id(v, n).unwrap_or(b.parent.clone());
         let when = disk::day_and_time(disk::now_millis());
         let name =
             conflict_name(&b.name, &self.device, &when, 1).replace("conflicted copy", "moving");

@@ -229,6 +229,17 @@ describe('Two computers of one person', () => {
     expect(await same(tom, a, b)).toEqual({ 'f.txt': 'was inside', 'BOX/': '', 'BOX/thing.txt': 'thing' });
     await fs.rm(a.path('BOX'), { recursive: true });
     await a.ok();
+    // Into a new folder with nearly the same name
+    await a.write('Notes', 'notes');
+    await a.ok();
+    await fs.rename(a.path('Notes'), a.path('x'));
+    await fs.mkdir(a.path('notes'));
+    await fs.rename(a.path('x'), a.path('notes/first'));
+    await a.ok();
+    await b.ok();
+    expect(await same(tom, a, b)).toEqual({ 'f.txt': 'was inside', 'notes/': '', 'notes/first': 'notes' });
+    await fs.rm(a.path('notes'), { recursive: true });
+    await a.ok();
     // The same folder, spelled in two ways: that of the server counts
     await a.write('Photos/one.txt', '1');
     await b.write('photos/two.txt', '2');
