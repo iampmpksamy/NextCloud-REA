@@ -1,0 +1,101 @@
+{
+  "about": "The same rules in the server (TypeScript) and in the sync program (Rust). Both read this file in their tests. See ADR-024.",
+  "sameKey": [
+    [
+      "report.txt",
+      "REPORT.TXT"
+    ],
+    [
+      "report.txt",
+      "report.txt."
+    ],
+    [
+      "report.txt",
+      "report.txt . ."
+    ],
+    [
+      "Übung",
+      "übung "
+    ],
+    [
+      "ΟΔΟΣ",
+      "οδος"
+    ],
+    [
+      "தமிழ்.txt",
+      "தமிழ்.txt."
+    ]
+  ],
+  "otherKey": [
+    [
+      "report.txt",
+      "report .txt"
+    ],
+    [
+      "report.txt",
+      "report.txt.1"
+    ],
+    [
+      "...",
+      "...."
+    ],
+    [
+      " ",
+      "."
+    ],
+    [
+      "a:b",
+      "a_b"
+    ]
+  ],
+  "onWindows": [
+    [
+      "report.txt",
+      "report.txt"
+    ],
+    [
+      "a:b?.txt",
+      "a_b_.txt"
+    ],
+    [
+      "<x>|\"*",
+      "_x____"
+    ],
+    [
+      "CON",
+      "CON_"
+    ],
+    [
+      "con.tar.gz",
+      "con_.tar.gz"
+    ],
+    [
+      "Com1.txt",
+      "Com1_.txt"
+    ],
+    [
+      "COM¹",
+      "COM¹_"
+    ],
+    [
+      "contents",
+      "contents"
+    ],
+    [
+      "name.",
+      "name_"
+    ],
+    [
+      "name. ",
+      "name._"
+    ],
+    [
+      "...",
+      ".._"
+    ],
+    [
+      "தமிழ்: 1",
+      "தமிழ்_ 1"
+    ]
+  ]
+}

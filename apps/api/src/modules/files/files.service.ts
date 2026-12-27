@@ -75,7 +75,14 @@ export const ITEM_COLUMNS = ITEM;
 export const ITEM_FROM = 'FROM nodes n LEFT JOIN versions v ON v.id = n.version_id';
 
 const iso = (value: unknown) => (value as Date).toISOString();
-const nameKey = (name: string) => name.toLowerCase();
+/**
+ * Names with the same key cannot lie side by side. Windows knows no difference between "A.txt" and "a.txt", nor
+ * between "a.txt" and "a.txt. ": there one file would replace the other. The apps have the same rule, see ADR-024.
+ */
+export const nameKey = (name: string) => {
+  const lower = name.toLowerCase();
+  return lower.replace(/[. ]+$/, '') || lower;
+};
 
 /** "Plan.txt" becomes "Plan (2).txt", within 255 bytes and without cutting a character in half. */
 export function numberedName(name: string, n: number, isFile: boolean): string {

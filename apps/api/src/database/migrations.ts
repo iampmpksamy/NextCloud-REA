@@ -516,5 +516,51 @@ CREATE INDEX nodes_trashed_by ON nodes (trashed_by);
     down: `
 ALTER TABLE nodes DROP COLUMN trashed_by;
 `
+  },
+  {
+    id: 13,
+    name: 'names_for_every_system',
+    up: `
+-- Dots and spaces at the end make no difference on Windows. Where two names become one, the younger gets a number.
+UPDATE nodes SET name_key = rtrim(name_key, '. ')
+  WHERE name_key ~ '[. ]$' AND rtrim(name_key, '. ') <> '' AND (trashed_at IS NOT NULL OR purged_at IS NOT NULL);
+DO $$
+DECLARE
+  item RECORD;
+  free_name TEXT;
+  free_key TEXT;
+  parts TEXT[];
+  n INTEGER;
+BEGIN
+  FOR item IN SELECT id, space_id, parent_id, kind, rtrim(name, '. ') AS name, rtrim(name_key, '. ') AS key FROM nodes
+    WHERE name_key ~ '[. ]$' AND rtrim(name_key, '. ') <> '' AND trashed_at IS NULL AND purged_at IS NULL ORDER BY created_at, id
+  LOOP
+    free_name := NULL;
+    free_key := item.key;
+    n := 1;
+    WHILE EXISTS (SELECT 1 FROM nodes o WHERE o.space_id = item.space_id AND o.id <> item.id AND o.name_key = free_key
+      AND COALESCE(o.parent_id, '00000000-0000-0000-0000-000000000000') = COALESCE(item.parent_id, '00000000-0000-0000-0000-000000000000')
+      AND o.trashed_at IS NULL AND o.purged_at IS NULL)
+    LOOP
+      n := n + 1;
+      parts := CASE WHEN item.kind = 'file' THEN regexp_match(item.name, '^(.+)([.][^.]{1,20})$') END;
+      IF parts IS NULL THEN parts := ARRAY[item.name, '']; END IF;
+      WHILE octet_length(parts[1] || ' (' || n || ')' || parts[2]) > 255 LOOP parts[1] := left(parts[1], -1); END LOOP;
+      free_name := parts[1] || ' (' || n || ')' || parts[2];
+      free_key := lower(free_name);
+    END LOOP;
+    IF free_name IS NULL THEN
+      UPDATE nodes SET name_key = free_key WHERE id = item.id;
+    ELSE
+      UPDATE spaces SET revision = revision + 1 WHERE id = item.space_id;
+      UPDATE nodes SET name = free_name, name_key = free_key, revision = (SELECT revision FROM spaces WHERE id = item.space_id) WHERE id = item.id;
+    END IF;
+  END LOOP;
+END $$;
+`,
+    down: `
+UPDATE nodes SET name_key = name_key || right(name, length(name) - length(rtrim(name, '. ')))
+  WHERE name ~ '[. ]$' AND rtrim(name, '. ') <> '';
+`
   }
 ];
