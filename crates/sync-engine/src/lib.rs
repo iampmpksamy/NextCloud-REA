@@ -1,0 +1,8 @@
+//! Keeps a folder in step with a 6DAiNAS Cloud server (ADR-006). `engine` holds the rules.
+
+pub mod api;
+pub mod disk;
+pub mod engine;
+pub mod journal;
+pub mod keyring;
+pub mod scan;

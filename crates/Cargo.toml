@@ -1,0 +1,7 @@
+[workspace]
+members = ["sync-contracts", "sync-engine"]
+resolver = "2"
+
+[profile.release]
+lto = true
+strip = true

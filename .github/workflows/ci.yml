@@ -65,6 +65,10 @@ jobs:
       - name: Server tests on PostgreSQL 17
         run: npm run test:server
 
+      - name: Sync program, two and three computers
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm run test:sync
+
       - name: Browser tests
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: npm run test:e2e

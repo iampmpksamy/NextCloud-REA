@@ -1,11 +1,12 @@
-[workspace]
-members = ["."]
-resolver = "2"
-
 [package]
 name = "dainas-sync-contracts"
-version = "0.1.0"
+version = "0.4.0-dev"
 edition = "2021"
-description = "Journal, path and conflict rules for the desktop sync of 6DAiNAS Cloud. The sync itself comes with milestone 04."
+publish = false
+description = "Rules for names that the server and all sync programs of 6DAiNAS Cloud share."
 
 [dependencies]
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+serde_json = "1"
