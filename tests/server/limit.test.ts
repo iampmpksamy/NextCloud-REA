@@ -108,7 +108,7 @@ describe('Without a working backup the server stores only a little', () => {
   });
 
   it('until a new backup disk has proved itself too', async () => {
-    const id = () => sql(`SELECT value FROM settings WHERE key = 'backup_target'`);
+    const id = () => sql(`SELECT value::jsonb->>'id' AS value FROM settings WHERE key = 'backup_target'`);
     const before = (await id()).rows[0];
     await m.job(m.admin, 'post', '/admin/backups/disk');
     expect((await id()).rows[0]).toEqual(before);

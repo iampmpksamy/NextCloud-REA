@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { ServerKey } from '../../apps/api/src/common/server-key';
 import { loadConfig } from '../../apps/api/src/config';
 import { listBackups } from '../../apps/api/src/modules/backup/repository';
-import { Backup } from '../../apps/api/src/modules/backup/backup';
+import { Backup, LIST_LOST } from '../../apps/api/src/modules/backup/backup';
+import { BackupsService } from '../../apps/api/src/modules/backup/backups.service';
 import { WorkerService } from '../../apps/api/src/modules/backup/worker.service';
 import { forgetServerKey } from '../../apps/api/src/maintenance/rescue';
 import { createWorker } from '../../apps/api/src/worker';
@@ -174,6 +175,78 @@ describe('The history of backups', () => {
       await fs.chmod(dir, 0o755);
       expect(job).toMatchObject({ state: 'failed', error: expect.stringContaining('could not be read (EACCES)') });
       expect((await s.shown()).get(name)?.damaged).toBeFalsy();
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('keeps a good old backup when the disk fails for a moment during a check', async () => {
+    const s = await setup();
+    try {
+      const photo = await put(s.tom, 'photo.jpg', Buffer.from('precious, deleted by mistake'));
+      const old = (await s.run(100)).result!.name;
+      await s.forget(photo.id);
+      await put(s.tom, 'b.txt', Buffer.from('content b'));
+      await s.run();
+      const list = path.join(s.disk, (await fs.readdir(s.disk, { recursive: true })).find((f) => f.endsWith(`${old}.backup`))!);
+      await fs.chmod(list, 0o000);
+      await s.check(old);
+      await fs.chmod(list, 0o600);
+      expect((await s.pool.query(`SELECT state, error FROM jobs WHERE kind = 'check'`)).rows).toEqual([{ state: 'failed', error: expect.stringContaining('could not read the list') }]);
+      // Also if it had been noted as lost: it is looked at again before anything is removed
+      await s.pool.query('UPDATE backups SET damaged = $2 WHERE name = $1', [old, LIST_LOST]);
+      await s.run();
+      expect((await s.shown()).get(old)?.damaged).toBeFalsy();
+      await s.copyOf('precious, deleted by mistake');
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('hears of damage that a check on the command line has found', async () => {
+    const s = await setup();
+    try {
+      await put(s.tom, 'a.txt', Buffer.from('content a'));
+      const { name } = (await s.run()).result!;
+      const copy = await s.copyOf('content a');
+      await flip(copy);
+      await fs.chmod(path.dirname(copy), 0o555);
+      const byHand = new Backup(s.pool, s.server.storage.dataDir, s.disk);
+      expect((await byHand.check(name)).damaged).toHaveLength(1);
+      await fs.chmod(path.dirname(copy), 0o755);
+      const next = (await s.run()).result!;
+      expect((await byHand.check(next.name)).damaged).toEqual([]);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('does not hide other trouble behind old damage, and a new backup counts although an old folder cannot be read', async () => {
+    const s = await setup();
+    try {
+      const other = await put(s.tom, 'other.txt', Buffer.from('unimportant'));
+      const old = (await s.run(100)).result!.name;
+      await s.forget(other.id);
+      await put(s.tom, 'b.txt', Buffer.from('content b'));
+      await call(s.admin, 'put', '/admin/backups/settings', { enabled: true, hour: 2, timeZone: 'UTC' }).expect(200);
+      const lost = await s.copyOf('unimportant');
+      await fs.rm(lost);
+      await s.run();
+      await s.run();
+      const problem = async () => (await call(s.admin, 'get', '/admin/backups')).body.problem as string;
+      expect(await problem()).toContain(`backup.js remove ${old}`);
+      const told = async () => (await s.pool.query(`SELECT 1 FROM settings WHERE key = 'backup_warned' AND value LIKE '%older%'`)).rowCount;
+      await s.server.app.get(BackupsService).warn();
+      await s.run();
+      expect(await told()).toBe(1); // A good backup does not make it news again
+      await s.pool.query(`UPDATE settings SET value = $1 WHERE key = 'restore_tested'`, [JSON.stringify({ at: new Date().toISOString(), ok: false, text: 'It failed.' })]);
+      expect(await problem()).toContain('The last restore test did not work');
+
+      await s.newKey();
+      await fs.chmod(path.dirname(lost), 0o000);
+      const job = await s.run();
+      await fs.chmod(path.dirname(lost), 0o755);
+      expect(job).toMatchObject({ state: 'done', error: null });
     } finally {
       await s.close();
     }

@@ -207,4 +207,22 @@ describe('More pages when something goes wrong', () => {
     const named = rows.map((r) => /n\d+/.exec(r)?.[0]).filter(Boolean);
     expect(named.length).toBe(new Set(named).size);
   });
+
+  it('leaving while a workspace folder loads is not undone', async () => {
+    const p = await visit('tom');
+    const id = await p.evaluate(async () => {
+      const t = (await (await fetch('/api/v1/auth/session')).json()).csrfToken;
+      const post = async (u: string, b: object) => (await fetch('/api/v1' + u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': t }, body: JSON.stringify(b) })).json();
+      const w = await post('/workspaces', { name: 'Club', kind: 'family' });
+      return (await post('/files/folders', { spaceId: w.id, parentId: null, name: 'Inside' })).id;
+    });
+    const open = web.hold(new RegExp(`files\\?.*${id}`));
+    await p.goto(`${web.url}/files/${id}`);
+    await p.waitForTimeout(800);
+    await p.getByRole('link', { name: 'Trash' }).first().click();
+    await p.waitForURL(/trash/);
+    open();
+    await p.waitForTimeout(1500);
+    expect(p.url()).toMatch(/trash/);
+  });
 });

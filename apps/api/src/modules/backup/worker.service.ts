@@ -232,7 +232,12 @@ export class WorkerService {
         });
         await this.audit.record(by, 'backup.created', `${name}: ${report.files} files${report.unreadable.length ? `, ${report.unreadable.length} unreadable` : ''}`);
         await this.readDisk();
-        await this.countDamage(); // What was damaged may have been copied again
+        // What was damaged may have been copied again. If the disk cannot tell, the new backup is there all the same.
+        let trouble: string | null = null;
+        await this.countDamage().catch((err: unknown) => {
+          if (!(err instanceof BackupDiskError)) throw err;
+          trouble = err.message;
+        });
         if (report.unreadable.length) {
           const names = await this.namesOf(report.unreadable);
           await this.audit.record(by, 'backup.unreadable', names.slice(0, 300));
@@ -240,7 +245,8 @@ export class WorkerService {
         } else {
           await this.backups.allWell();
         }
-        await this.tidy();
+        if (trouble) await this.backups.tellAdministrators('disk', 'Trouble with the backup disk', `The new backup is finished, but older ones could not be looked at:\n\n${trouble}`);
+        else await this.tidy();
         return { name, files: report.files, copied: report.copied, unreadable: report.unreadable.length };
       }
       case 'check': {
@@ -348,14 +354,22 @@ export class WorkerService {
   }
 
   /** Damage in one file concerns every backup that names it. */
-  private async countDamage(): Promise<void> {
-    const known = await this.db.query('SELECT name FROM backups WHERE files IS NOT NULL');
-    for (const [name, missing] of await this.backup.holes(known.map((r) => String(r['name'])))) {
+  private async countDamage(only?: string[]): Promise<void> {
+    const names = only ?? (await this.db.query('SELECT name FROM backups WHERE files IS NOT NULL')).map((r) => String(r['name']));
+    for (const [name, missing] of await this.backup.holes(names)) {
       await this.db.query('UPDATE backups SET damaged = $2 WHERE name = $1 AND damaged IS DISTINCT FROM $2 AND NOT (damaged IS NULL AND $2 = 0)', [name, missing]);
     }
   }
 
   private async tidy(): Promise<void> {
+    // A lost list is the one kind of damage that costs a backup its place. So it is looked at again just before.
+    const lost = await this.db.query('SELECT name FROM backups WHERE damaged >= $1', [LIST_LOST]);
+    try {
+      if (lost.length) await this.countDamage(lost.map((r) => String(r['name'])));
+    } catch (err) {
+      if (err instanceof InterruptedError) throw err;
+      return this.logger.warn(`Nothing was tidied up: ${err instanceof Error ? err.message : 'unknown error'}`);
+    }
     const known: Kept[] = [];
     for (const row of await this.db.query('SELECT * FROM backups')) {
       const b = toSummary(row);

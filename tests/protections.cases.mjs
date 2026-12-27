@@ -4,6 +4,7 @@ const [security, people, spaces, uploads, routes, backup, worker, copies, limits
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
+  ['a lost list is believed without looking again', 'apps/api/src/modules/backup/worker.service.ts', "if (lost.length) await this.countDamage", "if (false) await this.countDamage", 'tests/server/backup-history.test.ts'],
   ['deleting a folder takes other things out of the trash', 'apps/api/src/modules/files/files.service.ts', 'ON c.parent_id = down.id WHERE c.purged_at IS NULL\n       )\n       UPDATE', 'ON c.parent_id = down.id\n       )\n       UPDATE', 'tests/server/files-again.test.ts'],
   ['the clean-up goes by an old list', 'apps/api/src/modules/files/files.service.ts', "String(rows[0]['revision']), true))", "String(rows[0]['revision'])))", 'tests/server/files-again.test.ts'],
   ['an upload lands in the folder of another one', 'apps/api/src/modules/files/files.service.ts', ' AND parent_id IS NOT DISTINCT FROM $6::uuid', ' AND ($6::uuid IS NULL OR TRUE)', 'tests/server/files-again.test.ts'],
@@ -222,7 +223,7 @@ export const CASES = [
   ['unfinished uploads of others are listed', 'apps/api/src/modules/files/files.service.ts', 'WHERE u.user_id = $1 AND u.by_browser', 'WHERE $1::uuid IS NOT NULL AND u.by_browser', uploads],
   ['an unfinished upload tells the name of a folder that is out of reach', 'apps/api/src/modules/files/files.service.ts', 'if (err instanceof HttpException && err.getStatus() < 500) return false;\n          throw err;', 'void err;\n          return true;', uploads],
   ['uploads of apps are offered in the browser', 'apps/api/src/modules/files/files.service.ts', 'AND u.by_browser AND', 'AND', uploads],
-  ['an upload is taken over by somebody who knows its ID', 'apps/api/src/modules/files/files.service.ts', 'same[0][\'user_id\'] !== userId || ', '', uploads],
+  ['an upload is taken over by somebody who knows its ID', 'apps/api/src/modules/files/files.service.ts', 'WHERE id = $1 AND user_id = $2 AND size', 'WHERE id = $1 AND $2::uuid IS NOT NULL AND size', uploads],
   ['a file that changes while it is being sent is stored as a mixture', 'packages/cloud-sdk/src/client.ts', '      await mustBeUnchanged();\n', '', 'tests/unit/cloud-sdk.test.ts'],
   ['an upload that was finished and deleted elsewhere counts as done', 'packages/cloud-sdk/src/client.ts', 'known?.finished && memory.fromList', 'false', 'tests/unit/cloud-sdk.test.ts'],
   ['recent files of places that somebody cannot open', 'apps/api/src/modules/files/search.service.ts', ' && this.within(r, own, lent, paths)) open', ') open', recent],

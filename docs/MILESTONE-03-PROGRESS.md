@@ -599,7 +599,9 @@ Four independent reviewers read the finished release, each one part: sign-in and
 | P2 | Going back to 0.2.0 failed if the backup had been set up since | The guide says what to change in `.env` first |
 | P3 | 19 smaller points, among them: a change that waited while its person was disabled was still made; the clean-up worked by an old list; signing out dropped waiting uploads; a page whose code is gone after an update did nothing | Fixed, except the points below |
 
-Each fix has a test that fails without it, and eleven of them are among the protections that are switched off one by one.
+A fifth reviewer then read only the fixes. One was not finished: if the disk failed for a moment during a check by hand, a good old backup was still removed. Now a backup is looked at again just before it would go. Five smaller points: old damage hid other trouble, a new backup counted as failed because of an old folder, damage found on the command line was not known to the worker, an unreadable old list keeps space from being freed (the warning now names the backup and the command that removes it), and a page that had been left pulled people back. The last changes were checked by tests only.
+
+Nearly all fixes have a test, and twelve are among the protections that are switched off one by one. Without a test of their own: three messages about pages that cannot load, and watching a restored copy after a lost answer.
 
 Known and left open:
 

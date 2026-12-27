@@ -14,7 +14,7 @@ import { MIGRATIONS } from '../../database/migrations';
 import { migrateUp } from '../../database/migrator';
 import { restoreRows, snapshotLines, tablesInOrder } from '../../database/snapshot';
 import { CLOSED_SETTING } from '../auth/sessions.service';
-import { DamagedBackupError, newRecoveryKey, UnreadableBackupError } from './format';
+import { BackupDiskError, DamagedBackupError, newRecoveryKey, UnreadableBackupError } from './format';
 import { BACKUP_LOCK, BACKUP_RUNNING } from './lock';
 import { TESTED_SETTING } from './schedule';
 import { BackupFolder, highestKey, listBackups, newServerId, prepareFolder, readMarker, removeBackupFiles, type Report, takeOver } from './repository';
@@ -81,6 +81,7 @@ export class Backup {
   mounts: string | undefined;
   /** Ends a running backup, check or restore at the next file. */
   stopping = false;
+  /** Read anew at the beginning of each job. */
   private stuckNames: Set<string> | null = null;
   /** Called whenever something moves. */
   tick: () => void = () => undefined;
@@ -188,6 +189,7 @@ export class Backup {
   // ── Backup ──
 
   async create(say: Say = () => undefined): Promise<{ name: string; report: Report }> {
+    this.stuckNames = null;
     const { current } = await this.keys();
     if (!current) throw new BackupError('Make a recovery key and confirm that you have saved it.');
     if (!(await this.target())) throw new BackupError('Choose the backup disk first.');
@@ -311,13 +313,19 @@ export class Backup {
    */
   async check(name: string, recoveryKey?: string): Promise<{ files: number; damaged: string[]; listDamaged: boolean }> {
     const repo = await this.openFor(name, recoveryKey);
-    let contents: Array<{ hash: string; size: number }>;
-    try {
-      contents = await readWhole(repo, name);
-    } catch (err) {
-      if (!(await this.stillThere())) throw new BackupError('The backup disk went away during the check.');
-      if (err instanceof BackupError) throw err;
-      return { files: 0, damaged: [], listDamaged: true };
+    this.stuckNames = null;
+    let contents: Array<{ hash: string; size: number }> | null = null;
+    for (let attempt = 1; !contents; attempt += 1) {
+      try {
+        contents = await readWhole(repo, name);
+      } catch (err) {
+        if (!(await this.stillThere())) throw new BackupError('The backup disk went away during the check.');
+        if (err instanceof BackupError) throw err;
+        if (!(err instanceof UnreadableBackupError)) return { files: 0, damaged: [], listDamaged: true };
+        // That says something about the disk today, nothing about the backup
+        if (attempt >= 3) throw new BackupDiskError('The backup disk could not read the list of this backup. It may be failing. No backup was removed.');
+        await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+      }
     }
     const damaged: string[] = [];
     for (const { hash } of contents) {
@@ -354,9 +362,10 @@ export class Backup {
   }
 
   private async noteStuck(repo: BackupFolder, hash: string, is: boolean): Promise<void> {
-    const names = await this.stuck();
     const name = stuckName(repo, hash);
-    if (names.has(name) === is) return;
+    if ((await this.stuck()).has(name) === is) return;
+    this.stuckNames = null; // A check on the command line is another process
+    const names = await this.stuck();
     if (is) names.add(name);
     else names.delete(name);
     await this.save(STUCK_SETTING, JSON.stringify([...names]));
@@ -384,6 +393,7 @@ export class Backup {
   async holes(names: string[]): Promise<Map<string, number>> {
     const result = new Map<string, number>();
     const there = new Map<string, boolean>();
+    this.stuckNames = null;
     const stuck = await this.stuck();
     for (const name of names) {
       this.goOn();

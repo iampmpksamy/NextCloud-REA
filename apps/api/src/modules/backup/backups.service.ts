@@ -17,6 +17,8 @@ import { DAY, isPast, nextSlot, type RestoreTest, type Schedule, SCHEDULE_SETTIN
 export const ALIVE_SETTING = 'worker_alive';
 export const EVERY_JOB: JobKind[] = ['use_disk', 'list', 'create', 'check', 'restore', 'copy', 'test_copy', 'delete_copy', 'replace'];
 const WARNED_SETTING = 'backup_warned';
+/** Nothing heals it if the file is gone from the server too, and it may stay for months. So it is said last, and rarely. */
+const OLD_DAMAGE = 'An older backup is damaged';
 const WORKER_QUIET = 15 * 60_000;
 type Row = Record<string, unknown>;
 const number = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -85,7 +87,7 @@ export class BackupsService {
     const quiet = beat ? now.getTime() - Date.parse(String(beat['value'])) > WORKER_QUIET : Boolean(waiting);
     const workerDown = (Boolean(schedule?.enabled) || Boolean(waiting)) && quiet;
     const lastError = failed?.['error'] ? String(failed['error']) : null;
-    const damaged = backups.find((b) => b.damaged);
+    const old = backups.find((b) => b.damaged);
     const [copy, replaced, tested] = [
       await this.read<SideNote>(SIDE_SETTING.copy),
       await this.read<SideNote>(SIDE_SETTING.replaced),
@@ -96,7 +98,7 @@ export class BackupsService {
     const cause =
       schedule?.enabled && lastError
         ? `The last backup did not work. ${lastError}`
-        : damaged
+        : backups[0]?.damaged
           ? 'A backup is damaged. The backup disk may be failing.'
           : backups[0]?.unreadable
             ? 'Files on the server could not be read, so the last backup is not complete. The audit log names them. The disk of the server may be failing.'
@@ -104,7 +106,9 @@ export class BackupsService {
               ? `The last restore test did not work. ${tested.text ?? ''}`.trim()
               : untested
                 ? `No restore was tested for more than 40 days.${copy && !copy.test ? ' The test waits until the restored copy is deleted.' : ''}`
-                : null;
+                : old
+                  ? `${OLD_DAMAGE}: ${old.name}. The newest is not. If you do not need it, remove it: docker compose exec worker node apps/api/dist/backup.js remove ${old.name}`
+                  : null;
     const trouble = workerDown
       ? 'The worker does not run, so there are no backups. Is the backup disk connected? Look at: docker compose ps, docker compose logs worker'
       : late
@@ -115,7 +119,7 @@ export class BackupsService {
       ? await this.db.query('SELECT 1 FROM (SELECT SUM(size) AS stored FROM blobs) b WHERE stored >= $1', [this.config.storageLimitBytes * 0.8])
       : [];
     const problem = full
-      ? `${trouble ?? 'The daily backup is on, but there is no recent one that is complete and was tested.'} Until then the server takes only a few new files, or none. "Back up now" is the fastest way.`
+      ? `${trouble && !trouble.startsWith(OLD_DAMAGE) ? trouble : 'The daily backup is on, but there is no recent one that is complete and was tested.'} Until then the server takes only a few new files, or none. "Back up now" is the fastest way.`
       : trouble;
     return {
       enabled: schedule?.enabled ?? false,
@@ -180,15 +184,17 @@ export class BackupsService {
    */
   async warn(now = new Date()): Promise<void> {
     const { problem, enabled } = await this.overview(now);
-    if (problem && enabled) await this.tellAdministrators('problem', 'Trouble with the backup', problem, now);
+    if (!problem || !enabled) return;
+    if (problem.startsWith(OLD_DAMAGE)) await this.tellAdministrators(OLD_DAMAGE, OLD_DAMAGE, problem, now, 30 * DAY);
+    else await this.tellAdministrators('problem', 'Trouble with the backup', problem, now);
   }
 
-  async tellAdministrators(kind: string, subject: string, text: string, now = new Date()): Promise<void> {
+  async tellAdministrators(kind: string, subject: string, text: string, now = new Date(), every = DAY): Promise<void> {
     const [closed] = await this.db.query('SELECT 1 FROM settings WHERE key = $1', [CLOSED_SETTING]);
     if (closed) return;
     const told = (await this.read<Record<string, string>>(WARNED_SETTING)) ?? {};
     const before = Date.parse(told[kind] ?? '');
-    if (before <= now.getTime() && now.getTime() - before < DAY) return;
+    if (before <= now.getTime() && now.getTime() - before < every) return;
     await this.notifications.administrators(kind, subject, text);
     told[kind] = now.toISOString();
     await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [WARNED_SETTING, JSON.stringify(told)]);
@@ -196,7 +202,7 @@ export class BackupsService {
 
   /** After a good backup, new trouble is told at once again. */
   async allWell(): Promise<void> {
-    await this.db.query('DELETE FROM settings WHERE key = $1', [WARNED_SETTING]);
+    await this.db.query(`UPDATE settings SET value = COALESCE(jsonb_strip_nulls(jsonb_build_object($2::text, value::jsonb->$2)), '{}')::text WHERE key = $1`, [WARNED_SETTING, OLD_DAMAGE]);
   }
 
   async save(admin: ActiveSession, body: unknown): Promise<BackupOverview> {

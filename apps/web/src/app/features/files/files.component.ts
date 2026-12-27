@@ -612,7 +612,10 @@ export class FilesComponent {
       });
     });
     const before = this.transfers.arrived(); // The first loading shows it already
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.reload ?? undefined));
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.reload ?? undefined);
+      this.request += 1; // A late answer belongs to nobody
+    });
     effect(() => {
       const arrived = this.transfers.arrived();
       if (arrived === before) return;

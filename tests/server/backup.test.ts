@@ -9,7 +9,7 @@ import { MIGRATIONS, type Migration } from '../../apps/api/src/database/migratio
 import { migrateDown } from '../../apps/api/src/database/migrator';
 import { codeAt, fromBase32, stepAt } from '../../apps/api/src/common/totp';
 import { closedServer, openServer } from '../../apps/api/src/maintenance/rescue';
-import { Backup } from '../../apps/api/src/modules/backup/backup';
+import { Backup, LIST_LOST } from '../../apps/api/src/modules/backup/backup';
 import { decrypt, encrypt, encryptedSize, newRecoveryKey, PIECE, readRecoveryKey } from '../../apps/api/src/modules/backup/format';
 import { BACKUP_LOCK, BACKUP_RUNNING } from '../../apps/api/src/modules/backup/lock';
 import { listBackups } from '../../apps/api/src/modules/backup/repository';
