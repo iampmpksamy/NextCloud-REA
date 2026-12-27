@@ -191,6 +191,17 @@ impl Journal {
             .map(|_| ())
     }
 
+    pub fn set_two(&mut self, a: (&str, &str), b: (&str, &str)) -> Result<()> {
+        let tx = self.db.transaction()?;
+        for (key, value) in [a, b] {
+            tx.execute(
+                "INSERT INTO meta VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                [key, value],
+            )?;
+        }
+        tx.commit()
+    }
+
     fn write_remote(db: &Connection, r: &Remote) -> Result<()> {
         db.prepare_cached("INSERT OR REPLACE INTO remote VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
             .execute(params![

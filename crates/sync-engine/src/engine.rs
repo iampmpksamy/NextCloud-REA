@@ -13,6 +13,7 @@
 //! afterwards it knows too little, never too much. What it does not know is compared by checksum and found equal.
 
 use crate::api::{self, Api, Kind};
+use crate::choice::{self, below};
 use crate::disk::{self, point};
 use crate::journal::{Base, Journal, Remote, Stamp};
 use crate::scan::{self, is_scratch, Tree, What, HIDDEN, MOVING};
@@ -124,6 +125,10 @@ pub struct Engine {
     idle: u32,
     /// Items that cannot go to their new place because another one is still there, and that one's ID.
     in_the_way: Vec<(usize, String)>,
+    /// Left out on this computer, with everything inside: it stays on the server only.
+    left_out: HashSet<String>,
+    /// All folders of the last look, for whoever wants to be told about changes in them.
+    pub folders: Vec<PathBuf>,
     cleaned: Instant,
     out: Round,
 }
@@ -163,6 +168,8 @@ impl Engine {
             asked_all: None,
             idle: 0,
             in_the_way: Vec::new(),
+            left_out: HashSet::new(),
+            folders: Vec::new(),
             cleaned: Instant::now(),
             out: Round::default(),
         };
@@ -186,6 +193,7 @@ impl Engine {
         self.after_untie()?;
         let mut view = self.look()?;
         self.recall(&mut view)?;
+        self.leave_out(&mut view)?;
         self.down(&mut view)?;
         if self.out.changed == 0 {
             self.up(&mut view)?;
@@ -197,9 +205,86 @@ impl Engine {
         } else {
             0
         };
+        self.folders = view.tree.folders();
         self.out.problems.sort();
         self.out.problems.dedup();
         Ok(std::mem::take(&mut self.out))
+    }
+
+    /// Only asks what there is, for a choice before anything is fetched.
+    pub fn learn(&mut self) -> Res<()> {
+        match self.pull() {
+            Err(Stop::Again) => self.pull(),
+            done => done,
+        }
+    }
+
+    /// What somebody does not want on this computer any more. It goes only when nothing in it waits to be sent:
+    /// otherwise the last changes would have no place on the server.
+    fn leave_out(&mut self, v: &mut View) -> Res<()> {
+        let mut out = choice::read(&self.journal, choice::LEFT_OUT)?;
+        let mut wishes = choice::read(&self.journal, choice::WISHES)?;
+        for id in wishes.clone() {
+            let whole = below(&self.journal.remote, &HashSet::from([id.clone()]));
+            let ready = match v.at.get(&id).copied() {
+                Some(At::Here(folder)) => self.is_sent(v, folder, &whole)?,
+                Some(At::Unknown) => false,
+                // Never fetched, or deleted here: then there is nothing to take away
+                _ => true,
+            };
+            if ready {
+                wishes.retain(|w| *w != id);
+                out.push(id);
+                // Both in one step, or a power cut could lose the wish
+                self.journal.set_two(
+                    (choice::LEFT_OUT, &choice::text(&out)),
+                    (choice::WISHES, &choice::text(&wishes)),
+                )?;
+                self.out.changed += 1;
+            } else if let Some(r) = self.journal.remote.get(&id) {
+                let name = r.name.clone();
+                self.problem(
+                    name,
+                    "It is left out on this computer as soon as everything in it has been sent.",
+                );
+            }
+        }
+        self.left_out = below(&self.journal.remote, &out.into_iter().collect());
+        Ok(())
+    }
+
+    fn is_sent(&mut self, v: &mut View, folder: usize, whole: &HashSet<String>) -> Res<bool> {
+        for n in 0..v.tree.nodes.len() {
+            if n == folder || !v.tree.is_inside(n, folder) || !v.tree.is_there(n) {
+                continue;
+            }
+            let node = &v.tree.nodes[n];
+            if node.unknown || node.unreadable_names > 0 {
+                return Ok(false);
+            }
+            let is_file = node.what == What::File;
+            let Some(id) = v.owner.get(&n).cloned() else {
+                if is_file && is_scratch(&node.name) {
+                    continue;
+                }
+                return Ok(false);
+            };
+            if !whole.contains(&id) || (is_file && self.untouched(v, &id, n)? != Some(true)) {
+                return Ok(false);
+            }
+        }
+        // Something that was moved out, or deleted here, is still to be told
+        let told = whole.iter().all(|id| match v.at.get(id) {
+            Some(At::Here(n)) => v.tree.is_inside(*n, folder),
+            Some(_) => false,
+            None => true,
+        });
+        Ok(told)
+    }
+
+    /// Is this item on the server, and wanted here?
+    fn is_wanted(&self, id: &str) -> bool {
+        self.journal.remote.contains_key(id) && !self.left_out.contains(id)
     }
 
     /// The disk may have been taken out. Then an empty folder is left, and it must not look as if all was deleted.
@@ -575,7 +660,7 @@ impl Engine {
     fn take_away(&mut self, v: &mut View, last: bool) -> Res<()> {
         let mut gone: Vec<(usize, String)> = Vec::new();
         for id in self.journal.base.keys() {
-            if self.journal.remote.contains_key(id) {
+            if self.is_wanted(id) {
                 continue;
             }
             let depth = match v.at.get(id) {
@@ -680,6 +765,9 @@ impl Engine {
         let mut downloads = Vec::new();
         let mut open: VecDeque<String> = kids.remove(&None).unwrap_or_default().into();
         while let Some(id) = open.pop_front() {
+            if self.left_out.contains(&id) {
+                continue;
+            }
             if self.arrange_one(v, &id, &needed, &mut downloads)? {
                 open.extend(kids.remove(&Some(id)).unwrap_or_default());
             }
@@ -1047,10 +1135,7 @@ impl Engine {
             .collect();
         waiting.sort();
         for (id, n) in waiting {
-            if self.journal.remote.contains_key(&id)
-                && self.journal.base.contains_key(&id)
-                && self.place(v, &id)?
-            {
+            if self.is_wanted(&id) && self.journal.base.contains_key(&id) && self.place(v, &id)? {
                 continue;
             }
             // Nobody knows where it belongs. It goes back among the files, under a name of its own.
@@ -1547,6 +1632,10 @@ impl Engine {
                     }
                 } else {
                     let there = self.journal.remote[other].name.clone();
+                    if self.left_out.contains(other) {
+                        self.problem(shown, format!("It stays on this computer, because “{there}” is on the server already and was left out here. Give it another name."));
+                        return None;
+                    }
                     self.problem(shown, format!("It stays on this computer, because “{there}” is there already and Windows takes both names for the same."));
                 }
                 None
@@ -1793,7 +1882,7 @@ impl Engine {
     ) -> Res<()> {
         let missing: HashSet<String> =
             v.at.iter()
-                .filter(|(id, at)| **at == At::Missing && self.journal.remote.contains_key(*id))
+                .filter(|(id, at)| **at == At::Missing && self.is_wanted(id))
                 .map(|(id, _)| id.clone())
                 .collect();
         let before = std::mem::replace(&mut self.missing, missing.clone());

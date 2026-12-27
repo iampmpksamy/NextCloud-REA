@@ -2,7 +2,8 @@ use dainas_sync_engine::api::Api;
 use dainas_sync_engine::engine::{journal_file, Engine, Options, Round, Stop};
 use dainas_sync_engine::journal::Journal;
 use dainas_sync_engine::scan::HIDDEN;
-use dainas_sync_engine::{disk, keyring};
+use dainas_sync_engine::watch::Watch;
+use dainas_sync_engine::{autostart, choice, disk, keyring};
 use std::fs::{self, File, TryLockError};
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
@@ -24,6 +25,14 @@ const USAGE: &str = "Keeps a folder in step with a 6DAiNAS Cloud server. A test 
       --bring-back          Fetch again what is missing here
       --verbose             Name every step
   dainas-sync status <folder>
+  dainas-sync choose <folder>
+      (nothing more)        Show the folders on the server, and which are on this computer
+      --leave-out <path>    Keep this folder on the server only. The copy on this computer goes to its trash
+      --take-in <path>      Fetch it again
+      --yes                 Do not ask before
+  dainas-sync autostart <folder>
+      (nothing more)        Start with the sign-in to this computer, and now
+      --off                 Not any more
 
 Both `connect` and `run` take --token-stdin, for a computer without a keyring: the key of this device is then
 written to the first output, or read from the input.
@@ -66,6 +75,8 @@ fn main() -> ExitCode {
         "connect" => connect(args).map(|()| true),
         "run" => run(args),
         "status" => status(args).map(|()| true),
+        "choose" => choose(args).map(|()| true),
+        "autostart" => start_by_itself(args).map(|()| true),
         _ => {
             println!("{USAGE}");
             return ExitCode::from(2);
@@ -224,6 +235,30 @@ fn connect(mut args: Args) -> Result<(), String> {
         fs::remove_file(journal_file(&root)).map_err(io)?;
         return Err(no_keyring.into());
     }
+    // What there is, so that somebody can choose before anything is fetched
+    let learned = Journal::open(&journal_file(&root))
+        .map_err(|e| e.to_string())
+        .and_then(|journal| {
+            let api = Api::new(&address, Some(token.clone()));
+            let options = Options {
+                settle: Duration::ZERO,
+                allow_deletes: false,
+                verbose: false,
+            };
+            Engine::new(&root, journal, api, options)
+                .and_then(|mut e| e.learn())
+                .map_err(|s| match s {
+                    Stop::Offline(t) | Stop::Needs(t) => t,
+                    Stop::Again => "the server changes at the moment".into(),
+                })
+        });
+    match learned {
+        Ok(()) => eprintln!(
+            "Not everything has to be on this computer: dainas-sync choose \"{}\"",
+            root.display()
+        ),
+        Err(why) => eprintln!("The list of folders could not be fetched yet: {why}"),
+    }
     eprintln!("Connected. Now: dainas-sync run \"{}\"", root.display());
     Ok(())
 }
@@ -355,10 +390,14 @@ fn run(mut args: Args) -> Result<bool, String> {
         );
     }
 
+    let mut watch = Watch::new();
+    let mut warned = false;
     let mut said: Option<String> = None;
     let mut away = 0u32;
     let mut quiet = 0u32;
     loop {
+        // What comes from now on may be too late for this look
+        watch.forget();
         let wait = match engine.round() {
             Ok(round) => {
                 away = 0;
@@ -410,8 +449,138 @@ fn run(mut args: Args) -> Result<bool, String> {
                 return Err(why);
             }
         };
-        sleep(wait);
+        if once || wait != interval {
+            sleep(wait);
+            continue;
+        }
+        watch.follow(&engine.folders);
+        if watch.too_many && !warned {
+            warned = true;
+            println!("There are too many folders to be told about changes at once, so changes here are noticed every {} seconds. An administrator can raise fs.inotify.max_user_watches.", interval.as_secs());
+        }
+        watch.wait(wait);
     }
+}
+
+/// Which folders are on this computer. The program that runs reads the choice within seconds.
+fn choose(mut args: Args) -> Result<(), String> {
+    let out = args.value("--leave-out")?;
+    let back = args.value("--take-in")?;
+    let sure = args.flag("--yes");
+    let root = folder(&args, 0)?;
+    let mut journal = open_journal(&root)?;
+    let db = |e: rusqlite::Error| format!("The notes about this folder cannot be used: {e}");
+    let all = choice::folders(&journal).map_err(db)?;
+    let size = |b: u64| match b {
+        0..=999_999 => format!("{} KB", b.div_ceil(1000)),
+        1_000_000..=999_999_999 => format!("{} MB", b.div_ceil(1_000_000)),
+        _ => format!("{:.1} GB", b as f64 / 1e9),
+    };
+    let find = |path: &str| {
+        let path = path.trim_matches('/');
+        all.iter()
+            .find(|f| f.path == path)
+            .ok_or_else(|| format!("There is no folder “{path}” on the server."))
+    };
+    let mut left = choice::read(&journal, choice::LEFT_OUT).map_err(db)?;
+    let mut wishes = choice::read(&journal, choice::WISHES).map_err(db)?;
+    match (out, back) {
+        (Some(_), Some(_)) => return Err("One after the other, please.".into()),
+        (Some(path), None) => {
+            let f = find(&path)?;
+            if !f.here {
+                return Err("It is left out already.".into());
+            }
+            println!(
+                "“{}” with {} files ({}) stays on the server, also for your other devices. Only the copy on this computer goes: it lies in .dainas-sync/trash for 30 days.",
+                f.path,
+                f.files,
+                size(f.bytes)
+            );
+            if !sure && !asked("Leave it out? [y/N] ")? {
+                return Err("Nothing was changed.".into());
+            }
+            wishes.push(f.id.clone());
+        }
+        (None, Some(path)) => {
+            let f = find(&path)?;
+            if f.here {
+                return Err("It is on this computer already.".into());
+            }
+            let before = left.len() + wishes.len();
+            left.retain(|id| *id != f.id);
+            wishes.retain(|id| *id != f.id);
+            if left.len() + wishes.len() == before {
+                return Err("A folder above it is left out. Take that one in.".into());
+            }
+            println!(
+                "“{}” with {} files ({}) is fetched again.",
+                f.path,
+                f.files,
+                size(f.bytes)
+            );
+        }
+        (None, None) => {
+            if all.is_empty() {
+                println!("There are no folders on the server yet.");
+            }
+            for f in &all {
+                println!(
+                    "[{}] {}  ({} files, {})",
+                    if f.here { "x" } else { " " },
+                    f.path,
+                    f.files,
+                    size(f.bytes)
+                );
+            }
+            return Ok(());
+        }
+    }
+    journal
+        .set_two(
+            (choice::LEFT_OUT, &choice::text(&left)),
+            (choice::WISHES, &choice::text(&wishes)),
+        )
+        .map_err(db)?;
+    if lock(&root).is_ok() {
+        println!("That happens the next time when dainas-sync runs.");
+    }
+    Ok(())
+}
+
+fn asked(question: &str) -> Result<bool, String> {
+    use std::io::Write;
+    print!("{question}");
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    std::io::stdin()
+        .read_line(&mut answer)
+        .map_err(|e| e.to_string())?;
+    Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
+}
+
+fn start_by_itself(mut args: Args) -> Result<(), String> {
+    let off = args.flag("--off");
+    let root = folder(&args, 0)?;
+    if off {
+        autostart::turn_off(&root)?;
+        println!("It does not start by itself any more.");
+        return Ok(());
+    }
+    let journal = open_journal(&root)?;
+    let server = journal.get("server").ok().flatten().unwrap_or_default();
+    if keyring::find(&root.display().to_string(), &server).is_none() {
+        return Err(
+            "There is no key for this folder in the keyring, so it could not start by itself."
+                .into(),
+        );
+    }
+    autostart::turn_on(&root)?;
+    println!(
+        "It runs now, and starts with your sign-in. What it says: journalctl --user -u {}",
+        autostart::name(&root)
+    );
+    Ok(())
 }
 
 fn describe(round: &Round, (files, folders): (usize, usize)) -> String {

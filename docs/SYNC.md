@@ -35,7 +35,23 @@ dainas-sync run ~/6DAiNAS
 dainas-sync status ~/6DAiNAS
 ```
 
-It looks every 10 seconds. After an interruption of any kind, start it again: it goes on.
+Changes here are noticed at once, changes on the server within 10 seconds. After an interruption of any kind, start it again: it goes on.
+
+To start it with your sign-in to this computer (systemd, without rights of an administrator):
+
+```bash
+dainas-sync autostart ~/6DAiNAS          # and --off to end that
+```
+
+## Not everything has to be here
+
+```bash
+dainas-sync choose ~/6DAiNAS                            # shows all folders
+dainas-sync choose ~/6DAiNAS --leave-out "Photos/2019"
+dainas-sync choose ~/6DAiNAS --take-in "Photos/2019"
+```
+
+A folder that is left out stays on the server and on your other devices. Only the copy on this computer goes, after everything in it has been sent. You can choose before the first `run` too: then it is never fetched. The choice belongs to the folder and not to its name, so it stays when somebody renames or moves it.
 
 ## What it does when both sides have changed something
 
@@ -62,7 +78,7 @@ The program names everything else that it could not send. `--verbose` shows ever
 
 ## Not there yet
 
-- Windows, a window, a sign in the panel, starting by itself
-- Choosing single folders. What others have shared with you, except whole workspaces
+- Windows, a window, a sign in the panel
+- What others have shared with you, except whole workspaces
 - Rights to execute a file, and other owners and rights, are not carried over
 - One file is sent after the other. Very many small files take a while the first time, about 20 in a second

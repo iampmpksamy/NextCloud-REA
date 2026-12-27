@@ -7,10 +7,12 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 1 | One rule for names on all systems | Built: [ADR-024](adr/ADR-024-names-that-fit-every-system.md), migration 13. The owner decides about the ADR |
 | 2 | Sync program for Linux without a window | Built: [guide](SYNC.md) |
 | 3 | Tests with made-up files: several computers, bad line, ended at bad moments | Built, see below |
-| 4 | Window, tray, choosing folders, shared folders | Open |
-| 5 | Windows | Open |
-| 6 | WebDAV, file locks (ADR-020, ADR-022) | Open |
-| 7 | Packages, signed updates | Open |
+| 4 | Choosing folders, noticing changes at once, starting with the sign-in | Built, not reviewed yet |
+| 5 | Folders that others have shared | Open |
+| 6 | Window and tray | Open |
+| 7 | Windows | Open |
+| 8 | WebDAV, file locks (ADR-020, ADR-022) | Open |
+| 9 | Packages, signed updates | Open |
 
 ## How it works
 
@@ -24,6 +26,8 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | Every request that changes something names what this device believes | If the server has something newer, it refuses, and the program looks again |
 | Files on the disk are exchanged in one step, and the old one keeps a second name in the trash until then | No moment without the file, and a program that writes in this moment loses nothing |
 | No request follows a redirect | The key of the device never reaches another address |
+
+A folder that is left out is remembered by its ID. It counts as gone for this computer only: its files take the same way to the trash as deleted ones, but only when nothing in it waits to be sent, and what is missing here is never deleted on the server. Messages of the system about changes only end the waiting; what has changed is always found by looking.
 
 Different from the design: the journal is new, because the draft of milestone 01 was made for WebDAV and went by paths. This one goes by the IDs of the server.
 

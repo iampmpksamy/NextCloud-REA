@@ -222,6 +222,20 @@ impl Tree {
             .to_string()
     }
 
+    pub fn is_there(&self, at: usize) -> bool {
+        match self.nodes[at].parent {
+            None => true,
+            Some(p) => self.child(p, &self.nodes[at].name) == Some(at),
+        }
+    }
+
+    pub fn folders(&self) -> Vec<PathBuf> {
+        (0..self.nodes.len())
+            .filter(|n| self.nodes[*n].what == What::Folder && self.is_there(*n))
+            .map(|n| self.path(n))
+            .collect()
+    }
+
     pub fn is_inside(&self, at: usize, folder: usize) -> bool {
         let mut now = Some(at);
         while let Some(i) = now {
