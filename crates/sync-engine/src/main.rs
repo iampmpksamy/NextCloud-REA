@@ -1,14 +1,17 @@
 use dainas_sync_engine::api::{Api, Kind, Shared};
-use dainas_sync_engine::engine::{journal_file, Engine, Options, Round, Stop};
+use dainas_sync_engine::engine::journal_file;
 use dainas_sync_engine::journal::Journal;
+use dainas_sync_engine::runner::{self, Control, How, News};
 use dainas_sync_engine::scan::HIDDEN;
-use dainas_sync_engine::watch::Watch;
+use dainas_sync_engine::setup::{
+    self, check_address, lock, not_nested, open_journal, Connected, Files, NO_KEYRING,
+};
 use dainas_sync_engine::{autostart, choice, disk, keyring, scan};
-use std::fs::{self, File, TryLockError};
+use std::fs;
 use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -105,22 +108,6 @@ fn folder(args: &Args, at: usize) -> Result<PathBuf, String> {
     fs::canonicalize(given).map_err(|e| format!("The folder {given} cannot be used: {e}"))
 }
 
-fn check_address(address: &str, plain_allowed: bool) -> Result<(), String> {
-    if address.contains('@') {
-        return Err("Leave out the name and password in the address.".into());
-    }
-    let host = address
-        .strip_prefix("http://")
-        .map(|rest| rest.split(['/', ':']).next().unwrap_or(""));
-    match host {
-        Some("localhost" | "127.0.0.1") => Ok(()),
-        Some(_) if plain_allowed => Ok(()),
-        Some(_) => Err("This address has no encryption: everybody on the way could read your files. Use https://, or --plain-http at home.".into()),
-        None if address.starts_with("https://") => Ok(()),
-        None => Err("Give the address as in the browser, for example https://cloud.example.com".into()),
-    }
-}
-
 fn connect(mut args: Args) -> Result<(), String> {
     let name = args.value("--name")?;
     let workspace = args.value("--workspace")?;
@@ -143,23 +130,15 @@ fn connect(mut args: Args) -> Result<(), String> {
         .to_string();
     let root = folder(&args, 1)?;
     check_address(&address, plain)?;
-    let hidden = root.join(HIDDEN);
-    // Connected already: then this only brings a new key, after the device was signed out or the folder was moved
-    let known = if journal_file(&root).exists() {
-        let held = lock(&root)?;
-        Some((open_journal(&root)?, held))
+    if journal_file(&root).exists() {
+        // Connected already: then this only brings a new key, after the device was signed out or the folder was moved
+        lock(&root)?;
     } else {
         not_nested(&root)?;
-        None
-    };
+    }
     let device = name
-        .or_else(|| {
-            fs::read_to_string("/proc/sys/kernel/hostname")
-                .ok()
-                .map(|n| n.trim().to_string())
-        })
         .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "Linux".into());
+        .unwrap_or_else(setup::computer_name);
 
     let mut api = Api::new(&address, None);
     let say = |e: dainas_sync_engine::api::Error| e.to_string();
@@ -184,7 +163,7 @@ fn connect(mut args: Args) -> Result<(), String> {
         }
     };
     api.set_token(token.clone());
-    let user = api.account().map_err(say)?;
+    let (user, user_name) = api.person().map_err(say)?;
     let (place, space) = match &shared {
         Some(name) => {
             let all = api.shared().map_err(say)?;
@@ -200,79 +179,38 @@ fn connect(mut args: Args) -> Result<(), String> {
             ("space", space.id.clone())
         }
     };
-    let no_keyring = "This computer has no keyring that could hold the key of this device. Start again with --token-stdin and keep the printed key yourself.\nRemove the device that was just connected in the browser: Settings, Security and devices.";
-    if let Some((journal, _held)) = known {
-        let same =
-            |key: &str, value: &str| journal.get(key).is_ok_and(|v| v.as_deref() == Some(value));
-        if !same("user", &user) || !same("space", &space) {
-            return Err("This folder is connected with other files already. Nothing was changed. Choose another folder.".into());
-        }
+    let files = Files {
+        address: &address,
+        user: &user,
+        generation: &generation,
+        place,
+        id: &space,
+        device: &device,
+        about: &[
+            ("user_name", &user_name),
+            (
+                "place_name",
+                shared.as_deref().or(workspace.as_deref()).unwrap_or(""),
+            ),
+            ("connected_at", &disk::iso(disk::now_millis())),
+        ],
+    };
+    let done = setup::connect(&root, &files, || {
         if to_output {
             println!("{token}");
         } else if !given && !keyring::store(&root.display().to_string(), &address, &token) {
-            return Err(no_keyring.into());
+            return Err(format!("{NO_KEYRING} Start again with --token-stdin and keep the printed key yourself.\nRemove the device that was just connected in the browser: Settings, Security and devices."));
         }
-        journal.set("server", &address).map_err(|e| e.to_string())?;
+        Ok(())
+    })?;
+    if done == Connected::Again {
         eprintln!(
             "Connected again. Now: dainas-sync run \"{}\"",
             root.display()
         );
         return Ok(());
     }
-
-    let io = |e: std::io::Error| format!("The folder cannot be prepared: {e}");
-    fs::create_dir_all(&hidden).map_err(io)?;
-    fs::set_permissions(&hidden, fs::Permissions::from_mode(0o700)).map_err(io)?;
-    // Under its name only when everything is in it
-    let unfinished = hidden.join("journal.new");
-    let _ = fs::remove_file(&unfinished);
-    let db = |e: rusqlite::Error| format!("The folder cannot be prepared: {e}");
-    let journal = Journal::open(&unfinished).map_err(db)?;
-    for (key, value) in [
-        ("server", &address),
-        ("user", &user),
-        ("place", &place.to_string()),
-        ("space", &space),
-        ("device", &device),
-        ("generation", &generation),
-    ] {
-        journal.set(key, value).map_err(db)?;
-    }
-    journal.close().map_err(db)?;
-    // What an earlier journal has left behind would be played into this one
-    for old in ["journal.db-wal", "journal.db-shm"] {
-        match fs::remove_file(hidden.join(old)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(e)),
-            _ => {}
-        }
-    }
-    fs::rename(&unfinished, journal_file(&root)).map_err(io)?;
-    disk::sync_folder(&hidden).map_err(io)?;
-
-    if to_output {
-        println!("{token}");
-    } else if !given && !keyring::store(&root.display().to_string(), &address, &token) {
-        fs::remove_file(journal_file(&root)).map_err(io)?;
-        return Err(no_keyring.into());
-    }
-    // What there is, so that somebody can choose before anything is fetched
-    let learned = Journal::open(&journal_file(&root))
-        .map_err(|e| e.to_string())
-        .and_then(|journal| {
-            let api = Api::new(&address, Some(token.clone()));
-            let options = Options {
-                settle: Duration::ZERO,
-                allow_deletes: false,
-                verbose: false,
-            };
-            Engine::new(&root, journal, api, options)
-                .and_then(|mut e| e.learn())
-                .map_err(|s| match s {
-                    Stop::Offline(t) | Stop::Needs(t) => t,
-                    Stop::Again => "the server changes at the moment".into(),
-                })
-        });
-    match learned {
+    match setup::learn(&root, &address, &token) {
         Ok(()) => eprintln!(
             "Not everything has to be on this computer: dainas-sync choose \"{}\"",
             root.display()
@@ -322,33 +260,6 @@ fn find_shared(all: &[Shared], name: &str, by: Option<&str>) -> Result<String, S
     }
 }
 
-/// One synced folder inside another would be sent into itself without end.
-fn not_nested(root: &Path) -> Result<(), String> {
-    let other = |p: &Path| {
-        Err(format!(
-            "{} is connected already. A connected folder cannot lie inside another one.",
-            p.display()
-        ))
-    };
-    for above in root.ancestors().skip(1) {
-        if journal_file(above).exists() {
-            return other(above);
-        }
-    }
-    let mut open = vec![root.to_path_buf()];
-    while let Some(dir) = open.pop() {
-        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                if journal_file(&entry.path()).exists() {
-                    return other(&entry.path());
-                }
-                open.push(entry.path());
-            }
-        }
-    }
-    Ok(())
-}
-
 fn read_token() -> Result<String, String> {
     let mut text = String::new();
     std::io::stdin()
@@ -362,29 +273,6 @@ fn read_token() -> Result<String, String> {
     Ok(token)
 }
 
-/// Only one program at a time in one folder. Ends with the program, also after a crash.
-fn lock(root: &Path) -> Result<File, String> {
-    let file = File::create(root.join(HIDDEN).join("lock")).map_err(|e| e.to_string())?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => {
-            Err("This folder is kept in step already by another dainas-sync.".into())
-        }
-        Err(TryLockError::Error(e)) => Err(format!("The folder cannot be locked: {e}")),
-    }
-}
-
-fn open_journal(root: &Path) -> Result<Journal, String> {
-    let file = journal_file(root);
-    if !file.exists() {
-        return Err(
-            "This folder is not connected. Is its disk there? If it is new: dainas-sync connect"
-                .into(),
-        );
-    }
-    Journal::open(&file).map_err(|e| format!("The notes about this folder cannot be read: {e}"))
-}
-
 fn run(mut args: Args) -> Result<bool, String> {
     let once = args.flag("--once");
     let from_input = args.flag("--token-stdin");
@@ -394,131 +282,27 @@ fn run(mut args: Args) -> Result<bool, String> {
             v.parse().map_err(|_| format!("“{v}” is no number."))
         })
     };
-    let interval = Duration::from_secs(number(args.value("--interval")?, 10)?.max(1));
-    let settle = Duration::from_millis(number(args.value("--settle-ms")?, 2000)?);
-    let allow_deletes = args.flag("--allow-deletes");
-    let verbose = args.flag("--verbose");
+    let how = How {
+        once,
+        interval: Duration::from_secs(number(args.value("--interval")?, 10)?.max(1)),
+        settle: Duration::from_millis(number(args.value("--settle-ms")?, 2000)?),
+        allow_deletes: args.flag("--allow-deletes"),
+        bring_back,
+        verbose: args.flag("--verbose"),
+    };
     let root = folder(&args, 0)?;
-    let journal = open_journal(&root)?;
-    let _lock = lock(&root)?;
-    let note = |key: &str| -> Result<String, String> {
-        journal
-            .get(key)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| "This folder is not connected completely.".to_string())
-    };
-    let (server, user) = (note("server")?, note("user")?);
-    let token = if from_input {
-        read_token()?
-    } else {
-        keyring::find(&root.display().to_string(), &server).ok_or("There is no key for this folder in the keyring. Is the keyring locked? Was the folder moved? Then connect it again with: dainas-sync connect")?
-    };
-    let api = Api::new(&server, Some(token));
-    let mut waited = Duration::from_secs(2);
-    loop {
-        match api.account() {
-            Ok(id) if id == user => break,
-            Ok(_) => return Err("This key belongs to another account. Nothing was changed.".into()),
-            Err(dainas_sync_engine::api::Error::Later(why)) if !once => {
-                println!("Waiting for the server: {why}");
-                sleep(waited);
-                waited = (waited * 2).min(Duration::from_secs(300));
-            }
-            Err(e) => return Err(e.to_string()),
+    let key = |server: &str| {
+        if from_input {
+            return read_token();
         }
-    }
-    let text = |s: Stop| match s {
-        Stop::Again => "All files have to be compared again.".into(),
-        Stop::Offline(t) | Stop::Needs(t) => t,
+        keyring::find(&root.display().to_string(), server).ok_or_else(|| "There is no key for this folder in the keyring. Is the keyring locked? Was the folder moved? Then connect it again with: dainas-sync connect".into())
     };
-    let mut engine = Engine::new(
-        &root,
-        journal,
-        api,
-        Options {
-            settle,
-            allow_deletes,
-            verbose,
-        },
-    )
-    .map_err(text)?;
-    if bring_back {
-        println!(
-            "{} files and folders are fetched again.",
-            engine.bring_back().map_err(text)?
-        );
-    }
-
-    let mut watch = Watch::new();
-    let mut warned = false;
-    let mut said: Option<String> = None;
-    let mut away = 0u32;
-    let mut quiet = 0u32;
-    loop {
-        // What comes from now on may be too late for this look
-        watch.forget();
-        let wait = match engine.round() {
-            Ok(round) => {
-                away = 0;
-                quiet = if round.changed > 0 { 0 } else { quiet + 1 };
-                let busy = round.changed > 0 || round.waiting > 0;
-                let line = describe(&round, engine.counts());
-                if verbose {
-                    println!("{} changed, {} waiting", round.changed, round.waiting);
-                }
-                let state = match (busy, round.problems.is_empty()) {
-                    (true, _) => "working",
-                    (_, true) => "in step",
-                    _ => "needs attention",
-                };
-                write_status(&root, state, &round);
-                if !busy && said.as_ref() != Some(&line) {
-                    println!("{line}");
-                    said = Some(line.clone());
-                }
-                // What still waits after a minute without any progress is left for the next time
-                let patience = 60_000 / settle.as_millis().clamp(100, 2000) as u32;
-                if once && (!busy || quiet > patience) {
-                    if busy {
-                        println!("{line}");
-                    }
-                    return Ok(!busy && round.problems.is_empty());
-                }
-                match (round.changed > 0, busy) {
-                    (true, _) => Duration::ZERO,
-                    (_, true) => settle.clamp(Duration::from_millis(100), Duration::from_secs(2)),
-                    _ => interval,
-                }
-            }
-            Err(Stop::Again) => Duration::from_millis(200),
-            Err(Stop::Offline(why)) => {
-                if once {
-                    return Err(why);
-                }
-                away += 1;
-                write_status(&root, "waiting for the server", &Round::default());
-                if away == 1 {
-                    println!("{why}");
-                    said = None;
-                }
-                Duration::from_secs(2u64 << away.min(6)).min(Duration::from_secs(120))
-            }
-            Err(Stop::Needs(why)) => {
-                write_status(&root, &why, &Round::default());
-                return Err(why);
-            }
-        };
-        if once || wait != interval {
-            sleep(wait);
-            continue;
+    let news = Arc::new(|n: News| {
+        if let News::Line(text) = n {
+            println!("{text}");
         }
-        watch.follow(&engine.folders);
-        if watch.too_many && !warned {
-            warned = true;
-            println!("There are too many folders to be told about changes at once, so changes here are noticed every {} seconds. An administrator can raise fs.inotify.max_user_watches.", interval.as_secs());
-        }
-        watch.wait(wait);
-    }
+    });
+    runner::run(&root, &how, &Control::default(), key, news)
 }
 
 /// Which folders are on this computer. The program that runs reads the choice within seconds.
@@ -699,46 +483,6 @@ fn start_by_itself(mut args: Args) -> Result<(), String> {
         autostart::name(&root)
     );
     Ok(())
-}
-
-fn describe(round: &Round, (files, folders): (usize, usize)) -> String {
-    let mut text = if round.problems.is_empty() {
-        format!("In step: {files} files, {folders} folders.")
-    } else {
-        format!("{files} files and {folders} folders are known. Something needs your attention:")
-    };
-    if round.waiting > 0 {
-        text = format!(
-            "Not finished: {} files or folders are waiting.",
-            round.waiting
-        );
-    }
-    for p in &round.problems {
-        text += &if p.path.is_empty() {
-            format!("\n  ! {}", p.text)
-        } else {
-            format!("\n  ! {}: {}", p.path, p.text)
-        };
-    }
-    text
-}
-
-/// For `status`, and later for the window of the app. No secrets are in it.
-fn write_status(root: &Path, state: &str, round: &Round) {
-    let hidden = root.join(HIDDEN);
-    if !journal_file(root).exists() {
-        return; // The disk is away. Nothing is written into the empty place.
-    }
-    let about = serde_json::json!({
-        "state": state,
-        "at": disk::iso(disk::now_millis()),
-        "waiting": round.waiting,
-        "problems": round.problems.iter().map(|p| serde_json::json!({ "path": p.path, "text": p.text })).collect::<Vec<_>>(),
-    });
-    let new = hidden.join("status.new");
-    if fs::write(&new, about.to_string()).is_ok() {
-        let _ = fs::rename(&new, hidden.join("status.json"));
-    }
 }
 
 fn status(args: Args) -> Result<(), String> {

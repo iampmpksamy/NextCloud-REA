@@ -69,6 +69,10 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: npm run test:sync
 
+      - name: Desktop app without its window
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm run test:desktop
+
       - name: Browser tests
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: npm run test:e2e

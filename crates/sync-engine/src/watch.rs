@@ -54,17 +54,32 @@ impl Watch {
         }
     }
 
-    /// Until something changes, but not longer than this.
-    pub fn wait(&mut self, longest: Duration) {
-        let Some(messages) = &self.messages else {
-            return std::thread::sleep(longest);
-        };
+    /// Watches nothing, only waits.
+    pub fn none() -> Watch {
+        Watch {
+            messages: None,
+            too_many: false,
+        }
+    }
+
+    /// Until something changes or `bell` rings, but not longer than this.
+    pub fn wait(&mut self, longest: Duration, bell: Option<&OwnedFd>) {
         let time = Timespec {
             tv_sec: longest.as_secs() as i64,
             tv_nsec: i64::from(longest.subsec_nanos()),
         };
-        let mut wanted = [PollFd::new(messages, PollFlags::IN)];
-        if poll(&mut wanted, Some(&time)).is_ok_and(|n| n > 0) {
+        let mut wanted: Vec<PollFd> = self
+            .messages
+            .iter()
+            .chain(bell)
+            .map(|fd| PollFd::new(fd, PollFlags::IN))
+            .collect();
+        if wanted.is_empty() {
+            return std::thread::sleep(longest);
+        }
+        let _ = poll(&mut wanted, Some(&time));
+        let changed = self.messages.is_some() && !wanted[0].revents().is_empty();
+        if changed {
             // A program that saves does several things at once
             std::thread::sleep(Duration::from_millis(100));
             self.forget();

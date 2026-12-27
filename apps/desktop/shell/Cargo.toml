@@ -1,0 +1,31 @@
+[package]
+name = "dainas-desktop"
+version = "0.4.0-dev"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+description = "The window and the tray of 6DAiNAS Cloud."
+
+# On its own: whoever builds the server or the sync program needs none of the libraries for windows.
+[workspace]
+
+[[bin]]
+name = "6dainas-cloud"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+dainas-desktop-core = { path = "../../../crates/desktop-core" }
+dainas-sync-engine = { path = "../../../crates/sync-engine" }
+gtk = "0.18"
+notify-rust = "4"
+serde_json = "1"
+tauri = { version = "2", features = ["image-png", "tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+
+[profile.release]
+lto = true
+strip = true

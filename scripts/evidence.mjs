@@ -20,6 +20,7 @@ const GROUPS = [
   ],
   [['Server and database tests', 'npm run test:server']],
   [['Sync program: two and three computers, ended at bad moments', 'npm run test:sync']],
+  [['Desktop app: everything behind the window, and its pages', 'npm run test:desktop']],
   [['Browser tests, and content policy without violations', 'npm run test:e2e']],
   [
     ['Contrast of both themes', test('tests/unit/token-contrast.test.ts')],

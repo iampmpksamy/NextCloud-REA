@@ -98,10 +98,15 @@ pub struct Shared {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Space {
     pub id: String,
     pub kind: String,
     pub name: String,
+    #[serde(default)]
+    pub used_bytes: u64,
+    #[serde(default)]
+    pub quota_bytes: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -326,6 +331,29 @@ impl Api {
             .as_str()
             .map(str::to_string)
             .ok_or_else(|| Error::Later("the answer cannot be read".into()))
+    }
+
+    /// The ID, and the name for showing it.
+    pub fn person(&self) -> Result<(String, String)> {
+        let me: Value = self.json("GET", "/account", None)?;
+        let text = |key: &str| me[key].as_str().filter(|t| !t.is_empty());
+        let id = text("id").ok_or_else(|| Error::Later("the answer cannot be read".into()))?;
+        let name = text("displayName").or(text("username")).unwrap_or("");
+        Ok((id.into(), name.into()))
+    }
+
+    /// Of the server program, and of its files, see `expect_generation`.
+    pub fn server(&self) -> Result<(String, String)> {
+        let info: Value = self.json("GET", "/server-info", None)?;
+        match (info["version"].as_str(), info["generation"].as_str()) {
+            (Some(v), Some(g)) => Ok((v.into(), g.into())),
+            _ => Err(Error::Later("this is no 6DAiNAS Cloud server".into())),
+        }
+    }
+
+    /// The key of this device does not work any more afterwards.
+    pub fn sign_out(&self) -> Result<()> {
+        self.send("POST", "/auth/logout", None, None).map(|_| ())
     }
 
     pub fn spaces(&self) -> Result<Vec<Space>> {

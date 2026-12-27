@@ -1,0 +1,19 @@
+[package]
+name = "dainas-desktop-core"
+version = "0.4.0-dev"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+description = "Everything that the window of 6DAiNAS Cloud does, without the window."
+
+[[bin]]
+# For tests only: takes the calls of the window as lines of JSON.
+name = "dainas-desktop-talk"
+path = "src/talk.rs"
+
+[dependencies]
+dainas-sync-contracts = { path = "../sync-contracts" }
+dainas-sync-engine = { path = "../sync-engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }

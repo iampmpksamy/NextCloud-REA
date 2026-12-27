@@ -1,5 +1,5 @@
 [workspace]
-members = ["sync-contracts", "sync-engine"]
+members = ["sync-contracts", "sync-engine", "desktop-core"]
 resolver = "2"
 
 [profile.release]

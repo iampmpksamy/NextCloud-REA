@@ -87,7 +87,7 @@ If two people have shared a folder with the same name, add `--by "Name of the pe
 | Change a file that its owner changes later | Both stay. Yours is called `(conflicted copy …)` |
 | Move, rename or delete something | It comes back to its place |
 
-If the owner allows editing later, your changes and new files are sent, within a minute or so. What you had moved, renamed or deleted before that still comes back to its place first, and nothing is deleted for the others. If the sharing ends, the program stops and all files stay on your computer as they are. What had not been sent is then only there.
+If the owner allows editing later, your changes and new files are sent, within a minute or so. What you had moved, renamed or deleted before that still comes back to its place first, and nothing is deleted for the others. If the sharing ends, the program stops and all files stay on your computer as they are. What had not been sent is then only there. The owner of the project decided on 28 December 2026 that it stays like this.
 
 ## What stays on your computer
 

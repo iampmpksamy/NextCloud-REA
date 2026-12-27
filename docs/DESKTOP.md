@@ -1,0 +1,40 @@
+# The app for Linux
+
+A window and an icon in the bar for [the sync program](SYNC.md). A test version: there are no packages yet, and you should keep another copy of your files.
+
+## Building it
+
+On Ubuntu 24.04, with Node.js 22.18 or newer and Rust 1.92 or newer:
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libsecret-tools
+npm ci
+npm run build:packages
+npm run build:desktop
+cargo build --release --manifest-path apps/desktop/shell/Cargo.toml
+./apps/desktop/shell/target/release/6dainas-cloud
+```
+
+## Using it
+
+1. Type the address of your server. The browser opens: sign in there and compare the code. The app never sees your password.
+2. Choose your files, a workspace, or a folder that others have shared with you, and a folder on this computer.
+3. Take the tick away from folders that you do not want here. Then "Start syncing".
+
+| Page | What is there |
+|---|---|
+| Files | What lies on the server and here, and whether both are the same |
+| Sync activity | What needs you, what happens now, pause |
+| Synced folders | Which folders are on this computer |
+| Accounts | More folders and accounts, signing out |
+| Settings | Start with the sign-in to the computer, colours, quit |
+
+**Closing the window does not end the app.** It goes on in the background. End it with "Quit" in the menu of its icon or in Settings. GNOME shows no such icons without an extension; there you open the window again by starting the app.
+
+**Two versions:** if a file was changed here and on the server at the same time, both are kept, and the app asks which one stays. The other one goes to the trash.
+
+**Much is missing:** if more than ten files, and more than half of all, are gone here, nothing is deleted on the server until you say so.
+
+**Signing out** leaves all files where they are. If you connect the folder again, everything is compared first and nothing is deleted.
+
+One folder can be kept in step by this app or by `dainas-sync` in the terminal, not by both at once. The key of this computer lies in the keyring of your desktop. Without a keyring the app keeps it in its memory, and you sign in again after each restart.

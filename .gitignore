@@ -6,6 +6,7 @@ build/
 /out/
 .angular/
 target/
+apps/desktop/shell/gen/
 coverage/
 playwright-report/
 test-results/

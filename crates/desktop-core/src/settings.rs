@@ -1,0 +1,161 @@
+//! What this program remembers between two starts. No keys: those lie in the keyring.
+
+use crate::held;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Known {
+    pub path: PathBuf,
+    /// Somebody has said which folders are wanted here. Before that nothing is fetched.
+    pub chosen: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct All {
+    pub folders: Vec<Known>,
+    pub theme: String,
+    /// Second versions that are to stay beside the first one.
+    pub both_stay: Vec<String>,
+    /// People know that closing the window does not end the program.
+    pub told_background: bool,
+}
+
+impl Default for All {
+    fn default() -> All {
+        All {
+            folders: Vec::new(),
+            theme: "system".into(),
+            both_stay: Vec::new(),
+            told_background: false,
+        }
+    }
+}
+
+pub struct Settings {
+    file: PathBuf,
+    all: Mutex<All>,
+}
+
+impl Settings {
+    pub fn read(config: &Path) -> Settings {
+        let file = config.join("settings.json");
+        let all = match fs::read(&file) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+                // Not lost: somebody may want to look into it
+                let _ = fs::rename(&file, config.join("settings.damaged.json"));
+                All::default()
+            }),
+            Err(_) => All::default(),
+        };
+        Settings {
+            file,
+            all: Mutex::new(all),
+        }
+    }
+
+    pub fn get(&self) -> All {
+        held(&self.all).clone()
+    }
+
+    pub fn change(&self, f: impl FnOnce(&mut All)) -> Result<(), String> {
+        let mut all = held(&self.all);
+        let mut next = all.clone();
+        f(&mut next);
+        write(
+            &self.file,
+            &serde_json::to_vec_pretty(&next).unwrap_or_default(),
+        )
+        .map_err(|e| format!("The settings cannot be written: {e}"))?;
+        *all = next;
+        Ok(())
+    }
+}
+
+/// The old content or the new one, never a part.
+fn write(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let new = file.with_extension("new");
+    let mut f = fs::File::create(&new)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    fs::rename(&new, file)
+}
+
+/// As the desktops do it: a small file that names the program.
+fn start_file() -> Option<PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(config.join("autostart/com.sixdainas.cloud.desktop"))
+}
+
+pub fn starts_alone() -> bool {
+    start_file().is_some_and(|f| f.exists())
+}
+
+pub fn start_alone(on: bool) -> Result<(), String> {
+    let file = start_file().ok_or("It is not known where your settings lie.")?;
+    let done = if on {
+        // An AppImage lies in another place each time it runs, and says itself where it really is
+        let program = std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .or_else(|| std::env::current_exe().ok())
+            .and_then(|p| p.to_str().map(str::to_string))
+            .filter(|p| !p.contains('\n'))
+            .ok_or("It is not known where this program lies.")?;
+        write(&file, entry(&program).as_bytes())
+    } else {
+        match fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    };
+    done.map_err(|e| format!("That cannot be changed: {e}"))
+}
+
+fn entry(program: &str) -> String {
+    // The rules of the Desktop Entry Specification: first for the quotes, then for the line
+    let mut quoted = String::new();
+    for c in program.chars() {
+        if matches!(c, '"' | '`' | '$' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(c);
+    }
+    let line = quoted.replace('\\', "\\\\").replace('%', "%%");
+    format!("[Desktop Entry]\nType=Application\nName=6DAiNAS Cloud\nComment=Keeps your folders in step\nExec=\"{line}\" --background\nX-GNOME-Autostart-enabled=true\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn odd_paths_stay_one_word() {
+        let text = entry("/opt/a b/50% $x \"y\"");
+        assert!(
+            text.contains("Exec=\"/opt/a b/50%% \\\\$x \\\\\"y\\\\\"\" --background\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_aside() {
+        let dir = std::env::temp_dir().join(format!("dainas-{}", uuid::Uuid::new_v4()));
+        let s = Settings::read(&dir);
+        s.change(|a| a.theme = "dark".into()).unwrap();
+        assert_eq!(Settings::read(&dir).get().theme, "dark");
+        fs::write(dir.join("settings.json"), "{").unwrap();
+        assert_eq!(Settings::read(&dir).get().theme, "system");
+        assert!(dir.join("settings.damaged.json").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

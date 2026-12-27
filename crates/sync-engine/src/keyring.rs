@@ -46,3 +46,10 @@ pub fn find(folder: &str, server: &str) -> Option<String> {
     let token = String::from_utf8(out.stdout).ok()?.trim().to_string();
     (out.status.success() && !token.is_empty()).then_some(token)
 }
+
+pub fn forget(folder: &str, server: &str) {
+    let _ = tool("clear", folder, server)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}

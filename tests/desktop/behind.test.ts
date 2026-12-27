@@ -1,0 +1,320 @@
+import fs from 'node:fs/promises';
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import type { DeviceSummary, FolderListing } from '@dainas/shared-types';
+import { call, put } from '../helpers/machine';
+import { contentOf, Device, type Line, onServer, startLine } from '../helpers/device';
+import { type Person, startServer, type TestServer } from '../helpers/test-server';
+import { Behind } from '../helpers/window';
+
+/** What stands behind the window, with a real server and real folders. */
+const PEOPLE = Array.from({ length: 24 }, (_, i) => `p${i}`);
+let server: TestServer;
+let line: Line;
+let next = 0;
+const open: Behind[] = [];
+const devices: Device[] = [];
+beforeAll(async () => {
+  server = await startServer({ people: ['admin', ...PEOPLE] });
+  line = await startLine(server);
+}, 60_000);
+afterEach(async () => {
+  line.trouble = () => null;
+  for (const b of open.splice(0)) await b.remove();
+  for (const d of devices.splice(0)) await d.remove();
+});
+afterAll(async () => {
+  await line.close();
+  await server.close();
+});
+
+const someone = () => server.signIn(PEOPLE[next++]!);
+const start = async (env = {}) => {
+  const b = await Behind.start(env);
+  open.push(b);
+  return b;
+};
+const items = async (p: Person, folder = '') => ((await call(p, 'get', `/files${folder && `?folder=${folder}`}`).expect(200)).body as FolderListing).items;
+const mkdir = async (p: Person, name: string, parentId: string | null = null) => String((await call(p, 'post', '/files/folders', { parentId, name }).expect(201)).body.id);
+const list = async (p: Person) => ((await call(p, 'get', '/devices').expect(200)).body as { items: DeviceSummary[] }).items.filter((d) => d.kind === 'linux');
+const inStep = (b: Behind) => b.until((s) => s.folders.length > 0 && s.folders.every((f) => f.state === 'inStep'));
+/** Connected and in step, with everything. */
+const connected = async (tom: Person, env = {}) => {
+  const b = await start(env);
+  const { signIn } = await b.signIn(line.url, tom);
+  const own = signIn!.places!.find((p) => p.own)!;
+  const { id } = await b.call<{ id: string }>('connect', { folder: b.path('Cloud'), kind: own.kind, place: own.id });
+  await b.call('choose', { id, out: [] });
+  await inStep(b);
+  return { b, id };
+};
+
+it('signs in, shows what there is, fetches only what was chosen, and goes on after a restart', async () => {
+  const tom = await someone();
+  const [photos, work] = [await mkdir(tom, 'Photos'), await mkdir(tom, 'Work')];
+  await put(tom, 'a.jpg', 'picture', { parentId: photos });
+  await put(tom, 'plan.txt', 'plan', { parentId: work });
+  await put(tom, 'top.txt', 'top');
+  const b = await start();
+  const { signIn } = await b.signIn(line.url, tom);
+  expect(b.opened[0]).toContain(`/link?code=${signIn!.code}`);
+  const own = signIn!.places!.find((p) => p.own)!;
+  const { id } = await b.call<{ id: string }>('connect', { folder: b.path('Cloud'), kind: 'space', place: own.id });
+  expect((await b.state()).folders[0]).toMatchObject({ state: 'new', keyRemembered: true });
+  const { folders, looseBytes, free } = await b.call<{ folders: Array<{ id: string; name: string; bytes: number; here: boolean }>; looseBytes: number; free: number }>('folders', { id });
+  expect(folders.map((f) => [f.name, f.bytes, f.here])).toEqual([['Photos', 7, true], ['Work', 4, true]]);
+  expect(looseBytes).toBe(3);
+  expect(free).toBeGreaterThan(1e6);
+  // Ended before anybody has chosen: nothing is fetched, and the question is still there
+  await b.stop();
+  b.begin();
+  await new Promise((r) => setTimeout(r, 500));
+  expect((await b.state()).folders[0]!.state).toBe('new');
+  expect(await b.tree(id)).toEqual({});
+  await b.call('choose', { id, out: [photos] });
+  await inStep(b);
+  expect(await b.tree(id)).toEqual({ 'Work/': '', 'Work/plan.txt': 'plan', 'top.txt': 'top' });
+
+  // Killed, changed on both sides, and started again
+  await b.stop(true);
+  await fs.writeFile(b.path('Cloud', 'new.txt'), 'new');
+  await put(tom, 'other.txt', 'other', { parentId: work });
+  b.begin();
+  await b.until((s) => s.folders[0]!.state === 'inStep' && s.folders[0]!.recent.length >= 2);
+  expect((await b.tree(id))['Work/other.txt']).toBe('other');
+  expect((await onServer(tom))['new.txt']).toBe('new');
+  expect((await b.state()).folders[0]!.recent.map((r) => r.path).sort()).toEqual(['Work/other.txt', 'new.txt']);
+
+  // Chosen anew: one comes, one goes, and only here
+  await b.call('choose', { id, out: [work] });
+  await expect.poll(async () => Object.keys(await b.tree(id)).sort(), { timeout: 20_000 }).toEqual(['Photos/', 'Photos/a.jpg', 'new.txt', 'top.txt']);
+  expect(Object.keys(await onServer(tom))).toContain('Work/plan.txt');
+}, 90_000);
+
+it('takes in one folder below another that is left out, and nothing else of it', async () => {
+  const tom = await someone();
+  const photos = await mkdir(tom, 'Photos');
+  const [a, c] = [await mkdir(tom, 'one', photos), await mkdir(tom, 'two', photos)];
+  await put(tom, 'a.jpg', 'a', { parentId: a });
+  await put(tom, 'c.jpg', 'c', { parentId: c });
+  const { b, id } = await connected(tom);
+  await b.call('choose', { id, out: [photos] });
+  await expect.poll(() => b.tree(id), { timeout: 20_000 }).toEqual({});
+  await b.call('choose', { id, out: [c] });
+  await expect.poll(() => b.tree(id), { timeout: 20_000 }).toEqual({ 'Photos/': '', 'Photos/one/': '', 'Photos/one/a.jpg': 'a' });
+  await expect(b.call('choose', { id, out: ['nothing'] })).rejects.toThrow('no such folder');
+}, 90_000);
+
+it('rests while it is paused, goes on afterwards, and ends in the middle of a large file', async () => {
+  const tom = await someone();
+  const { b, id } = await connected(tom);
+  await b.call('pause', { minutes: 60 });
+  const paused = (await b.until((s) => s.folders[0]!.state === 'paused')).folders[0]!;
+  expect(Date.parse(paused.pausedUntil!) - Date.now()).toBeGreaterThan(59 * 60_000);
+  await fs.writeFile(b.path('Cloud', 'a.txt'), 'a');
+  await new Promise((r) => setTimeout(r, 4000));
+  expect(await onServer(tom)).toEqual({});
+  await b.call('go_on', { id });
+  await expect.poll(() => onServer(tom), { timeout: 20_000 }).toEqual({ 'a.txt': 'a' });
+
+  const large = 'x'.repeat(40_000_000);
+  await fs.writeFile(b.path('Cloud', 'large.txt'), large);
+  await b.until((s) => (s.folders[0]!.passing?.done ?? 0) > 0);
+  await b.call('pause');
+  const rest = (await b.until((s) => s.folders[0]!.state === 'paused')).folders[0]!;
+  expect(rest.pausedUntil).toBeNull();
+  expect(Object.keys(await onServer(tom))).toEqual(['a.txt']);
+  line.requests.length = 0;
+  await b.call('go_on');
+  await expect.poll(async () => (await onServer(tom))['large.txt']?.length, { timeout: 30_000 }).toBe(large.length);
+  // It went on from where it was, and did not begin again
+  expect(line.requests.filter((r) => r.startsWith('PUT /uploads')).length).toBeLessThan(5);
+  const from = Date.now();
+  await b.stop();
+  expect(Date.now() - from).toBeLessThan(5000);
+}, 90_000);
+
+for (const keep of ['copy', 'original', 'both'] as const) {
+  it(`shows two versions of a file, and keeps what a person decides (${keep})`, async () => {
+    const tom = await someone();
+    await put(tom, 'plan.txt', 'first');
+    const { b, id } = await connected(tom);
+    const plan = (await items(tom))[0]!;
+    await b.call('pause');
+    await b.until((s) => s.folders[0]!.state === 'paused');
+    await fs.writeFile(b.path('Cloud', 'plan.txt'), 'from here');
+    await put(tom, 'plan.txt', 'from there', { fileId: plan.id, replaces: plan.versionId });
+    await b.call('go_on');
+    await expect.poll(async () => Object.values(await onServer(tom)).sort(), { timeout: 20_000 }).toEqual(['from here', 'from there']);
+    await inStep(b);
+    await expect.poll(() => b.told).toContain('Two versions of plan.txt');
+    const [two] = await b.call<Array<{ id: string; name: string; thisComputer: boolean; copy: { mark: string; size: number }; original: { mark: string; size: number } }>>('versions', { id });
+    expect(two).toMatchObject({ name: 'plan.txt', thisComputer: true, copy: { size: 9 }, original: { size: 10 } });
+    const files = await b.call<{ rows: Array<{ name: string; status: string }> }>('files', { id });
+    expect(files.rows.find((r) => r.name === 'plan.txt')!.status).toBe('two');
+    const decide = (seen: string[]) => b.call('decide', { id, version: two!.id, keep, seen });
+    await expect(decide([two!.copy.mark, 'something else'])).rejects.toThrow('Compare them again');
+    await decide([two!.copy.mark, two!.original.mark]);
+    const wanted = keep === 'both' ? ['from here', 'from there'] : [keep === 'copy' ? 'from here' : 'from there'];
+    await expect.poll(async () => Object.values(await onServer(tom)).sort(), { timeout: 20_000 }).toEqual(wanted);
+    await inStep(b);
+    expect(Object.values(await b.tree(id)).sort()).toEqual(wanted);
+    expect(await b.call('versions', { id })).toEqual([]);
+    // The same file with its history
+    const now = (await items(tom)).find((i) => i.name === 'plan.txt')!;
+    expect(now.id).toBe(plan.id);
+    expect(await contentOf(tom, now)).toBe(keep === 'copy' ? 'from here' : 'from there');
+    if (keep === 'copy') expect((await call(tom, 'get', `/files/${plan.id}/versions`).expect(200)).body.items.length).toBeGreaterThanOrEqual(3);
+  }, 90_000);
+}
+
+it('asks before it deletes much on the server, and does what the person says', async () => {
+  const tom = await someone();
+  for (let i = 0; i < 12; i += 1) await put(tom, `${i}.txt`, `${i}`);
+  const { b, id } = await connected(tom);
+  const all = async () => {
+    for (let i = 0; i < 12; i += 1) await fs.rm(b.path('Cloud', `${i}.txt`));
+    const s = await b.until((x) => x.folders[0]!.problems.some((p) => p.missing));
+    expect(s.folders[0]!.problems[0]!.text).not.toContain('--');
+    expect(Object.keys(await onServer(tom))).toHaveLength(12);
+  };
+  await all();
+  await b.call('missing', { id, delete: false });
+  await inStep(b);
+  expect(Object.keys(await b.tree(id))).toHaveLength(12);
+  await all();
+  await b.call('missing', { id, delete: true });
+  await expect.poll(async () => Object.keys(await onServer(tom)).length, { timeout: 20_000 }).toBe(0);
+  await inStep(b);
+  // Allowed once, not for ever
+  for (let i = 0; i < 12; i += 1) await put(tom, `${i}.txt`, `${i}`);
+  await expect.poll(async () => Object.keys(await b.tree(id)).length, { timeout: 30_000 }).toBe(12);
+  await inStep(b);
+  await all();
+}, 90_000);
+
+it('signs out: the server forgets the device, the files stay, and nothing is deleted when somebody comes back', async () => {
+  const tom = await someone();
+  await put(tom, 'a.txt', 'a');
+  await put(tom, 'b.txt', 'b');
+  const { b, id } = await connected(tom);
+  expect(await list(tom)).toHaveLength(1);
+  expect(await b.call('sign_out', { id })).toEqual({ stillKnown: false });
+  expect(await list(tom)).toHaveLength(0);
+  expect((await b.state()).folders).toEqual([]);
+  expect(await b.tree(id)).toEqual({ 'a.txt': 'a', 'b.txt': 'b' });
+  expect(await fs.readFile(b.path('config', 'keys.json'), 'utf8')).toBe('{}');
+  await fs.rm(b.path('Cloud', 'a.txt'));
+  const { signIn } = await b.signIn(line.url, tom);
+  await b.call('connect', { folder: id, kind: 'space', place: signIn!.places!.find((p) => p.own)!.id });
+  await b.call('choose', { id, out: [] });
+  await inStep(b);
+  expect(await b.tree(id)).toEqual({ 'a.txt': 'a', 'b.txt': 'b' });
+}, 90_000);
+
+it('says so when the device was signed out in the browser, and goes on with a new key', async () => {
+  const tom = await someone();
+  const { b, id } = await connected(tom);
+  await call(tom, 'delete', `/devices/${(await list(tom))[0]!.id}`).expect(204);
+  await b.until((s) => s.folders[0]!.state === 'signedOut');
+  await expect.poll(() => b.told).toContain('Cloud has stopped');
+  await fs.writeFile(b.path('Cloud', 'late.txt'), 'late');
+  await b.call('sign_in_again', { id });
+  await call(tom, 'post', `/devices/login/${(await b.state()).signIn!.code}/approve`).expect(204);
+  await expect.poll(() => onServer(tom), { timeout: 20_000 }).toEqual({ 'late.txt': 'late' });
+  expect((await b.state()).signIn).toBeNull();
+  expect((await b.state()).folders).toHaveLength(1);
+
+  // Another person with the same window: these files are not mixed up
+  await call(tom, 'delete', `/devices/${(await list(tom))[0]!.id}`).expect(204);
+  await b.until((s) => s.folders[0]!.state === 'signedOut');
+  const lena = await someone();
+  await put(lena, 'hers.txt', 'hers');
+  await b.call('sign_in_again', { id });
+  await call(lena, 'post', `/devices/login/${(await b.state()).signIn!.code}/approve`).expect(204);
+  const s = await b.until((x) => x.signIn?.step === 'failed');
+  expect(s.signIn!.why).toContain('connected with other files');
+  expect(await onServer(lena)).toEqual({ 'hers.txt': 'hers' });
+}, 90_000);
+
+it('without a keyring: says so, never writes the key down, and asks again after a restart', async () => {
+  const tom = await someone();
+  const { b } = await connected(tom, { NO_KEYRING: '1' });
+  expect((await b.state()).folders[0]!.keyRemembered).toBe(false);
+  await b.stop();
+  b.begin();
+  await b.until((s) => s.folders[0]!.state === 'signedOut');
+}, 90_000);
+
+it('leaves no device behind when somebody gives up', async () => {
+  const tom = await someone();
+  const b = await start();
+  await b.signIn(line.url, tom);
+  expect(await list(tom)).toHaveLength(1);
+  await b.call('cancel_sign_in');
+  await expect.poll(() => list(tom)).toEqual([]);
+  expect((await b.state()).signIn).toBeNull();
+  await b.call('sign_in', { address: line.url });
+  await call(tom, 'delete', `/devices/login/${(await b.state()).signIn!.code}`).expect(204);
+  expect((await b.until((s) => s.signIn?.step === 'failed')).signIn!.why).toContain('refused');
+}, 60_000);
+
+it('waits for a server that is away, and connects folders that others have shared', async () => {
+  const [tom, lena] = [await someone(), await someone()];
+  const garden = await mkdir(tom, 'Garden');
+  await put(tom, 'list.txt', 'list', { parentId: garden });
+  await call(tom, 'post', '/shares', { kind: 'person', itemId: garden, userId: lena.id, rights: 'view' }).expect(201);
+  const { b } = await connected(lena);
+  const { signIn } = await b.signIn(line.url, lena);
+  const share = signIn!.places!.find((p) => p.kind === 'share')!;
+  expect(share).toMatchObject({ name: 'Garden', mayEdit: false });
+  await expect(b.call('connect', { folder: b.path('Cloud', 'inside'), kind: 'share', place: share.id })).rejects.toThrow('cannot lie inside');
+  const { id } = await b.call<{ id: string }>('connect', { folder: b.path('Garden'), kind: 'share', place: share.id });
+  await b.call('choose', { id, out: [] });
+  await inStep(b);
+  expect(await b.tree(id)).toEqual({ 'list.txt': 'list' });
+  line.trouble = () => 'before';
+  await b.until((s) => s.folders.every((f) => f.state === 'offline'), 40_000);
+  line.trouble = () => null;
+  await b.call('go_on');
+  await inStep(b);
+}, 90_000);
+
+it('refuses what could harm: odd addresses, places outside, programs, and unencrypted servers without a question', async () => {
+  const tom = await someone();
+  const { b, id } = await connected(tom);
+  await fs.writeFile(b.path('secret.txt'), 'secret');
+  await fs.symlink(b.path('secret.txt'), b.path('Cloud', 'link.txt'));
+  await fs.writeFile(b.path('Cloud', 'x.desktop'), '[Desktop Entry]');
+  await fs.writeFile(b.path('Cloud', 'run.sh'), '#!/bin/sh', { mode: 0o755 });
+  await fs.writeFile(b.path('Cloud', 'ok.txt'), 'ok');
+  b.opened.length = 0;
+  for (const bad of ['../secret.txt', '/etc/passwd', 'link.txt', '.dainas-sync/journal.db', 'x.desktop', 'run.sh']) {
+    await expect(b.call('open', { id, path: bad }), bad).rejects.toThrow();
+  }
+  await b.call('open', { id, path: 'ok.txt' });
+  await b.call('open', { id, path: 'ok.txt', around: true });
+  await b.call('open', { id });
+  expect(b.opened).toEqual([b.path('Cloud', 'ok.txt'), b.path('Cloud'), b.path('Cloud')]);
+  await b.call('open_web', { id, search: 'a&b ä' });
+  expect(b.opened.at(-1)).toBe(`${line.url}/search?q=a%26b%20%C3%A4`);
+  expect(await b.call('sign_in', { address: 'http://cloud.example.invalid' })).toEqual({ plain: true });
+  for (const bad of ['file:///etc/passwd', 'https://tom:pw@cloud.example.invalid', '']) {
+    await expect(b.call('sign_in', { address: bad }), bad).rejects.toThrow();
+  }
+  await expect(b.call('connect', { folder: b.path('x'), kind: 'space', place: 'x' })).rejects.toThrow('Sign in first');
+  await expect(b.call('nonsense')).rejects.toThrow('no call');
+}, 90_000);
+
+it('starts with the sign-in to the computer if somebody wants that', async () => {
+  const b = await start();
+  expect((await b.state()).startsAlone).toBe(false);
+  await b.call('set', { startsAlone: true, theme: 'dark' });
+  const file = b.path('.config/autostart/com.sixdainas.cloud.desktop');
+  expect(await fs.readFile(file, 'utf8')).toMatch(/^Exec=".*" --background$/m);
+  expect(await b.state()).toMatchObject({ startsAlone: true, theme: 'dark' });
+  await b.call('set', { startsAlone: false });
+  await expect(fs.access(file)).rejects.toThrow();
+  await b.stop();
+  b.begin();
+  expect((await b.state()).theme).toBe('dark');
+}, 30_000);

@@ -1,0 +1,10 @@
+{
+  "name": "@dainas/desktop",
+  "version": "0.4.0-dev",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "scripts": {
+    "build": "ng build --configuration production",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit"
+  }
+}

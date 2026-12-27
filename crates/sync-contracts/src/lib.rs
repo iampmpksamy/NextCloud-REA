@@ -151,9 +151,46 @@ pub fn conflict_name(name: &str, device: &str, day_and_time: &str, n: u32) -> St
     )
 }
 
+/// The name of the first version and the device, if this is the name of a second one.
+pub fn split_conflict_name(name: &str) -> Option<(String, String)> {
+    let (stem, ending) = split_ending(name);
+    let (first, note) = stem.rsplit_once(" (conflicted copy ")?;
+    let note = note.strip_suffix(')')?;
+    // The day, the time, and perhaps a number behind the device
+    let is_number = |t: &str, n: usize| t.len() == n && t.bytes().all(|b| b.is_ascii_digit());
+    let is_day = |t: &str| t.len() == 10 && t.split('-').map(str::len).eq([4, 2, 2]);
+    let words: Vec<&str> = note.split(' ').collect();
+    let at = words
+        .windows(2)
+        .rposition(|w| is_day(w[0]) && is_number(w[1], 6))?;
+    (at > 0 && !first.is_empty()).then(|| (format!("{first}{ending}"), words[..at].join(" ")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn second_versions_are_recognised() {
+        for (name, device, n) in [
+            ("a.txt", "my laptop", 1),
+            ("b", "x", 3),
+            ("c (1).tar.gz", "y-1", 1),
+        ] {
+            let second = conflict_name(name, device, "2026-12-28 101500", n);
+            assert_eq!(
+                split_conflict_name(&second),
+                Some((name.into(), device.into()))
+            );
+        }
+        for name in [
+            "a.txt",
+            "a (conflicted copy).txt",
+            "a (conflicted copy x 2026).txt",
+        ] {
+            assert_eq!(split_conflict_name(name), None);
+        }
+    }
 
     fn cases(kind: &str) -> Vec<(String, String)> {
         let all: serde_json::Value =

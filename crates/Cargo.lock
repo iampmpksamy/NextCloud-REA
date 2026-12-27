@@ -129,6 +129,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dainas-desktop-core"
+version = "0.4.0-dev"
+dependencies = [
+ "dainas-sync-contracts",
+ "dainas-sync-engine",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "dainas-sync-contracts"
 version = "0.4.0-dev"
 dependencies = [

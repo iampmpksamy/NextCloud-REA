@@ -130,6 +130,17 @@ impl Journal {
         Ok(journal)
     }
 
+    /// Only for `get`: without the list of all files.
+    pub fn open_notes(file: &Path) -> Result<Journal> {
+        let db = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        db.busy_timeout(std::time::Duration::from_secs(10))?;
+        Ok(Journal {
+            db,
+            remote: HashMap::new(),
+            base: HashMap::new(),
+        })
+    }
+
     /// With everything in one file, so that it can be given another name.
     pub fn close(self) -> Result<()> {
         self.db.pragma_update(None, "journal_mode", "DELETE")?;

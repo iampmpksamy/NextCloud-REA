@@ -9,7 +9,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 3 | Tests with made-up files: several computers, bad line, ended at bad moments | Built, see below |
 | 4 | Choosing folders, noticing changes at once, starting with the sign-in | Built and reviewed, see below |
 | 5 | Folders that others have shared | Built and reviewed, see below |
-| 6 | Window and tray | Open |
+| 6 | Window and tray for Linux | Built: [guide](DESKTOP.md), see below. Not reviewed yet |
 | 7 | Windows | Open |
 | 8 | WebDAV, file locks (ADR-020, ADR-022) | Open |
 | 9 | Packages, signed updates | Open |
@@ -52,7 +52,7 @@ If editing is allowed later, the program first puts back what was moved or delet
 
 Tests: 13 situations, the random runs also with a guest at three computers while the owner takes things out and puts them in, and random runs with a guest who may only look.
 
-**Different from the approved design (ADR-021), for the owner to decide:** the design says that when access ends, the program moves unsent edits to the personal files and removes the rest. Built is what workspaces do already: the program stops, says so, and all files stay. Removing them would not take anything away from a person who wanted to keep a copy, and it could remove files because of a mistake that is corrected a minute later.
+**Different from the approved design (ADR-021), decided by the owner on 28 December 2026:** the design says that when access ends, the program moves unsent edits to the personal files and removes the rest. It is not done like that: the program stops, says so, and all files stay, as with workspaces. Removing them would not take anything away from a person who wanted to keep a copy, and it could remove files because of a mistake that is corrected a minute later.
 
 ## Independent review of the sync program
 
@@ -112,3 +112,35 @@ Two reviewers, one for each, on 27 December 2026. No P0. 2 P1, 8 P2, 7 P3. All a
 A file that cannot be read is named and tried again at the usual interval. Before, a single run waited a minute for it.
 
 Not tried: many pages of changes in a shared folder, a disabled account, thousands of folders. The changes after this review were checked by tests only.
+
+## Window and tray
+
+Three parts, so that nearly everything can be tested without a window:
+
+| Part | What it does |
+|---|---|
+| `crates/sync-engine`: `setup`, `runner` | Connecting and running, taken out of the program for the terminal. Both programs use the same code |
+| `crates/desktop-core` | A thread for each connected folder, and the calls of the pages. Knows nothing about windows |
+| `apps/desktop` | The pages (Angular, with the parts and colours of the web app) and `shell`, the frame around them: Tauri 2, tray, messages (ADR-006). `shell` is a Rust project of its own, so nobody else needs the libraries for windows |
+
+- A pause, or the end of the program, looks to the sync engine like a line that was cut. That is what it was tested with most. A large file goes on from where it was
+- The pages may only listen for news and call one command. An address that a server names is opened only if it is a web page; a file only if it lies in the folder and is no program
+- Of two versions the one that was not chosen goes to the trash. If "this computer" wins, its content becomes a new version of the same file, so the other one stays in the history on the server
+
+Tests: `npm run test:desktop`, 14 situations behind the window and 4 long ways through the pages, with a real server, and with the automatic check for barriers in both themes. `npm run test:window`, the real program on a screen that nobody sees: window, tray menu, closing, starting twice, quitting. The second one needs WebKitGTK and is not part of the tests on GitHub.
+
+**Different from the design:**
+
+| In the design | Built | Why |
+|---|---|---|
+| Pause on metered networks, upload limit | Not there | Open. Not shown, rather than a switch without effect |
+| "Changed by" and a summary of the change in two versions | Time and size | The server does not tell the device who it was. Nobody can sum up every kind of file |
+| Own title bar for GNOME | The frame of the desktop | So the buttons are where the desktop has them, also in KDE |
+| Buttons in messages ("Compare", "Quit instead") | Text only | Not every desktop shows them; the design asks that text alone is enough |
+| Messages about new shares | Not there | Open |
+| "Rename" for names that differ only in capitals | "Show" opens the folder | Open |
+| "Disconnect and clean up", updates | Signing out in Accounts, files stay | Belongs to the packages |
+
+Not tried: a real GNOME or KDE desktop, Wayland, a real keyring, a screen reader, large folders (the list of files reads all notes of the folder each time).
+
+**For the owner to decide before a release:** Tauri brings five small libraries under the MPL-2.0 (`cssparser`, `cssparser-macros`, `dtoa-short`, `selectors`, `option-ext`), and uses GTK and WebKitGTK of the system, which are under the LGPL. See [Licences](LICENSE-AUDIT.md).

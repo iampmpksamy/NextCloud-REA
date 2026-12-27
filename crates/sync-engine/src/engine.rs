@@ -24,6 +24,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 /// Left free on the disk of this computer.
@@ -98,6 +100,22 @@ struct View {
     keys: HashMap<usize, HashMap<String, Vec<usize>>>,
 }
 
+/// What is being done, for whoever wants to watch.
+#[derive(Debug, Clone)]
+pub enum Report {
+    /// So much of a file is through.
+    Passing {
+        path: String,
+        sending: bool,
+        done: u64,
+        total: u64,
+    },
+    Did {
+        what: &'static str,
+        path: String,
+    },
+}
+
 pub struct Options {
     /// A file rests this long before it is sent.
     pub settle: Duration,
@@ -145,6 +163,9 @@ pub struct Engine {
     deletes_ready: bool,
     /// All folders of the last look, for whoever wants to be told about changes in them.
     pub folders: Vec<PathBuf>,
+    pub tell: Option<Box<dyn Fn(Report) + Send>>,
+    /// Set from outside: rest as soon as possible. For this round it looks as if the line was cut.
+    pub halt: Arc<AtomicBool>,
     cleaned: Instant,
     out: Round,
 }
@@ -204,6 +225,8 @@ impl Engine {
             way_in: HashSet::new(),
             deletes_ready: false,
             folders: Vec::new(),
+            tell: None,
+            halt: Arc::default(),
             cleaned: Instant::now(),
             out: Round::default(),
         };
@@ -394,9 +417,46 @@ impl Engine {
         }
     }
 
+    /// With the names on the server. What is gone there still has its last name here.
+    fn path_of(&self, id: &str) -> String {
+        let mut names = Vec::new();
+        let mut at = Some(id);
+        while let Some(id) = at {
+            let (name, parent) = match (self.journal.remote.get(id), self.journal.base.get(id)) {
+                (Some(r), _) => (&r.name, &r.parent),
+                (None, Some(b)) => (&b.name, &b.parent),
+                _ => break,
+            };
+            names.push(name.as_str());
+            at = parent.as_deref();
+        }
+        names.reverse();
+        names.join("/")
+    }
+
+    /// Before each piece of a file. An error: it has to rest.
+    fn passing(&self, path: &str, sending: bool, done: u64, total: u64) -> Result<(), Trouble> {
+        if self.halt.load(Ordering::SeqCst) {
+            return Err(Trouble::Server(api::Error::Later("paused".into())));
+        }
+        if let Some(tell) = &self.tell {
+            tell(Report::Passing {
+                path: path.to_string(),
+                sending,
+                done,
+                total,
+            });
+        }
+        Ok(())
+    }
+
     /// Something was changed, here or on the server.
-    fn step(&mut self, what: &str, id: &str) {
+    fn step(&mut self, what: &'static str, id: &str) {
         self.out.changed += 1;
+        if let Some(tell) = &self.tell {
+            let path = self.path_of(id);
+            tell(Report::Did { what, path });
+        }
         if self.options.verbose {
             let place = |parent: &Option<String>, name: &str| {
                 let above = parent.as_ref().and_then(|p| self.journal.remote.get(p));
@@ -1432,24 +1492,9 @@ impl Engine {
         if let Some(there) = &self.trash {
             return Ok(there.clone());
         }
-        let when = disk::day_and_time(disk::now_millis());
-        for n in 1.. {
-            let more = if n > 1 {
-                format!(" {n}")
-            } else {
-                String::new()
-            };
-            let dir = self.hidden.join("trash").join(format!("{when}{more}"));
-            match fs::create_dir(&dir) {
-                Ok(()) => {
-                    self.trash = Some(dir.clone());
-                    return Ok(dir);
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(e),
-            }
-        }
-        unreachable!()
+        let dir = new_trash(&self.root)?;
+        self.trash = Some(dir.clone());
+        Ok(dir)
     }
 
     /// Where a file goes that is taken away, with its folders.
@@ -1570,7 +1615,7 @@ impl Engine {
             return Ok(());
         };
         let part = self.hidden.join("tmp").join(format!("{version}.part"));
-        match self.download(&r, &sha256, &part) {
+        match self.download(&r, &shown, &sha256, &part) {
             Ok(()) => {}
             Err(Trouble::Disk(e)) => {
                 self.hold(id, shown, format!("It cannot be written: {e}"));
@@ -1629,7 +1674,7 @@ impl Engine {
     }
 
     /// In pieces, and on from where it stopped. At the end the whole file is compared with its checksum.
-    fn download(&self, r: &Remote, sha256: &str, part: &Path) -> Result<(), Trouble> {
+    fn download(&self, r: &Remote, shown: &str, sha256: &str, part: &Path) -> Result<(), Trouble> {
         let mut file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -1650,6 +1695,7 @@ impl Engine {
             )));
         }
         while have < r.size {
+            self.passing(shown, false, have, r.size)?;
             let bytes = self
                 .api
                 .content(&r.id, sha256, have, r.size)
@@ -2538,6 +2584,7 @@ impl Engine {
         stamp: Stamp,
         mut about: serde_json::Value,
     ) -> Result<Option<(api::Item, String, bool)>, Trouble> {
+        let shown = self.shown(path);
         let mut file = open_file(path)?;
         if scan::stamp(&file.metadata()?) != stamp {
             return Ok(None);
@@ -2588,6 +2635,7 @@ impl Engine {
             }
             sum.update(&bytes);
             if at >= received {
+                self.passing(&shown, true, at, stamp.size)?;
                 match self.api.append(&id, at, &bytes) {
                     Ok(s) => received = s.received,
                     Err(e) => return Err(Trouble::Server(e)),
@@ -2639,6 +2687,27 @@ impl Engine {
             .count();
         (files, self.journal.base.len() - files)
     }
+}
+
+/// A new folder in the trash, called by the time. It is emptied after 30 days.
+pub fn new_trash(root: &Path) -> io::Result<PathBuf> {
+    let when = disk::day_and_time(disk::now_millis());
+    for n in 1.. {
+        let more = if n > 1 {
+            format!(" {n}")
+        } else {
+            String::new()
+        };
+        let dir = root
+            .join(HIDDEN)
+            .join("trash")
+            .join(format!("{when}{more}"));
+        match fs::create_dir(&dir) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            other => return other.map(|()| dir),
+        }
+    }
+    unreachable!()
 }
 
 enum Trouble {

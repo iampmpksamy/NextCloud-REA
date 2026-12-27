@@ -1,0 +1,672 @@
+//! One connected folder: the thread that keeps it in step, and what the pages show about it.
+
+use crate::settings::Settings;
+use crate::{held, text, Desktop};
+use dainas_sync_engine::api::{Api, Kind};
+use dainas_sync_engine::engine::{journal_file, Report, Round};
+use dainas_sync_engine::journal::Journal;
+use dainas_sync_engine::runner::{self, Control, How, News, State};
+use dainas_sync_engine::scan::HIDDEN;
+use dainas_sync_engine::setup::open_journal;
+use dainas_sync_engine::{choice, disk};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+const RECENT: usize = 30;
+
+/// What was written down when the folder was connected.
+#[derive(Clone, Default)]
+pub struct About {
+    pub server: String,
+    pub user: String,
+    pub kind: String,
+    pub space: String,
+    pub place: String,
+    pub device: String,
+    pub since: String,
+}
+
+struct Passing {
+    path: String,
+    sending: bool,
+    done: u64,
+    total: u64,
+    began: Instant,
+    /// Where it began, because a transfer may go on from the middle.
+    from: u64,
+}
+
+#[derive(Default)]
+struct Live {
+    state: Option<State>,
+    /// It ended, and this is why.
+    ended: Option<String>,
+    problems: Vec<(String, String)>,
+    waiting: usize,
+    passing: Option<Passing>,
+    recent: VecDeque<Value>,
+    last_change: Option<String>,
+    paused_until: Option<String>,
+    drawn: Option<Instant>,
+}
+
+struct Running {
+    control: Arc<Control>,
+    thread: JoinHandle<()>,
+}
+
+pub struct Folder {
+    pub root: PathBuf,
+    pub(crate) settings: Arc<Settings>,
+    desktop: Arc<dyn Desktop>,
+    about: Mutex<About>,
+    /// Only on a computer without a keyring.
+    key: Mutex<Option<String>>,
+    running: Mutex<Option<Running>>,
+    live: Mutex<Live>,
+    /// Second versions that people were told about.
+    told: Mutex<Option<HashSet<String>>>,
+}
+
+impl Folder {
+    pub fn new(root: &Path, desktop: Arc<dyn Desktop>, settings: Arc<Settings>) -> Arc<Folder> {
+        Arc::new(Folder {
+            root: root.into(),
+            settings,
+            desktop,
+            about: Mutex::default(),
+            key: Mutex::new(None),
+            running: Mutex::new(None),
+            live: Mutex::default(),
+            told: Mutex::new(None),
+        })
+    }
+
+    pub fn id(&self) -> &str {
+        self.root.to_str().unwrap_or("")
+    }
+
+    /// From the notes in the folder, as long as its disk is there.
+    pub fn about(&self) -> About {
+        let mut about = held(&self.about);
+        if about.server.is_empty() {
+            if let Ok(j) = Journal::open_notes(&journal_file(&self.root)) {
+                let note = |key: &str| j.get(key).ok().flatten().unwrap_or_default();
+                *about = About {
+                    server: note("server"),
+                    user: note("user_name"),
+                    kind: note("place"),
+                    space: note("space"),
+                    place: note("place_name"),
+                    device: note("device"),
+                    since: note("connected_at"),
+                };
+            }
+        }
+        about.clone()
+    }
+
+    pub fn use_key(&self, key: Option<String>) {
+        *held(&self.key) = key;
+        *held(&self.about) = About::default(); // The address may be another one now
+    }
+
+    pub fn key(&self, server: &str) -> Option<String> {
+        held(&self.key)
+            .clone()
+            .or_else(|| self.desktop.find_key(self.id(), server))
+    }
+
+    // ── Running ──
+
+    pub fn start(self: &Arc<Self>) {
+        self.start_with(None);
+    }
+
+    fn start_with(self: &Arc<Self>, missing: Option<bool>) {
+        let mut running = held(&self.running);
+        if running.as_ref().is_some_and(|r| !r.thread.is_finished()) {
+            return;
+        }
+        let recent = std::mem::take(&mut held(&self.live).recent);
+        *held(&self.live) = Live {
+            recent,
+            ..Live::default()
+        };
+        let control = Arc::new(Control::default());
+        let (folder, own) = (self.clone(), control.clone());
+        let thread = std::thread::spawn(move || {
+            let mut how = How {
+                allow_deletes: missing == Some(true),
+                bring_back: missing == Some(false),
+                ..How::default()
+            };
+            let mut control = own;
+            loop {
+                let seen = folder.clone();
+                // Many deletions are allowed once, not from now on
+                let once = how.allow_deletes.then(|| control.clone());
+                let settled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let mark = settled.clone();
+                let news = Arc::new(move |n: News| {
+                    if let (Some(control), News::State(State::InStep | State::NeedsAttention, _)) =
+                        (&once, &n)
+                    {
+                        mark.store(true, std::sync::atomic::Ordering::SeqCst);
+                        control.end();
+                    }
+                    seen.hear(n);
+                });
+                let key = |server: &str| {
+                    folder.key(server).ok_or_else(|| {
+                        "SIGN_IN The key of this computer is not there. Sign in again.".to_string()
+                    })
+                };
+                let done = catch_unwind(AssertUnwindSafe(|| {
+                    runner::run(&folder.root, &how, &control, key, news)
+                }));
+                if settled.load(std::sync::atomic::Ordering::SeqCst) && folder.goes_on(&mut control)
+                {
+                    how = How::default();
+                    continue;
+                }
+                let why = match done {
+                    Ok(Ok(_)) => return,
+                    Ok(Err(why)) => why,
+                    Err(_) => "The program made a mistake here and has stopped. Your files are as they were.".into(),
+                };
+                folder.ended(why);
+                return;
+            }
+        });
+        *running = Some(Running { control, thread });
+        drop(running);
+        self.desktop.changed();
+    }
+
+    /// A new control for the next run, unless somebody has ended this one meanwhile.
+    fn goes_on(&self, control: &mut Arc<Control>) -> bool {
+        let mut running = held(&self.running);
+        match running.as_mut() {
+            Some(r) if Arc::ptr_eq(&r.control, control) => {
+                r.control = Arc::new(Control::default());
+                *control = r.control.clone();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn end(&self) {
+        let running = held(&self.running).take();
+        if let Some(r) = running {
+            r.control.end();
+            let _ = r.thread.join();
+        }
+    }
+
+    /// `missing`: what is missing here is deleted on the server too, or fetched again.
+    pub fn restart(self: &Arc<Self>, missing: Option<bool>) {
+        self.end();
+        self.start_with(missing);
+    }
+
+    pub fn pause(&self, time: Option<Duration>) {
+        if let Some(r) = held(&self.running).as_ref() {
+            held(&self.live).paused_until =
+                time.map(|t| disk::iso(disk::now_millis() + t.as_millis() as i64));
+            r.control.pause(time);
+        }
+    }
+
+    /// After a pause, or to look at once.
+    pub fn go_on(self: &Arc<Self>) {
+        let runs = match held(&self.running).as_ref() {
+            Some(r) if !r.thread.is_finished() => {
+                r.control.go_on();
+                true
+            }
+            _ => false,
+        };
+        if !runs {
+            self.restart(None);
+        }
+    }
+
+    fn ended(&self, why: String) {
+        {
+            let mut live = held(&self.live);
+            live.state = None;
+            live.passing = None;
+            live.ended = Some(why.clone());
+        }
+        let words = why.trim_start_matches("SIGN_IN ");
+        self.desktop
+            .notify(&format!("{} has stopped", self.called()), words);
+        self.desktop.changed();
+    }
+
+    /// For messages: what people call this folder.
+    fn called(&self) -> String {
+        let name = self.root.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    }
+
+    fn hear(&self, news: News) {
+        let draw = match news {
+            News::Line(_) => false,
+            News::State(state, round) => self.hear_state(state, round),
+            News::Report(Report::Passing {
+                path,
+                sending,
+                done,
+                total,
+            }) => {
+                let mut live = held(&self.live);
+                let same = live.passing.as_ref().filter(|p| p.path == path);
+                let (began, from) = same.map_or((Instant::now(), done), |p| (p.began, p.from));
+                live.passing = Some(Passing {
+                    path,
+                    sending,
+                    done,
+                    total,
+                    began,
+                    from,
+                });
+                live.state = Some(State::Working);
+                // Many small files in a second: not one drawing for each
+                let late = live
+                    .drawn
+                    .is_none_or(|t| t.elapsed() > Duration::from_millis(300));
+                if late {
+                    live.drawn = Some(Instant::now());
+                }
+                late
+            }
+            News::Report(Report::Did { what, path }) => {
+                let mut live = held(&self.live);
+                live.passing = None;
+                let at = disk::iso(disk::now_millis());
+                live.last_change = Some(at.clone());
+                if !path.is_empty() {
+                    live.recent
+                        .push_front(json!({ "what": what, "path": path, "at": at }));
+                    live.recent.truncate(RECENT);
+                }
+                false // The state after this round comes at once
+            }
+        };
+        if draw {
+            self.desktop.changed();
+        }
+    }
+
+    fn hear_state(&self, state: State, round: &Round) -> bool {
+        let problems: Vec<(String, String)> = round
+            .problems
+            .iter()
+            .map(|p| (p.path.clone(), p.text.clone()))
+            .collect();
+        let settled = !matches!(state, State::Working);
+        let different = {
+            let mut live = held(&self.live);
+            let before = (live.state, live.waiting);
+            let different = before != (Some(state), round.waiting)
+                || live.problems != problems
+                || round.changed > 0;
+            live.state = Some(state);
+            live.waiting = round.waiting;
+            // While it cannot look, the last known problems are still there
+            if !matches!(state, State::Waiting | State::Paused) {
+                live.problems = problems;
+            }
+            if state != State::Paused {
+                live.paused_until = None;
+            }
+            if settled {
+                live.passing = None;
+            }
+            different
+        };
+        if different && matches!(state, State::InStep | State::NeedsAttention) {
+            self.tell_versions();
+        }
+        different
+    }
+
+    fn tell_versions(&self) {
+        let Ok(all) = self.versions() else { return };
+        let mut told = held(&self.told);
+        let ids = |v: &Value| v["id"].as_str().unwrap_or("").to_string();
+        let list = all.as_array().cloned().unwrap_or_default();
+        let new: Vec<&Value> = match told.as_ref() {
+            Some(old) => list.iter().filter(|v| !old.contains(&ids(v))).collect(),
+            None => Vec::new(), // Those from before the start are on the page
+        };
+        match new[..] {
+            [] => {}
+            [one] => self.desktop.notify(
+                &format!("Two versions of {}", one["name"].as_str().unwrap_or("")),
+                "Changed here and on the server. Both are safe.",
+            ),
+            _ => self.desktop.notify(
+                &format!("{} files have two versions", new.len()),
+                "Changed here and on the server. All of them are safe.",
+            ),
+        }
+        *told = Some(list.iter().map(ids).collect());
+    }
+
+    // ── For the pages ──
+
+    pub fn state(&self) -> Value {
+        let about = self.about();
+        let live = held(&self.live);
+        let chosen = self
+            .settings
+            .get()
+            .folders
+            .iter()
+            .any(|f| f.path == self.root && f.chosen);
+        let (state, why) = match (&live.ended, live.state) {
+            _ if !chosen => ("new", None),
+            (Some(why), _) => match why.strip_prefix("SIGN_IN ") {
+                Some(why) => ("signedOut", Some(why.to_string())),
+                None if why.contains("signed out") => ("signedOut", Some(why.clone())),
+                None => ("stopped", Some(why.clone())),
+            },
+            (_, None) => ("working", None),
+            (_, Some(State::Working)) => ("working", None),
+            (_, Some(State::InStep)) => ("inStep", None),
+            (_, Some(State::NeedsAttention)) => ("attention", None),
+            (_, Some(State::Waiting)) => ("offline", None),
+            (_, Some(State::Paused)) => ("paused", None),
+        };
+        json!({
+            "id": self.id(),
+            "called": self.called(),
+            "server": about.server,
+            "user": about.user,
+            "kind": about.kind,
+            "place": about.place,
+            "device": about.device,
+            "since": about.since,
+            "keyRemembered": held(&self.key).is_none(),
+            "state": state,
+            "why": why,
+            "waiting": live.waiting,
+            "problems": live.problems.iter().map(|(path, words)| {
+                // Words for the terminal, which the page says with buttons
+                let missing = words.contains("--allow-deletes");
+                let words = match words.find("Was that on purpose?") {
+                    Some(at) if missing => words[..at].trim_end(),
+                    _ => words,
+                };
+                json!({ "path": path, "text": words, "missing": missing })
+            }).collect::<Vec<_>>(),
+            "passing": live.passing.as_ref().map(|p| {
+                let time = p.began.elapsed().as_secs_f64();
+                json!({
+                    "path": p.path, "sending": p.sending, "done": p.done, "total": p.total,
+                    "speed": if time > 1.0 { (p.done - p.from.min(p.done)) as f64 / time } else { 0.0 },
+                })
+            }),
+            "recent": live.recent,
+            "lastChange": live.last_change,
+            "pausedUntil": live.paused_until,
+        })
+    }
+
+    pub fn usage(&self) -> Result<Value, String> {
+        let about = self.about();
+        if about.kind == "share" {
+            return Ok(Value::Null); // It counts for the person who shared it
+        }
+        let api = Api::new(&about.server, self.key(&about.server));
+        let spaces = api.spaces().map_err(text)?;
+        Ok(spaces.iter().find(|s| s.id == about.space).map_or(
+            Value::Null,
+            |s| json!({ "used": s.used_bytes, "limit": s.quota_bytes }),
+        ))
+    }
+
+    /// The folders on the server, for choosing.
+    pub fn tree(&self) -> Result<Value, String> {
+        let journal = open_journal(&self.root)?;
+        if journal.get("cursor").map_err(text)?.is_none() {
+            let about = self.about();
+            let key = self.key(&about.server).ok_or("Sign in again.")?;
+            drop(journal);
+            dainas_sync_engine::setup::learn(&self.root, &about.server, &key)?;
+            return self.tree_of(&open_journal(&self.root)?);
+        }
+        self.tree_of(&journal)
+    }
+
+    fn tree_of(&self, journal: &Journal) -> Result<Value, String> {
+        let all = choice::folders(journal).map_err(text)?;
+        let loose: u64 = journal
+            .remote
+            .values()
+            .filter(|r| r.kind == Kind::File && r.parent.is_none())
+            .map(|r| r.size)
+            .sum();
+        let most = fs::read_to_string("/proc/sys/fs/inotify/max_user_watches")
+            .ok()
+            .and_then(|t| t.trim().parse::<u64>().ok());
+        Ok(json!({
+            "folders": all.iter().map(|f| json!({
+                "id": f.id,
+                "parent": journal.remote.get(&f.id).and_then(|r| r.parent.clone()),
+                "name": journal.remote.get(&f.id).map(|r| r.name.clone()),
+                "files": f.files,
+                "bytes": f.bytes,
+                "here": f.here,
+            })).collect::<Vec<_>>(),
+            "looseBytes": loose,
+            "free": disk::free_space(&self.root).map_err(text)?,
+            "mostWatched": most,
+        }))
+    }
+
+    /// Exactly these folders are to stay on the server only.
+    pub fn choose(&self, out: &[String]) -> Result<(), String> {
+        let journal = open_journal(&self.root)?;
+        let known = |id: &String| {
+            journal
+                .remote
+                .get(id)
+                .is_some_and(|r| r.kind == Kind::Folder)
+        };
+        if let Some(odd) = out.iter().find(|id| !known(id)) {
+            return Err(format!(
+                "There is no such folder on the server any more: {odd}"
+            ));
+        }
+        let mut before = journal.choices(choice::LEFT_OUT).map_err(text)?;
+        before.extend(journal.choices(choice::WISH).map_err(text)?);
+        // First what is new: if this ends in between, too much is left out for a moment, but nothing unwanted is fetched
+        for id in out.iter().filter(|id| !before.contains(id)) {
+            journal.choose(id, Some(choice::WISH)).map_err(text)?;
+        }
+        for id in before.iter().filter(|id| !out.contains(id)) {
+            journal.choose(id, None).map_err(text)?;
+        }
+        self.look();
+        Ok(())
+    }
+
+    /// At once, but not in the middle of a pause.
+    pub(crate) fn look(&self) {
+        if let Some(r) = held(&self.running).as_ref() {
+            r.control.look();
+        }
+    }
+
+    /// What is in one folder, on the server and here.
+    pub fn files(&self, folder: Option<&str>) -> Result<Value, String> {
+        let j = open_journal(&self.root)?;
+        let mut way = Vec::new();
+        let mut here = Some(self.root.clone());
+        let mut at = folder;
+        while let Some(id) = at {
+            let r = j
+                .remote
+                .get(id)
+                .filter(|r| r.kind == Kind::Folder && way.len() < 1000)
+                .ok_or("This folder is not there any more.")?;
+            way.push(json!({ "id": r.id, "name": r.name }));
+            at = r.parent.as_deref();
+        }
+        way.reverse();
+        for step in &way {
+            let name = j.base.get(step["id"].as_str().unwrap_or(""));
+            here = here.zip(name).map(|(h, b)| h.join(&b.local_name));
+        }
+        let mut sizes: HashMap<&str, u64> = HashMap::new();
+        for r in j.remote.values().filter(|r| r.kind == Kind::File) {
+            let mut up = r.parent.as_deref();
+            while let Some(p) = up {
+                *sizes.entry(p).or_default() += r.size;
+                up = j.remote.get(p).and_then(|x| x.parent.as_deref());
+            }
+        }
+        let mut tops: HashSet<String> = HashSet::new();
+        for state in [choice::LEFT_OUT, choice::WISH] {
+            tops.extend(j.choices(state).map_err(text)?);
+        }
+        let out = choice::below(&j.remote, &tops);
+        let two: HashSet<String> = self
+            .versions_in(&j)
+            .iter()
+            .map(|v| v.original_id.clone())
+            .collect();
+        let busy = held(&self.live).passing.as_ref().map(|p| p.path.clone());
+        let mut known: HashSet<String> = HashSet::new();
+        let mut rows = Vec::new();
+        for r in j.remote.values().filter(|r| r.parent.as_deref() == folder) {
+            let b = j.base.get(&r.id);
+            let local = b.map_or(r.name.clone(), |b| b.local_name.clone());
+            let path = here.as_ref().map(|h| h.join(&local));
+            let below = path
+                .as_ref()
+                .and_then(|p| p.strip_prefix(&self.root).ok())
+                .map(|p| p.display().to_string());
+            let passing = busy.as_ref().zip(below.as_ref()).is_some_and(|(busy, p)| {
+                busy == p || (r.kind == Kind::Folder && Path::new(busy).starts_with(p))
+            });
+            let on_disk = path.as_ref().and_then(|p| fs::symlink_metadata(p).ok());
+            let status = if out.contains(&r.id) {
+                "serverOnly"
+            } else if passing {
+                "passing"
+            } else if two.contains(&r.id) {
+                "two"
+            } else {
+                match (b, &on_disk) {
+                    (Some(b), Some(m))
+                        if b.version == r.version
+                            && b.name == r.name
+                            && b.parent == r.parent
+                            && (r.kind == Kind::Folder
+                                || dainas_sync_engine::scan::stamp(m) == b.stamp) =>
+                    {
+                        "same"
+                    }
+                    _ => "waits",
+                }
+            };
+            known.insert(local);
+            rows.push(json!({
+                "id": r.id,
+                "name": r.name,
+                "folder": r.kind == Kind::Folder,
+                "size": if r.kind == Kind::Folder { sizes.get(r.id.as_str()).copied().unwrap_or(0) } else { r.size },
+                "changed": r.modified_at,
+                "status": status,
+                "path": on_disk.is_some().then_some(below).flatten(),
+            }));
+        }
+        // What lies here and is not on the server, or not yet
+        for e in here
+            .iter()
+            .flat_map(|h| fs::read_dir(h).ok())
+            .flatten()
+            .flatten()
+        {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Ok(m) = e.metadata() else { continue };
+            if name == HIDDEN || known.contains(&name) {
+                continue;
+            }
+            let millis = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+            rows.push(json!({
+                "id": null,
+                "name": name,
+                "folder": m.is_dir(),
+                "size": if m.is_dir() { 0 } else { m.len() },
+                "changed": disk::iso(millis.map_or(0, |d| d.as_millis() as i64)),
+                "status": "hereOnly",
+                "path": e.path().strip_prefix(&self.root).ok().map(|p| p.display().to_string()),
+            }));
+        }
+        let key = |v: &Value| {
+            let name = v["name"].as_str().unwrap_or("").to_lowercase();
+            (v["folder"] != true, name)
+        };
+        rows.sort_by_key(key);
+        Ok(json!({ "way": way, "rows": rows }))
+    }
+
+    /// A path below this folder, for the programs of the desktop.
+    pub fn inside(&self, path: &str, around: bool) -> Result<String, String> {
+        let below = Path::new(path);
+        let harmless = below
+            .components()
+            .all(|c| matches!(c, Component::Normal(n) if n != HIDDEN));
+        let mut full = self.root.join(below);
+        if around {
+            // Something may be gone already
+            while full != self.root && (!full.is_dir() || full == self.root.join(below)) {
+                full.pop();
+            }
+        }
+        // Not through links that lead somewhere else
+        let real = fs::canonicalize(&full).map_err(|_| "It is not there any more.")?;
+        if !harmless || !real.starts_with(&self.root) {
+            return Err("This lies outside of the folder.".into());
+        }
+        let m = fs::metadata(&real).map_err(text)?;
+        use std::os::unix::fs::PermissionsExt;
+        let runs = real
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("desktop"))
+            || m.permissions().mode() & 0o111 != 0;
+        if m.is_file() && runs {
+            return Err(
+                "This file is a program. Open it from the file manager if you trust it.".into(),
+            );
+        }
+        real.to_str()
+            .map(str::to_string)
+            .ok_or_else(|| "The name is no valid text.".into())
+    }
+
+    /// After signing out. The files stay, and nothing is taken for deleted when somebody connects the folder again.
+    pub fn put_notes_aside(&self) {
+        let file = journal_file(&self.root);
+        if let Ok(j) = open_journal(&self.root) {
+            let _ = j.close();
+        }
+        let _ = fs::rename(&file, file.with_file_name("journal.old"));
+    }
+}

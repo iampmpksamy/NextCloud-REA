@@ -1,0 +1,592 @@
+//! What stands behind the window and the tray: connected folders, each kept in step by a thread of its own, and the
+//! calls of the pages. Nothing here knows about windows, so all of it can be tested without one.
+
+mod folder;
+mod settings;
+mod versions;
+
+use dainas_sync_engine::api::{self, Api, Kind, Login};
+use dainas_sync_engine::disk;
+use dainas_sync_engine::setup::{self, Connected, Files, NO_KEYRING};
+use folder::Folder;
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use settings::Settings;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+/// What only the desktop can do.
+pub trait Desktop: Send + Sync {
+    /// A page in the browser, or a file or folder with the program that belongs to it.
+    fn open(&self, what: &str) -> Result<(), String>;
+    fn notify(&self, title: &str, text: &str);
+    /// Something of `state` is different now.
+    fn changed(&self);
+    fn keep_key(&self, folder: &str, server: &str, key: &str) -> bool;
+    fn find_key(&self, folder: &str, server: &str) -> Option<String>;
+    fn forget_key(&self, folder: &str, server: &str);
+}
+
+pub(crate) fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// A device that is being signed in.
+struct SignIn {
+    /// Every try has its own number, so that an old one does not disturb a new one.
+    number: u64,
+    address: String,
+    generation: String,
+    login: Login,
+    device: String,
+    done: Option<Result<Approved, String>>,
+}
+
+struct Approved {
+    key: String,
+    user: String,
+    name: String,
+    places: Vec<Value>,
+}
+
+pub struct Core {
+    desktop: Arc<dyn Desktop>,
+    settings: Arc<Settings>,
+    folders: Mutex<Vec<Arc<Folder>>>,
+    sign_in: Mutex<Option<SignIn>>,
+    count: Mutex<u64>,
+}
+
+fn read<T: DeserializeOwned>(args: Value) -> Result<T, String> {
+    serde_json::from_value(args).map_err(|e| format!("This call is not understood: {e}"))
+}
+
+#[derive(Deserialize)]
+struct Which {
+    id: String,
+}
+
+impl Core {
+    /// `config`: the folder for the settings of this program. Starts what was running before.
+    pub fn new(config: &Path, desktop: Arc<dyn Desktop>) -> Arc<Core> {
+        let settings = Arc::new(Settings::read(config));
+        let folders = settings
+            .get()
+            .folders
+            .iter()
+            .map(|f| Folder::new(&f.path, desktop.clone(), settings.clone()))
+            .collect::<Vec<_>>();
+        for (folder, known) in folders.iter().zip(settings.get().folders) {
+            if known.chosen {
+                folder.start();
+            }
+        }
+        Arc::new(Core {
+            desktop,
+            settings,
+            folders: Mutex::new(folders),
+            sign_in: Mutex::new(None),
+            count: Mutex::new(0),
+        })
+    }
+
+    fn folder(&self, id: &str) -> Result<Arc<Folder>, String> {
+        held(&self.folders)
+            .iter()
+            .find(|f| f.id() == id)
+            .cloned()
+            .ok_or_else(|| "This folder is not connected any more.".into())
+    }
+
+    fn all(&self) -> Vec<Arc<Folder>> {
+        held(&self.folders).clone()
+    }
+
+    /// One call of a page. Some wait for the server, so never from the thread that draws the window.
+    pub fn call(self: &Arc<Self>, name: &str, args: Value) -> Result<Value, String> {
+        let nothing = Ok(Value::Null);
+        match name {
+            "state" => Ok(self.state()),
+            "sign_in" => self.sign_in(args),
+            "sign_in_again" => {
+                let folder = self.folder(&read::<Which>(args)?.id)?;
+                let server = folder.about().server;
+                self.sign_in(json!({ "address": server, "plain": true, "again": folder.id() }))
+            }
+            "open_approval" => {
+                let url = held(&self.sign_in)
+                    .as_ref()
+                    .map(|s| s.login.approve_url.clone());
+                self.open_page(&url.ok_or("There is nothing to approve.")?)?;
+                nothing
+            }
+            "cancel_sign_in" => {
+                self.cancel();
+                nothing
+            }
+            "connect" => self.connect(args),
+            "folders" => self.folder(&read::<Which>(args)?.id)?.tree(),
+            "choose" => {
+                #[derive(Deserialize)]
+                struct Choice {
+                    id: String,
+                    out: Vec<String>,
+                }
+                let c: Choice = read(args)?;
+                let folder = self.folder(&c.id)?;
+                folder.choose(&c.out)?;
+                self.settings.change(|s| {
+                    s.folders
+                        .iter_mut()
+                        .filter(|f| f.path == folder.root)
+                        .for_each(|f| f.chosen = true);
+                })?;
+                folder.start();
+                self.desktop.changed();
+                nothing
+            }
+            "files" => {
+                #[derive(Deserialize)]
+                struct In {
+                    id: String,
+                    folder: Option<String>,
+                }
+                let i: In = read(args)?;
+                self.folder(&i.id)?.files(i.folder.as_deref())
+            }
+            "usage" => self.folder(&read::<Which>(args)?.id)?.usage(),
+            "pause" => {
+                #[derive(Deserialize)]
+                struct Pause {
+                    id: Option<String>,
+                    minutes: Option<u64>,
+                }
+                let p: Pause = read(args)?;
+                for f in self.some(p.id)? {
+                    f.pause(p.minutes.map(|m| Duration::from_secs(m.min(10_000) * 60)));
+                }
+                nothing
+            }
+            "go_on" => {
+                #[derive(Deserialize)]
+                struct GoOn {
+                    id: Option<String>,
+                }
+                for f in self.some(read::<GoOn>(args)?.id)? {
+                    f.go_on();
+                }
+                nothing
+            }
+            "try_again" => {
+                self.folder(&read::<Which>(args)?.id)?.restart(None);
+                nothing
+            }
+            "missing" => {
+                #[derive(Deserialize)]
+                struct Missing {
+                    id: String,
+                    delete: bool,
+                }
+                let m: Missing = read(args)?;
+                self.folder(&m.id)?.restart(Some(m.delete));
+                nothing
+            }
+            "versions" => self.folder(&read::<Which>(args)?.id)?.versions(),
+            "decide" => self
+                .folder(&read::<Which>(args.clone())?.id)?
+                .decide(read(args)?),
+            "open" => {
+                #[derive(Deserialize)]
+                struct Open {
+                    id: String,
+                    #[serde(default)]
+                    path: String,
+                    /// The folder around it, and not the file itself.
+                    #[serde(default)]
+                    around: bool,
+                }
+                let o: Open = read(args)?;
+                let path = self.folder(&o.id)?.inside(&o.path, o.around)?;
+                self.desktop.open(&path)?;
+                nothing
+            }
+            "open_web" => {
+                #[derive(Deserialize)]
+                struct Web {
+                    id: String,
+                    search: Option<String>,
+                }
+                let w: Web = read(args)?;
+                let mut page = self.folder(&w.id)?.about().server;
+                if let Some(words) = w.search {
+                    page += "/search?q=";
+                    for b in words.bytes() {
+                        match b {
+                            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {
+                                page.push(b as char)
+                            }
+                            _ => page += &format!("%{b:02X}"),
+                        }
+                    }
+                }
+                self.open_page(&page)?;
+                nothing
+            }
+            "sign_out" => self.sign_out(&read::<Which>(args)?.id),
+            "set" => {
+                #[derive(Deserialize)]
+                struct Set {
+                    theme: Option<String>,
+                    #[serde(rename = "startsAlone")]
+                    starts_alone: Option<bool>,
+                }
+                let s: Set = read(args)?;
+                if let Some(on) = s.starts_alone {
+                    settings::start_alone(on)?;
+                }
+                if let Some(theme) = s.theme {
+                    if !["system", "light", "dark"].contains(&theme.as_str()) {
+                        return Err("There is no such theme.".into());
+                    }
+                    self.settings.change(|all| all.theme = theme)?;
+                }
+                self.desktop.changed();
+                nothing
+            }
+            "first_close" => {
+                let first = !self.settings.get().told_background;
+                if first {
+                    self.settings.change(|s| s.told_background = true)?;
+                }
+                Ok(first.into())
+            }
+            _ => Err(format!("There is no call “{name}”.")),
+        }
+    }
+
+    fn some(&self, id: Option<String>) -> Result<Vec<Arc<Folder>>, String> {
+        Ok(match id {
+            Some(id) => vec![self.folder(&id)?],
+            None => self.all(),
+        })
+    }
+
+    fn state(&self) -> Value {
+        let sign_in = held(&self.sign_in).as_ref().map(|s| {
+            let mut v = json!({
+                "step": "approve",
+                "code": s.login.user_code,
+                "address": s.address,
+            });
+            match &s.done {
+                Some(Ok(a)) => {
+                    v["step"] = "choose".into();
+                    v["name"] = a.name.clone().into();
+                    v["places"] = a.places.clone().into();
+                }
+                Some(Err(why)) => {
+                    v["step"] = "failed".into();
+                    v["why"] = why.clone().into();
+                }
+                None => {}
+            }
+            v
+        });
+        json!({
+            "folders": self.all().iter().map(|f| f.state()).collect::<Vec<_>>(),
+            "signIn": sign_in,
+            "theme": self.settings.get().theme,
+            "startsAlone": settings::starts_alone(),
+            "version": env!("CARGO_PKG_VERSION"),
+            "home": std::env::var("HOME").unwrap_or_default(),
+        })
+    }
+
+    /// Only pages. An address like `file:` from a server must not reach the desktop.
+    fn open_page(&self, url: &str) -> Result<(), String> {
+        let fine = (url.starts_with("https://") || url.starts_with("http://"))
+            && !url.chars().any(|c| c.is_control() || c.is_whitespace());
+        if !fine {
+            return Err("The server named a page that cannot be opened.".into());
+        }
+        self.desktop.open(url)
+    }
+
+    // ── Signing in ──
+
+    fn sign_in(self: &Arc<Self>, args: Value) -> Result<Value, String> {
+        #[derive(Deserialize)]
+        struct Server {
+            address: String,
+            #[serde(default)]
+            plain: bool,
+            /// A folder that is connected already and needs a new key.
+            again: Option<String>,
+        }
+        let s: Server = read(args)?;
+        let mut address = s.address.trim().trim_end_matches('/').to_string();
+        if !address.contains("://") {
+            address = format!("https://{address}");
+        }
+        if address == "https://" {
+            return Err("Type the address of your server.".into());
+        }
+        if address.starts_with("http://") && setup::check_address(&address, false).is_err() {
+            setup::check_address(&address, true)?;
+            if !s.plain {
+                return Ok(json!({ "plain": true }));
+            }
+        } else {
+            setup::check_address(&address, false)?;
+        }
+        self.cancel();
+        let api = Api::new(&address, None);
+        let (_, generation) = api.server().map_err(text)?;
+        let device = setup::computer_name();
+        let login = api.start_login(&device).map_err(text)?;
+        let number = {
+            let mut n = held(&self.count);
+            *n += 1;
+            *n
+        };
+        let (poll, url) = (login.poll_token.clone(), login.approve_url.clone());
+        let pause = Duration::from_secs(login.poll_interval_seconds.clamp(1, 60));
+        let at = address.clone();
+        *held(&self.sign_in) = Some(SignIn {
+            number,
+            address,
+            generation,
+            login,
+            device,
+            done: None,
+        });
+        let core = self.clone();
+        let again = s.again;
+        std::thread::spawn(move || {
+            let done = loop {
+                std::thread::sleep(pause);
+                if !core.is_current(number) {
+                    return;
+                }
+                match api.poll_login(&poll) {
+                    Ok(Some(key)) => break core.approved(api, key),
+                    Ok(None) | Err(api::Error::Later(_)) => {}
+                    Err(e) => break Err(text(e)),
+                }
+            };
+            let mut now = held(&core.sign_in);
+            match now.as_mut().filter(|s| s.number == number) {
+                Some(s) => s.done = Some(done),
+                None => {
+                    drop(now);
+                    if let Ok(a) = done {
+                        // Given up while the answer was on its way: no device stays behind on the server
+                        let _ = Api::new(&at, Some(a.key)).sign_out();
+                    }
+                    return;
+                }
+            }
+            drop(now);
+            if let Some(id) = again {
+                core.connected_again(&id);
+            }
+            core.desktop.changed();
+        });
+        self.desktop.changed();
+        // Without a browser the page can still be opened by hand
+        let opened = self.open_page(&url).is_ok();
+        Ok(json!({ "opened": opened }))
+    }
+
+    fn is_current(&self, number: u64) -> bool {
+        held(&self.sign_in)
+            .as_ref()
+            .is_some_and(|s| s.number == number)
+    }
+
+    fn approved(&self, mut api: Api, key: String) -> Result<Approved, String> {
+        api.set_token(key.clone());
+        let (user, name) = api.person().map_err(text)?;
+        let taken = self.all();
+        let is_here = |id: &str| taken.iter().any(|f| f.about().space == id);
+        let mut places = Vec::new();
+        for s in api.spaces().map_err(text)? {
+            places.push(json!({
+                "kind": "space", "id": s.id, "name": s.name, "own": s.kind == "personal", "here": is_here(&s.id),
+            }));
+        }
+        for s in api.shared().map_err(text)? {
+            if s.kind == Kind::Folder {
+                places.push(json!({
+                    "kind": "share", "id": s.id, "name": s.name, "own": false, "here": is_here(&s.id),
+                    "by": s.by, "mayEdit": s.rights == "edit",
+                }));
+            }
+        }
+        Ok(Approved {
+            key,
+            user,
+            name,
+            places,
+        })
+    }
+
+    /// The device that was approved but is not used is signed out on the server.
+    fn cancel(&self) {
+        let old = held(&self.sign_in).take();
+        if let Some(SignIn {
+            address,
+            done: Some(Ok(a)),
+            ..
+        }) = old
+        {
+            std::thread::spawn(move || {
+                let _ = Api::new(&address, Some(a.key)).sign_out();
+            });
+        }
+        self.desktop.changed();
+    }
+
+    fn connect(&self, args: Value) -> Result<Value, String> {
+        #[derive(Deserialize)]
+        struct To {
+            folder: String,
+            kind: String,
+            place: String,
+        }
+        let to: To = read(args)?;
+        let place = {
+            let now = held(&self.sign_in);
+            let Some(Ok(a)) = now.as_ref().and_then(|s| s.done.as_ref()) else {
+                return Err("Sign in first.".into());
+            };
+            a.places
+                .iter()
+                .find(|p| p["id"] == to.place && p["kind"] == to.kind)
+                .cloned()
+                .ok_or("There is no such place on the server.")?
+        };
+        let root = PathBuf::from(&to.folder);
+        if !root.is_absolute() {
+            return Err("Choose a folder on this computer.".into());
+        }
+        let made = !root.exists();
+        fs::create_dir_all(&root).map_err(|e| format!("The folder cannot be used: {e}"))?;
+        let done = fs::canonicalize(&root).map_err(text).and_then(|root| {
+            if std::env::var_os("HOME").is_some_and(|h| Path::new(&h).starts_with(&root)) {
+                return Err("This folder holds your whole home. Choose one inside it.".into());
+            }
+            // One's own files need no name
+            let name = place["name"].as_str().filter(|_| place["own"] != true);
+            self.join(&root, &to.kind, &to.place, name.unwrap_or(""))
+        });
+        if done.is_err() && made {
+            let _ = fs::remove_dir(&root); // Only if it is empty
+        }
+        done
+    }
+
+    fn join(&self, root: &Path, kind: &str, id: &str, name: &str) -> Result<Value, String> {
+        let now = held(&self.sign_in);
+        let Some(s) = now.as_ref() else {
+            return Err("Sign in first.".into());
+        };
+        let Some(Ok(a)) = &s.done else {
+            return Err("Sign in first.".into());
+        };
+        let path = root.to_str().ok_or("The path is no valid text.")?;
+        let files = Files {
+            address: &s.address,
+            user: &a.user,
+            generation: &s.generation,
+            place: kind,
+            id,
+            device: &s.device,
+            about: &[
+                ("user_name", &a.name),
+                ("place_name", name),
+                ("connected_at", &disk::iso(disk::now_millis())),
+            ],
+        };
+        let mut remembered = true;
+        let done = setup::connect(root, &files, || {
+            remembered = self.desktop.keep_key(path, &s.address, &a.key);
+            Ok(())
+        })?;
+        let (address, key) = (s.address.clone(), a.key.clone());
+        drop(now);
+        *held(&self.sign_in) = None;
+        self.settings.change(|all| {
+            if !all.folders.iter().any(|f| f.path == root) {
+                all.folders.push(settings::Known {
+                    path: root.into(),
+                    chosen: done == Connected::Again,
+                });
+            }
+        })?;
+        let known = self.folder(path);
+        let folder = known.unwrap_or_else(|_| {
+            let new = Folder::new(root, self.desktop.clone(), self.settings.clone());
+            held(&self.folders).push(new.clone());
+            new
+        });
+        folder.use_key((!remembered).then_some(key.clone()));
+        let learned = if done == Connected::Again {
+            folder.restart(None);
+            Ok(())
+        } else {
+            setup::learn(root, &address, &key)
+        };
+        self.desktop.changed();
+        Ok(json!({
+            "id": folder.id(),
+            "again": done == Connected::Again,
+            "warning": (!remembered).then(|| format!("{NO_KEYRING} You will sign in again after each restart.")),
+            "problem": learned.err(),
+        }))
+    }
+
+    fn connected_again(&self, id: &str) {
+        let done = self.folder(id).and_then(|f| {
+            let a = f.about();
+            self.join(&f.root, &a.kind, &a.space, &a.place)
+        });
+        if let (Err(why), Some(s)) = (done, held(&self.sign_in).as_mut()) {
+            if matches!(s.done, Some(Ok(_))) {
+                s.done = Some(Err(why));
+            }
+        }
+    }
+
+    /// The files here stay, and so does the trash. Whoever connects the folder again starts by comparing everything.
+    fn sign_out(&self, id: &str) -> Result<Value, String> {
+        let folder = self.folder(id)?;
+        let about = folder.about();
+        folder.end();
+        let told = match folder.key(&about.server) {
+            Some(key) => Api::new(&about.server, Some(key)).sign_out().map_err(text),
+            None => Err("There is no key any more.".into()),
+        };
+        self.desktop.forget_key(id, &about.server);
+        self.settings
+            .change(|s| s.folders.retain(|f| f.path != folder.root))?;
+        held(&self.folders).retain(|f| f.id() != id);
+        folder.put_notes_aside();
+        self.desktop.changed();
+        // The device is still in the list of the server then, and somebody has to remove it there
+        Ok(json!({ "stillKnown": told.is_err() }))
+    }
+
+    pub fn end(&self) {
+        for f in self.all() {
+            f.end();
+        }
+    }
+}
