@@ -1,4 +1,4 @@
-//! Brings a folder and a space of the server to the same state, again and again.
+//! Brings a folder here to the same state as a space of the server, or a folder that was shared, again and again.
 //!
 //! Three states are compared: what the server has, what lies on the disk, and what both had when they last agreed
 //! (the base). From that follows who has changed something. The rules:
@@ -12,7 +12,7 @@
 //! Every step can be the last one before a power cut. The journal is written after the disk and after the server, so
 //! afterwards it knows too little, never too much. What it does not know is compared by checksum and found equal.
 
-use crate::api::{self, Api, Kind};
+use crate::api::{self, Api, Kind, Place};
 use crate::choice::{self, below};
 use crate::disk::{self, point};
 use crate::journal::{Base, Journal, Remote, Stamp};
@@ -110,8 +110,10 @@ pub struct Engine {
     journal: Journal,
     journal_inode: u64,
     api: Api,
-    space: String,
     device: String,
+    /// Of a shared folder: only for looking at. Asked again after a while.
+    view_only: bool,
+    rights_asked: Option<Instant>,
     options: Options,
     /// Missing in the last look. Only what is missing twice was deleted: a file can move while the disk is read.
     missing: HashSet<String>,
@@ -140,13 +142,17 @@ pub fn journal_file(root: &Path) -> PathBuf {
 }
 
 impl Engine {
-    pub fn new(root: &Path, journal: Journal, api: Api, options: Options) -> Res<Engine> {
+    pub fn new(root: &Path, journal: Journal, mut api: Api, options: Options) -> Res<Engine> {
         let need = |key: &str| -> Res<String> {
             journal
                 .get(key)?
                 .ok_or_else(|| Stop::Needs("This folder is not connected yet.".into()))
         };
         let (space, device) = (need("space")?, need("device")?);
+        api.place = match journal.get("place")?.as_deref() {
+            Some("share") => Place::Share(space),
+            _ => Place::Space(space),
+        };
         api.expect_generation(journal.get("generation")?);
         let hidden = root.join(HIDDEN);
         for dir in ["tmp", MOVING, "trash"] {
@@ -159,8 +165,9 @@ impl Engine {
             journal,
             journal_inode,
             api,
-            space,
             device,
+            view_only: false,
+            rights_asked: None,
             options,
             missing: HashSet::new(),
             missing_since: Instant::now(),
@@ -193,6 +200,7 @@ impl Engine {
             self.remove_old_parts();
         }
         self.pull()?;
+        self.ask_rights()?;
         self.after_untie()?;
         let mut view = self.look()?;
         self.recall(&mut view)?;
@@ -200,7 +208,11 @@ impl Engine {
         self.leave_out(&mut view)?;
         self.down(&mut view)?;
         if self.out.changed == 0 {
-            self.up(&mut view)?;
+            if self.view_only {
+                self.put_back(&mut view)?;
+            } else {
+                self.up(&mut view)?;
+            }
         }
         self.idle = if self.out.changed > 0 {
             0
@@ -408,7 +420,7 @@ impl Engine {
         let mut whole = cursor.is_none();
         let mut news: Vec<(String, Option<Remote>)> = Vec::new();
         loop {
-            match self.api.changes(&self.space, cursor.as_deref()) {
+            match self.api.changes(cursor.as_deref()) {
                 Ok(page) => {
                     for c in page.changes {
                         news.push((c.id, c.item.as_ref().map(Remote::from)));
@@ -444,10 +456,10 @@ impl Engine {
                     whole = true;
                 }
                 Err(api::Error::Refused { status: 404, .. }) => {
-                    return Err(Stop::Needs(
-                        "You have no access to these files any more. The files on this computer stay as they are."
-                            .into(),
-                    ))
+                    return Err(Stop::Needs(match self.api.place {
+                        Place::Space(_) => "You have no access to these files any more. The files on this computer stay as they are.",
+                        Place::Share(_) => "This folder is not shared with you any more, or you have it in another way now, for example inside a larger one. The files on this computer stay as they are.",
+                    }.into()))
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -1595,6 +1607,112 @@ impl Engine {
         unreachable!()
     }
 
+    // ── Shared for viewing only ──
+
+    fn ask_rights(&mut self) -> Res<()> {
+        let Place::Share(root) = &self.api.place else {
+            return Ok(());
+        };
+        if self
+            .rights_asked
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(60))
+        {
+            return Ok(());
+        }
+        // If it is not in the list, it has just ended, and the next question for news says so
+        let Some(share) = self.api.shared()?.into_iter().find(|s| s.id == *root) else {
+            return Err(Stop::Again);
+        };
+        let view_only = share.rights != "edit";
+        if view_only != self.view_only {
+            self.held.clear();
+            self.missing.clear();
+        }
+        self.view_only = view_only;
+        self.rights_asked = Some(Instant::now());
+        Ok(())
+    }
+
+    /// Instead of `up`: nothing is sent. What was moved here goes back, what was deleted here is fetched again. What
+    /// was written here stays, and people are told that nobody else has it.
+    fn put_back(&mut self, v: &mut View) -> Res<()> {
+        let mut moved: Vec<String> = Vec::new();
+        let mut open: VecDeque<usize> = VecDeque::from([0]);
+        while let Some(folder) = open.pop_front() {
+            let shown = v.tree.shown(folder);
+            if v.tree.nodes[folder].unreadable_names > 0 {
+                self.problem(
+                    shown.clone(),
+                    "Some names in this folder are no valid text. These files stay on this computer.",
+                );
+            }
+            if v.tree.nodes[folder].unknown {
+                self.problem(shown, "This folder cannot be read.");
+            }
+            for n in v.tree.children(folder) {
+                let shown = v.tree.shown(n);
+                let Some(id) = v.owner.get(&n).cloned() else {
+                    let is_top = folder == 0 || v.owner.contains_key(&folder);
+                    if is_top
+                        && (v.tree.nodes[n].what != What::File
+                            || !is_scratch(&v.tree.nodes[n].name))
+                    {
+                        self.problem(shown, "It stays on this computer only: this folder was shared with you for viewing.");
+                    }
+                    // Something known may have been put into a new folder
+                    if v.tree.nodes[n].what == What::Folder {
+                        open.push_back(n);
+                    }
+                    continue;
+                };
+                let b = &self.journal.base[&id];
+                if b.local_name != v.tree.nodes[n].name
+                    || b.parent.as_ref() != v.owner.get(&folder)
+                    || (folder != 0 && !v.owner.contains_key(&folder))
+                {
+                    moved.push(id.clone());
+                }
+                if v.tree.nodes[n].what == What::Folder {
+                    open.push_back(n);
+                    continue;
+                }
+                match self.untouched(v, &id, n)? {
+                    Some(true) => {}
+                    Some(false) => self.problem(shown, "Your change stays on this computer only: this folder was shared with you for viewing."),
+                    None => self.wait("put_back"),
+                }
+            }
+        }
+        for id in moved {
+            if !self.place(v, &id)? {
+                if self.idle > 5 {
+                    let name = self.journal.base[&id].name.clone();
+                    self.problem(name, "It cannot go back to its place, and this folder was shared with you for viewing only.");
+                } else {
+                    self.wait("put_back");
+                }
+            }
+        }
+        self.settle_moving(v)?;
+        let missing: HashSet<String> =
+            v.at.iter()
+                .filter(|(id, at)| **at == At::Missing && self.is_wanted(id))
+                .map(|(id, _)| id.clone())
+                .collect();
+        let before = std::mem::replace(&mut self.missing, missing.clone());
+        // Two looks, as for a deletion that is sent
+        for id in &missing {
+            if before.contains(id) && !v.tree.nodes.iter().any(|n| n.unknown) {
+                self.step("fetched again", id);
+                self.journal.forget_base(id)?;
+                v.at.remove(id);
+            } else {
+                self.wait("put_back");
+            }
+        }
+        Ok(())
+    }
+
     // ── From the disk to the server ──
 
     fn up(&mut self, v: &mut View) -> Res<()> {
@@ -1755,11 +1873,14 @@ impl Engine {
 
     /// The server has refused one item. The others go on.
     fn refused(&mut self, place: &str, shown: String, e: api::Error) -> Res<()> {
+        if e.code() == "VIEW_ONLY" {
+            self.rights_asked = None; // It was allowed a moment ago
+        }
         match e {
             api::Error::Refused { code, .. }
                 if matches!(
                     code.as_str(),
-                    "ITEM_CHANGED" | "NAME_TAKEN" | "VERSION_CONFLICT" | "NOT_FOUND"
+                    "ITEM_CHANGED" | "NAME_TAKEN" | "VERSION_CONFLICT" | "NOT_FOUND" | "VIEW_ONLY"
                 ) && !self.held.contains_key(place) =>
             {
                 // The server has news. The next round will bring them, and decide anew.
@@ -1817,10 +1938,7 @@ impl Engine {
         if self.is_held(&place) {
             return Ok(false);
         }
-        match self
-            .api
-            .create_folder(&self.space, parent.as_deref(), &name)
-        {
+        match self.api.create_folder(parent.as_deref(), &name) {
             Ok(item) => {
                 point("after-send-folder");
                 self.held.remove(&place);
@@ -2174,13 +2292,10 @@ impl Engine {
         if self.is_held(&place) {
             return Ok(());
         }
-        let mut about = serde_json::json!({
-            "spaceId": self.space,
-            "parentId": if own.is_some() { None } else { parent.clone() },
-            "name": name,
-            "size": stamp.size,
-            "modifiedAt": disk::iso((stamp.mtime / 1_000_000).max(-11_644_473_600_000)),
-        });
+        let mut about = self.api.place.describe(parent.as_deref(), own.is_some());
+        about["name"] = name.into();
+        about["size"] = stamp.size.into();
+        about["modifiedAt"] = disk::iso((stamp.mtime / 1_000_000).max(-11_644_473_600_000)).into();
         if let Some(id) = &own {
             about["fileId"] = id.as_str().into();
             about["replaces"] = self.journal.base[id].version.clone().into();

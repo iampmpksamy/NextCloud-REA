@@ -51,6 +51,52 @@ pub struct Upload {
     pub finished: bool,
 }
 
+/// What a folder here is kept in step with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// One's own files, or a workspace.
+    Space(String),
+    /// A folder that somebody else has shared. Here it is the top folder. In every question and answer it has its ID,
+    /// everywhere else in this program it is `None`, as the top folder of a space.
+    Share(String),
+}
+
+impl Place {
+    fn outward<'a>(&'a self, parent: Option<&'a str>) -> Option<&'a str> {
+        match self {
+            Place::Space(_) => parent,
+            Place::Share(root) => Some(parent.unwrap_or(root)),
+        }
+    }
+
+    fn inward(&self, mut item: Item) -> Item {
+        if matches!(self, Place::Share(root) if item.parent_id.as_ref() == Some(root)) {
+            item.parent_id = None;
+        }
+        item
+    }
+
+    /// What a request about a new item, or new content for a known one, says about its place.
+    pub fn describe(&self, parent: Option<&str>, known: bool) -> Value {
+        let folder = if known { None } else { self.outward(parent) };
+        match self {
+            Place::Space(id) => json!({ "spaceId": id, "parentId": folder }),
+            // The folder says in which space, and guests are not told
+            Place::Share(_) => json!({ "parentId": folder }),
+        }
+    }
+}
+
+/// Something that others have shared with this person.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Shared {
+    pub id: String,
+    pub kind: Kind,
+    pub name: String,
+    pub rights: String,
+    pub by: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Space {
     pub id: String,
@@ -122,6 +168,7 @@ pub struct Api {
     base: String,
     token: Option<String>,
     generation: RefCell<Option<String>>,
+    pub place: Place,
 }
 
 struct Answer {
@@ -154,6 +201,7 @@ impl Api {
             base: format!("{}/api/v1", address.trim_end_matches('/')),
             token,
             generation: RefCell::new(None),
+            place: Place::Space(String::new()),
         }
     }
 
@@ -288,6 +336,20 @@ impl Api {
         Ok(self.json::<List>("GET", "/spaces", None)?.items)
     }
 
+    pub fn shared(&self) -> Result<Vec<Shared>> {
+        let all: Value = self.json("GET", "/sync/scopes", None)?;
+        let list = all["items"]
+            .as_array()
+            .ok_or_else(|| Error::Later("the answer cannot be read".into()))?;
+        list.iter()
+            .filter(|s| s["type"] == "share")
+            .map(|s| {
+                serde_json::from_value(s.clone())
+                    .map_err(|_| Error::Later("the answer cannot be read".into()))
+            })
+            .collect()
+    }
+
     pub fn start_login(&self, name: &str) -> Result<Login> {
         self.json(
             "POST",
@@ -313,19 +375,29 @@ impl Api {
 
     // ── Files ──
 
-    pub fn changes(&self, space: &str, cursor: Option<&str>) -> Result<Changes> {
+    pub fn changes(&self, cursor: Option<&str>) -> Result<Changes> {
+        let from = match &self.place {
+            Place::Space(id) => format!("space={id}"),
+            Place::Share(id) => format!("item={id}"),
+        };
         let more = cursor
             .map(|c| format!("&cursor={}", encode(c)))
             .unwrap_or_default();
-        self.json("GET", &format!("/sync/changes?space={space}{more}"), None)
+        let mut said: Changes = self.json("GET", &format!("/sync/changes?{from}{more}"), None)?;
+        if let Place::Share(root) = &self.place {
+            said.changes.retain(|c| c.id != *root);
+        }
+        for c in &mut said.changes {
+            c.item = c.item.take().map(|i| self.place.inward(i));
+        }
+        Ok(said)
     }
 
-    pub fn create_folder(&self, space: &str, parent: Option<&str>, name: &str) -> Result<Item> {
-        self.json(
-            "POST",
-            "/files/folders",
-            Some(json!({ "spaceId": space, "parentId": parent, "name": name })),
-        )
+    pub fn create_folder(&self, parent: Option<&str>, name: &str) -> Result<Item> {
+        let mut body = self.place.describe(parent, false);
+        body["name"] = name.into();
+        self.json("POST", "/files/folders", Some(body))
+            .map(|i| self.place.inward(i))
     }
 
     /// Only if the item is still where this device believes it to be.
@@ -335,8 +407,12 @@ impl Api {
         to: (Option<&str>, &str),
         expected: (Option<&str>, &str),
     ) -> Result<Item> {
-        let body = json!({ "parentId": to.0, "name": to.1, "expected": { "parentId": expected.0, "name": expected.1 } });
+        let body = json!({
+            "parentId": self.place.outward(to.0), "name": to.1,
+            "expected": { "parentId": self.place.outward(expected.0), "name": expected.1 }
+        });
         self.json("PATCH", &format!("/files/{id}"), Some(body))
+            .map(|i| self.place.inward(i))
     }
 
     /// Into the trash of the server. A file only while it has this version.
@@ -393,6 +469,7 @@ impl Api {
             &format!("/uploads/{id}/complete"),
             Some(json!({ "sha256": sha256 })),
         )
+        .map(|i| self.place.inward(i))
     }
 
     pub fn cancel_upload(&self, id: &str) -> Result<()> {

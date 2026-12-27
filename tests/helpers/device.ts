@@ -161,8 +161,8 @@ export class Device {
   }
 }
 
-/** The same picture of what the server shows to this person. */
-export async function onServer(p: Person, space = ''): Promise<Record<string, string>> {
+/** The same picture of what the server shows to this person, of everything or of one folder. */
+export async function onServer(p: Person, space = '', folder = ''): Promise<Record<string, string>> {
   const all: Record<string, string> = {};
   const below = async (query: string, above: string): Promise<void> => {
     for (const i of ((await call(p, 'get', `/files?${query}`).expect(200)).body as FolderListing).items) {
@@ -173,7 +173,7 @@ export async function onServer(p: Person, space = ''): Promise<Record<string, st
       } else all[name] = await contentOf(p, i);
     }
   };
-  await below(space && `space=${space}`, '');
+  await below(folder ? `folder=${folder}` : space && `space=${space}`, '');
   return all;
 }
 

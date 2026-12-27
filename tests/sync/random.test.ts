@@ -11,13 +11,15 @@ import { startServer, type TestServer } from '../helpers/test-server';
  * Three computers and a browser change the same few files and folders in any order, while the programs are ended.
  * Afterwards all have to be the same, and nothing may be gone that ever lay in a folder when a program came to
  * its end there. What it could not send, and named, is the matter of the person. SEED and ROUNDS repeat or lengthen a run.
+ * `shared`: the computers belong to a guest, and keep a folder that Tom has shared. In his browser Tom also takes things
+ * out of it and puts them in.
  */
 const SEEDS = process.env['SEED'] ? [Number(process.env['SEED'])] : [1, 2, 3, 4, 5, 6];
 const ROUNDS = Number(process.env['ROUNDS'] ?? 25);
 let server: TestServer;
 let line: Line;
 beforeAll(async () => {
-  server = await startServer({ people: ['admin', ...SEEDS.map((s) => `r${s}`)] });
+  server = await startServer({ people: ['admin', ...SEEDS.flatMap((s) => [`r${s}`, `s${s}`, `g${s}`])] });
   line = await startLine(server);
 }, 60_000);
 afterAll(async () => {
@@ -33,10 +35,18 @@ function dice(seed: number) {
   return (sides: number) => crypto.createHash('sha256').update(`${seed}:${(n += 1)}`).digest().readUInt32BE(0) % sides;
 }
 
-it.concurrent.each(SEEDS)('three computers end up the same, whatever happens (seed %i)', async (seed) => {
+const CASES = SEEDS.flatMap((s) => [[s, 'own'], [s, 'shared']] as const);
+it.concurrent.each(CASES)('three computers end up the same, whatever happens (seed %i, %s files)', async (seed, files) => {
+  const shared = files === 'shared';
   const roll = dice(seed);
-  const tom = await server.signIn(`r${seed}`);
-  const devices = await Promise.all(['one', 'two', 'three'].map((n) => Device.connect(server, line, tom, n)));
+  const tom = await server.signIn(shared ? `s${seed}` : `r${seed}`);
+  const guest = shared ? await server.signIn(`g${seed}`) : tom;
+  let top: string | null = null;
+  if (shared) {
+    top = (await call(tom, 'post', '/files/folders', { parentId: null, name: 'Together' }).expect(201)).body.id as string;
+    await call(tom, 'post', '/shares', { kind: 'person', itemId: top, userId: guest.id, rights: 'edit' }).expect(201);
+  }
+  const devices = await Promise.all(['one', 'two', 'three'].map((n) => Device.connect(server, line, guest, n, shared ? ['--shared', 'Together'] : [])));
   const log: string[] = [];
   const seen = new Set<string>();
   const some = <T>(list: T[]): T | undefined => list[roll(Math.max(1, list.length))];
@@ -76,12 +86,21 @@ it.concurrent.each(SEEDS)('three computers end up the same, whatever happens (se
         if (i.kind === 'folder') await below(i.id);
       }
     };
-    await below(null);
-    const [item, into] = [some(all), some([null, ...all.filter((i) => i.kind === 'folder').map((i) => i.id)])];
+    await below(top);
+    if (shared && roll(3) === 0) {
+      const outside = ((await call(tom, 'get', '/files').expect(200)).body as FolderListing).items.filter((i) => i.id !== top);
+      const inward = roll(2) === 0;
+      const item = some(inward ? outside : all);
+      if (!item) return;
+      const res = await call(tom, 'patch', `/files/${item.id}`, { parentId: inward ? top : null, name: inward ? some(NAMES)! : `out ${(made += 1)}` });
+      log.push(`browser: ${item.name} ${inward ? 'comes in' : 'goes out'} ${res.status}`);
+      return;
+    }
+    const [item, into] = [some(all), some([top, ...all.filter((i) => i.kind === 'folder').map((i) => i.id)])];
     if (!item) return;
     const res = await (roll(4) === 0
       ? call(tom, 'delete', `/files/${item.id}`)
-      : call(tom, 'patch', `/files/${item.id}`, { parentId: into ?? null, name: some(NAMES)! }));
+      : call(tom, 'patch', `/files/${item.id}`, { parentId: into ?? top, name: some(NAMES)! }));
     log.push(`browser: ${item.name} ${res.status}`);
   };
   /** What the program will find. */
@@ -121,9 +140,9 @@ it.concurrent.each(SEEDS)('three computers end up the same, whatever happens (se
         const done = await d.sync(MORE);
         log.push(`end, ${d.name}: ${done.code} ${done.out.trim().replace(/\n/g, ' | ')} ${Object.keys(await d.tree()).join(' ')}`);
       }
-      log.push(`end, server: ${Object.keys(await onServer(tom)).join(' ')}`);
+      log.push(`end, server: ${Object.keys(await onServer(tom, '', top ?? '')).join(' ')}`);
     }
-    const all = await onServer(tom);
+    const all = await onServer(tom, '', top ?? '');
     for (const d of devices) {
       const last = await d.sync(MORE);
       log.push(`last, ${d.name}: ${last.out}`);

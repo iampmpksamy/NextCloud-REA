@@ -8,7 +8,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 2 | Sync program for Linux without a window | Built: [guide](SYNC.md) |
 | 3 | Tests with made-up files: several computers, bad line, ended at bad moments | Built, see below |
 | 4 | Choosing folders, noticing changes at once, starting with the sign-in | Built and reviewed, see below |
-| 5 | Folders that others have shared | Open |
+| 5 | Folders that others have shared | Built, see below. Not reviewed yet |
 | 6 | Window and tray | Open |
 | 7 | Windows | Open |
 | 8 | WebDAV, file locks (ADR-020, ADR-022) | Open |
@@ -43,6 +43,14 @@ Different from the design: the journal is new, because the draft of milestone 01
 - Everything that the independent review found, see below
 
 Found by the random runs, and fixed: items that got stuck when their folder had been deleted on the other side; items that had exchanged their names here and waited for each other; new content for a file that had been renamed here meanwhile. Also a file that takes the place of the folder it came out of, and names that differ only in capital letters. In the first case the program even said "In step". After the last fixes 300 runs with new seeds had two failures, both from one case in which a person has to rename a file: the program waited for ever instead of saying so. That is changed too; those seeds and 46 others pass. Now everything that waits is counted, and named when it goes on for long.
+
+## Folders that others have shared
+
+The top folder here is the shared folder on the server. In questions and answers it has its ID, everywhere else in the program it is the top, as in a space. So the same code runs for both, and nothing outside of the shared folder can be named. Whether editing is allowed is asked every minute, and again when the server refuses. For viewing only, another step takes the place of sending: it puts back what was moved, fetches what was deleted, and names what was written here.
+
+Tests: 13 situations, the random runs also with a guest at three computers while the owner takes things out and puts them in, and random runs with a guest who may only look.
+
+**Different from the approved design (ADR-021), for the owner to decide:** the design says that when access ends, the program moves unsent edits to the personal files and removes the rest. Built is what workspaces do already: the program stops, says so, and all files stay. Removing them would not take anything away from a person who wanted to keep a copy, and it could remove files because of a mistake that is corrected a minute later.
 
 ## Independent review of the sync program
 

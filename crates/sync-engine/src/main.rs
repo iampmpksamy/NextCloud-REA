@@ -1,4 +1,4 @@
-use dainas_sync_engine::api::Api;
+use dainas_sync_engine::api::{Api, Kind, Shared};
 use dainas_sync_engine::engine::{journal_file, Engine, Options, Round, Stop};
 use dainas_sync_engine::journal::Journal;
 use dainas_sync_engine::scan::HIDDEN;
@@ -17,6 +17,8 @@ const USAGE: &str = "Keeps a folder in step with a 6DAiNAS Cloud server. A test 
   dainas-sync connect <address of the server> <folder>
       --name <text>         How this computer is called in the list of devices
       --workspace <name>    The files of a workspace instead of your own
+      --shared <name>       A folder that somebody else has shared with you
+      --by <person>         Who has shared it, if several have the same name
       --plain-http          Allow an address without encryption, at home only
   dainas-sync run <folder>
       --once                Compare once and end
@@ -122,6 +124,14 @@ fn check_address(address: &str, plain_allowed: bool) -> Result<(), String> {
 fn connect(mut args: Args) -> Result<(), String> {
     let name = args.value("--name")?;
     let workspace = args.value("--workspace")?;
+    let shared = args.value("--shared")?;
+    let by = args.value("--by")?;
+    if workspace.is_some() && shared.is_some() {
+        return Err("One folder can hold a workspace or a shared folder, not both.".into());
+    }
+    if by.is_some() && shared.is_none() {
+        return Err(format!("--by belongs to --shared.\n\n{USAGE}"));
+    }
     let plain = args.flag("--plain-http");
     let to_output = args.flag("--token-stdin");
     let given = args.flag("--token-given"); // For tests: an approved key comes from the input
@@ -175,17 +185,26 @@ fn connect(mut args: Args) -> Result<(), String> {
     };
     api.set_token(token.clone());
     let user = api.account().map_err(say)?;
-    let spaces = api.spaces().map_err(say)?;
-    let space = match &workspace {
-        None => spaces.iter().find(|s| s.kind == "personal"),
-        Some(w) => spaces.iter().find(|s| s.kind != "personal" && s.name == *w),
-    }
-    .ok_or("There is no workspace with this name.")?;
+    let (place, space) = match &shared {
+        Some(name) => {
+            let all = api.shared().map_err(say)?;
+            ("share", find_shared(&all, name, by.as_deref())?)
+        }
+        None => {
+            let spaces = api.spaces().map_err(say)?;
+            let space = match &workspace {
+                None => spaces.iter().find(|s| s.kind == "personal"),
+                Some(w) => spaces.iter().find(|s| s.kind != "personal" && s.name == *w),
+            };
+            let space = space.ok_or("There is no workspace with this name.")?;
+            ("space", space.id.clone())
+        }
+    };
     let no_keyring = "This computer has no keyring that could hold the key of this device. Start again with --token-stdin and keep the printed key yourself.\nRemove the device that was just connected in the browser: Settings, Security and devices.";
     if let Some((journal, _held)) = known {
         let same =
             |key: &str, value: &str| journal.get(key).is_ok_and(|v| v.as_deref() == Some(value));
-        if !same("user", &user) || !same("space", &space.id) {
+        if !same("user", &user) || !same("space", &space) {
             return Err("This folder is connected with other files already. Nothing was changed. Choose another folder.".into());
         }
         if to_output {
@@ -212,7 +231,8 @@ fn connect(mut args: Args) -> Result<(), String> {
     for (key, value) in [
         ("server", &address),
         ("user", &user),
-        ("space", &space.id),
+        ("place", &place.to_string()),
+        ("space", &space),
         ("device", &device),
         ("generation", &generation),
     ] {
@@ -261,6 +281,45 @@ fn connect(mut args: Args) -> Result<(), String> {
     }
     eprintln!("Connected. Now: dainas-sync run \"{}\"", root.display());
     Ok(())
+}
+
+fn find_shared(all: &[Shared], name: &str, by: Option<&str>) -> Result<String, String> {
+    let fits: Vec<&Shared> = all
+        .iter()
+        .filter(|s| s.name == name && by.is_none_or(|by| s.by == by))
+        .collect();
+    let folders: Vec<&&Shared> = fits.iter().filter(|s| s.kind == Kind::Folder).collect();
+    let list = |some: &mut dyn Iterator<Item = &Shared>| {
+        some.filter(|s| s.kind == Kind::Folder)
+            .map(|s| {
+                let rights = if s.rights == "edit" {
+                    ""
+                } else {
+                    ", for viewing only"
+                };
+                format!("\n  “{}” by {}{rights}", s.name, s.by)
+            })
+            .collect::<String>()
+    };
+    match folders[..] {
+        [one] => Ok(one.id.clone()),
+        [] if !fits.is_empty() => Err(format!(
+            "“{name}” is a single file. Only folders can be connected."
+        )),
+        [] => {
+            let there = list(&mut all.iter());
+            Err(if there.is_empty() {
+                "Nobody has shared a folder with you.".into()
+            } else {
+                format!("No folder with this name was shared with you. There are:{there}")
+            })
+        }
+        _ if by.is_none() => Err(format!(
+            "Several have this name. Add --by and the person:{}",
+            list(&mut fits.iter().copied())
+        )),
+        _ => Err("This person has shared several folders with this name. One of them needs another name first.".into()),
+    }
 }
 
 /// One synced folder inside another would be sent into itself without end.

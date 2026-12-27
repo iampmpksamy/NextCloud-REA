@@ -23,6 +23,7 @@ dainas-sync connect https://cloud.example.com ~/6DAiNAS
 The program shows an address and a code. Open the address, sign in, compare the code, and approve. The folder may have files in it already: equal ones are recognised, and where two differ, both stay.
 
 - Another folder for a workspace: `--workspace "Name of the workspace"`
+- Another folder for something that was shared with you: `--shared "Name of the folder"`, see below
 - A server at home without HTTPS: `--plain-http`. Everybody in that network could read along.
 - Signed out, or the folder was moved? The same command connects it again with a new key.
 - A connected folder cannot lie inside another one.
@@ -67,6 +68,27 @@ A folder that is left out stays on the server and on your other devices. Only th
 
 Deleted and replaced files lie in `.dainas-sync/trash` inside the folder for 30 days. On the server they lie in the trash for 30 days as well, and older versions for 90. `.dainas-sync` belongs to the program: do not change anything else in it.
 
+## Folders that others have shared with you
+
+```bash
+mkdir ~/Garden
+dainas-sync connect https://cloud.example.com ~/Garden --shared "Garden"
+```
+
+If two people have shared a folder with the same name, add `--by "Name of the person"`. Each shared folder is connected by itself, with a folder of its own on your computer. A single shared file cannot be connected.
+
+**If you may edit it,** everything works as with your own files.
+
+**If you may only view it,** nothing is sent to the server:
+
+| What you do here | What happens |
+|---|---|
+| Change a file, or put a new one in | It stays on this computer, and the program tells you that nobody else has it |
+| Change a file that its owner changes later | Both stay. Yours is called `(conflicted copy …)` |
+| Move, rename or delete something | It comes back to its place |
+
+If the owner allows editing later, what was waiting is sent, within a minute or so. If the sharing ends, the program stops and all files stay on your computer as they are. What had not been sent is then only there.
+
 ## What stays on your computer
 
 - Links, devices, and other disks that are connected inside the folder
@@ -79,6 +101,6 @@ The program names everything else that it could not send. `--verbose` shows ever
 ## Not there yet
 
 - Windows, a window, a sign in the panel
-- What others have shared with you, except whole workspaces
+- All shared folders in one place. Each has to be connected by itself
 - Rights to execute a file, and other owners and rights, are not carried over
 - One file is sent after the other. Very many small files take a while the first time, about 20 in a second
