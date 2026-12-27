@@ -5,6 +5,7 @@ import { CloudApiError } from '@dainas/cloud-sdk';
 import type { CopyChange, CopyDetails, Job } from '@dainas/shared-types';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatFull } from '../../core/format';
+import { patiently } from '../../core/jobs';
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const WHAT: Record<CopyChange['what'], string> = { new: 'New', changed: 'Changed', moved: 'Moved or renamed' };
@@ -210,7 +211,7 @@ export class CopyComponent implements OnDestroy {
   /** When the server is replaced, the sign-in ends on the way. The dialog asks for it, then this goes on. */
   private async follow(id: string): Promise<void> {
     while (!this.left) {
-      const now = await this.cloud.client.getJob(id);
+      const now = await patiently(() => this.cloud.client.getJob(id), () => this.left);
       if (now.state === 'queued' || now.state === 'running') {
         this.job.set(now);
         await new Promise((r) => setTimeout(r, 1000));

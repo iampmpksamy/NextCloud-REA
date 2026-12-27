@@ -100,6 +100,11 @@ export async function droppedFiles(data: DataTransfer): Promise<Tree> {
   return tree;
 }
 
+/** What was chosen together. "The same for all others" holds only for these, not for what comes later into another folder. */
+interface Batch {
+  always: Choice | null;
+}
+
 /** The version that should be replaced is not the newest any more. */
 class Outdated extends UploadError {}
 
@@ -131,12 +136,12 @@ export class TransfersService {
     return all.length <= MOST_SHOWN ? all : [...all].sort((a, b) => order[a.state] - order[b.state]).slice(0, MOST_SHOWN);
   });
   readonly finished = computed(() => this.transfers().filter((t) => !OPEN.includes(t.state)).length);
-  private always: Choice | null = null;
-
   private questions: Promise<unknown> = Promise.resolve();
   private readonly queue: number[] = [];
   private readonly jobs = new Map<number, Job>();
   private running = 0;
+  /** Something arrived, so the used storage has changed. */
+  private stored = false;
   private counter = 0;
 
   constructor() {
@@ -173,6 +178,7 @@ export class TransfersService {
 
   /** Makes the folders that are missing, and goes on in those that are there. */
   addTree(tree: Tree, place: Place, done?: () => void, memory?: UploadMemory): void {
+    const batch: Batch = { always: null };
     const made = new Map<string, Promise<Place>>();
     const folder = (path: string[]): Promise<Place> => {
       if (!path.length) return Promise.resolve(place);
@@ -199,7 +205,7 @@ export class TransfersService {
       });
     }
     for (const { file, folders } of tree.files) {
-      add([...folders, file.name].join('/'), file.size, (id, signal) => this.send(file, id, signal, () => folder(folders)).then(done), memory);
+      add([...folders, file.name].join('/'), file.size, (id, signal) => this.send(file, id, signal, batch, () => folder(folders)).then(done), memory);
     }
     this.transfers.update((all) => [...all, ...added]);
     this.start();
@@ -308,7 +314,6 @@ export class TransfersService {
   private stopAll(): void {
     this.queue.length = 0;
     this.back?.();
-    this.always = null;
     for (const { abort } of this.jobs.values()) abort.abort(PAUSED); // Somebody else may be signed in by now
     this.jobs.clear();
     this.question()?.answer('skip');
@@ -384,8 +389,9 @@ export class TransfersService {
       await job.last;
     }
     this.running -= 1;
-    if (this.running === 0) this.always = null;
-    if (this.running === 0 && this.state.user()) await this.state.refreshAccount().catch(() => undefined);
+    if (this.running || !this.stored || !this.state.user()) return;
+    this.stored = false;
+    await this.state.refreshAccount().catch(() => undefined);
   }
 
   private async reachable(): Promise<boolean> {
@@ -422,6 +428,11 @@ export class TransfersService {
         return;
       }
     }
+    if (err instanceof CloudApiError && err.code === 'SESSION_REQUIRED') {
+      // Whoever closed the question to sign in again is not asked once more for every file
+      this.pauseAll();
+      return this.set(id, { state: 'paused', secondsLeft: undefined });
+    }
     const gone = err instanceof DOMException && ['NotReadableError', 'NotFoundError'].includes(err.name);
     this.set(id, {
       state: 'failed',
@@ -435,7 +446,7 @@ export class TransfersService {
     this.transfers.update((all) => all.map((t) => (t.id === id ? { ...t, ...change } : t)));
   }
 
-  private async send(file: File, id: number, signal: AbortSignal, where: () => Promise<Place>): Promise<void> {
+  private async send(file: File, id: number, signal: AbortSignal, batch: Batch, where: () => Promise<Place>): Promise<void> {
     const job = this.jobs.get(id)!;
     this.set(id, { state: 'sending' });
     const seen: Array<{ at: number; sent: number }> = [];
@@ -468,12 +479,13 @@ export class TransfersService {
         },
         onConflict: async (existing) => {
           if (place.file) throw new Outdated('Somebody else has changed this file since. Load the page again, then you replace their version.');
-          const choice = await this.ask(existing, signal);
+          const choice = await this.ask(existing, signal, batch);
           if (choice === 'skip') return null;
           return choice === 'replace' ? { replaces: existing.versionId! } : { name: await this.freeName(file.name, place) };
         }
       });
       job.memory.id = null;
+      if (done) this.stored = true;
       this.set(id, { state: done ? 'done' : 'skipped', message: undefined, secondsLeft: undefined, ...(done && place.link ? { link: place.link } : {}) });
       if (done && !place.file) this.arrived.set({ ...place });
     } catch (err) {
@@ -482,17 +494,17 @@ export class TransfersService {
   }
 
   /** One question at a time, also when several uploads meet a taken name. */
-  private ask(existing: FileItem, signal: AbortSignal): Promise<Choice> {
+  private ask(existing: FileItem, signal: AbortSignal, batch: Batch): Promise<Choice> {
     const answer = this.questions.then(
       () =>
         new Promise<Choice>((resolve) => {
           if (signal.aborted) return resolve('skip'); // Cancelled or signed out while waiting for its turn
           // A folder cannot be replaced by a file, so that is asked again
-          if (this.always && !(this.always === 'replace' && existing.kind === 'folder')) return resolve(this.always);
+          if (batch.always && !(batch.always === 'replace' && existing.kind === 'folder')) return resolve(batch.always);
           this.question.set({
             existing,
             answer: (choice, forAll = false) => {
-              if (forAll) this.always = choice;
+              if (forAll) batch.always = choice;
               this.question.set(null);
               resolve(choice);
             }

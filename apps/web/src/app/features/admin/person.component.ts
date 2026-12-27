@@ -6,6 +6,7 @@ import type { AdminUser, UpdateUser, UserRole } from '@dainas/shared-types';
 import { StatusBadgeComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
+import { wrongNumber } from '../../core/number-fields';
 import { DialogComponent } from '../files/dialog.component';
 
 const GB = 1000 ** 3;
@@ -200,7 +201,9 @@ export class PersonComponent {
     this.dialog.set(dialog);
   }
 
-  save(): Promise<void> {
+  async save(): Promise<void> {
+    const wrong = wrongNumber();
+    if (wrong) return this.message.set({ tone: 'error', text: wrong });
     const p = this.person()!;
     const quotaBytes = this.quota === null ? null : Math.round(this.quota * GB);
     // Only what changed, so the audit log says what really happened
@@ -221,7 +224,9 @@ export class PersonComponent {
     });
   }
 
-  act(dialog: Dialog): Promise<void> {
+  async act(dialog: Dialog): Promise<void> {
+    const wrong = wrongNumber();
+    if (wrong) return this.error.set(wrong);
     const client = this.state.client;
     const name = this.person()!.displayName;
     switch (dialog) {

@@ -1,10 +1,10 @@
-import { Component, ElementRef, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, computed, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { DainasBrandMarkComponent, DainasIconComponent, type IconName, StatusBadgeComponent } from '@dainas/ui';
 import type { OtherAccount } from '@dainas/shared-types';
-import { filter, map } from 'rxjs';
+import { filter, map, tap } from 'rxjs';
 import { CloudStateService } from './core/cloud-state.service';
 import { formatBytes } from './core/format';
 import { TransfersService } from './core/transfers.service';
@@ -205,6 +205,12 @@ const ADMIN_NAV: NavItem[] = [
           @if (state.isOffline()) {
             <div class="alert-banner" data-tone="warning" role="status">
               <span>You appear to be offline. Changes need a connection to the server.</span>
+            </div>
+          }
+          @if (state.pageMissing()) {
+            <div class="alert-banner" data-tone="error" role="alert">
+              <span>This page could not be loaded. The server was updated, or it cannot be reached.</span>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="reload()">Load again</button>
             </div>
           }
           <router-outlet />
@@ -600,6 +606,12 @@ export class AppComponent {
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
   words = '';
+  /** The next person at this browser must not see what the last one was looking for. */
+  private readonly forget = effect(() => {
+    if (this.state.user()) return;
+    this.words = '';
+    this.others.set([]);
+  });
   readonly mobileNavOpen = signal(false);
   readonly others = signal<OtherAccount[]>([]);
   readonly accountMenuOpen = signal(false);
@@ -609,6 +621,7 @@ export class AppComponent {
   private readonly url = toSignal(
     this.router.events.pipe(
       filter((e) => e instanceof NavigationEnd),
+      tap(() => this.state.pageMissing.set(false)),
       map((e) => e.urlAfterRedirects)
     ),
     { initialValue: this.router.url }
@@ -678,6 +691,7 @@ export class AppComponent {
   }
 
   async signOut(): Promise<void> {
+    if (this.transfers.busy()) return this.menuError.set('Wait until your uploads are finished, or cancel them.');
     this.menuError.set(null);
     try {
       await this.state.logout();

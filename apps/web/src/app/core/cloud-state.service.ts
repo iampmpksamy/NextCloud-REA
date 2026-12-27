@@ -14,6 +14,8 @@ export class CloudStateService {
   readonly sessionEnded = signal(false);
   /** Somebody else signed in in another tab. Nothing on this page may be used any more. */
   readonly accountChanged = signal(false);
+  /** The code of a page could not be fetched, for example because the server was updated. */
+  readonly pageMissing = signal(false);
   /** A risky action waits until the person has confirmed who they are. */
   readonly confirming = signal<{ secondFactor: boolean; passkey: boolean; done: (ok: boolean) => void } | null>(null);
   readonly user = signal<UserSummary | null>(null);

@@ -142,14 +142,19 @@ export class PublicLinkComponent {
     }
   }
 
+  private request = 0;
   async open(folder: string): Promise<void> {
+    const request = (this.request += 1);
     this.error.set(null);
     try {
-      this.listing.set(await this.state.client.listPublicFolder(this.token(), folder));
+      const listing = await this.state.client.listPublicFolder(this.token(), folder);
+      if (request === this.request) this.listing.set(listing);
     } catch (err) {
+      if (request !== this.request) return; // Another folder was opened meanwhile
+      const { statusCode } = err as { statusCode?: number };
       // An hour has passed: the password again. Or the link has ended meanwhile.
-      if ((err as { statusCode?: number }).statusCode === 401) this.link.set({ locked: true });
-      else if (folder === this.folderShown() || !this.listing()) this.gone.set(this.state.errorText(err));
+      if (statusCode === 401) this.link.set({ locked: true });
+      else if (statusCode === 404 && (folder === this.folderShown() || !this.listing())) this.gone.set(this.state.errorText(err));
       else this.error.set(this.state.errorText(err));
     }
   }

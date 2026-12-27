@@ -26,7 +26,7 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
       <h1>Shared</h1>
       <nav class="views" aria-label="Which shares">
         @for (v of views; track v.id) {
-          <a routerLink="/shared" [queryParams]="{ view: v.id }" [attr.aria-current]="view() === v.id ? 'page' : null" (click)="load(v.id)">{{ v.label }}</a>
+          <a routerLink="/shared" [queryParams]="{ view: v.id }" [attr.aria-current]="view() === v.id ? 'page' : null" (click)="view() === v.id && load(v.id)">{{ v.label }}</a>
         }
       </nav>
       <div aria-live="polite">
@@ -112,9 +112,13 @@ export class SharedComponent {
   constructor() {
     effect(() => {
       const meant = this.meant();
-      untracked(() => void this.load(this.view()).then(() => {
-        if (meant && meant === this.meant()) this.point(meant);
-      }));
+      const view = this.view(); // Also with the back button of the browser
+      untracked(() => {
+        this.notice.set(null);
+        void this.load(view).then(() => {
+          if (meant && meant === this.meant()) this.point(meant);
+        });
+      });
     });
   }
 

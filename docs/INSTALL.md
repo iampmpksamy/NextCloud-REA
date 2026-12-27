@@ -163,11 +163,12 @@ A database of version 0.1 cannot be used; start with empty volumes.
 
 Before the database changes, the server writes a copy of it to `before-upgrades` in the volume `dainas_files`; `docker compose logs api` names the file. If the update stopped half way, `.pending` is added to its name. **Going back loses everything that was changed since the update.** It works only if no file was deleted for good since. If you copied both volumes, putting those copies back is simpler and complete.
 
+**First look at `.env`.** An older version does not know what was added since. Going back to 0.2.0, put a `#` before `COMPOSE_FILE` and `BACKUP_DISK`, if you have set up the backup. With a fixed network range, keep `COMPOSE_FILE=docker-compose.yml:infrastructure/docker/subnet.yml`. Run the lines one after the other, and go on only when each has worked.
+
 ```bash
 docker compose down
-# now put the older version of this folder in place, with your .env
-docker compose build
-docker volume rm dainas-cloud_dainas_database      # the database after the update is gone now
+# now put the older version of this folder in place, with your .env, as described above
+docker compose build && docker volume rm dainas-cloud_dainas_database      # the database after the update is gone now
 docker compose up -d --wait postgres
 docker compose run --rm api node apps/api/dist/database/migrate.js restore /data/before-upgrades/<file>
 docker compose up -d

@@ -768,7 +768,9 @@ export class DainasCloudClient {
       if (signal?.aborted && signal.reason === PAUSED) throw err;
       // No room at the moment: what has arrived stays, or a full disk would cost hours
       const full = err instanceof CloudApiError && err.statusCode === 507;
-      if (signal?.aborted || !(isTemporary(err) || full)) await cancel();
+      // Signed out: it goes on after the next sign-in
+      const signedOut = err instanceof CloudApiError && err.code === 'SESSION_REQUIRED';
+      if (signal?.aborted || !(isTemporary(err) || full || signedOut)) await cancel();
       throw err;
     }
   }

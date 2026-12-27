@@ -580,4 +580,30 @@ Found while preparing it: the image of the server contained all tools for buildi
 
 The first complete run (commit `03811ea`) failed in one browser test. The server begins a check by itself right after the first backup; whoever pressed "Check" in that moment saw a message and a page that stood still. Fixed, with a test for that moment.
 
-This release was not reviewed by an independent reviewer as a whole. The parts were, see above, except the script that gives files back in its last form, the accessibility check and the update test.
+## Review of 0.3.0 as a whole
+
+Four independent reviewers read the finished release, each one part: sign-in and access, backup, files and sync, pages and guides. None of them had written it. No way was found to files of somebody else, and no mistake in the encryption. 2,679 random changes with a sync client, and 4,850 changes by six at a time, lost nothing.
+
+| | Found | Now |
+|---|---|---|
+| P1 | One damaged or lost file on the backup disk made every backup that names it "incomplete". Those older than a week were deleted, together with files that existed only there | A backup that was complete once keeps its place, next to the newest undamaged one of that time. Only one whose list is lost goes after a week |
+| P2 | Damage on a backup disk that had become read-only was forgotten at once | Remembered, and copied again as soon as the disk can be written |
+| P2 | A backup disk with a read error looked like lost files | The backup stops and says so. Nothing is judged or removed |
+| P2 | After `new-server-key` every backup failed, also with a new recovery key | Backups go on with a new recovery key. The guide says that one is needed |
+| P2 | A file lost from a backup was not counted if another one had been unreadable when it was made | Counted by name |
+| P2 | After a restore, passkeys that had been removed since the backup opened the account, although everybody was to choose a new password | "Ask everybody for a new password" removes passkeys and mail addresses |
+| P2 | A new password by mail ended the lock of the second factor, so whoever reads the mail could go on guessing | It does not end the lock any more |
+| P2 | Deleting a folder for good took an item with it that lay in the trash by itself | It stays |
+| P2 | Looking up a name read the whole table: with 200,000 files and 500 copies of one name, one more copy took 21 seconds | Uses the index |
+| P2 | Pages: the back button in Shared showed the wrong list, where "Leave" ended the share of somebody else; a new link lost its end date; a failed delete said nothing; an invalid number was saved as "no limit"; "the same for all others" reached files added later; signing in again deleted a half sent upload; a failed search for people said "Nobody found" | Fixed |
+| P2 | Going back to 0.2.0 failed if the backup had been set up since | The guide says what to change in `.env` first |
+| P3 | 19 smaller points, among them: a change that waited while its person was disabled was still made; the clean-up worked by an old list; signing out dropped waiting uploads; a page whose code is gone after an update did nothing | Fixed, except the points below |
+
+Each fix has a test that fails without it, and eleven of them are among the protections that are switched off one by one.
+
+Known and left open:
+
+- Names that Windows treats as one, such as `report.txt` and `report.txt.`, can lie side by side. To be settled in milestone 04, before there is an app for Windows.
+- "Leave", "Stop" and "New link" act at once, without a question.
+- A public link can be made without confirming the password again, also by a connected device.
+- If saving the theme or the density fails, nothing says so.

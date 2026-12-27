@@ -5,6 +5,7 @@ import type { AdminUser, UserRole } from '@dainas/shared-types';
 import { StatusBadgeComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
+import { wrongNumber } from '../../core/number-fields';
 import { DialogComponent } from '../files/dialog.component';
 
 const GB = 1000 ** 3;
@@ -187,6 +188,8 @@ export class PeopleComponent {
   }
 
   async save(): Promise<void> {
+    this.error.set(wrongNumber());
+    if (this.error()) return;
     this.busy.set(true);
     try {
       await this.state.client.createUser({

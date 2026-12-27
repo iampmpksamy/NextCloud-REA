@@ -4,6 +4,9 @@ const [security, people, spaces, uploads, routes, backup, worker, copies, limits
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
+  ['deleting a folder takes other things out of the trash', 'apps/api/src/modules/files/files.service.ts', 'ON c.parent_id = down.id WHERE c.purged_at IS NULL\n       )\n       UPDATE', 'ON c.parent_id = down.id\n       )\n       UPDATE', 'tests/server/files-again.test.ts'],
+  ['the clean-up goes by an old list', 'apps/api/src/modules/files/files.service.ts', "String(rows[0]['revision']), true))", "String(rows[0]['revision'])))", 'tests/server/files-again.test.ts'],
+  ['an upload lands in the folder of another one', 'apps/api/src/modules/files/files.service.ts', ' AND parent_id IS NOT DISTINCT FROM $6::uuid', ' AND ($6::uuid IS NULL OR TRUE)', 'tests/server/files-again.test.ts'],
   ['a passkey from before the restore opens the account', 'apps/api/src/maintenance/rescue.ts', "    await tx.query('DELETE FROM passkeys');\n", '', 'tests/server/access-ways.test.ts'],
   ['a mail address from before the restore stays', 'apps/api/src/maintenance/rescue.ts', 'password_given = TRUE, email = NULL', 'password_given = TRUE', 'tests/server/access-ways.test.ts'],
   ['a link by mail ends the lock of the codes', `${auth}/account.service.ts`, '      await this.sessions.endOthers(tx, userId, null);\n', '      await this.sessions.endOthers(tx, userId, null);\n      await this.sessions.unlockCodes(tx, userId);\n', 'tests/server/access-ways.test.ts'],

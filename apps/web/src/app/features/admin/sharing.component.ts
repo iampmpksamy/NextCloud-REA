@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CloudStateService } from '../../core/cloud-state.service';
+import { wrongNumber } from '../../core/number-fields';
 
 @Component({
   selector: 'app-sharing',
@@ -59,9 +60,10 @@ export class SharingComponent {
   }
 
   async save(): Promise<void> {
-    this.busy.set(true);
     this.saved.set(false);
-    this.error.set(null);
+    this.error.set(wrongNumber());
+    if (this.error()) return;
+    this.busy.set(true);
     try {
       await this.state.client.saveSharePolicy({ links: this.links, maxDays: this.end ? this.maxDays : null, passwordRequired: this.passwordRequired });
       this.saved.set(true);

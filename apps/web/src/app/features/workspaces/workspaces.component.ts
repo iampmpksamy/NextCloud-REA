@@ -62,7 +62,7 @@ export const KIND_NAMES: Record<SpaceKind, string> = { personal: 'Personal', bus
           }
           <div class="dialog-actions">
             <button type="button" class="btn btn-secondary" (click)="creating.set(false)">Cancel</button>
-            <button type="submit" class="btn btn-primary">Create workspace</button>
+            <button type="submit" class="btn btn-primary" [disabled]="busy()">Create workspace</button>
           </div>
         </form>
       </app-dialog>
@@ -76,6 +76,7 @@ export class WorkspacesComponent {
   readonly failed = signal(false);
   readonly loaded = signal(false);
   readonly creating = signal(false);
+  readonly busy = signal(false);
   readonly error = signal<string | null>(null);
   name = '';
   kind: CreateWorkspace['kind'] = 'business';
@@ -94,6 +95,8 @@ export class WorkspacesComponent {
   }
 
   async create(): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
     try {
       const { id } = await this.state.client.createWorkspace({ name: this.name, kind: this.kind });
       this.creating.set(false);
@@ -101,6 +104,8 @@ export class WorkspacesComponent {
       await this.router.navigate(['/settings/workspaces', id]);
     } catch (err) {
       this.error.set(this.state.errorText(err));
+    } finally {
+      this.busy.set(false);
     }
   }
 }

@@ -197,7 +197,7 @@ export class DevicesComponent {
 
   constructor() {
     void this.load();
-    void this.state.client.getSecurity().then((s) => this.security.set(s), () => undefined);
+    void this.state.client.getSecurity().then((s) => this.security.set(s), (err: unknown) => this.error.set(this.state.errorText(err)));
   }
 
   async load(): Promise<void> {

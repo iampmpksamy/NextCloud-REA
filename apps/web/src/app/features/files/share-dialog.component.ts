@@ -51,7 +51,7 @@ const endOf = (day: string) => new Date(`${day}T23:59:59`).toISOString();
               @if (s.through) {
                 <span class="page-subtitle">{{ s.rights === 'edit' ? 'Can edit' : 'Can view' }}</span>
               } @else {
-                <select class="form-input" [name]="'rights-' + s.id" [attr.aria-label]="'Permission of ' + s.to!.name" [ngModel]="s.rights" [disabled]="busy()" (ngModelChange)="change(s, { rights: $event })">
+                <select class="form-input" [name]="'rights-' + s.id" [attr.aria-label]="'Permission of ' + s.to!.name" [ngModel]="s.rights" [disabled]="busy()" (ngModelChange)="changeRights(s, $event, box)" #box>
                   <option value="view">Can view</option>
                   <option value="edit">Can edit</option>
                 </select>
@@ -170,10 +170,12 @@ export class ShareDialogComponent {
   readonly lastDay = computed(() => (this.policy()?.maxDays ? dayOf(new Date(Date.now() + this.policy()!.maxDays! * DAY)) : null));
   readonly day = formatWhen;
   private asked = 0;
+  private dated = false;
 
   constructor() {
     effect(() => {
       this.item();
+      this.dated = false;
       untracked(() => void this.load());
     });
   }
@@ -184,7 +186,9 @@ export class ShareDialogComponent {
       this.shares.set(shares);
       this.policy.set(policy);
       const own = this.link();
-      this.until = own ? (own.expiresAt ? dayOf(new Date(own.expiresAt)) : '') : policy.maxDays ? dayOf(new Date(Date.now() + Math.min(30, policy.maxDays) * DAY)) : '';
+      // Only once: later it would undo what somebody has typed meanwhile
+      if (!this.dated) this.until = own ? (own.expiresAt ? dayOf(new Date(own.expiresAt)) : '') : policy.maxDays ? dayOf(new Date(Date.now() + Math.min(30, policy.maxDays) * DAY)) : '';
+      this.dated = true;
       this.failed.set(false);
     } catch (err) {
       this.failed.set(true);
@@ -199,7 +203,15 @@ export class ShareDialogComponent {
     const request = (this.asked += 1);
     await new Promise((resolve) => setTimeout(resolve, 200)); // Until typing pauses
     if (request !== this.asked) return;
-    const found = words.trim().length < 2 ? [] : await this.state.client.findSharees(words).catch(() => []);
+    let found: Sharee[] = [];
+    try {
+      if (words.trim().length >= 2) found = await this.state.client.findSharees(words);
+    } catch (err) {
+      if (request !== this.asked) return;
+      this.found.set([]);
+      this.searched.set(false);
+      return this.error.set(this.state.errorText(err));
+    }
     if (request !== this.asked) return;
     const there = new Set(this.people().filter((s) => !s.through).map((s) => s.to!.id));
     this.found.set(found.filter((f) => !there.has(f.id)));
@@ -238,8 +250,12 @@ export class ShareDialogComponent {
     this.searched.set(false);
   }
 
-  async change(s: Share, change: UpdateShare): Promise<void> {
-    await this.run(() => this.state.client.updateShare(s.id, change), 'Saved.');
+  async changeRights(s: Share, rights: ShareRights, box: HTMLSelectElement): Promise<void> {
+    if (!(await this.change(s, { rights }))) box.value = s.rights; // It must not show what is not so
+  }
+
+  change(s: Share, change: UpdateShare): Promise<boolean> {
+    return this.run(() => this.state.client.updateShare(s.id, change), 'Saved.');
   }
 
   async end(s: Share): Promise<void> {

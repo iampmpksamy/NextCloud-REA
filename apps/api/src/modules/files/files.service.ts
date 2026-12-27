@@ -107,6 +107,10 @@ export function toItem(r: Row): FileItem {
   };
 }
 
+/** What lies in folder $2. Written like the index `nodes_name`: any other form reads the whole table. */
+const TOP = `'00000000-0000-0000-0000-000000000000'`;
+const IN_FOLDER = `COALESCE(n.parent_id, ${TOP}) = COALESCE($2::uuid, ${TOP})`;
+
 /** For the person who asks. Nobody else learns what they have marked. */
 export async function markFavourites(db: Database, userId: string, items: FileItem[]): Promise<void> {
   const marked = new Set((await db.query('SELECT node_id FROM favourites WHERE user_id = $1', [userId])).map((r) => String(r['node_id'])));
@@ -170,7 +174,7 @@ export class FilesService {
     const path = space.share ? whole.slice(whole.findIndex((r) => r['id'] === space.share!.rootId)) : whole;
     const rows = await this.db.query(
       `SELECT ${ITEM} ${ITEM_FROM}
-       WHERE n.space_id = $1 AND n.parent_id IS NOT DISTINCT FROM $2 AND n.trashed_at IS NULL AND n.purged_at IS NULL
+       WHERE n.space_id = $1 AND ${IN_FOLDER} AND n.trashed_at IS NULL AND n.purged_at IS NULL
        ORDER BY n.kind = 'file', n.name_key`,
       [space.spaceId, folderId]
     );
@@ -404,7 +408,7 @@ export class FilesService {
 
   private async childNamed(tx: Queryable, spaceId: string, parentId: string | null, name: string): Promise<Row | null> {
     const { rows } = await tx.query(
-      `SELECT ${ITEM} ${ITEM_FROM} WHERE n.space_id = $1 AND n.parent_id IS NOT DISTINCT FROM $2 AND n.name_key = $3
+      `SELECT ${ITEM} ${ITEM_FROM} WHERE n.space_id = $1 AND ${IN_FOLDER} AND n.name_key = $3
          AND n.trashed_at IS NULL AND n.purged_at IS NULL`,
       [spaceId, parentId, nameKey(name)]
     );
@@ -741,9 +745,13 @@ export class FilesService {
       const { spaceId } = access;
       if (u.id) {
         await tx.query('SELECT pg_advisory_xact_lock($1)', [SPACE_LOCK]); // The same request at the same moment
-        const { rows: same } = await tx.query('SELECT user_id, size, name, result FROM uploads WHERE id = $1', [u.id]);
+        const { rows: same } = await tx.query(`SELECT 1 FROM uploads WHERE id = $1 AND user_id = $2 AND size = $3 AND name = $4 AND result IS NULL AND space_id = $5 AND parent_id IS NOT DISTINCT FROM $6::uuid
+             AND node_id IS NOT DISTINCT FROM $7::uuid AND replaces IS NOT DISTINCT FROM $8::uuid AND modified_at IS NOT DISTINCT FROM $9::timestamptz
+           UNION ALL SELECT 0 FROM uploads WHERE id = $1`,
+          [u.id, userId, u.size, u.name, spaceId, place.parentId, place.fileId, u.replaces ?? null, u.modifiedAt ?? null]
+        );
         if (same[0]) {
-          if (same[0]['user_id'] !== userId || Number(same[0]['size']) !== u.size || same[0]['name'] !== u.name || same[0]['result']) conflict('ID_TAKEN', 'Choose another ID for this upload.');
+          if (same.length < 2) conflict('ID_TAKEN', 'Choose another ID for this upload.');
           return u.id;
         }
       }
@@ -1127,20 +1135,23 @@ export class FilesService {
     tx: Queryable,
     spaceId: string,
     id: string | null,
-    revision: string
+    revision: string,
+    expiredOnly = false
   ): Promise<{ count: number; hashes: string[] }> {
     const roots = await tx.query(
-      `SELECT id FROM nodes WHERE space_id = $1 AND trashed_at IS NOT NULL AND purged_at IS NULL AND ($2::uuid IS NULL OR id = $2)`,
+      `SELECT id FROM nodes WHERE space_id = $1 AND trashed_at IS NOT NULL AND purged_at IS NULL AND ($2::uuid IS NULL OR id = $2)
+         ${expiredOnly ? `AND trashed_at < NOW() - ${TRASH_LIFETIME}` : ''}`,
       [spaceId, id]
     );
     return { count: roots.rows.length, hashes: await this.purgeNodes(tx, spaceId, roots.rows.map((r) => r['id'] as string), revision) };
   }
 
+  /** Not through a folder that is gone already. What still hangs on it was thrown away by itself and stays in the trash by itself. */
   private async purgeNodes(tx: Queryable, spaceId: string, roots: string[], revision: string): Promise<string[]> {
     const { rows } = await tx.query(
       `WITH RECURSIVE down AS (
          SELECT id FROM nodes WHERE id = ANY($1::uuid[])
-         UNION SELECT c.id FROM nodes c JOIN down ON c.parent_id = down.id
+         UNION SELECT c.id FROM nodes c JOIN down ON c.parent_id = down.id WHERE c.purged_at IS NULL
        )
        UPDATE nodes SET purged_at = NOW(), version_id = NULL, revision = $2
        WHERE id IN (SELECT id FROM down) AND purged_at IS NULL RETURNING id`,
@@ -1198,9 +1209,10 @@ export class FilesService {
       if (this.stopping) return;
       try {
         const hashes = await this.db.tx(async (tx) => {
+          // Its time is looked at again under the lock: meanwhile somebody may have restored it, and thrown it away anew
           const { rows } = await tx.query('UPDATE spaces SET revision = revision + 1 WHERE id = $1 RETURNING revision', [r['space_id']]);
           return rows[0]
-            ? (await this.purgeTrashed(tx, String(r['space_id']), String(r['id']), String(rows[0]['revision']))).hashes
+            ? (await this.purgeTrashed(tx, String(r['space_id']), String(r['id']), String(rows[0]['revision']), true)).hashes
             : [];
         });
         await this.removeUnused(hashes);

@@ -28,7 +28,7 @@ The pages are in English only. Search needs spaces between words, so it does not
 
 ## Tested, and not
 
-On Linux with Node 22, PostgreSQL 17 and Chromium: server, database and pages, every route with the IDs of somebody else, every page for accessibility as far as a program can check it, 216 protections switched off one by one, containers killed while saving, backing up and restoring, a full backup disk, 2 GB interrupted at every part, and the update from 0.2.0 and back. Details: [evidence](evidence/0.3.0.md), [progress](MILESTONE-03-PROGRESS.md).
+On Linux with Node 22, PostgreSQL 17 and Chromium: server, database and pages, every route with the IDs of somebody else, every page for accessibility as far as a program can check it, 227 protections switched off one by one, containers killed while saving, backing up and restoring, a full backup disk, 2 GB interrupted at every part, and the update from 0.2.0 and back. Details: [evidence](evidence/0.3.0.md), [progress](MILESTONE-03-PROGRESS.md).
 
 **Not tested:** a person with a screen reader, a real phone as authenticator or passkey, a real mail provider, Firefox and Safari, ARM processors, backup disks with FAT or NTFS or on a network, a restore of terabytes, more than a few people at the same time.
 

@@ -164,7 +164,7 @@ export class TrashComponent {
     const { item, space } = asked;
     await this.run(async () => {
       const { deleted } = item ? await this.state.client.deleteForGood(item.id) : await this.state.client.emptyTrash(space);
-      await this.state.refreshAccount();
+      await this.state.refreshAccount().catch(() => undefined); // It is deleted all the same
       return deleted === 1 ? '1 item deleted for good.' : `${deleted} items deleted for good.`;
     });
   }

@@ -77,7 +77,7 @@ export class AccountSettingsComponent {
 
   private async loadEmail(): Promise<void> {
     const security = await this.state.client.getSecurity().catch(() => null);
-    this.email.set(security ? (security.email ?? 'None') : '');
+    this.email.set(security ? (security.email ?? 'None') : 'This could not be loaded. Load the page again.');
     this.hasEmail.set(Boolean(security?.email));
   }
 

@@ -4,6 +4,7 @@ import type { AdminUpdateWorkspace, AdminWorkspace } from '@dainas/shared-types'
 import { StatusBadgeComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes } from '../../core/format';
+import { wrongNumber } from '../../core/number-fields';
 import { DialogComponent } from '../files/dialog.component';
 
 const GB = 1000 ** 3;
@@ -103,6 +104,8 @@ export class AdminWorkspacesComponent {
   }
 
   async save(w: AdminWorkspace): Promise<void> {
+    this.error.set(wrongNumber());
+    if (this.error()) return;
     const quotaBytes = this.quota === null ? null : Math.round(this.quota * GB);
     const change: AdminUpdateWorkspace = {
       ...(quotaBytes !== w.quotaBytes ? { quotaBytes } : {}),

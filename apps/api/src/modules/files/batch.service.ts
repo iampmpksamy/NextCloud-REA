@@ -13,8 +13,9 @@ export class BatchService {
 
   async run(userId: string, body: unknown): Promise<BatchResult[]> {
     const { action, ids, parentId = null, spaceId, taken, replaces } = BatchSchema.parse(body);
+    const expected = new Map(Object.entries(replaces ?? {}).map(([id, other]) => [id.toLowerCase(), other])); // As the schema writes `ids`
     const one = async (id: string): Promise<FileItem | null> => {
-      const settle: Settle = taken === 'replace' && replaces?.[id] ? { replace: replaces[id] } : taken;
+      const settle: Settle = taken === 'replace' && expected.has(id) ? { replace: expected.get(id)! } : taken;
       if (action === 'copy') return this.files.copy(userId, id, { parentId, spaceId }, settle);
       if (action === 'move') return this.files.update(userId, id, { parentId, ...(spaceId ? { spaceId } : {}) }, settle);
       await this.files.trash(userId, id);

@@ -150,18 +150,23 @@ export class AuditComponent {
     return this.load();
   }
 
+  private asked: { filter: AuditQuery; before: AuditEvent['id'] | undefined } | null = null;
   async load(): Promise<void> {
     const filter = this.filter();
+    const before = this.events().at(-1)?.id;
+    if (this.asked?.filter === filter && this.asked.before === before) return; // Pressed twice
+    const asked = (this.asked = { filter, before });
     this.error.set(null);
     try {
-      const before = this.events().at(-1)?.id;
       const next = await this.state.client.listAudit({ ...filter, ...(before ? { before } : {}) });
       if (filter !== this.filter()) return; // Another filter was chosen meanwhile
       this.events.update((all) => [...all, ...next]);
       this.more.set(next.length === PAGE);
       this.loaded.set(true);
     } catch (err) {
-      this.error.set(this.state.errorText(err));
+      if (filter === this.filter()) this.error.set(this.state.errorText(err));
+    } finally {
+      if (this.asked === asked) this.asked = null;
     }
   }
 

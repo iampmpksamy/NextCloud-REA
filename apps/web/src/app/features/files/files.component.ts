@@ -601,6 +601,7 @@ export class FilesComponent {
         this.state.workspaceId.set(space);
         this.listing.set(null);
         this.notice.set(null);
+        this.error.set(null);
         this.detailsOf.set(null);
         this.sharing.set(null);
         this.selected.set([]);
@@ -635,6 +636,7 @@ export class FilesComponent {
   }
 
   private request = 0;
+  private notLoaded: string | null = null;
   async load(): Promise<void> {
     const wanted = this.place;
     const request = (this.request += 1);
@@ -645,10 +647,16 @@ export class FilesComponent {
       const listing = await this.state.client.listFolder(wanted.folderId, wanted.spaceId);
       if (!stillHere()) return; // Another folder was opened meanwhile, or it was asked for again
       if (marks !== this.marks) return void this.load(); // Asked for before a star was changed
+      const { space } = listing;
+      if (space && space.kind !== 'personal' && !wanted.spaceId) {
+        // Opened by an address without its workspace. Tags, members and uploads go by the address.
+        return void this.router.navigate(['/w', space.id, 'files', wanted.folderId], { replaceUrl: true, queryParamsHandling: 'preserve' });
+      }
       this.listing.set(listing);
-      this.error.set(null);
+      // What went wrong with something else is still worth reading
+      if (this.error() === this.notLoaded) this.error.set(null);
     } catch (err) {
-      if (stillHere()) this.error.set(this.state.errorText(err));
+      if (stillHere()) this.error.set((this.notLoaded = this.state.errorText(err)));
     } finally {
       if (request === this.request) this.loading.set(false);
     }
@@ -751,6 +759,7 @@ export class FilesComponent {
       }
       else await client.updateItem(d.item!.id, { name: this.nameInput });
       this.dialog.set(null);
+      this.error.set(null);
       await this.load();
     } catch (err) {
       this.dialogError.set(this.state.errorText(err));
@@ -771,8 +780,9 @@ export class FilesComponent {
         this.error.set([`${countItems(wrong.length)} could not be deleted.`, ...named, ...(wrong.length > 5 ? [`And ${wrong.length - 5} more.`] : [])].join(' '));
       } else this.notice.set(`${chosen.length === 1 ? `“${chosen[0]!.name}” is` : `${countItems(done)} are`} in the trash. You can restore ${done === 1 ? 'it' : 'them'} for 30 days.`);
     } catch (err) {
-      this.error.set(this.state.errorText(err));
+      const text = this.state.errorText(err);
       await this.load(); // Some may be gone already
+      this.error.set(text);
     } finally {
       this.busy.set(false);
     }
