@@ -2,6 +2,7 @@
 name = "dainas-sync-contracts"
 version = "0.4.0-dev"
 edition = "2021"
+license = "AGPL-3.0-only"
 publish = false
 description = "Rules for names that the server and all sync programs of 6DAiNAS Cloud share."
 

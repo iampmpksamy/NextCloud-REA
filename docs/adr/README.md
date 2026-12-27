@@ -10,7 +10,7 @@
 | [ADR-006](ADR-006-desktop-sync-architecture.md) | Desktop synchronization architecture (Tauri 2 + Rust + SQLite) | Accepted |
 | [ADR-007](ADR-007-mobile-limitations.md) | Native mobile limitations & Capacitor strategy | Accepted |
 | [ADR-008](ADR-008-ai-privacy-permissions.md) | AI privacy, permission-aware RAG & approval gates | Accepted |
-| [ADR-009](ADR-009-license-strategy.md) | Clean-room license strategy & AGPL/GPL isolation | Accepted |
+| [ADR-009](ADR-009-license-strategy.md) | Clean-room license strategy & AGPL/GPL isolation | Accepted; licence decided in ADR-025 |
 | [ADR-010](ADR-010-independent-server-gates.md) | Independent server migration gates (M11) | Replaced by ADR-017 |
 | [ADR-011](ADR-011-bearer-tokens-for-native-apps.md) | Bearer tokens for native apps | Accepted |
 | [ADR-012](ADR-012-csrf-token-headers-and-rate-limits-before-file-writes.md) | CSRF token, headers and rate limits before file writes | Accepted |
@@ -26,3 +26,4 @@
 | [ADR-022](ADR-022-file-locks.md) | File locks | Accepted |
 | [ADR-023](ADR-023-push-without-depending-on-us.md) | Push without depending on us | Accepted |
 | [ADR-024](ADR-024-names-that-fit-every-system.md) | Names that fit every system | Proposed |
+| [ADR-025](ADR-025-agpl.md) | 6DAiNAS Cloud is under the AGPL-3.0 | Accepted |

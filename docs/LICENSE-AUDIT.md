@@ -1,6 +1,6 @@
 # Licences
 
-6DAiNAS Cloud contains no AGPL or GPL source code. Everything it is delivered with has a permissive licence, except the library behind `sharp`, see below. The licence of 6DAiNAS Cloud itself is still open, see [ADR-009](adr/ADR-009-license-strategy.md).
+6DAiNAS Cloud contains no AGPL or GPL source code. Everything it is delivered with has a permissive licence, except the library behind `sharp`, see below. 6DAiNAS Cloud itself is under the AGPL-3.0, see [ADR-025](adr/ADR-025-agpl.md). The Apache-2.0, MIT, BSD, ISC and PSF licences of its libraries fit that, and so does the LGPL-3.0.
 
 ## Delivered with the server
 
@@ -24,7 +24,8 @@ Counted from `package-lock.json` for all packages that are not only needed for d
 - Its list of parts, versions and licences is in the package (`README.md`, `versions.json`). The sources are at https://github.com/lovell/sharp-libvips.
 - `cairo` inside it is under the MPL 1.1.
 - The packages only link to the licence texts. Since 0.3.0 the folder [`licenses`](../licenses/README.md) holds the texts of LGPL 3, GPL 3 and MPL 1.1, a note that the library is used, and the place of the sources. It is in both images.
-- **Still open before the server is given to others:** the copyright notices of the smaller parts inside that file (such as libpng or libtiff) are only linked, not included. The same for five small MIT packages without a licence file of their own: `@tokenizer/token`, `cookie-signature`, `pg-types`, `pgpass`, `qrcode-generator`. A lawyer should look at it once.
+- Since the first release the notices of the smaller parts inside that file are in [`licenses/image-library`](../licenses/image-library), taken on 27 December 2026 from their sources at the versions in `versions.json`. Of the five small MIT packages without a licence file of their own, four have the text in their README, which is in the image; that of `qrcode-generator` is in `licenses`.
+- Not listed one by one: the Rust libraries inside librsvg. No lawyer has looked at any of this.
 
 This is our reading and no legal advice.
 

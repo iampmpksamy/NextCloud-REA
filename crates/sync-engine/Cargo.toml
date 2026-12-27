@@ -2,6 +2,7 @@
 name = "dainas-sync-engine"
 version = "0.4.0-dev"
 edition = "2021"
+license = "AGPL-3.0-only"
 publish = false
 description = "Keeps a folder on this computer in step with a 6DAiNAS Cloud server."
 

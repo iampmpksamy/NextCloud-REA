@@ -22,6 +22,7 @@ COPY --from=builder /workspace/packages ./packages
 COPY --from=builder /workspace/apps/api/dist ./apps/api/dist
 COPY --from=builder /workspace/apps/api/package.json ./apps/api/package.json
 COPY licenses ./licenses
+COPY LICENSE ./LICENSE
 
 VOLUME /data
 EXPOSE 3000

@@ -8,7 +8,7 @@ A cloud server of your own: accounts, files and devices on your own machine, wit
 
 ## Install
 
-Needs Docker with Compose.
+Needs Docker with Compose. Ready-made: take the package from the [releases](https://github.com/iampmpksamy/NextCloud-REA/releases) and follow its `README.txt`. From this source:
 
 ```bash
 cp .env.example .env          # set POSTGRES_PASSWORD
@@ -55,4 +55,12 @@ npm run dev:web
 
 Before an upgrade changes the database, the server writes a copy to `before-upgrades` in the data folder. How to go back: [docs/INSTALL.md](docs/INSTALL.md#go-back-after-an-update).
 
-Rules for contributions: [CONTRIBUTING.md](CONTRIBUTING.md). Licences: [what is inside](licenses/README.md), [how it was checked](docs/LICENSE-AUDIT.md), [ADR-009](docs/adr/ADR-009-license-strategy.md).
+## Licence
+
+Copyright (C) 2026 PMPKSAMY and the contributors of 6DAiNAS Cloud
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The full text is in [LICENSE](LICENSE).
+
+In short, and not instead of the text: you may use, change and pass it on, also for money. Whoever passes it on, or lets others use a changed version over a network, has to give them the source under the same licence.
+
+Other licences: [what is inside](licenses/README.md), [how it was checked](docs/LICENSE-AUDIT.md), [why this one](docs/adr/ADR-025-agpl.md). Rules for contributions: [CONTRIBUTING.md](CONTRIBUTING.md).

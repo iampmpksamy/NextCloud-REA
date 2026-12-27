@@ -1,6 +1,7 @@
 {
   "name": "dainas-cloud-monorepo",
   "version": "0.3.0",
+  "license": "AGPL-3.0-only",
   "private": true,
   "description": "6DAiNAS Cloud: your own cloud server",
   "scripts": {
