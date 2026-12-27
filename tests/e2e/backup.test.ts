@@ -120,6 +120,24 @@ describe('Backup and restore in the browser', () => {
     await list.getByText('· checked').waitFor();
     await shot(page, 'backup');
 
+    // The worker begins a check by itself in the moment before somebody presses the button
+    const { pool } = machines[0]!.server.storage;
+    const active = async () => (await pool.query(`SELECT 1 FROM jobs WHERE state IN ('queued', 'running')`)).rowCount;
+    await expect.poll(async () => (await pool.query(`SELECT 1 FROM jobs WHERE kind = 'test_copy' AND state = 'done'`)).rowCount, { timeout: 30_000 }).toBe(1);
+    await expect.poll(active, { timeout: 30_000 }).toBe(0);
+    await pool.query('UPDATE backups SET checked_at = NULL');
+    await page.reload();
+    await list.getByRole('button', { name: /^Check the backup/ }).waitFor();
+    expect(await list.getByText('· checked').count()).toBe(0);
+    await pool.query(`INSERT INTO jobs (kind, state, started_at) VALUES ('check', 'running', NOW())`);
+    await list.getByRole('button', { name: /^Check the backup/ }).click();
+    await page.getByText('This is running already.').waitFor();
+    await page.getByText('Reading a backup again').waitFor();
+    await pool.query('UPDATE backups SET checked_at = NOW()');
+    await pool.query(`UPDATE jobs SET state = 'done', finished_at = NOW() WHERE state = 'running'`);
+    await list.getByText('· checked').waitFor();
+    await page.getByText('This is running already.').waitFor({ state: 'hidden' });
+
     await page.setViewportSize({ width: 360, height: 740 });
     for (const address of ['/admin/backup', '/admin/backup/settings']) {
       await page.goto(web.url + address);

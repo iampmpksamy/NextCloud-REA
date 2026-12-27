@@ -1,5 +1,6 @@
 import { Component, type OnDestroy, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { CloudApiError } from '@dainas/cloud-sdk';
 import type { BackupOverview, BackupSummary } from '@dainas/shared-types';
 import { StatusBadgeComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
@@ -148,7 +149,13 @@ export class BackupComponent implements OnDestroy {
       this.busy.set(false);
       await this.follow();
     } catch (err) {
-      this.error.set(this.cloud.errorText(err));
+      const text = this.cloud.errorText(err);
+      this.error.set(text);
+      // The worker has begun the same by itself: show how it goes on
+      if (err instanceof CloudApiError && err.code === 'ALREADY_RUNNING') {
+        await this.follow();
+        if (this.error() === text) this.error.set(null);
+      }
     } finally {
       this.busy.set(false);
     }

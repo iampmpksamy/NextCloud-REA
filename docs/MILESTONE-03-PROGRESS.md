@@ -19,7 +19,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 13 | Recent files on Home, more details beside a file and in the trash | Done, see below |
 | 14 | Script that gives the files back without the server | Done, see below |
 | 15 | Every page checked for accessibility; uploads interrupted at every part, with 2 GB | Done, see below |
-| 16 | Release 0.3.0 as a test version | [Release notes](RELEASE.md), [installation](INSTALL.md), see below |
+| 16 | Release 0.3.0 as a test version | Done: [release notes](RELEASE.md), [installation](INSTALL.md), see below |
 
 ## Backup engine
 
@@ -559,3 +559,25 @@ A program finds only a part of what matters. A person with a screen reader has n
 ## Interrupted uploads
 
 `npm run test:uploads` sends 2 GB with the client of the web app through real containers. Not one request gets through undisturbed: cut at the beginning, in the middle or shortly before the end, or everything arrives and the answer is lost. In the middle the page is closed and opened again. Then a smaller file, while the server is killed during every request. In both cases the checksum of the stored and of the downloaded file is right, nothing that had arrived was sent again, and nothing is left behind.
+
+## Release 0.3.0
+
+[evidence/0.3.0.md](evidence/0.3.0.md) holds commit, date, commands and results of one complete run in a fresh clone. Anybody can repeat it: `node scripts/evidence.mjs <file>`. The same tests also run on GitHub, except the update and the 2 GB upload.
+
+**Update from 0.2.0.** `npm run test:upgrade` starts the real 0.2.0 from the history of this repository, fills it, updates it as [INSTALL.md](INSTALL.md) says, goes back, and updates again. People and devices stay signed in, earlier versions of files from before can be opened, a half finished upload goes on, and words in old files are found.
+
+**Installation from nothing**, by hand on 27 December 2026, after INSTALL.md and in a real browser:
+
+| Way | Checked |
+|---|---|
+| On the server itself | Setup, 30 MB up and down with the same checksum, backup disk, recovery key, first backup, search inside a file |
+| HTTPS with Caddy | The file is the same after `down` and `up`; Secure cookie; passkey added and used; invented sender addresses do not avoid the limit for wrong passwords |
+| Network address without HTTPS | Sign-in and the same file |
+
+Different from the guide, because of this machine: other ports, a fixed network range, a name of its own, and a backup disk in memory.
+
+Found while preparing it: the image of the server contained all tools for building and testing, although the licence notes said the opposite. Fixed; the image went from 1.1 GB to 0.6 GB.
+
+The first complete run (commit `03811ea`) failed in one browser test. The server begins a check by itself right after the first backup; whoever pressed "Check" in that moment saw a message and a page that stood still. Fixed, with a test for that moment.
+
+This release was not reviewed by an independent reviewer as a whole. The parts were, see above, except the script that gives files back in its last form, the accessibility check and the update test.

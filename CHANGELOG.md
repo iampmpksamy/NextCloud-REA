@@ -47,6 +47,7 @@ Backup with a tested restore, sharing, older versions and search. A database of 
 - Words in Tamil PDF files are also found where the letters of the font overlap.
 - The checksum of an upload is calculated about half as fast again in the browser.
 - The image of the server has half the size. Tools for building and testing were in it by mistake; now only what the server needs is delivered.
+- "Check" beside a backup shows how it goes on, also when the server has just begun a check by itself.
 - Both images contain the licence texts of the libraries in them, see `licenses`.
 
 ## [0.2.0] - Milestone 02, test version, 23 December 2026
