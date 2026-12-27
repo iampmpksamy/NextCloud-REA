@@ -7,6 +7,7 @@ import type { OtherAccount } from '@dainas/shared-types';
 import { filter, map, tap } from 'rxjs';
 import { CloudStateService } from './core/cloud-state.service';
 import { formatBytes } from './core/format';
+import { SOURCE_URL } from './core/source';
 import { TransfersService } from './core/transfers.service';
 import { DialogComponent } from './features/files/dialog.component';
 import { TransfersComponent } from './features/files/transfers.component';
@@ -220,6 +221,7 @@ const ADMIN_NAV: NavItem[] = [
       <footer class="app-footer" aria-label="Application footer">
         <span>6DAiNAS Cloud</span>
         <span>Your Data. Your AI. Your Cloud.</span>
+        <a [href]="source" target="_blank" rel="noopener noreferrer">Source code (AGPL-3.0)</a>
       </footer>
       <app-transfers />
       @if (state.confirming()) {
@@ -515,6 +517,12 @@ const ADMIN_NAV: NavItem[] = [
         color: var(--dainas-text-muted);
         font-size: 0.75rem;
       }
+      .app-footer a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 24px;
+        color: inherit;
+      }
       .drawer-backdrop {
         display: none;
       }
@@ -605,6 +613,7 @@ export class AppComponent {
   private readonly transfers = inject(TransfersService);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
+  readonly source = SOURCE_URL;
   words = '';
   /** The next person at this browser must not see what the last one was looking for. */
   private readonly forget = effect(() => {

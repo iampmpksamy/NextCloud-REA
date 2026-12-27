@@ -1,7 +1,7 @@
 # Changelog
 
 ## [0.3.0] - Milestone 03, test version, 27 December 2026
-Backup with a tested restore, sharing, older versions and search. A database of 0.2.0 is brought up to date at the first start; how to update and go back is in `docs/INSTALL.md`.
+First release, under the AGPL-3.0. Backup with a tested restore, sharing, older versions and search. A database of 0.2.0 is brought up to date at the first start; how to update and go back is in `docs/INSTALL.md`.
 
 ### Added
 - Encrypted backup to another disk: every day by itself, while people work, only what is new, with a recovery key. Old backups are tidied up, the newest is checked every week, and problems are reported.

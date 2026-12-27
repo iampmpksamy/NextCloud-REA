@@ -1,6 +1,7 @@
 {
   "name": "@dainas/web",
   "version": "0.3.0",
+  "license": "AGPL-3.0-only",
   "private": true,
   "scripts": {
     "start": "ng serve --proxy-config proxy.conf.json",

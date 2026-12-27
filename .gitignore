@@ -3,7 +3,7 @@ node_modules/
 .pnpm-store/
 dist/
 build/
-out/
+/out/
 .angular/
 target/
 coverage/

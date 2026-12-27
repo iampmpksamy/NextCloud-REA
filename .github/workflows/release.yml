@@ -1,0 +1,63 @@
+name: Release
+
+# For a tag such as v0.3.0. Builds the images, does what the README of the package says, and only then prepares a
+# release. It stays a draft: the owner publishes it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      REGISTRY: ghcr.io/iampmpksamy/6dainas-cloud
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Which version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [ "$version" = "$(node -p "require('./package.json').version")" ] || { echo "The tag does not fit package.json"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          # The day of the tagged commit, as 27122026
+          echo "DAY=$(TZ=Asia/Kolkata git log -1 --date=format-local:%d%m%Y --format=%cd)" >> "$GITHUB_ENV"
+
+      - name: Build the images
+        run: |
+          build() {
+            docker build -f "infrastructure/docker/$1.Dockerfile" -t "$REGISTRY-$2:$VERSION" -t "$REGISTRY-$2:$DAY" \
+              --label "org.opencontainers.image.title=6DAiNAS Cloud, $2" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label "org.opencontainers.image.licenses=AGPL-3.0-only" .
+          }
+          build api server
+          build web web
+
+      - name: Try the package
+        run: |
+          node scripts/make-release.mjs out "$VERSION"
+          sh scripts/try-release.sh "out/6dainas-cloud-$VERSION.tar.gz"
+
+      - name: Images as a file, for machines without the registry
+        run: |
+          docker save "$REGISTRY-server:$VERSION" "$REGISTRY-web:$VERSION" | gzip -9 > "out/6dainas-cloud-$VERSION-images-amd64.tar.gz"
+          cd out && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS && ls -la
+
+      - name: Give the images to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for image in server web; do docker push -a "$REGISTRY-$image"; done
+
+      - name: Draft of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --prerelease --title "6DAiNAS Cloud $VERSION ($DAY), test version" --notes-file docs/RELEASE.md out/*.tar.gz out/SHA256SUMS

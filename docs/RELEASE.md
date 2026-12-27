@@ -1,4 +1,4 @@
-# 6DAiNAS Cloud 0.3.0, test version
+# 6DAiNAS Cloud 0.3.0 (27122026), test version
 
 27 December 2026. Your files now have a backup that is tested by restoring it, can be shared, and can be found by what is written in them. **Keep a copy of your files somewhere else as well.**
 
@@ -18,8 +18,8 @@ Installation and update from 0.2.0: [INSTALL.md](INSTALL.md). All changes: [CHAN
 | Missing | Planned for |
 |---|---|
 | Backup to S3 storage | Not scheduled yet |
-| Apps for Windows and Linux, WebDAV | M04 |
-| Apps for Android and iOS | M05 |
+| Apps for Windows and Linux, WebDAV | M04, begun. Until then: the web page in the browser |
+| Apps for Android and iOS | M05. Until then: the web page in the browser of the phone |
 | Calendar, contacts, mail, documents, Talk | M06, M07 |
 | Assistant | M08 |
 | Signed packages and updates from the page | M10, M12 |
@@ -32,7 +32,6 @@ On Linux with Node 22, PostgreSQL 17 and Chromium: server, database and pages, e
 
 **Not tested:** a person with a screen reader, a real phone as authenticator or passkey, a real mail provider, Firefox and Safari, ARM processors, backup disks with FAT or NTFS or on a network, a restore of terabytes, more than a few people at the same time.
 
-## Not decided
+## Licence
 
-- The licence of the product ([ADR-009](adr/ADR-009-license-strategy.md))
-- Whether and when it is given to others. Two small licence points are open until then: [LICENSE-AUDIT.md](LICENSE-AUDIT.md). The source can be read by everybody since 27 December 2026, but without a licence all rights are reserved. No package or image has been published.
+AGPL-3.0, version 3 only: you may use, change and pass it on. Whoever passes it on, or lets others use a changed version over a network, gives them the source under the same licence. There is no warranty. Full text: [LICENSE](../LICENSE).
