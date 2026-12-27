@@ -359,7 +359,7 @@ describe('Backup and restore', () => {
 
     await flip(path.join(dir, 'backups', `${name}.backup`));
     expect(await own.check(name)).toEqual({ files: 0, damaged: [], listDamaged: true });
-    expect((await own.holes([name])).get(name)).toBe(1);
+    expect((await own.holes([name])).get(name)).toBe(LIST_LOST);
     const storage = await empty();
     await expect(new Backup(storage.pool, storage.dataDir, target).restore(name, secret)).rejects.toThrow('Try an older one');
     expect(await fs.readdir(storage.dataDir)).toEqual([]);

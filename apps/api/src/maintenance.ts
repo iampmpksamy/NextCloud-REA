@@ -50,7 +50,7 @@ async function main(): Promise<void> {
       const dataDir = process.env['DATA_DIR']?.trim();
       if (!dataDir) throw new Error('Set DATA_DIR.');
       const { secondFactors } = await forgetServerKey(pool, dataDir);
-      console.log(`Done. The next start makes a new key. Second factors turned off: ${secondFactors}.`);
+      console.log(`Done. The next start makes a new key. Second factors turned off: ${secondFactors}. If backups were set up: make a new recovery key in Administration, Backup, and keep the old one.`);
     } else {
       console.log(USAGE);
       if (command === 'reset-account') console.log(`\nAdministrators: ${(await administrators(pool)).join(', ') || 'none'}`);

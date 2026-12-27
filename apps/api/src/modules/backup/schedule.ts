@@ -76,6 +76,8 @@ export interface Kept {
   createdAt: Date;
   /** Nothing unreadable, nothing found damaged. */
   complete: boolean;
+  /** Was complete once, and lacks a few files now. The next backup may heal it. */
+  damaged?: boolean;
 }
 
 function weekOf(d: Date): string {
@@ -88,6 +90,9 @@ function weekOf(d: Date): string {
  * Keeps the newest complete backup of each of the last 7 days, 4 weeks and 12 months that have one.
  * They are counted by what is there, not by the calendar: after a long pause nothing disappears
  * only because time went by. Incomplete ones stay for a week, and as long as there is nothing better.
+ *
+ * Content is stored once, so one damaged file concerns every backup that names it. That must not cost
+ * the whole history: a damaged one keeps its place, next to the newest undamaged one of that time.
  */
 export function toRemove(all: Kept[], now: Date): string[] {
   const newest = [...all].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -99,12 +104,14 @@ export function toRemove(all: Kept[], now: Date): string[] {
     [4, weekOf],
     [12, (d: Date) => d.toISOString().slice(0, 7)]
   ] as const) {
-    const seen = new Set<string>();
-    for (const b of complete) {
-      const p = period(b.createdAt);
-      if (seen.has(p) || seen.size >= count) continue;
-      seen.add(p);
-      stay.add(b.name);
+    for (const some of [complete, newest.filter((b) => b.complete || b.damaged)]) {
+      const seen = new Set<string>();
+      for (const b of some) {
+        const p = period(b.createdAt);
+        if (seen.has(p) || seen.size >= count) continue;
+        seen.add(p);
+        stay.add(b.name);
+      }
     }
   }
   for (const b of newest) if (!b.complete && now.getTime() - b.createdAt.getTime() < 7 * DAY) stay.add(b.name);

@@ -105,7 +105,7 @@ export class UsersService {
     const email = await this.db.tx(async (tx) => {
       await this.sessions.hold(tx, session);
       const { rows } = await tx.query('SELECT email FROM users WHERE id = $1', [userId]);
-      const { rowCount } = await tx.query('UPDATE users SET password_hash = $2 WHERE id = $1 AND password_hash = $3', [
+      const { rowCount } = await tx.query('UPDATE users SET password_hash = $2, password_given = FALSE WHERE id = $1 AND password_hash = $3', [
         userId,
         hash,
         person.passwordHash
@@ -198,7 +198,8 @@ export class UsersService {
         await tx.query('UPDATE spaces SET quota_bytes = $2 WHERE person_id = $1', [id, change.quotaBytes]);
       }
       if (change.disabled) await this.sessions.endOthers(tx, id, null);
-      await this.audit.record(admin.userId, 'user.changed', `${String(user['username'])}: ${Object.keys(change).join(', ')}`, tx);
+      const changes = Object.keys(change).map((k) => (k === 'role' ? `role ${change.role}` : k === 'disabled' ? (change.disabled ? 'disabled' : 'enabled') : k));
+      await this.audit.record(admin.userId, 'user.changed', `${String(user['username'])}: ${changes.join(', ')}`, tx);
     });
     return this.summary(id);
   }

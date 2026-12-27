@@ -131,7 +131,7 @@ export class AccountService {
       await tx.query('UPDATE users SET password_hash = $2, password_given = FALSE WHERE id = $1', [userId, hash]);
       await tx.query('DELETE FROM passkeys WHERE user_id = $1', [userId]);
       await this.sessions.endOthers(tx, userId, null);
-      await this.sessions.unlockCodes(tx, userId);
+      // Locked codes stay locked: whoever reads the mail could otherwise go on guessing without end
       await this.audit.record(userId, 'account.password_reset', undefined, tx);
     });
     this.mail.tell(userId, 'Password changed', 'Your password was changed with a link sent to this address.');

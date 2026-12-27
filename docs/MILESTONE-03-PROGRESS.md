@@ -34,7 +34,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | Damaged file on the server | It is named, the backup goes on and says "NOT COMPLETE" |
 | Damaged file in the backup | The check finds it, and the next backup copies it again. A restore names it and stops before the database is touched, unless `--without-damaged` is given |
 | Restore | Only onto an empty server. The list is read to its end first. Every file is compared before the database gets a row. Can be repeated after an interruption at any point; the server starts in between |
-| Afterwards | No old session or device. Nobody can sign in before `open-server`. Everybody chooses a new password |
+| Afterwards | No old session or device. Nobody can sign in before `open-server`. Everybody chooses a new password. Passkeys and mail addresses are removed, because one that somebody gave up since the backup would be back |
 
 ## Worker and pages
 
@@ -42,7 +42,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 |---|---|
 | Worker | Own process and container, same code. Takes one job after the other from PostgreSQL. Only it reaches the backup disk. Killed in the middle: the job is noted as interrupted, a planned backup starts again at once, after the third time only every hour |
 | Time | Every day at one hour, in the time zone of the administrator, also with half hours and clock changes. Missed because the machine was off: runs when it is on again. Failed: again after an hour |
-| What stays | The newest complete backup of each of the last 7 days, 4 weeks and 12 months that have one. Incomplete ones for a week. Nothing is removed as long as there is no complete one. Content goes only if the lists of all remaining backups could be read |
+| What stays | The newest complete backup of each of the last 7 days, 4 weeks and 12 months that have one. Incomplete ones for a week. A backup that was complete and lacks a file now keeps its place, next to the newest undamaged one of that time. Nothing is removed as long as there is no complete one. Content goes only if the lists of all remaining backups could be read |
 | Check | Once a week the newest complete backup is read completely, or on request |
 | Warnings | On the home page and by mail: failed, not complete, damaged, no complete backup for 48 hours, or a worker that does not run. Sent by the API, so also when the worker is dead. The same kind once a day |
 | Restore onto a new server | Setup code and recovery key. Only the browser that entered them can look at who has access and open the server; another one can take over with a new code and the key |

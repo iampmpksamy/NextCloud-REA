@@ -17,6 +17,8 @@ export class DamagedBackupError extends Error {}
 /** The disk could not give out what lies on it. For whoever needs the file it is the same as damaged. */
 export class UnreadableBackupError extends DamagedBackupError {}
 export class WrongKeyError extends Error {}
+/** Nobody can say what lies on the disk. It must never look as if something were missing. */
+export class BackupDiskError extends Error {}
 
 export const encryptedSize = (size: number) => MAGIC.length + SALT + size + TAG * Math.max(1, Math.ceil(size / PIECE));
 

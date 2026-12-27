@@ -31,7 +31,8 @@ export function toSummary(r: Row): BackupSummary {
     seconds: number(r['seconds']),
     unreadable: number(r['unreadable']),
     checkedAt: r['checked_at'] ? (r['checked_at'] as Date).toISOString() : null,
-    damaged: number(r['damaged'])
+    // A lost list concerns all of its files
+    damaged: r['damaged'] === null ? null : Math.min(Number(r['damaged']), Math.max(1, Number(r['files'] ?? 1)))
   };
 }
 export const isComplete = (b: BackupSummary) => b.files !== null && !b.unreadable && !b.damaged;

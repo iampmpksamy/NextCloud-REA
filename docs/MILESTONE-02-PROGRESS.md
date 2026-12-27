@@ -40,7 +40,7 @@ API: `GET /spaces`; `POST /workspaces`; `GET`, `PATCH`, `DELETE /workspaces/{id}
 | Topic | Behaviour |
 |---|---|
 | Server key | File `server-key` in the data folder, made at the first start, readable by the server only. Encrypts authenticator secrets and the mail password. Missing, damaged or wrong: the server does not start and makes no new one |
-| Second factor | Six digits from an authenticator app, or one of ten recovery codes. Each code works once. Ten wrong codes in an hour lock codes for an hour, then two, four, up to a day, and the person gets a mail. Passkeys still work, and a new password ends the lock. A new app replaces the old one only at the end |
+| Second factor | Six digits from an authenticator app, or one of ten recovery codes. Each code works once. Ten wrong codes in an hour lock codes for an hour, then two, four, up to a day, and the person gets a mail. Passkeys still work, and a new password in Settings or from an administrator ends the lock. A link by mail does not (changed in 0.3.0). A new app replaces the old one only at the end |
 | Passkeys | Always with fingerprint, face or PIN, so they stand for both factors. They need HTTPS and a server name; a bare IP address is not enough |
 | Risky actions | Need a sign-in or confirmation of the last 10 minutes, in a browser: password, second factor, passkeys, mail address, connecting a device, members of workspaces, mail server, people, limits and owners of workspaces |
 | Outgoing mail | Only encrypted, only to a checked address. Counts as ready after somebody entered the code from a test message. The stored password goes to no other server. Hosts in the own network must be named in `ALLOWED_PRIVATE_HOSTS` |

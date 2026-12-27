@@ -4,14 +4,14 @@ import { ServerKey, SERVER_KEY_SETTING } from '../../common/server-key';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
 import { AuditService } from '../system/audit.service';
-import { Backup, BackupError, InterruptedError, markInterrupted } from './backup';
+import { Backup, BackupError, InterruptedError, LIST_LOST, markInterrupted } from './backup';
 import { ALIVE_SETTING, BackupsService, isComplete, toSummary } from './backups.service';
 import { Copies } from './copies';
-import { DamagedBackupError, WrongKeyError } from './format';
+import { BackupDiskError, DamagedBackupError, WrongKeyError } from './format';
 import { JobsService } from './jobs.service';
 import { listBackups } from './repository';
 import type { Side } from './sides';
-import { CHECK_EVERY, DAY, isDue, isPast, MANY_INTERRUPTIONS, passedAt, type RestoreTest, type Schedule, SCHEDULE_SETTING, TEST_EVERY, TESTED_SETTING, toRemove } from './schedule';
+import { CHECK_EVERY, DAY, isDue, isPast, type Kept, MANY_INTERRUPTIONS, passedAt, type RestoreTest, type Schedule, SCHEDULE_SETTING, TEST_EVERY, TESTED_SETTING, toRemove } from './schedule';
 
 type Row = Record<string, unknown>;
 const WORKER_LOCK = 620_114_006;
@@ -22,7 +22,7 @@ const STUCK = 10 * 60_000;
 const SOON = (now: Date) => new Date(now.getTime() + 5 * 60_000);
 const REPLACE_WITHIN = 2 * 60_000;
 
-const known = (err: unknown) => err instanceof BackupError || err instanceof DamagedBackupError || err instanceof WrongKeyError;
+const known = (err: unknown) => err instanceof BackupError || err instanceof BackupDiskError || err instanceof DamagedBackupError || err instanceof WrongKeyError;
 
 /** Does the slow work, one job after the other. The only part that reaches the backup disk. */
 @Injectable()
@@ -246,7 +246,7 @@ export class WorkerService {
       case 'check': {
         const name = String(input['name']);
         const { files, damaged, listDamaged } = await this.backup.check(name);
-        await this.db.query('UPDATE backups SET checked_at = NOW(), damaged = $2 WHERE name = $1', [name, listDamaged ? 1 : damaged.length]);
+        await this.db.query('UPDATE backups SET checked_at = NOW(), damaged = $2 WHERE name = $1', [name, listDamaged ? LIST_LOST : damaged.length]);
         await this.countDamage();
         const bad = listDamaged || damaged.length > 0;
         await this.audit.record(by, bad ? 'backup.check.failed' : 'backup.checked', name);
@@ -356,9 +356,14 @@ export class WorkerService {
   }
 
   private async tidy(): Promise<void> {
-    const known = (await this.db.query('SELECT * FROM backups')).map(toSummary);
-    // Backups of an unknown key are left alone: nobody here can say what they are worth.
-    const old = toRemove(known.filter((b) => b.files !== null).map((b) => ({ name: b.name, createdAt: new Date(b.createdAt), complete: isComplete(b) })), new Date());
+    const known: Kept[] = [];
+    for (const row of await this.db.query('SELECT * FROM backups')) {
+      const b = toSummary(row);
+      // Backups of an unknown key are left alone: nobody here can say what they are worth.
+      if (b.files === null || !(await this.backup.knownKey(b.keyNumber))) continue;
+      known.push({ name: b.name, createdAt: new Date(b.createdAt), complete: isComplete(b), damaged: !b.unreadable && Number(row['damaged']) < LIST_LOST });
+    }
+    const old = toRemove(known, new Date());
     if (!old.length) return;
     try {
       await this.backup.remove(old);

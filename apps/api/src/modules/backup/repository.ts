@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { syncDirectory } from '../../common/sync-directory';
-import { DamagedBackupError, decrypt, encrypt, encryptedSize, masterKey, UnreadableBackupError, WrongKeyError } from './format';
+import { BackupDiskError, DamagedBackupError, decrypt, encrypt, encryptedSize, masterKey, UnreadableBackupError, WrongKeyError } from './format';
 
 const MARKER = '6dainas-backup.json';
 const PROOF = 'this key fits';
@@ -202,7 +202,13 @@ export class BackupFolder {
 
   /** There, and as long as it should be. Whether it is right, only `readContent` can say. */
   async hasContent(hash: string, size: number): Promise<boolean> {
-    return fs.stat(this.contentPath(hash)).then((s) => s.size === encryptedSize(size), () => false);
+    return fs.stat(this.contentPath(hash)).then(
+      (s) => s.size === encryptedSize(size),
+      (err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return false;
+        throw new BackupDiskError(`The backup disk could not be read (${err.code}). No backup was removed.`);
+      }
+    );
   }
 
   async writeContent(hash: string, source: AsyncIterable<Buffer>): Promise<void> {
@@ -242,10 +248,10 @@ export class BackupFolder {
     if (digest.digest('hex') !== hash) throw new DamagedBackupError('This file of the backup is damaged.');
   }
 
-  /** Out of the way, so that the next backup copies it again. */
-  async setAside(hash: string): Promise<void> {
+  /** Out of the way, so that the next backup copies it again. False: it still lies there, for example because the disk became read-only. */
+  async setAside(hash: string): Promise<boolean> {
     const file = this.contentPath(hash);
-    await fs.rename(file, `${file}.damaged`).catch(() => undefined);
+    return fs.rename(file, `${file}.damaged`).then(() => true, (err: NodeJS.ErrnoException) => err.code === 'ENOENT');
   }
 
   /** Deletes all content except what is needed, and what interrupted runs left behind. */

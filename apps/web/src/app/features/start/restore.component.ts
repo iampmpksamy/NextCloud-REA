@@ -111,7 +111,7 @@ type Step = 'loading' | 'code' | 'choose' | 'running' | 'other-browser' | 'acces
                   <input id="open-password" name="open-password" type="password" class="form-input" autocomplete="new-password" minlength="10" [(ngModel)]="password" required aria-describedby="open-password-hint" />
                   <span class="field-hint" id="open-password-hint">At least 10 characters. Second factor, passkeys and mail address of this account are removed.</span>
                 </div>
-                <label class="check"><input type="checkbox" name="ask-everybody" [(ngModel)]="askEverybody" /> Ask everybody for a new password (recommended)</label>
+                <label class="check"><input type="checkbox" name="ask-everybody" [(ngModel)]="askEverybody" /> Ask everybody for a new password, and remove passkeys and mail addresses (recommended)</label>
                 <button type="submit" class="btn btn-primary" [disabled]="busy()">Open the server</button>
               </section>
             </form>

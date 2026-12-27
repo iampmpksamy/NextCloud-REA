@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
+import { KEY_SETTING, type StoredKeys } from '../modules/backup/backup';
 import { LEFTOVERS_ACCEPTED } from '../modules/backup/leftovers';
 import { hashPassword, readableCode } from '../common/crypto.util';
 import type { Queryable } from '../database/database.service';
@@ -69,6 +70,12 @@ export async function forgetServerKey(pool: Pool, dataDir: string): Promise<{ se
     const { rowCount } = await tx.query('DELETE FROM second_factors');
     await tx.query('DELETE FROM tickets');
     await tx.query(`DELETE FROM settings WHERE key IN ('mail', $1)`, [SERVER_KEY_SETTING]);
+    // The recovery key was kept for the nightly run. On paper it still opens its backups, and its number stays taken.
+    const backup = await tx.query('SELECT value FROM settings WHERE key = $1 FOR UPDATE', [KEY_SETTING]);
+    if (backup.rows[0]) {
+      const { current, older } = JSON.parse(String(backup.rows[0]['value'])) as StoredKeys;
+      await tx.query('UPDATE settings SET value = $2 WHERE key = $1', [KEY_SETTING, JSON.stringify({ current: null, pending: null, older: current ? [...older, current] : older } satisfies StoredKeys)]);
+    }
     await tx.query(`INSERT INTO audit_events (user_id, action, target) VALUES (NULL, 'server.key_replaced', NULL)`);
     // Kept under another name, in case it is still good for something
     await fs.rename(path.join(dataDir, SERVER_KEY_FILE), path.join(dataDir, `${SERVER_KEY_FILE}.replaced`)).catch((err: NodeJS.ErrnoException) => {
@@ -110,7 +117,7 @@ export interface Opening {
   /** Somebody else made up the password, so it has to be replaced at the first sign-in. */
   given: boolean;
   disable: string[];
-  /** Everybody else chooses a new password with the old one, because it may have become known since. */
+  /** Everybody else chooses a new password with the old one, because it may have become known since. Passkeys and mail addresses go. */
   askEverybody: boolean;
 }
 
@@ -126,7 +133,11 @@ export async function openRestored(tx: Queryable, o: Opening): Promise<void> {
   }
   if (closed.people.find((p) => same(p.username, o.administrator))!.role !== 'admin') throw new RescueError(`"${o.administrator}" is no administrator.`);
   await resetWithin(tx, o.administrator, o.hash);
-  if (o.askEverybody) await tx.query('UPDATE users SET password_given = TRUE');
+  if (o.askEverybody) {
+    // Passkeys and mail addresses are ways past the password. What somebody removed since the backup is back as well.
+    await tx.query('UPDATE users SET password_given = TRUE, email = NULL');
+    await tx.query('DELETE FROM passkeys');
+  }
   await tx.query('UPDATE users SET password_given = $2 WHERE LOWER(username) = LOWER($1)', [o.administrator, o.given]);
   await tx.query('UPDATE users SET disabled_at = COALESCE(disabled_at, NOW()) WHERE LOWER(username) = ANY($1::text[])', [o.disable.map((d) => d.toLowerCase())]);
   await tx.query(`DELETE FROM settings WHERE key IN ($1, 'restore_browser')`, [CLOSED_SETTING]);

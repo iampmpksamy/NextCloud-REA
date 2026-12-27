@@ -27,6 +27,8 @@ export const RESTORE_BROWSER_SETTING = 'restore_browser';
 export const OWNER_SETTING = 'backup_owner';
 /** The server that this one was restored from. */
 export const PREVIOUS_OWNER_SETTING = 'backup_previous_owner';
+/** Damaged content that could not be set aside. By its size it looks right, so it has to be remembered. */
+const STUCK_SETTING = 'backup_stuck';
 export const RESTORING = 'restore-in-progress';
 const WAIT_FOR_CLEANUP = '10min';
 type Say = (text: string) => void;
@@ -44,6 +46,8 @@ export interface StoredKeys {
 }
 interface Target {
   id: string;
+  /** The highest key number that this server has a folder for on the disk. Only the worker can see that. */
+  highestKey?: number;
 }
 /** In the data folder while a restore runs, because the database is replaced meanwhile. */
 export interface RestoreMark {
@@ -61,9 +65,15 @@ interface Head {
   serverKey: string;
 }
 
+/** Instead of the number of damaged files: the list itself is damaged, so nothing can be restored. */
+export const LIST_LOST = 2_000_000_000;
+
 export class BackupError extends Error {}
 /** The process is asked to stop. Nothing is wrong. */
 export class InterruptedError extends BackupError {}
+
+/** Nobody here can open this backup without typing its recovery key. */
+class NoKeyError extends BackupError {}
 
 /** Backs up a running server, and brings it back onto an empty machine. */
 export class Backup {
@@ -71,6 +81,7 @@ export class Backup {
   mounts: string | undefined;
   /** Ends a running backup, check or restore at the next file. */
   stopping = false;
+  private stuckNames: Set<string> | null = null;
   /** Called whenever something moves. */
   tick: () => void = () => undefined;
 
@@ -129,7 +140,7 @@ export class Backup {
   async newKey(): Promise<{ number: number; key: string }> {
     if (!(await this.target())) throw new BackupError('Choose the backup disk first.');
     const keys = await this.keys();
-    const number = Math.max(0, keys.current?.number ?? 0, ...keys.older.map((k) => k.number)) + 1;
+    const number = Math.max(0, (await this.target())?.highestKey ?? 0, keys.current?.number ?? 0, ...keys.older.map((k) => k.number)) + 1;
     const key = newRecoveryKey();
     const sealed = (await this.serverKey()).seal(`backup-key:${number}`, key);
     await this.save(KEY_SETTING, JSON.stringify({ ...keys, pending: { number, sealed } } satisfies StoredKeys));
@@ -162,12 +173,16 @@ export class Backup {
     });
     const previous = await this.setting(PREVIOUS_OWNER_SETTING);
     if (continueOld && previous) {
-      await takeOver(this.folder, previous, await this.owner());
+      const own = await this.owner();
+      if (await highestKey(this.folder, own)) {
+        throw new BackupError('This server has already made backups of its own on this disk, so it cannot go on with those of the old machine. They stay where they are, and their recovery key still opens them. Choose the disk without this option.');
+      }
+      await takeOver(this.folder, previous, own);
       await this.pool.query('DELETE FROM settings WHERE key = $1', [PREVIOUS_OWNER_SETTING]);
     }
     // What was restored from another disk proves nothing about this one
     if ((await this.target())?.id !== id) await this.pool.query('DELETE FROM settings WHERE key = $1', [TESTED_SETTING]);
-    await this.save(TARGET_SETTING, JSON.stringify({ id } satisfies Target));
+    await this.save(TARGET_SETTING, JSON.stringify({ id, highestKey: await highestKey(this.folder, await this.owner()) } satisfies Target));
   }
 
   // ── Backup ──
@@ -179,7 +194,8 @@ export class Backup {
     if (!(await this.diskIsThere())) {
       throw new BackupError(`The backup disk is not there. ${this.folder} is empty or another disk.`);
     }
-    const key = (await this.serverKey()).open(`backup-key:${current.number}`, current.sealed);
+    const key = await this.knownKey(current.number);
+    if (!key) throw new BackupError('The recovery key cannot be read any more, because the server key was replaced. Make a new recovery key.');
     const repo = await this.open(await this.owner(), current.number, key, true);
     const secret = (await readServerKey(this.dataDir))!;
 
@@ -235,11 +251,13 @@ export class Backup {
         if (broken) throw new BackupError('The database went away. The backup was not finished.');
         report.files += 1;
         report.bytes += c.size;
-        if (!(await repo.hasContent(c.hash, c.size))) {
+        const stuck = (await this.stuck()).has(stuckName(repo, c.hash));
+        if (stuck || !(await repo.hasContent(c.hash, c.size))) {
           const source = path.join(this.dataDir, 'blobs', c.hash.slice(0, 2), c.hash.slice(2, 4), c.hash);
           try {
             await repo.writeContent(c.hash, createReadStream(source));
             report.copied += 1;
+            if (stuck) await this.noteStuck(repo, c.hash, false);
           } catch (err) {
             // Trouble with this one file is noted. Trouble with the backup disk ends the backup.
             const { code, path: where, syscall } = err as NodeJS.ErrnoException;
@@ -314,6 +332,7 @@ export class Backup {
     for (let attempt = 1; ; attempt += 1) {
       try {
         for await (const piece of repo.readContent(hash)) void piece;
+        await this.noteStuck(repo, hash, false);
         return true;
       } catch (err) {
         if (!(err instanceof DamagedBackupError)) throw err;
@@ -323,10 +342,24 @@ export class Backup {
           continue;
         }
         if (!(await this.stillThere())) throw new BackupError('The backup disk went away during the check.');
-        await repo.setAside(hash);
+        await this.noteStuck(repo, hash, !(await repo.setAside(hash)));
         return false;
       }
     }
+  }
+
+  private async stuck(): Promise<Set<string>> {
+    if (!this.stuckNames) this.stuckNames = new Set(JSON.parse((await this.setting(STUCK_SETTING)) ?? '[]') as string[]);
+    return this.stuckNames;
+  }
+
+  private async noteStuck(repo: BackupFolder, hash: string, is: boolean): Promise<void> {
+    const names = await this.stuck();
+    const name = stuckName(repo, hash);
+    if (names.has(name) === is) return;
+    if (is) names.add(name);
+    else names.delete(name);
+    await this.save(STUCK_SETTING, JSON.stringify([...names]));
   }
 
   /** Everything of one backup, after its list was read to the end. */
@@ -345,30 +378,34 @@ export class Backup {
 
   /**
    * How many files each backup misses. Content is stored once, so damage in one file concerns every
-   * backup that names it, and copying it again heals all of them.
+   * backup that names it, and copying it again heals all of them. If the list itself is damaged, all
+   * of its files count. Backups that nobody here can open are left out.
    */
   async holes(names: string[]): Promise<Map<string, number>> {
     const result = new Map<string, number>();
     const there = new Map<string, boolean>();
+    const stuck = await this.stuck();
     for (const name of names) {
       this.goOn();
       this.tick();
       try {
         const repo = await this.openFor(name);
+        // Those were never in it, and are counted there
+        const never = new Set((await repo.readReport(name).catch(() => null))?.unreadable);
         let missing = 0;
         for (const c of await readWhole(repo, name)) {
           this.goOn();
           this.tick();
           const key = `${repo.keyNumber}:${c.hash}`;
-          if (!there.has(key)) there.set(key, await repo.hasContent(c.hash, c.size));
-          if (!there.get(key)) missing += 1;
+          if (!there.has(key)) there.set(key, !stuck.has(stuckName(repo, c.hash)) && (await repo.hasContent(c.hash, c.size)));
+          if (!there.get(key) && !never.has(c.hash)) missing += 1;
         }
-        const { unreadable } = await repo.readReport(name).catch(() => ({ unreadable: [] as string[] }));
-        // Those were never in it, and are counted there
-        result.set(name, Math.max(0, missing - unreadable.length));
+        result.set(name, missing);
       } catch (err) {
+        if (err instanceof NoKeyError) continue;
         if (!(err instanceof DamagedBackupError)) throw err;
-        result.set(name, 1);
+        // A disk that cannot be read today may be read tomorrow. Only a list that is really damaged is lost.
+        result.set(name, err instanceof UnreadableBackupError ? 1 : LIST_LOST);
       }
     }
     return result;
@@ -379,14 +416,21 @@ export class Backup {
     if (!entry) throw new BackupError(`There is no backup "${name}".`);
     const mine = [await this.setting(OWNER_SETTING).catch(() => null), await this.setting(PREVIOUS_OWNER_SETTING).catch(() => null)].includes(entry.server);
     const key = recoveryKey ?? (mine ? await this.knownKey(entry.keyNumber) : null);
-    if (!key) throw new BackupError(`This backup needs recovery key number ${entry.keyNumber}${mine ? '' : ' of the server that made it'}.`);
+    if (!key) throw new NoKeyError(`This backup needs recovery key number ${entry.keyNumber}${mine ? '' : ' of the server that made it'}.`);
     return this.open(entry.server, entry.keyNumber, key, false);
   }
 
-  private async knownKey(number: number): Promise<string | null> {
+  /** Null also for a key that was sealed with a server key which is lost. */
+  async knownKey(number: number): Promise<string | null> {
     const { current, older } = await this.keys();
     const found = [...(current ? [current] : []), ...older].find((k) => k.number === number);
-    return found ? (await this.serverKey()).open(`backup-key:${number}`, found.sealed) : null;
+    if (!found) return null;
+    const serverKey = await this.serverKey();
+    try {
+      return serverKey.open(`backup-key:${number}`, found.sealed);
+    } catch {
+      return null;
+    }
   }
 
   async readReport(name: string): Promise<Report | null> {
@@ -580,6 +624,8 @@ export class Backup {
     await this.pool.query('CREATE SCHEMA public');
   }
 }
+
+const stuckName = (repo: BackupFolder, hash: string) => `${repo.server}:${repo.keyNumber}:${hash}`;
 
 /** Under its name only when it is complete. */
 async function writeWhole(file: string, text: string): Promise<void> {

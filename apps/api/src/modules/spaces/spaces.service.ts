@@ -74,13 +74,14 @@ export class SpacesService {
   ) {}
 
   // ── Access ──
+  // Whoever is disabled has none. Asked here too, for a request that waited for a lock meanwhile.
 
   /** Null means the personal space. Somebody else's space answers like one that does not exist. */
   async enter(q: Queryable | Database, userId: string, spaceId: string | null): Promise<Access> {
     if (spaceId !== null && !UUID.test(spaceId)) notFound(GONE);
     const [r] = await rowsOf(
       q,
-      `SELECT s.id, s.kind, s.name, m.role FROM memberships m JOIN spaces s ON s.id = m.space_id
+      `SELECT s.id, s.kind, s.name, m.role FROM memberships m JOIN spaces s ON s.id = m.space_id JOIN users me ON me.id = m.user_id AND me.disabled_at IS NULL
        WHERE m.user_id = $1 AND ${spaceId === null ? 's.person_id = $1' : 's.id = $2'}`,
       spaceId === null ? [userId] : [userId, spaceId]
     );
@@ -100,7 +101,7 @@ export class SpacesService {
       q,
       `WITH RECURSIVE ${ABOVE}
        SELECT h.id, h.node_id, h.rights, h.space_id AS through, s.id AS space_id, s.kind, s.name, u.display_name
-       FROM up JOIN shares h ON h.node_id = up.id AND h.kind <> 'link' JOIN spaces s ON s.id = up.space_id JOIN users u ON u.id = h.created_by
+       FROM up JOIN shares h ON h.node_id = up.id AND h.kind <> 'link' JOIN spaces s ON s.id = up.space_id JOIN users u ON u.id = h.created_by JOIN users me ON me.id = $2 AND me.disabled_at IS NULL
        WHERE (h.user_id = $2 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = h.space_id AND m.user_id = $2))
          AND (h.expires_at IS NULL OR h.expires_at > NOW()) AND NOT EXISTS (SELECT 1 FROM up WHERE trashed_at IS NOT NULL OR purged_at IS NOT NULL)
        ORDER BY h.rights = 'edit' DESC, up.depth DESC, h.created_at LIMIT 1`,

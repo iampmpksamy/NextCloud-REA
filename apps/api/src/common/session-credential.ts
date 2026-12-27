@@ -5,7 +5,9 @@ import type { AppConfig } from '../config';
 export type CredentialSource = 'cookie' | 'bearer';
 
 export function readCookie(req: Request, name: string): string | undefined {
-  return ((req.cookies ?? {}) as Record<string, string | undefined>)[name];
+  // The parser turns a value such as "j:{…}" into an object
+  const value = ((req.cookies ?? {}) as Record<string, unknown>)[name];
+  return typeof value === 'string' ? value : undefined;
 }
 
 /** Devices send a bearer token, browsers a cookie. A bearer token is never replaced by the cookie. */

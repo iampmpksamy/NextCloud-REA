@@ -221,7 +221,7 @@ docker compose exec api node apps/api/dist/maintenance.js unknown-files --delete
 | The only administrator is locked out | `docker compose exec api node apps/api/dist/maintenance.js reset-account <username>` prints a new password |
 | `server-key` is lost for good | See below |
 
-**`server-key` is lost for good.** First look for your copy and put it back. Without it, every second factor and the settings of the mail server are lost; files and passwords stay:
+**`server-key` is lost for good.** First look for your copy and put it back. Without it, every second factor and the settings of the mail server are lost; files and passwords stay. Backups stop until you make a new recovery key in Administration, Backup. Keep the old recovery key as well: it still opens the backups made before, which the server then neither checks nor removes:
 
 ```bash
 docker compose stop api

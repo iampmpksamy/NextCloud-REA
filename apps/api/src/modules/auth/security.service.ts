@@ -47,7 +47,7 @@ export interface UsedPasskey {
 
 export function refuseCode(check: Exclude<CodeCheck, 'ok'>): never {
   if (check === 'locked') {
-    fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_CODES', 'Too many wrong codes. Codes are locked for some hours. A passkey still works, and so does a new password by mail or from an administrator, which ends the lock.');
+    fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_CODES', 'Too many wrong codes. Codes are locked for some hours. A passkey still works. A new password from an administrator ends the lock.');
   }
   fail(HttpStatus.FORBIDDEN, 'WRONG_CODE', 'This code is not right, or it was used already. Wait for the next one.');
 }

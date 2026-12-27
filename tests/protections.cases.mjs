@@ -4,6 +4,14 @@ const [security, people, spaces, uploads, routes, backup, worker, copies, limits
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
+  ['a passkey from before the restore opens the account', 'apps/api/src/maintenance/rescue.ts', "    await tx.query('DELETE FROM passkeys');\n", '', 'tests/server/access-ways.test.ts'],
+  ['a mail address from before the restore stays', 'apps/api/src/maintenance/rescue.ts', 'password_given = TRUE, email = NULL', 'password_given = TRUE', 'tests/server/access-ways.test.ts'],
+  ['a link by mail ends the lock of the codes', `${auth}/account.service.ts`, '      await this.sessions.endOthers(tx, userId, null);\n', '      await this.sessions.endOthers(tx, userId, null);\n      await this.sessions.unlockCodes(tx, userId);\n', 'tests/server/access-ways.test.ts'],
+  ['somebody disabled finishes a waiting change', 'apps/api/src/modules/spaces/spaces.service.ts', ' JOIN users me ON me.id = m.user_id AND me.disabled_at IS NULL', '', 'tests/server/access-ways.test.ts'],
+  ['one damaged file costs the history of backups', 'apps/api/src/modules/backup/schedule.ts', 'newest.filter((b) => b.complete || b.damaged)', 'complete', 'tests/server/backup-history.test.ts'],
+  ['a disk that cannot be read looks like lost files', 'apps/api/src/modules/backup/repository.ts', "if (err.code === 'ENOENT') return false;\n        throw", 'if (err.code) return false;\n        throw', 'tests/server/backup-history.test.ts'],
+  ['damage that could not be set aside is forgotten', 'apps/api/src/modules/backup/backup.ts', '!(await repo.setAside(hash))', '(await repo.setAside(hash), false)', 'tests/server/backup-history.test.ts'],
+  ['a key that nobody can open stops every backup', 'apps/api/src/modules/backup/backup.ts', 'if (err instanceof NoKeyError) continue;', '', 'tests/server/backup-history.test.ts'],
   ['a code works twice', `${auth}/security.service.ts`, 'found !== undefined && found > step', 'found !== undefined', security],
   ['endless guessing of codes', `${auth}/security.service.ts`, "if (factor['locked']) return 'locked';", '', security],
   ['passkey without fingerprint or PIN', `${auth}/security.service.ts`, 'requireUserVerification: true,\n        credential', 'requireUserVerification: false,\n        credential', security],

@@ -10,6 +10,7 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { APP_CONFIG, type AppConfig } from '../config';
 import { csrfTokenFor, safeEqual } from './crypto.util';
+import { readCookie } from './session-credential';
 
 export const CSRF_HEADER = 'x-csrf-token';
 const BEFORE_SIGN_IN = 'dainas:before-sign-in';
@@ -42,8 +43,7 @@ export class CsrfGuard implements CanActivate {
       return true;
     }
 
-    const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
-    const sessionToken = cookies[this.config.sessionCookieName];
+    const sessionToken = readCookie(req, this.config.sessionCookieName);
     if (!sessionToken) return true; // Nothing to abuse; SessionGuard answers where a session is needed.
 
     const sent = req.headers[CSRF_HEADER];
