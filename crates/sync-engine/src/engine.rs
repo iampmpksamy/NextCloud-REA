@@ -190,7 +190,9 @@ impl Engine {
         if self.out.changed == 0 {
             self.up(&mut view)?;
         }
-        self.idle = if self.out.changed == 0 && self.out.waiting > 0 {
+        self.idle = if self.out.changed > 0 {
+            0
+        } else if self.out.waiting > 0 || self.idle > 5 {
             self.idle + 1
         } else {
             0
@@ -1876,8 +1878,13 @@ impl Engine {
         }
         let handled: usize = jobs.iter().map(Vec::len).sum();
         if handled < missing.len() {
-            // Never without a word
-            self.out.waiting += missing.len() - handled;
+            // Never without a word. After some rounds it is not a matter of time any more: something that came out of
+            // the folder cannot find its place, and somebody has to do something about that.
+            if self.idle > 5 {
+                self.problem("", "A folder that was deleted here stays on the server until everything that came out of it has found its place.");
+            } else {
+                self.out.waiting += missing.len() - handled;
+            }
             if self.options.verbose {
                 let done: HashSet<&String> = jobs.iter().flatten().collect();
                 for id in missing.iter().filter(|id| !done.contains(*id)) {

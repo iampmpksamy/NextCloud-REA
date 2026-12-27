@@ -238,6 +238,24 @@ describe('Two computers of one person', () => {
     expect(Object.keys(await same(tom, a, b)).sort()).toEqual(['Photos/', 'Photos/one.txt', 'Photos/two.txt', 'f.txt']);
   });
 
+  it('come to rest when a deleted folder has to wait for a person', async () => {
+    const [tom, a] = await two();
+    await a.write('c/d.txt', 'came out');
+    await a.write('f.txt', 'was there');
+    await a.ok();
+    await fs.rename(a.path('c/d.txt'), a.path('F.txt'));
+    await fs.rmdir(a.path('c'));
+    const done = await a.sync();
+    expect(done.code).toBe(3);
+    expect(done.out).toContain('F.txt: It stays on this computer');
+    expect(done.out).toContain('A folder that was deleted here stays on the server');
+    expect(done.out).not.toContain('STUCK');
+    expect(Object.values(await onServer(tom)).filter(Boolean).sort()).toEqual(['came out', 'was there']);
+    await fs.rename(a.path('F.txt'), a.path('g.txt'));
+    await a.ok();
+    expect(await same(tom, a)).toEqual({ 'f.txt': 'was there', 'g.txt': 'came out' });
+  });
+
   it('turn a file into a folder with the same name', async () => {
     const [tom, a, b] = await two();
     await a.write('thing', 'a file');

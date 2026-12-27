@@ -38,7 +38,7 @@ Different from the design: the journal is new, because the draft of milestone 01
 
 - Everything that the independent review found, see below
 
-Found by the random runs, and fixed: items that got stuck when their folder had been deleted on the other side; items that had exchanged their names here and waited for each other; new content for a file that had been renamed here meanwhile. In the first case the program even said "In step". Now everything that waits is counted, and named when it goes on for long.
+Found by the random runs, and fixed: items that got stuck when their folder had been deleted on the other side; items that had exchanged their names here and waited for each other; new content for a file that had been renamed here meanwhile. Also a file that takes the place of the folder it came out of, and names that differ only in capital letters. In the first case the program even said "In step". After the last fixes 300 runs with new seeds had two failures, both from one case in which a person has to rename a file: the program waited for ever instead of saying so. That is changed too; those seeds and 46 others pass. Now everything that waits is counted, and named when it goes on for long.
 
 ## Independent review of the sync program
 
