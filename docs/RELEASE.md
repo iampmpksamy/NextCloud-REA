@@ -35,4 +35,4 @@ On Linux with Node 22, PostgreSQL 17 and Chromium: server, database and pages, e
 ## Not decided
 
 - The licence of the product ([ADR-009](adr/ADR-009-license-strategy.md))
-- Whether and when it is given to others. Two small licence points are open until then: [LICENSE-AUDIT.md](LICENSE-AUDIT.md). The source is in a private repository; no package or image has been published.
+- Whether and when it is given to others. Two small licence points are open until then: [LICENSE-AUDIT.md](LICENSE-AUDIT.md). The source can be read by everybody since 27 December 2026, but without a licence all rights are reserved. No package or image has been published.

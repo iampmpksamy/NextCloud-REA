@@ -2,7 +2,7 @@
 
 1. **Own server.** 6DAiNAS Cloud works without any other cloud server (ADR-017).
 2. **Independent review.** Whoever builds a part does not review it alone. A reviewer reads without changing files.
-3. **Production is off limits.** Never run tests, calls, restarts or credential checks against `globalconnect.6dainas.cloud`, and never stop or change containers that you did not start.
+3. **Production is off limits.** Never run tests, calls, restarts or credential checks against live servers of the owner, whatever their address, and never stop or change containers that you did not start.
 4. **Clean room.** Never copy AGPL or GPL source code, icons or branding, neither from Nextcloud repositories nor from `reference/`.
 5. **Security.**
    - Never disable TLS verification.
