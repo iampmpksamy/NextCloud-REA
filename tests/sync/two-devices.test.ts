@@ -206,6 +206,38 @@ describe('Two computers of one person', () => {
     expect((await same(tom, a, b))['left/in left.txt']).toBe('L');
   });
 
+  it('put a file in the place of the folder that it came out of, also with other capital letters', async () => {
+    const [tom, a, b] = await two();
+    await a.write('F.txt/deep/inside.txt', 'was inside');
+    await a.write('F.txt/other.txt', 'other');
+    await a.ok();
+    await b.ok();
+    await fs.rename(a.path('F.txt/deep/inside.txt'), a.path('x'));
+    await fs.rm(a.path('F.txt'), { recursive: true });
+    await fs.rename(a.path('x'), a.path('f.txt'));
+    await a.ok();
+    await b.ok();
+    expect(await same(tom, a, b)).toEqual({ 'f.txt': 'was inside' });
+    // Out of a folder with nearly the same name, without a new name
+    await a.write('box/BOX/thing.txt', 'thing');
+    await a.write('box/more.txt', 'more');
+    await a.ok();
+    await fs.rename(a.path('box/BOX'), a.path('BOX'));
+    await fs.rm(a.path('box'), { recursive: true });
+    await a.ok();
+    await b.ok();
+    expect(await same(tom, a, b)).toEqual({ 'f.txt': 'was inside', 'BOX/': '', 'BOX/thing.txt': 'thing' });
+    await fs.rm(a.path('BOX'), { recursive: true });
+    await a.ok();
+    // The same folder, spelled in two ways: that of the server counts
+    await a.write('Photos/one.txt', '1');
+    await b.write('photos/two.txt', '2');
+    await a.ok();
+    await b.ok();
+    await a.ok();
+    expect(Object.keys(await same(tom, a, b)).sort()).toEqual(['Photos/', 'Photos/one.txt', 'Photos/two.txt', 'f.txt']);
+  });
+
   it('turn a file into a folder with the same name', async () => {
     const [tom, a, b] = await two();
     await a.write('thing', 'a file');

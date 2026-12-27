@@ -821,8 +821,7 @@ impl Engine {
                         return Ok(false);
                     }
                     (Kind::Folder, What::Folder) => {
-                        self.adopt(v, r, n)?;
-                        return Ok(true);
+                        return self.adopt_as(v, r, n, folder, &name);
                     }
                     (Kind::File, What::File) => {
                         let same_size = v.tree.nodes[n].stamp.size == r.size;
@@ -832,8 +831,7 @@ impl Engine {
                             return Ok(false);
                         }
                         if hash.is_some() && hash == r.sha256 {
-                            self.adopt(v, r, n)?;
-                            return Ok(true);
+                            return self.adopt_as(v, r, n, folder, &name);
                         }
                         if !self.step_aside(v, n)? {
                             return Ok(false);
@@ -897,6 +895,27 @@ impl Engine {
                     && server_name(&v.tree.nodes[*n].name).is_ok_and(|x| name_key(&x) == key)
             })
         })
+    }
+
+    /// It lay here before, perhaps with other capital letters. Then it gets the name from the server.
+    fn adopt_as(
+        &mut self,
+        v: &mut View,
+        r: &Remote,
+        n: usize,
+        folder: usize,
+        name: &str,
+    ) -> Res<bool> {
+        if v.tree.nodes[n].name != name {
+            let before = v.tree.nodes[n].stamp;
+            if !self.shift(v, n, Some(folder), name)? {
+                return Ok(false);
+            }
+            self.step("spelled as on the server", &r.id);
+            v.tree.nodes[n].stamp = v.tree.nodes[n].stamp.if_only_moved(before);
+        }
+        self.adopt(v, r, n)?;
+        Ok(true)
     }
 
     /// From now on this file is that item.
@@ -1481,7 +1500,12 @@ impl Engine {
         taken: &HashMap<(Option<String>, String), String>,
     ) -> Option<String> {
         let shown = v.tree.shown(n);
-        let name = match server_name(&v.tree.nodes[n].name) {
+        // A name that was not changed here stays what it is on the server
+        let given = match own.and_then(|id| self.journal.base.get(id)) {
+            Some(b) if b.local_name == v.tree.nodes[n].name => Ok(b.name.clone()),
+            _ => server_name(&v.tree.nodes[n].name),
+        };
+        let name = match given {
             Ok(name) => name,
             Err(why) => {
                 self.problem(shown, format!("It stays on this computer: {why}."));
@@ -1636,13 +1660,8 @@ impl Engine {
         let Ok(parent) = self.parent_id(v, n) else {
             return Ok(());
         };
-        let name = if v.tree.nodes[n].name == b.local_name {
-            b.name.clone()
-        } else {
-            match self.name_for(v, n, &parent, Some(&id), taken) {
-                Some(name) => name,
-                None => return Ok(()),
-            }
+        let Some(name) = self.name_for(v, n, &parent, Some(&id), taken) else {
+            return Ok(());
         };
         let shown = v.tree.shown(n);
         let place = format!("move {id}");
@@ -1694,7 +1713,30 @@ impl Engine {
             }
             false
         });
-        let Some(id) = circle else { return Ok(()) };
+        // Or one waits for the name of the folder that it came out of: that is deleted here, but cannot go before
+        let inside = |id: &str, folder: &str| {
+            let mut up = self.journal.remote.get(id).and_then(|r| r.parent.clone());
+            while let Some(p) = up {
+                if p == folder {
+                    return true;
+                }
+                up = self.journal.remote.get(&p).and_then(|r| r.parent.clone());
+            }
+            false
+        };
+        let came_out = waiting
+            .iter()
+            .find(|(id, other)| v.at.get(*other) == Some(&At::Missing) && inside(id, other))
+            .map(|(id, _)| id);
+        let Some(id) = circle.or(came_out) else {
+            return Ok(());
+        };
+        let Some(At::Here(n)) = v.at.get(id).copied() else {
+            return Ok(());
+        };
+        let Ok(parent) = self.parent_id(v, n) else {
+            return Ok(());
+        };
         let mut b = self.journal.base[id].clone();
         let when = disk::day_and_time(disk::now_millis());
         let name =
@@ -1703,7 +1745,7 @@ impl Engine {
         self.journal.set("giving_way", &format!("{id} {name}"))?;
         match self.api.move_item(
             id,
-            (b.parent.as_deref(), &name),
+            (parent.as_deref(), &name),
             (b.parent.as_deref(), &b.name),
         ) {
             Ok(item) => {
@@ -1734,6 +1776,7 @@ impl Engine {
             .filter(|b| there && b.name != name)
         {
             let mut b = b.clone();
+            b.parent = self.journal.remote[id].parent.clone();
             b.name = name.to_string();
             b.local_name = name.to_string();
             self.journal.save_base(b)?;
