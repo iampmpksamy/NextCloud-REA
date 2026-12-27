@@ -127,6 +127,8 @@ pub struct Engine {
     in_the_way: Vec<(usize, String)>,
     /// Left out on this computer, with everything inside: it stays on the server only.
     left_out: HashSet<String>,
+    /// To be left out soon. Nothing new is fetched for it.
+    wished: HashSet<String>,
     /// All folders of the last look, for whoever wants to be told about changes in them.
     pub folders: Vec<PathBuf>,
     cleaned: Instant,
@@ -169,6 +171,7 @@ impl Engine {
             idle: 0,
             in_the_way: Vec::new(),
             left_out: HashSet::new(),
+            wished: HashSet::new(),
             folders: Vec::new(),
             cleaned: Instant::now(),
             out: Round::default(),
@@ -193,6 +196,7 @@ impl Engine {
         self.after_untie()?;
         let mut view = self.look()?;
         self.recall(&mut view)?;
+        self.after_leaving(&mut view)?;
         self.leave_out(&mut view)?;
         self.down(&mut view)?;
         if self.out.changed == 0 {
@@ -219,28 +223,44 @@ impl Engine {
         }
     }
 
+    /// What this program was taking away when it was ended. A person has not deleted it.
+    fn after_leaving(&mut self, v: &mut View) -> Res<()> {
+        let leaving = self.journal.leaving()?;
+        if leaving.is_empty() {
+            return Ok(());
+        }
+        for id in &leaving {
+            if v.at.get(id) == Some(&At::Missing) {
+                v.at.remove(id);
+                self.journal.forget_base(id)?;
+            }
+        }
+        Ok(self.journal.note_leaving(&[])?)
+    }
+
     /// What somebody does not want on this computer any more. It goes only when nothing in it waits to be sent:
     /// otherwise the last changes would have no place on the server.
     fn leave_out(&mut self, v: &mut View) -> Res<()> {
-        let mut out = choice::read(&self.journal, choice::LEFT_OUT)?;
-        let mut wishes = choice::read(&self.journal, choice::WISHES)?;
-        for id in wishes.clone() {
+        for id in self.journal.choices(choice::WISH)? {
             let whole = below(&self.journal.remote, &HashSet::from([id.clone()]));
             let ready = match v.at.get(&id).copied() {
-                Some(At::Here(folder)) => self.is_sent(v, folder, &whole)?,
+                Some(At::Here(folder)) => self.is_sent(v, &id, folder, &whole)?,
                 Some(At::Unknown) => false,
-                // Never fetched, or deleted here: then there is nothing to take away
-                _ => true,
+                // Deleted here. What came out of it before still has to be told.
+                Some(At::Missing) => !whole
+                    .iter()
+                    .any(|x| matches!(v.at.get(x), Some(At::Here(_) | At::Unknown))),
+                // Nothing is known about it yet. If it lies here all the same, it has to be compared first.
+                None => self.lies_at(v, &id).is_none(),
             };
             if ready {
-                wishes.retain(|w| *w != id);
-                out.push(id);
-                // Both in one step, or a power cut could lose the wish
-                self.journal.set_two(
-                    (choice::LEFT_OUT, &choice::text(&out)),
-                    (choice::WISHES, &choice::text(&wishes)),
-                )?;
-                self.out.changed += 1;
+                // Somebody may have changed their mind while this took its time
+                if self
+                    .journal
+                    .choose_if(&id, choice::WISH, choice::LEFT_OUT)?
+                {
+                    self.step("left out", &id);
+                }
             } else if let Some(r) = self.journal.remote.get(&id) {
                 let name = r.name.clone();
                 self.problem(
@@ -249,13 +269,38 @@ impl Engine {
                 );
             }
         }
-        self.left_out = below(&self.journal.remote, &out.into_iter().collect());
+        let tops = |ids: Vec<String>| ids.into_iter().collect::<HashSet<String>>();
+        let out = tops(self.journal.choices(choice::LEFT_OUT)?);
+        let wishes = tops(self.journal.choices(choice::WISH)?);
+        self.left_out = below(&self.journal.remote, &out);
+        self.wished = below(&self.journal.remote, &wishes);
         Ok(())
     }
 
-    fn is_sent(&mut self, v: &mut View, folder: usize, whole: &HashSet<String>) -> Res<bool> {
+    /// Something at the place on the disk that this item has on the server.
+    fn lies_at(&self, v: &mut View, id: &str) -> Option<usize> {
+        let mut names = Vec::new();
+        let mut at = Some(id);
+        while let Some(r) = at.and_then(|id| self.journal.remote.get(id)) {
+            names.push(r.name.clone());
+            at = r.parent.as_deref();
+        }
+        let mut folder = 0;
+        for name in names.iter().rev() {
+            folder = self.candidate_any(v, folder, &local_name(name, System::Linux))?;
+        }
+        Some(folder)
+    }
+
+    fn is_sent(
+        &mut self,
+        v: &mut View,
+        top: &str,
+        folder: usize,
+        whole: &HashSet<String>,
+    ) -> Res<bool> {
         for n in 0..v.tree.nodes.len() {
-            if n == folder || !v.tree.is_inside(n, folder) || !v.tree.is_there(n) {
+            if !v.tree.is_inside(n, folder) || !v.tree.is_there(n) {
                 continue;
             }
             let node = &v.tree.nodes[n];
@@ -269,13 +314,19 @@ impl Engine {
                 }
                 return Ok(false);
             };
-            if !whole.contains(&id) || (is_file && self.untouched(v, &id, n)? != Some(true)) {
+            let b = &self.journal.base[&id];
+            let place_is_sent =
+                b.local_name == node.name && self.parent_id(v, n) == Ok(b.parent.clone());
+            if !whole.contains(&id)
+                || !place_is_sent
+                || (is_file && self.untouched(v, &id, n)? != Some(true))
+            {
                 return Ok(false);
             }
         }
         // Something that was moved out, or deleted here, is still to be told
         let told = whole.iter().all(|id| match v.at.get(id) {
-            Some(At::Here(n)) => v.tree.is_inside(*n, folder),
+            Some(At::Here(n)) => id == top || v.tree.is_inside(*n, folder),
             Some(_) => false,
             None => true,
         });
@@ -461,7 +512,8 @@ impl Engine {
             by_inode.entry(node.stamp.inode).or_default().push(at);
         }
         // Its folder is not known any more, for example because the program was ended in between
-        let mut lost: VecDeque<&Base> = self
+        // With the file that lies at its old place, if that is another known one
+        let mut lost: VecDeque<(&Base, Option<usize>)> = self
             .journal
             .base
             .values()
@@ -470,7 +522,10 @@ impl Engine {
                     .as_ref()
                     .is_some_and(|p| !self.journal.base.contains_key(p))
             })
+            .map(|b| (b, None))
             .collect();
+        // Not found anywhere else, although another known file lies at their place
+        let mut replaced: VecDeque<(&Base, usize)> = VecDeque::new();
         loop {
             while let Some((parent, here)) = open.pop() {
                 for &b in kids.get(&parent).map_or(&[][..], |k| k) {
@@ -491,11 +546,28 @@ impl Engine {
                             self.mark_unknown(v, &kids, &b.id)
                         }
                         _ if v.tree.nodes[here].unknown => self.mark_unknown(v, &kids, &b.id),
-                        _ => lost.push_back(b),
+                        Some(n) if fits(b, v.tree.nodes[n].what) => lost.push_back((b, Some(n))),
+                        _ => lost.push_back((b, None)),
                     }
                 }
             }
-            let Some(b) = lost.pop_front() else { break };
+            let Some((b, place)) = lost.pop_front() else {
+                // All others have found their files. Whoever put a known file over this one, or made two equal files
+                // one, has given it new content; it is still the same item.
+                let Some((b, n)) = replaced.pop_front() else {
+                    break;
+                };
+                if v.at.contains_key(&b.id) {
+                    continue;
+                }
+                if v.owner.contains_key(&n) {
+                    v.at.insert(b.id.clone(), At::Missing);
+                } else {
+                    v.at.insert(b.id.clone(), At::Here(n));
+                    v.owner.insert(n, b.id.clone());
+                }
+                continue;
+            };
             if v.at.contains_key(&b.id) {
                 continue;
             }
@@ -522,6 +594,8 @@ impl Engine {
                 v.at.insert(b.id.clone(), At::Here(n));
                 v.owner.insert(n, b.id.clone());
                 open.push((Some(&b.id), n));
+            } else if let (Some(n), Kind::File) = (place, b.kind) {
+                replaced.push_back((b, n));
             } else {
                 v.at.insert(b.id.clone(), At::Missing);
                 // What was inside may have been moved out before
@@ -529,7 +603,7 @@ impl Engine {
                     kids.get(&Some(b.id.as_str()))
                         .into_iter()
                         .flatten()
-                        .copied(),
+                        .map(|b| (*b, None)),
                 );
             }
         }
@@ -670,6 +744,15 @@ impl Engine {
             gone.push((depth, id.clone()));
         }
         gone.sort_by(|a, b| b.cmp(a)); // The deepest first
+        let leaving: Vec<String> = gone
+            .iter()
+            .map(|(_, id)| id)
+            .filter(|id| self.journal.remote.contains_key(*id))
+            .cloned()
+            .collect();
+        if !leaving.is_empty() {
+            self.journal.note_leaving(&leaving)?;
+        }
         for (_, id) in gone {
             let n = match v.at.get(&id) {
                 Some(At::Here(n)) => *n,
@@ -726,6 +809,9 @@ impl Engine {
             v.owner.remove(&n);
             v.at.remove(&id);
             self.journal.forget_base(&id)?;
+        }
+        if !leaving.is_empty() {
+            self.journal.note_leaving(&[])?;
         }
         Ok(())
     }
@@ -935,6 +1021,9 @@ impl Engine {
                 }
             }
         }
+        if self.wished.contains(&r.id) {
+            return Ok(false);
+        }
         if r.kind == Kind::File {
             downloads.push(r.id.clone());
             return Ok(true);
@@ -985,6 +1074,12 @@ impl Engine {
                     && server_name(&v.tree.nodes[*n].name).is_ok_and(|x| name_key(&x) == key)
             })
         })
+    }
+
+    /// As `candidate`, also something that is known.
+    fn candidate_any(&self, v: &mut View, folder: usize, name: &str) -> Option<usize> {
+        self.candidate(v, folder, name)
+            .filter(|n| v.tree.is_there(*n))
     }
 
     /// It lay here before, perhaps with other capital letters. Then it gets the name from the server.

@@ -138,6 +138,9 @@ impl Tree {
                         Ok(meta) => {
                             let s = stamp(&meta);
                             self.unreadable.insert((s.inode, s.born));
+                            if meta.is_dir() && !self.note_unreadable(&entry.path()) {
+                                self.nodes[at].unknown = true;
+                            }
                         }
                         Err(_) => self.nodes[at].unknown = true,
                     }
@@ -175,6 +178,32 @@ impl Tree {
             }
         }
         Ok(())
+    }
+
+    /// What lies in a folder whose name is no valid text: known files may have been moved in there. False: not all of
+    /// it could be seen.
+    fn note_unreadable(&mut self, folder: &Path) -> bool {
+        let mut open = vec![folder.to_path_buf()];
+        while let Some(path) = open.pop() {
+            let Ok(entries) = fs::read_dir(&path) else {
+                return false;
+            };
+            for entry in entries {
+                let Some((path, meta)) = entry
+                    .ok()
+                    .map(|e| e.path())
+                    .and_then(|p| fs::symlink_metadata(&p).ok().map(|m| (p, m)))
+                else {
+                    return false;
+                };
+                let s = stamp(&meta);
+                self.unreadable.insert((s.inode, s.born));
+                if meta.is_dir() {
+                    open.push(path);
+                }
+            }
+        }
+        true
     }
 
     pub fn add(&mut self, node: Node) -> usize {

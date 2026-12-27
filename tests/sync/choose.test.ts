@@ -59,7 +59,7 @@ describe('Choosing folders', () => {
     await c.ok();
     expect(Object.keys(await c.tree())).toHaveLength(3);
     expect(await choose(c)).toContain('[ ] photos/2026  (2 files');
-    expect(await choose(c, '--take-in', 'photos/2026')).toContain('A folder above it is left out');
+    expect(await choose(c, '--take-in', 'photos/2026')).toContain('“photos” above it is left out');
     expect(await choose(c, '--take-in', 'photos')).toContain('0 ');
     await c.ok();
     expect(await c.tree()).toEqual(await onServer(tom));

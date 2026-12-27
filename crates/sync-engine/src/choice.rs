@@ -5,22 +5,9 @@ use crate::journal::{Journal, Remote, Result};
 use std::collections::{HashMap, HashSet};
 
 /// Not on this computer.
-pub const LEFT_OUT: &str = "left_out";
+pub const LEFT_OUT: &str = "out";
 /// To be left out as soon as nothing in them waits to be sent.
-pub const WISHES: &str = "leave_out_wishes";
-
-pub fn read(journal: &Journal, key: &str) -> Result<Vec<String>> {
-    Ok(journal
-        .get(key)?
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(str::to_string)
-        .collect())
-}
-
-pub fn text(ids: &[String]) -> String {
-    ids.join(" ")
-}
+pub const WISH: &str = "wish";
 
 /// These folders with everything inside, as far as they are on the server.
 pub fn below(remote: &HashMap<String, Remote>, tops: &HashSet<String>) -> HashSet<String> {
@@ -61,8 +48,8 @@ pub struct Folder {
 /// All folders on the server in the order of their paths, with what is in them.
 pub fn folders(journal: &Journal) -> Result<Vec<Folder>> {
     let remote = &journal.remote;
-    let mut out: HashSet<String> = read(journal, LEFT_OUT)?.into_iter().collect();
-    out.extend(read(journal, WISHES)?);
+    let mut out: HashSet<String> = journal.choices(LEFT_OUT)?.into_iter().collect();
+    out.extend(journal.choices(WISH)?);
     let out = below(remote, &out);
     let mut sums: HashMap<&str, (usize, u64)> = HashMap::new();
     for r in remote.values().filter(|r| r.kind == Kind::File) {

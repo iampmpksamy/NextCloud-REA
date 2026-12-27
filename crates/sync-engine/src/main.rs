@@ -3,7 +3,7 @@ use dainas_sync_engine::engine::{journal_file, Engine, Options, Round, Stop};
 use dainas_sync_engine::journal::Journal;
 use dainas_sync_engine::scan::HIDDEN;
 use dainas_sync_engine::watch::Watch;
-use dainas_sync_engine::{autostart, choice, disk, keyring};
+use dainas_sync_engine::{autostart, choice, disk, keyring, scan};
 use std::fs::{self, File, TryLockError};
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
@@ -468,8 +468,13 @@ fn choose(mut args: Args) -> Result<(), String> {
     let back = args.value("--take-in")?;
     let sure = args.flag("--yes");
     let root = folder(&args, 0)?;
-    let mut journal = open_journal(&root)?;
+    let journal = open_journal(&root)?;
     let db = |e: rusqlite::Error| format!("The notes about this folder cannot be used: {e}");
+    if journal.get("cursor").map_err(db)?.is_none() {
+        return Err(
+            "It is not known yet which folders there are. Start once: dainas-sync run".into(),
+        );
+    }
     let all = choice::folders(&journal).map_err(db)?;
     let size = |b: u64| match b {
         0..=999_999 => format!("{} KB", b.div_ceil(1000)),
@@ -482,8 +487,6 @@ fn choose(mut args: Args) -> Result<(), String> {
             .find(|f| f.path == path)
             .ok_or_else(|| format!("There is no folder “{path}” on the server."))
     };
-    let mut left = choice::read(&journal, choice::LEFT_OUT).map_err(db)?;
-    let mut wishes = choice::read(&journal, choice::WISHES).map_err(db)?;
     match (out, back) {
         (Some(_), Some(_)) => return Err("One after the other, please.".into()),
         (Some(path), None) => {
@@ -497,22 +500,31 @@ fn choose(mut args: Args) -> Result<(), String> {
                 f.files,
                 size(f.bytes)
             );
+            let kept = never_sent(&root, &journal, &f.id);
+            if kept > 0 {
+                println!("{kept} files in it are never sent to the server, such as *.part and *.tmp. They go to that trash too, and are lost after the 30 days. Move them out first if you need them.");
+            }
             if !sure && !asked("Leave it out? [y/N] ")? {
                 return Err("Nothing was changed.".into());
             }
-            wishes.push(f.id.clone());
+            journal.choose(&f.id, Some(choice::WISH)).map_err(db)?;
         }
         (None, Some(path)) => {
             let f = find(&path)?;
             if f.here {
                 return Err("It is on this computer already.".into());
             }
-            let before = left.len() + wishes.len();
-            left.retain(|id| *id != f.id);
-            wishes.retain(|id| *id != f.id);
-            if left.len() + wishes.len() == before {
-                return Err("A folder above it is left out. Take that one in.".into());
+            if let Some(above) = all
+                .iter()
+                .filter(|x| !x.here && f.path.starts_with(&format!("{}/", x.path)))
+                .min_by_key(|x| x.path.len())
+            {
+                return Err(format!(
+                    "“{}” above it is left out as well. Take that one in first.",
+                    above.path
+                ));
             }
+            journal.choose(&f.id, None).map_err(db)?;
             println!(
                 "“{}” with {} files ({}) is fetched again.",
                 f.path,
@@ -536,16 +548,44 @@ fn choose(mut args: Args) -> Result<(), String> {
             return Ok(());
         }
     }
-    journal
-        .set_two(
-            (choice::LEFT_OUT, &choice::text(&left)),
-            (choice::WISHES, &choice::text(&wishes)),
-        )
-        .map_err(db)?;
     if lock(&root).is_ok() {
         println!("That happens the next time when dainas-sync runs.");
     }
     Ok(())
+}
+
+/// Files in a folder here that stay on this computer because of their names.
+fn never_sent(root: &Path, journal: &Journal, id: &str) -> usize {
+    let mut names = Vec::new();
+    let mut at = Some(id);
+    while let Some(b) = at.and_then(|id| journal.base.get(id)) {
+        names.push(b.local_name.as_str());
+        at = b.parent.as_deref();
+    }
+    if names.is_empty() {
+        return 0;
+    }
+    let mut path = root.to_path_buf();
+    path.extend(names.iter().rev());
+    let known: std::collections::HashSet<u64> =
+        journal.base.values().map(|b| b.stamp.inode).collect();
+    let mut count = 0;
+    let mut open = vec![path];
+    while let Some(dir) = open.pop() {
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let Ok(meta) = fs::symlink_metadata(entry.path()) else {
+                continue;
+            };
+            if meta.is_dir() {
+                open.push(entry.path());
+            } else if scan::is_scratch(&entry.file_name().to_string_lossy())
+                && !known.contains(&scan::stamp(&meta).inode)
+            {
+                count += 1;
+            }
+        }
+    }
+    count
 }
 
 fn asked(question: &str) -> Result<bool, String> {
@@ -561,13 +601,19 @@ fn asked(question: &str) -> Result<bool, String> {
 
 fn start_by_itself(mut args: Args) -> Result<(), String> {
     let off = args.flag("--off");
-    let root = folder(&args, 0)?;
     if off {
+        // The folder may be gone, and its service must go all the same
+        let given = args.words.first().ok_or(USAGE)?;
+        let root = fs::canonicalize(given)
+            .or_else(|_| std::path::absolute(given))
+            .map_err(|e| e.to_string())?;
         autostart::turn_off(&root)?;
         println!("It does not start by itself any more.");
         return Ok(());
     }
+    let root = folder(&args, 0)?;
     let journal = open_journal(&root)?;
+    drop(lock(&root).map_err(|_| "It runs already in another place. End that first.")?);
     let server = journal.get("server").ok().flatten().unwrap_or_default();
     if keyring::find(&root.display().to_string(), &server).is_none() {
         return Err(

@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS base (
   inode INTEGER NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, ctime INTEGER NOT NULL, born INTEGER NOT NULL
 ) WITHOUT ROWID;
 -- Begun and not finished, so that a restart goes on instead of beginning again
+CREATE TABLE IF NOT EXISTS choices (id TEXT PRIMARY KEY, state TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS leaving (id TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS uploads (place TEXT PRIMARY KEY, id TEXT NOT NULL, about TEXT NOT NULL) WITHOUT ROWID;
 ";
 
@@ -191,15 +193,53 @@ impl Journal {
             .map(|_| ())
     }
 
-    pub fn set_two(&mut self, a: (&str, &str), b: (&str, &str)) -> Result<()> {
+    /// The IDs of folders in one state of the choice, see `choice`.
+    pub fn choices(&self, state: &str) -> Result<Vec<String>> {
+        self.db
+            .prepare_cached("SELECT id FROM choices WHERE state = ?1")?
+            .query_map([state], |r| r.get(0))?
+            .collect()
+    }
+
+    /// Each choice for itself: another program may make one in the same moment.
+    pub fn choose(&self, id: &str, state: Option<&str>) -> Result<()> {
+        match state {
+            Some(state) => self.db.execute(
+                "INSERT OR REPLACE INTO choices VALUES (?1, ?2)",
+                [id, state],
+            ),
+            None => self.db.execute("DELETE FROM choices WHERE id = ?1", [id]),
+        }
+        .map(|_| ())
+    }
+
+    /// Only if nobody has changed it meanwhile.
+    pub fn choose_if(&self, id: &str, from: &str, to: &str) -> Result<bool> {
+        self.db
+            .execute(
+                "UPDATE choices SET state = ?3 WHERE id = ?1 AND state = ?2",
+                [id, from, to],
+            )
+            .map(|n| n > 0)
+    }
+
+    /// Items that this program takes away here although they stay on the server. Noted before: if it is ended in
+    /// between, they must not look as if a person had deleted them.
+    pub fn note_leaving(&mut self, ids: &[String]) -> Result<()> {
         let tx = self.db.transaction()?;
-        for (key, value) in [a, b] {
-            tx.execute(
-                "INSERT INTO meta VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                [key, value],
-            )?;
+        tx.execute("DELETE FROM leaving", [])?;
+        for id in ids {
+            tx.prepare_cached("INSERT INTO leaving VALUES (?1)")?
+                .execute([id])?;
         }
         tx.commit()
+    }
+
+    pub fn leaving(&self) -> Result<Vec<String>> {
+        self.db
+            .prepare("SELECT id FROM leaving")?
+            .query_map([], |r| r.get(0))?
+            .collect()
     }
 
     fn write_remote(db: &Connection, r: &Remote) -> Result<()> {

@@ -7,7 +7,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 1 | One rule for names on all systems | Built: [ADR-024](adr/ADR-024-names-that-fit-every-system.md), migration 13. The owner decides about the ADR |
 | 2 | Sync program for Linux without a window | Built: [guide](SYNC.md) |
 | 3 | Tests with made-up files: several computers, bad line, ended at bad moments | Built, see below |
-| 4 | Choosing folders, noticing changes at once, starting with the sign-in | Built, not reviewed yet |
+| 4 | Choosing folders, noticing changes at once, starting with the sign-in | Built and reviewed, see below |
 | 5 | Folders that others have shared | Open |
 | 6 | Window and tray | Open |
 | 7 | Windows | Open |
@@ -63,3 +63,18 @@ A reviewer who had not written it looked for ways to lose files, on 27 December 
 | P2 | Went to its end when the server went back to a backup during a download, or when a page of something in between answered | Goes on, or waits |
 
 Known and left open: a clock that is far ahead empties the trash of the folder too early; only the first start and once a day are looked at. Not tried: FAT and network disks, a disk that is pulled out in the middle of a round, a real keyring in the tests, 100,000 files. The changes after the review were checked by tests only.
+
+## Independent review of choosing folders
+
+A second reviewer looked at choosing folders, watching, starting by itself and the fixes above, on 27 December 2026. No P0. 1 P1, 4 P2, 6 smaller points; all are changed, and 18 tests were taken over.
+
+| | Found | Now |
+|---|---|---|
+| P1 | Ended while a folder was left out, for example by a sign-out, and then taken in again: a file was deleted on the server | What the program takes away itself is noted before, so it never looks like a deletion by a person |
+| P2 | A new name or place inside the folder that had not been sent was lost | The folder waits until names and places are sent as well |
+| P2 | A folder that lay here already was not compared before it was left out | It is compared first, and its new files are sent |
+| P2 | A choice made while the program was busy was overwritten | Each choice is changed by itself |
+| P2 | A file moved into a folder whose name is no valid text was deleted on the server | It is recognised in there |
+| P3 | Files that are never sent, such as `film.part`, left without a word; a file kept as `x.bak` lost its history; `autostart --off` did not work for a folder that is gone; wrong messages | Changed |
+
+Not tried: thousands of folders with the limit of the system, real systemd and a real keyring, FAT and network disks. The changes after this review were checked by tests only.

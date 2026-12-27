@@ -65,7 +65,12 @@ pub fn turn_on(folder: &Path) -> Result<(), String> {
         .map_err(|e| format!("The service cannot be written: {e}"))?;
     systemctl(&["daemon-reload"])
         .and_then(|()| systemctl(&["enable", "--now", &name]))
-        .map_err(|e| format!("The service was written, but does not start: {e}"))
+        .and_then(|()| {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            systemctl(&["is-active", &name])
+                .map_err(|_| format!("look at: journalctl --user -u {name}"))
+        })
+        .map_err(|e| format!("The service was written, but does not run: {e}"))
 }
 
 pub fn turn_off(folder: &Path) -> Result<(), String> {
