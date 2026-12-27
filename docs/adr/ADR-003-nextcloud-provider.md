@@ -3,7 +3,7 @@
 **Status:** Accepted (Milestone 01)
 
 ## Context
-Users already operate Nextcloud servers (e.g., `globalconnect.6dainas.cloud`), while the long-term roadmap includes evaluating an independent 6DAiNAS storage server in M11.
+Users already operate Nextcloud servers, while the long-term roadmap includes evaluating an independent 6DAiNAS storage server in M11.
 
 ## Decision
 Define a strict `CloudStorageProvider` contract (`packages/cloud-sdk`) and implement `NextcloudProvider` (`packages/nextcloud-provider`) using only documented Nextcloud HTTP interfaces (`status.php`, Login Flow v2, OCS APIs, SabreDAV WebDAV, CalDAV/CardDAV, Talk OCS).
