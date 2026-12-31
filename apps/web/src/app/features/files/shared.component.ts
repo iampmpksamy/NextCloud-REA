@@ -7,7 +7,8 @@ import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
 import { viewOf } from '../../core/kinds';
 import { TransfersService } from '../../core/transfers.service';
-import { ShareDialogComponent } from './share-dialog.component';
+import { AskComponent } from './ask.component';
+import { ShareDialogComponent, stopping } from './share-dialog.component';
 import { type Viewable, ViewerComponent } from './viewer.component';
 
 type View = 'with-me' | 'by-me' | 'links';
@@ -20,7 +21,7 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
 @Component({
   selector: 'app-shared',
   standalone: true,
-  imports: [RouterLink, DainasIconComponent, ShareDialogComponent, ViewerComponent],
+  imports: [RouterLink, DainasIconComponent, AskComponent, ShareDialogComponent, ViewerComponent],
   template: `
     <div class="page-stack">
       <h1>Shared</h1>
@@ -56,11 +57,11 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
                 <input #picker type="file" hidden [attr.aria-label]="'Choose the new version of ' + s.item.name" (change)="replace(s, picker)" />
               }
               @if (s.kind === 'person') {
-                <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Leave ' + s.item.name" (click)="end(s)">Leave</button>
+                <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Leave ' + s.item.name" (click)="asking.set(s)">Leave</button>
               }
             } @else {
               <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Change how ' + s.item.name + ' is shared'" (click)="sharing.set(s.item)">Change</button>
-              <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Stop sharing ' + s.item.name + (s.to ? ' with ' + s.to.name : ' by link')" (click)="end(s)">Stop</button>
+              <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Stop sharing ' + s.item.name + (s.to ? ' with ' + s.to.name : ' by link')" (click)="asking.set(s)">Stop</button>
             }
           </li>
         } @empty {
@@ -70,6 +71,13 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
     </div>
     @if (viewing(); as file) {
       <app-viewer [files]="[file]" [current]="file.id" [address]="contentOf" [pdfAddress]="pdfOf" (closed)="viewing.set(null)" />
+    }
+    @if (asking(); as s) {
+      @if (view() === 'with-me') {
+        <app-ask [heading]="'Leave “' + s.item.name + '”?'" text="You lose access at once. Only the person who shared it can give it back." action="Leave" [work]="ending" (closed)="asking.set(null)" />
+      } @else {
+        <app-ask heading="Stop sharing?" [text]="stopping(s, s.item.name)" action="Stop sharing" [work]="ending" (closed)="asking.set(null)" />
+      }
     }
     @if (sharing(); as item) {
       <app-share-dialog [item]="item" (closed)="sharing.set(null)" (changed)="load(view())" />
@@ -107,6 +115,9 @@ export class SharedComponent {
   readonly viewOf = viewOf;
   readonly contentOf = (id: string) => this.state.client.downloadUrl(id);
   readonly pdfOf = (id: string) => this.state.client.pdfUrl(id);
+  /** Whose end has to be confirmed. */
+  readonly asking = signal<Share | null>(null);
+  readonly stopping = stopping;
   readonly sharing = signal<{ id: string; name: string } | null>(null);
 
   constructor() {
@@ -163,15 +174,17 @@ export class SharedComponent {
     }
   }
 
-  async end(s: Share): Promise<void> {
+  readonly ending = async (): Promise<string | null> => {
+    const s = this.asking()!;
     try {
       await this.state.client.endShare(s.id);
       await this.load(this.view());
       this.notice.set(this.view() === 'with-me' ? `“${s.item.name}” is no longer in your list.` : s.to ? `“${s.item.name}” is no longer shared with ${s.to.name}.` : `The link to “${s.item.name}” no longer works.`);
+      return null;
     } catch (err) {
-      this.error.set(this.state.errorText(err));
+      return this.state.errorText(err);
     }
-  }
+  };
 
   replace(s: Share, picker: HTMLInputElement): void {
     const files = [...(picker.files ?? [])];

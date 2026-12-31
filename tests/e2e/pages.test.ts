@@ -75,7 +75,8 @@ describe('Pages when something goes wrong', () => {
     await button(p, 'New link').waitFor();
     expect(await p.getByLabel('Expires').inputValue()).toBe(day);
     await button(p, 'New link').click();
-    await p.getByText('The link is ready.').waitFor();
+    await p.getByRole('dialog', { name: 'Make a new link?' }).getByRole('button', { name: 'New link' }).click();
+    await p.getByText('The new link is ready.').waitFor();
     expect(await p.getByLabel('Expires').inputValue()).toBe(day);
   });
 

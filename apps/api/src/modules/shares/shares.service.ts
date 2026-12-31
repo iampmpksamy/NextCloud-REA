@@ -13,6 +13,7 @@ import {
 import { hashPassword, hashToken } from '../../common/crypto.util';
 import { conflict, fail, notFound } from '../../common/errors';
 import { Database, type Queryable } from '../../database/database.service';
+import { SecurityService } from '../auth/security.service';
 import { type ActiveSession, SessionsService } from '../auth/sessions.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ABOVE, SpacesService, UUID } from '../spaces/spaces.service';
@@ -63,6 +64,7 @@ export class SharesService {
     @Inject(Database) private readonly db: Database,
     @Inject(SpacesService) private readonly spaces: SpacesService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(SecurityService) private readonly security: SecurityService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService
   ) {}
@@ -160,8 +162,11 @@ export class SharesService {
     return { spaceId: access.spaceId, name: String(rows[0]['name']) };
   }
 
-  async create(userId: string, body: unknown): Promise<CreatedShare> {
+  async create(auth: ActiveSession, body: unknown): Promise<CreatedShare> {
+    const { userId } = auth;
     const input = CreateShareSchema.parse(body);
+    // A link opens the files for people without an account, also after this session has ended
+    if (input.kind === 'link') await this.security.mustBeRecent(auth);
     const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
     const passwordHash = input.kind === 'link' && input.password ? await hashPassword(input.password) : null;
     // 192 random bits: nobody finds one by trying
@@ -172,6 +177,10 @@ export class SharesService {
       if (input.kind === 'link') this.mustFollow(await this.policy(tx), { expiresAt, password: passwordHash !== null });
       // What has ended is in the way of nothing
       await tx.query('DELETE FROM shares WHERE node_id = $1 AND expires_at <= NOW()', [input.itemId]);
+      if (input.kind === 'link' && input.replace) {
+        const { rowCount } = await tx.query("DELETE FROM shares WHERE node_id = $1 AND kind = 'link'", [input.itemId]);
+        if (rowCount) await this.audit.record(userId, 'share.ended', name, tx);
+      }
       const count = await tx.query('SELECT COUNT(*) AS n FROM shares WHERE node_id = $1', [input.itemId]);
       if (Number(count.rows[0]!['n']) >= MOST_PER_ITEM) conflict('TOO_MANY_SHARES', `An item can be shared ${MOST_PER_ITEM} times. Use a workspace instead.`);
       const { rows } = await tx.query(
@@ -232,10 +241,11 @@ export class SharesService {
     return this.find(tx, id);
   }
 
-  async update(userId: string, id: string, body: unknown): Promise<Share> {
+  async update(auth: ActiveSession, id: string, body: unknown): Promise<Share> {
+    const { userId } = auth;
     const change = UpdateShareSchema.parse(body);
     const passwordHash = change.password ? await hashPassword(change.password) : null;
-    await this.db.tx(async (tx) => {
+    const done = await this.db.tx(async (tx) => {
       const share = await this.holdShare(tx, userId, id);
       const link = share['kind'] === 'link';
       if (link ? change.rights !== undefined : change.password !== undefined) fail(HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR', 'This does not fit this kind of share.');
@@ -244,12 +254,18 @@ export class SharesService {
         expiresAt: change.expiresAt === undefined ? (share['expires_at'] as Date | null) : change.expiresAt ? new Date(change.expiresAt) : null,
         password: change.password === undefined ? share['password_hash'] : passwordHash
       };
+      const end = share['expires_at'] as Date | null;
+      const wider = next.password !== share['password_hash'] || (end !== null && (!next.expiresAt || next.expiresAt > end));
+      if (link && wider && !(auth.kind === 'web' && auth.recent)) return false;
       if (link) this.mustFollow(await this.policy(tx), { expiresAt: next.expiresAt, password: next.password !== null });
       await tx.query('UPDATE shares SET rights = $2, expires_at = $3, password_hash = $4 WHERE id = $1', [id, next.rights, next.expiresAt, next.password]);
       if (change.rights === 'view') await this.spaces.dropGuestUploads(tx, String(share['item_space']));
       const what = [change.rights && `can ${change.rights}`, change.expiresAt !== undefined && 'end date', change.password !== undefined && 'password'].filter(Boolean).join(', ');
       await this.audit.record(userId, 'share.changed', `${String(share['name'])}: ${what}`, tx);
+      return true;
     });
+    // Asked only now: strangers get no other answer, and no change waits for it
+    if (!done) await this.security.mustBeRecent(auth);
     return this.one(id);
   }
 

@@ -818,10 +818,11 @@ export const ShareRightsSchema = z.enum(['view', 'edit']);
 export type ShareRights = z.infer<typeof ShareRightsSchema>;
 const LinkPasswordSchema = z.string().min(8, 'Use at least 8 characters.').max(200);
 const EndSchema = z.iso.datetime().refine((s) => Date.parse(s) > Date.now(), 'Choose a date in the future.');
+/** `replace`: a link that is there ends in the same moment. */
 export const CreateShareSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('person'), itemId: IdSchema, userId: IdSchema, rights: ShareRightsSchema, expiresAt: EndSchema.optional() }),
   z.strictObject({ kind: z.literal('space'), itemId: IdSchema, spaceId: IdSchema, rights: ShareRightsSchema, expiresAt: EndSchema.optional() }),
-  z.strictObject({ kind: z.literal('link'), itemId: IdSchema, expiresAt: EndSchema.optional(), password: LinkPasswordSchema.optional() })
+  z.strictObject({ kind: z.literal('link'), itemId: IdSchema, expiresAt: EndSchema.optional(), password: LinkPasswordSchema.optional(), replace: z.boolean().optional() })
 ]);
 export type CreateShare = z.input<typeof CreateShareSchema>;
 /** Null takes the end date or the password away. */

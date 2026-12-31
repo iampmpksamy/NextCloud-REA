@@ -606,6 +606,9 @@ Nearly all fixes have a test, and twelve are among the protections that are swit
 Known and left open:
 
 - Names that Windows treats as one, such as `report.txt` and `report.txt.`, can lie side by side. To be settled in milestone 04, before there is an app for Windows.
-- "Leave", "Stop" and "New link" act at once, without a question.
-- A public link can be made without confirming the password again, also by a connected device.
-- If saving the theme or the density fails, nothing says so.
+
+Closed since, in the work on milestone 04:
+
+- "Leave", "Stop" and "New link" ask first. "New link" ends the old link only when the new one is made.
+- A public link is made only in a browser, by somebody who confirmed who they are in the last 10 minutes. The same holds for taking away or changing its password and for a later end date. Ending a link and an earlier end date need nothing more.
+- If a choice about the look (theme, density, region, list or grid) cannot be saved, a message says so and offers to save it again.

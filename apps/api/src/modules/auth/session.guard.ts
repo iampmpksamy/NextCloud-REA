@@ -53,10 +53,8 @@ export class RecentSignInGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const { auth } = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    if (auth?.kind !== 'web') fail(HttpStatus.FORBIDDEN, 'BROWSER_ONLY', 'Do this in the browser.');
-    if (auth.recent) return true;
-    const { secondFactor, passkeys } = await this.security.overview(auth.userId);
-    fail(HttpStatus.FORBIDDEN, 'CONFIRM_SIGN_IN', 'Confirm that it is you.', { secondFactor, passkey: passkeys > 0 });
+    await this.security.mustBeRecent(auth);
+    return true;
   }
 }
 

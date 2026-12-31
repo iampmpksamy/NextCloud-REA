@@ -214,6 +214,12 @@ const ADMIN_NAV: NavItem[] = [
               <button type="button" class="btn btn-secondary btn-sm" (click)="reload()">Load again</button>
             </div>
           }
+          @if (state.choiceLost()) {
+            <div class="alert-banner" data-tone="warning" role="alert">
+              <span>Your choice is shown here, but it could not be saved to your account.</span>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="state.savePreferences()">Save again</button>
+            </div>
+          }
           <router-outlet />
         </main>
       </div>

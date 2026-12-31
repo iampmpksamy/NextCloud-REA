@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FileItem, FolderListing, PublicListing, Share } from '@dainas/shared-types';
 import { Lifecycle } from '../../apps/api/src/app.module';
 import { BlobStore } from '../../apps/api/src/modules/files/blob-store';
+import { deviceToken } from '../helpers/device';
 import { call, type Machine, machine, newest, put, sha, text } from '../helpers/machine';
 import type { Person } from '../helpers/test-server';
 
@@ -344,6 +345,33 @@ describe('Sharing', () => {
       await call(tom, 'patch', `/shares/${l.id}`, { password: null }).expect(200);
       expect((await guest(l.token).expect(200)).body.locked).toBe(false);
       for (const id of [l.id, other.id]) await call(tom, 'delete', `/shares/${id}`).expect(204);
+    });
+
+    it('is made and opened wider only by somebody who has just confirmed who they are, and never by a device', async () => {
+      const doc = await put(tom, 'confirmed.txt', 'x', inside(root));
+      const make = (more = {}) => call(tom, 'post', '/shares', { kind: 'link', itemId: doc.id, expiresAt: inDays(5), ...more });
+      const change = (id: string, body: object) => call(tom, 'patch', `/shares/${id}`, body);
+      const code = async (work: ReturnType<typeof make>) => (await work.expect(403)).body.code as string;
+      const l = await link(tom, doc.id, { password: 'long enough' });
+      const old = (minutes: number) => sql('UPDATE sessions SET confirmed_at = NOW() - make_interval(mins => $2) WHERE user_id = $1', [tom.id, minutes]);
+      await old(11);
+      expect(await code(make({ replace: true }))).toBe('CONFIRM_SIGN_IN');
+      for (const body of [{ password: null }, { password: 'another one' }, { expiresAt: inDays(6) }]) expect(await code(change(l.id, body)), JSON.stringify(body)).toBe('CONFIRM_SIGN_IN');
+      await call(lena, 'patch', `/shares/${l.id}`, { password: null }).expect(404); // Others learn nothing
+      expect((await guest(l.token).expect(200)).body.locked).toBe(true);
+      // Making it narrower, and sharing with people of this server, goes on as before
+      await change(l.id, { expiresAt: inDays(2) }).expect(200);
+      await share(tom, doc.id, lena, 'view');
+
+      const token = await old(0).then(() => deviceToken(m.server, tom, 'laptop'));
+      const device = (method: 'post' | 'patch', url: string, body: object) => m.server.http()[method](`/api/v1${url}`).set('Authorization', `Bearer ${token}`).send(body);
+      expect(await code(device('post', '/shares', { kind: 'link', itemId: doc.id, expiresAt: inDays(5), replace: true }))).toBe('BROWSER_ONLY');
+      expect(await code(device('patch', `/shares/${l.id}`, { password: null }))).toBe('BROWSER_ONLY');
+
+      const { token: next } = (await make({ replace: true }).expect(201)).body;
+      await guest(l.token).expect(404);
+      await guest(next).expect(200);
+      expect((await call(tom, 'get', `/shares?item=${doc.id}`).expect(200)).body.items.filter((s: Share) => s.kind === 'link' && !s.through)).toHaveLength(1);
     });
 
     it('follows the rules of the server, and all links stop when they are turned off', async () => {
