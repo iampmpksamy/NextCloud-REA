@@ -1,8 +1,6 @@
 //! Changes on the disk. Nothing is ever overwritten, and nothing is deleted: it goes to the trash of this folder.
 
-use rustix::fs::{renameat_with, RenameFlags, CWD};
-use rustix::io::Errno;
-use std::fs::{self, File};
+use crate::os::{self, sync_folder};
 use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -25,11 +23,6 @@ pub fn point(_name: &str) {
     }
 }
 
-/// A new name in a folder survives a power cut only after this.
-pub fn sync_folder(path: &Path) -> io::Result<()> {
-    File::open(path)?.sync_all()
-}
-
 fn sync_both(from: &Path, to: &Path) -> io::Result<()> {
     let (a, b) = (from.parent(), to.parent());
     if let Some(b) = b {
@@ -43,32 +36,25 @@ fn sync_both(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Never over something that is there: then `AlreadyExists`.
 pub fn move_to(from: &Path, to: &Path) -> io::Result<()> {
-    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
-        Ok(()) => {}
-        // A file system that does not know this
-        Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) => {
-            if fs::symlink_metadata(to).is_ok() {
-                return Err(io::ErrorKind::AlreadyExists.into());
-            }
-            fs::rename(from, to)?;
-        }
-        Err(e) => return Err(e.into()),
-    }
+    os::rename_to_free(from, to)?;
     sync_both(from, to)
 }
 
 /// Both change places in one step, so that the file is never missing. False: this disk cannot do that.
 pub fn exchange(a: &Path, b: &Path) -> io::Result<bool> {
-    match renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE) {
-        Ok(()) => sync_both(a, b).map(|()| true),
-        Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) => Ok(false),
-        Err(e) => Err(e.into()),
+    if !os::swap(a, b)? {
+        return Ok(false);
     }
+    sync_both(a, b).map(|()| true)
 }
 
-pub fn free_space(path: &Path) -> io::Result<u64> {
-    let s = rustix::fs::statvfs(path)?;
-    Ok(s.f_bavail.saturating_mul(s.f_frsize))
+/// For people: why a file cannot be read or moved.
+pub fn why(e: &io::Error) -> String {
+    if os::is_in_use(e) {
+        "another program has it open. It goes on when that one closes it".into()
+    } else {
+        e.to_string()
+    }
 }
 
 pub fn now_millis() -> i64 {
@@ -135,6 +121,7 @@ pub fn from_iso(text: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn times_go_there_and_back() {

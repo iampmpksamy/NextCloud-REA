@@ -7,14 +7,14 @@ use dainas_sync_engine::api::Kind;
 use dainas_sync_engine::disk;
 use dainas_sync_engine::engine::new_trash;
 use dainas_sync_engine::journal::Journal;
-use dainas_sync_engine::scan::{self, HIDDEN};
+use dainas_sync_engine::os::{look, shown};
+use dainas_sync_engine::scan::HIDDEN;
 use dainas_sync_engine::setup::open_journal;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 pub struct Two {
@@ -41,7 +41,7 @@ fn mark(path: &Path) -> io::Result<(String, fs::Metadata)> {
     if !m.is_file() {
         return Err(io::Error::other("it is no file any more"));
     }
-    Ok((format!("{:?}", scan::stamp(&m)), m))
+    Ok((format!("{:?}", look(path)?.stamp), m))
 }
 
 impl Folder {
@@ -98,7 +98,7 @@ impl Folder {
                 .duration_since(std::time::UNIX_EPOCH)
                 .ok()?;
             Some(json!({
-                "path": path.display().to_string(),
+                "path": shown(path),
                 "size": m.len(),
                 "changed": disk::iso(changed.as_millis() as i64),
                 "mark": mark,
@@ -152,7 +152,7 @@ impl Folder {
             _ => return Err("There is no such choice.".into()),
         }
         self.look();
-        Ok(json!({ "copy": two.copy, "original": two.original }))
+        Ok(json!({ "copy": shown(&two.copy), "original": shown(&two.original) }))
     }
 
     /// The content of the second version becomes the new content of the file. So the file keeps its history on the
@@ -176,10 +176,7 @@ impl Folder {
             let file = fs::OpenOptions::new().write(true).open(&new)?;
             file.set_modified(m.modified()?)?;
             file.sync_all()?;
-            if mark(copy)?.0 != d.seen[0] {
-                return Ok(false);
-            }
-            Ok(true)
+            Ok(mark(copy)?.0 == d.seen[0])
         })();
         let ready = match done {
             Ok(true) => self.trash_for(&two.original),
@@ -217,8 +214,8 @@ impl Folder {
 /// `new` takes the place of `original`, which goes to `kept`. False: the original has changed, and everything is as
 /// before. From the exchange on, `new` holds what people wrote: it is only deleted while it is certainly the copy.
 fn put_in_place(new: &Path, original: &Path, kept: &Path, seen: &str) -> io::Result<bool> {
-    let copy = fs::metadata(new)?.ino();
-    let is_copy = |path: &Path| fs::symlink_metadata(path).is_ok_and(|m| m.ino() == copy);
+    let copy = look(new)?.stamp.inode;
+    let is_copy = |path: &Path| look(path).is_ok_and(|m| m.stamp.inode == copy);
     let done = (|| -> io::Result<bool> {
         if disk::exchange(new, original)? {
             if !still(new, seen) {

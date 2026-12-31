@@ -3,10 +3,14 @@
 
 mod folder;
 mod settings;
+#[cfg_attr(windows, path = "start_windows.rs")]
+#[cfg_attr(unix, path = "start_linux.rs")]
+mod start;
 mod versions;
 
 use dainas_sync_engine::api::{self, Api, Kind, Login};
 use dainas_sync_engine::disk;
+use dainas_sync_engine::os;
 use dainas_sync_engine::setup::{self, Connected, Files, NO_KEYRING};
 use folder::Folder;
 use serde::de::DeserializeOwned;
@@ -254,7 +258,7 @@ impl Core {
                 }
                 let s: Set = read(args)?;
                 if let Some(on) = s.starts_alone {
-                    settings::start_alone(on)?;
+                    start::start_alone(on)?;
                 }
                 if let Some(theme) = s.theme {
                     if !["system", "light", "dark"].contains(&theme.as_str()) {
@@ -308,9 +312,9 @@ impl Core {
             "folders": self.all().iter().map(|f| f.state()).collect::<Vec<_>>(),
             "signIn": sign_in,
             "theme": self.settings.get().theme,
-            "startsAlone": settings::starts_alone(),
+            "startsAlone": start::starts_alone(),
             "version": env!("CARGO_PKG_VERSION"),
-            "home": std::env::var("HOME").unwrap_or_default(),
+            "home": os::home().unwrap_or_default().display().to_string(),
         })
     }
 
@@ -358,7 +362,7 @@ impl Core {
         }
         let api = Api::new(&address, None);
         let (_, generation) = api.server().map_err(text)?;
-        let device = setup::computer_name();
+        let device = os::computer_name();
         let login = api.start_login(&device).map_err(text)?;
         let number = {
             let mut n = held(&self.count);
@@ -501,8 +505,8 @@ impl Core {
         }
         let made = !root.exists();
         fs::create_dir_all(&root).map_err(|e| format!("The folder cannot be used: {e}"))?;
-        let done = fs::canonicalize(&root).map_err(text).and_then(|root| {
-            if std::env::var_os("HOME").is_some_and(|h| Path::new(&h).starts_with(&root)) {
+        let done = os::real_path(&root).map_err(text).and_then(|root| {
+            if os::home().is_some_and(|h| os::real_path(&h).unwrap_or(h).starts_with(&root)) {
                 return Err("This folder holds your whole home. Choose one inside it.".into());
             }
             // One's own files need no name

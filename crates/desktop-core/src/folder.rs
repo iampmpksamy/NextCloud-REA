@@ -8,7 +8,7 @@ use dainas_sync_engine::journal::Journal;
 use dainas_sync_engine::runner::{self, Control, How, News, State};
 use dainas_sync_engine::scan::HIDDEN;
 use dainas_sync_engine::setup::open_journal;
-use dainas_sync_engine::{choice, disk};
+use dainas_sync_engine::{choice, disk, os};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -461,9 +461,7 @@ impl Folder {
             .filter(|r| r.kind == Kind::File && r.parent.is_none())
             .map(|r| r.size)
             .sum();
-        let most = fs::read_to_string("/proc/sys/fs/inotify/max_user_watches")
-            .ok()
-            .and_then(|t| t.trim().parse::<u64>().ok());
+        let most = os::most_folders();
         Ok(json!({
             "folders": all.iter().map(|f| json!({
                 "id": f.id,
@@ -474,7 +472,7 @@ impl Folder {
                 "here": f.here,
             })).collect::<Vec<_>>(),
             "looseBytes": loose,
-            "free": disk::free_space(&self.root).map_err(text)?,
+            "free": os::free_space(&self.root).map_err(text)?,
             "mostWatched": most,
         }))
     }
@@ -561,11 +559,11 @@ impl Folder {
             let below = path
                 .as_ref()
                 .and_then(|p| p.strip_prefix(&self.root).ok())
-                .map(|p| p.display().to_string());
+                .map(os::shown);
             let passing = busy.as_ref().zip(below.as_ref()).is_some_and(|(busy, p)| {
                 busy == p || (r.kind == Kind::Folder && Path::new(busy).starts_with(p))
             });
-            let on_disk = path.as_ref().and_then(|p| fs::symlink_metadata(p).ok());
+            let on_disk = path.as_ref().and_then(|p| os::look(p).ok());
             let status = if out.contains(&r.id) {
                 "serverOnly"
             } else if passing {
@@ -578,8 +576,7 @@ impl Folder {
                         if b.version == r.version
                             && b.name == r.name
                             && b.parent == r.parent
-                            && (r.kind == Kind::Folder
-                                || dainas_sync_engine::scan::stamp(m) == b.stamp) =>
+                            && (r.kind == Kind::Folder || m.stamp == b.stamp) =>
                     {
                         "same"
                     }
@@ -620,7 +617,7 @@ impl Folder {
                 "size": if m.is_dir() { 0 } else { m.len() },
                 "changed": disk::iso(millis.map_or(0, |d| d.as_millis() as i64)),
                 "status": "hereOnly",
-                "path": e.path().strip_prefix(&self.root).ok().map(|p| p.display().to_string()),
+                "path": e.path().strip_prefix(&self.root).ok().map(os::shown),
             }));
         }
         let key = |v: &Value| {
@@ -645,17 +642,11 @@ impl Folder {
             }
         }
         // Not through links that lead somewhere else
-        let real = fs::canonicalize(&full).map_err(|_| "It is not there any more.")?;
+        let real = os::real_path(&full).map_err(|_| "It is not there any more.")?;
         if !harmless || !real.starts_with(&self.root) {
             return Err("This lies outside of the folder.".into());
         }
-        let m = fs::metadata(&real).map_err(text)?;
-        use std::os::unix::fs::PermissionsExt;
-        let runs = real
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("desktop"))
-            || m.permissions().mode() & 0o111 != 0;
-        if m.is_file() && runs {
+        if os::is_program(&real).map_err(text)? {
             return Err(
                 "This file is a program. Open it from the file manager if you trust it.".into(),
             );

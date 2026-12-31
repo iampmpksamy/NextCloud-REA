@@ -7,7 +7,7 @@ pub mod disk;
 pub mod engine;
 pub mod journal;
 pub mod keyring;
+pub mod os;
 pub mod runner;
 pub mod scan;
 pub mod setup;
-pub mod watch;

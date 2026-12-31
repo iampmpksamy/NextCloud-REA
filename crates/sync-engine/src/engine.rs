@@ -16,13 +16,13 @@ use crate::api::{self, Api, Kind, Place};
 use crate::choice::{self, below};
 use crate::disk::{self, point};
 use crate::journal::{Base, Journal, Remote, Stamp};
+use crate::os::{self, look, look_at, open_file, HERE};
 use crate::scan::{self, is_scratch, Tree, What, HIDDEN, MOVING};
-use dainas_sync_contracts::{conflict_name, local_name, name_key, server_name, System};
+use dainas_sync_contracts::{conflict_name, local_name, name_key, server_name};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -199,7 +199,7 @@ impl Engine {
         for dir in ["tmp", MOVING, "trash"] {
             fs::create_dir_all(hidden.join(dir))?;
         }
-        let journal_inode = fs::metadata(journal_file(root))?.ino();
+        let journal_inode = look(&journal_file(root))?.stamp.inode;
         let engine = Engine {
             root: root.to_path_buf(),
             hidden,
@@ -356,7 +356,7 @@ impl Engine {
         }
         let mut folder = 0;
         for name in names.iter().rev() {
-            folder = self.candidate_any(v, folder, &local_name(name, System::Linux))?;
+            folder = self.candidate_any(v, folder, &local_name(name, HERE))?;
         }
         Some(folder)
     }
@@ -409,8 +409,8 @@ impl Engine {
 
     /// The disk may have been taken out. Then an empty folder is left, and it must not look as if all was deleted.
     fn still_here(&self) -> Res<()> {
-        match fs::metadata(journal_file(&self.root)) {
-            Ok(m) if m.ino() == self.journal_inode => Ok(()),
+        match look(&journal_file(&self.root)) {
+            Ok(m) if m.stamp.inode == self.journal_inode => Ok(()),
             _ => Err(Stop::Needs(
                 "The folder is not there any more. Is its disk connected?".into(),
             )),
@@ -751,7 +751,7 @@ impl Engine {
             Ok(hash) => hash,
             Err(e) => {
                 let shown = v.tree.shown(n);
-                self.problem(shown, format!("It cannot be read: {e}"));
+                self.problem(shown, format!("It cannot be read: {}", disk::why(&e)));
                 v.refused.insert(n);
                 None
             }
@@ -1077,7 +1077,7 @@ impl Engine {
                 if b.parent != r.parent || b.name != r.name || b.version != r.version {
                     self.journal.save_base(Base {
                         parent: r.parent,
-                        local_name: local_name(&r.name, System::Linux),
+                        local_name: local_name(&r.name, HERE),
                         name: r.name,
                         version: r.version,
                         ..b
@@ -1171,7 +1171,7 @@ impl Engine {
         folder: usize,
         downloads: &mut Vec<String>,
     ) -> Res<bool> {
-        let name = local_name(&r.name, System::Linux);
+        let name = local_name(&r.name, HERE);
         if let Some(n) = self.candidate(v, folder, &name) {
             if let Some(owner) = v.owner.get(&n).cloned() {
                 if !self.aside_to_moving(v, n, &owner)? {
@@ -1218,8 +1218,8 @@ impl Engine {
         }
         let path = v.tree.path(folder).join(&name);
         let made = fs::create_dir(&path)
-            .and_then(|()| disk::sync_folder(path.parent().unwrap_or(&self.root)))
-            .and_then(|()| fs::symlink_metadata(&path));
+            .and_then(|()| os::sync_folder(path.parent().unwrap_or(&self.root)))
+            .and_then(|()| look(&path));
         match made {
             Err(e) => {
                 let shown = self.shown(&path);
@@ -1232,7 +1232,7 @@ impl Engine {
                     name,
                     parent: Some(folder),
                     what: What::Folder,
-                    stamp: scan::stamp(&meta),
+                    stamp: meta.stamp,
                     unknown: false,
                     unreadable_names: 0,
                 });
@@ -1324,7 +1324,7 @@ impl Engine {
         let name = if r.name == b.name {
             b.local_name.clone()
         } else {
-            local_name(&r.name, System::Linux)
+            local_name(&r.name, HERE)
         };
         let there = v.tree.nodes[n].parent == Some(folder) && v.tree.nodes[n].name == name;
         if !there {
@@ -1378,10 +1378,10 @@ impl Engine {
             Some(f) => v.tree.path(f).join(name),
             None => self.hidden.join(MOVING).join(name),
         };
-        match disk::move_to(&from, &to).and_then(|()| fs::symlink_metadata(&to)) {
+        match disk::move_to(&from, &to).and_then(|()| look(&to)) {
             Ok(meta) => {
                 v.tree.moved(n, folder, name);
-                v.tree.nodes[n].stamp = scan::stamp(&meta);
+                v.tree.nodes[n].stamp = meta.stamp;
                 Ok(true)
             }
             Err(e) => {
@@ -1389,7 +1389,7 @@ impl Engine {
                     self.wait("shift"); // Somebody was faster. The next look will tell.
                 } else {
                     let shown = self.shown(&from);
-                    self.problem(shown, format!("It cannot be moved: {e}"));
+                    self.problem(shown, format!("It cannot be moved: {}", disk::why(&e)));
                 }
                 Ok(false)
             }
@@ -1461,9 +1461,7 @@ impl Engine {
         let path = v.tree.path(folder);
         (1..)
             .map(|n| conflict_name(name, &self.device, &when, n))
-            .find(|c| {
-                v.tree.child(folder, c).is_none() && fs::symlink_metadata(path.join(c)).is_err()
-            })
+            .find(|c| v.tree.child(folder, c).is_none() && look(&path.join(c)).is_err())
             .expect("one of all numbers is free")
     }
 
@@ -1480,10 +1478,7 @@ impl Engine {
     }
 
     fn shown(&self, path: &Path) -> String {
-        path.strip_prefix(&self.root)
-            .unwrap_or(path)
-            .display()
-            .to_string()
+        os::shown(path.strip_prefix(&self.root).unwrap_or(path))
     }
 
     // ── The trash of this folder ──
@@ -1503,7 +1498,7 @@ impl Engine {
         for _ in 0..3 {
             let to = self.trash_folder()?.join(below);
             let ready = to.parent().map_or(Ok(()), fs::create_dir_all);
-            if ready.is_ok() && fs::symlink_metadata(&to).is_err() {
+            if ready.is_ok() && look(&to).is_err() {
                 return Ok(to);
             }
             self.trash = None; // Something with this name was thrown away a moment ago: another folder for this one
@@ -1516,7 +1511,7 @@ impl Engine {
         let seen = v.tree.nodes[n].stamp;
         let is_file = v.tree.nodes[n].what == What::File;
         let same = |at: &Path| -> io::Result<bool> {
-            let now = scan::stamp(&fs::symlink_metadata(at)?);
+            let now = look(at)?.stamp;
             Ok(!is_file || now.if_only_moved(seen) == now)
         };
         let done = same(&path).and_then(|unchanged| {
@@ -1603,7 +1598,7 @@ impl Engine {
         };
         let name = match self.journal.base.get(id) {
             Some(b) => b.local_name.clone(),
-            None => local_name(&r.name, System::Linux),
+            None => local_name(&r.name, HERE),
         };
         // Where it lies now: somebody may have renamed it here, which is sent later
         let target = match v.at.get(id) {
@@ -1636,8 +1631,8 @@ impl Engine {
             Err(Trouble::Server(e)) => return Err(e.into()),
         }
         point("after-download");
-        let ready = match fs::symlink_metadata(&part) {
-            Ok(meta) => scan::stamp(&meta),
+        let ready = match look(&part) {
+            Ok(meta) => meta.stamp,
             Err(e) => {
                 self.hold(id, shown, format!("It cannot be written: {e}"));
                 return Ok(());
@@ -1649,10 +1644,14 @@ impl Engine {
             }
             _ => disk::move_to(&part, &target).map(|()| true),
         };
-        match done.and_then(|done| fs::symlink_metadata(&target).map(|m| (done, m))) {
+        match done.and_then(|done| look(&target).map(|m| (done, m))) {
             Ok((false, _)) => self.wait("fetch"),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => self.wait("fetch"),
-            Err(e) => self.hold(id, shown, format!("It cannot be put in its place: {e}")),
+            Err(e) => self.hold(
+                id,
+                shown,
+                format!("It cannot be put in its place: {}", disk::why(&e)),
+            ),
             Ok((true, meta)) => {
                 point("after-place");
                 self.held.remove(id);
@@ -1665,7 +1664,7 @@ impl Engine {
                     version: Some(version),
                     sha256: Some(sha256),
                     // Somebody may have written to it already
-                    stamp: scan::stamp(&meta).if_only_moved(ready),
+                    stamp: meta.stamp.if_only_moved(ready),
                 })?;
                 self.step("fetched", id);
             }
@@ -1688,7 +1687,7 @@ impl Engine {
             file = OpenOptions::new().write(true).open(part)?;
             (sum, have) = (Sha256::new(), 0);
         }
-        if disk::free_space(&self.root)? < (r.size - have).saturating_add(RESERVE) {
+        if os::free_space(&self.root)? < (r.size - have).saturating_add(RESERVE) {
             return Err(Trouble::Disk(io::Error::new(
                 io::ErrorKind::StorageFull,
                 "there is not enough space on this computer",
@@ -1725,7 +1724,7 @@ impl Engine {
         let seen = v.tree.nodes[n].stamp;
         let old = fs::symlink_metadata(target)?;
         let same = |s: Stamp| s.if_only_moved(seen) == s;
-        if !same(scan::stamp(&old)) {
+        if !same(look(target)?.stamp) {
             return Ok(false);
         }
         fs::set_permissions(part, old.permissions())?;
@@ -1739,14 +1738,14 @@ impl Engine {
             disk::move_to(target, &kept)?;
             point("during-replace");
             disk::move_to(part, target)?;
-            if same(scan::stamp(&fs::symlink_metadata(&kept)?)) {
+            if same(look(&kept)?.stamp) {
                 return Ok(true);
             }
             self.give_back(&kept, target)?;
             return Ok(false);
         }
         point("during-replace");
-        if same(scan::stamp(&fs::symlink_metadata(part)?)) {
+        if same(look(part)?.stamp) {
             fs::remove_file(part)?;
             return Ok(true);
         }
@@ -2568,7 +2567,7 @@ impl Engine {
                 Ok(())
             }
             Err(Trouble::Disk(e)) => {
-                self.problem(shown, format!("It cannot be read: {e}"));
+                self.problem(shown, format!("It cannot be read: {}", disk::why(&e)));
                 Ok(())
             }
             Err(Trouble::Server(e)) => self.refused(&place, shown, e),
@@ -2586,7 +2585,7 @@ impl Engine {
     ) -> Result<Option<(api::Item, String, bool)>, Trouble> {
         let shown = self.shown(path);
         let mut file = open_file(path)?;
-        if scan::stamp(&file.metadata()?) != stamp {
+        if look_at(&file)?.stamp != stamp {
             return Ok(None);
         }
         let note = format!("{about} {stamp:?}");
@@ -2644,8 +2643,8 @@ impl Engine {
             }
             at += want;
         }
-        let unchanged = scan::stamp(&file.metadata()?) == stamp
-            && fs::symlink_metadata(path).is_ok_and(|m| scan::stamp(&m) == stamp);
+        let unchanged =
+            look_at(&file)?.stamp == stamp && look(path).is_ok_and(|m| m.stamp == stamp);
         if !unchanged || at != stamp.size {
             let _ = self.api.cancel_upload(&id);
             self.journal.end_upload(place)?;
@@ -2729,26 +2728,18 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Never through a link.
-fn open_file(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-        .open(path)
-}
-
 /// `None`: it is another file by now, or was changed while it was read.
 fn hash_file(path: &Path, stamp: Stamp) -> io::Result<Option<String>> {
     let mut file = match open_file(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         other => other?,
     };
-    if scan::stamp(&file.metadata()?) != stamp {
+    if look_at(&file)?.stamp != stamp {
         return Ok(None);
     }
     let mut sum = Sha256::new();
     io::copy(&mut file, &mut sum)?;
-    if scan::stamp(&file.metadata()?) != stamp {
+    if look_at(&file)?.stamp != stamp {
         return Ok(None);
     }
     Ok(Some(hex(&sum.finalize())))

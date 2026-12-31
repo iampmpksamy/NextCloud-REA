@@ -3,20 +3,19 @@
 use crate::api::{self, Api};
 use crate::disk;
 use crate::engine::{journal_file, Engine, Options, Report, Round, Stop};
+use crate::os::{Bell, Watch};
 use crate::scan::HIDDEN;
 use crate::setup::{lock, open_journal};
-use crate::watch::Watch;
-use rustix::event::{eventfd, EventfdFlags};
 use std::fs;
-use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Reaches a run from outside.
+#[derive(Default)]
 pub struct Control {
-    bell: Option<OwnedFd>,
+    bell: Bell,
     /// The piece that is on its way still arrives, then the transfer rests. It goes on from there later.
     halt: Arc<AtomicBool>,
     wish: Mutex<Wish>,
@@ -27,16 +26,6 @@ struct Wish {
     end: bool,
     /// `Some(None)`: until somebody says go on.
     pause: Option<Option<Instant>>,
-}
-
-impl Default for Control {
-    fn default() -> Control {
-        Control {
-            bell: eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC).ok(),
-            halt: Arc::default(),
-            wish: Mutex::default(),
-        }
-    }
 }
 
 impl Control {
@@ -56,9 +45,7 @@ impl Control {
     }
 
     fn ring(&self) {
-        if let Some(bell) = &self.bell {
-            let _ = rustix::io::write(bell, &1u64.to_ne_bytes());
-        }
+        self.bell.ring();
     }
 
     pub fn end(&self) {
@@ -78,12 +65,10 @@ impl Control {
     /// Not longer than this, and only until something is wished.
     fn rest(&self, longest: Duration, watch: Option<&mut Watch>) {
         match watch {
-            Some(watch) => watch.wait(longest, self.bell.as_ref()),
-            None => Watch::none().wait(longest, self.bell.as_ref()),
+            Some(watch) => watch.wait(longest, &self.bell),
+            None => Watch::none().wait(longest, &self.bell),
         }
-        if let Some(bell) = &self.bell {
-            let _ = rustix::io::read(bell, &mut [0u8; 8][..]);
-        }
+        self.bell.still();
     }
 
     /// Stands still while a pause lasts. False: it is to end.
@@ -226,7 +211,7 @@ pub fn run(
         line(format!("{n} files and folders are fetched again."));
     }
 
-    let mut watch = Watch::new();
+    let mut watch = Watch::new(root);
     let mut warned = false;
     let mut said: Option<String> = None;
     let mut away = 0u32;

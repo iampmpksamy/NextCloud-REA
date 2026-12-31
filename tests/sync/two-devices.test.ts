@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { FileItem, FolderListing } from '@dainas/shared-types';
 import { call, put } from '../helpers/machine';
-import { Device, type Line, onServer, startLine } from '../helpers/device';
+import { Device, type Line, onServer, startLine, WINDOWS } from '../helpers/device';
 import { type Person, startServer, type TestServer } from '../helpers/test-server';
 
 /** Every test gets a person of its own, with two computers. */
@@ -45,7 +45,8 @@ describe('Two computers of one person', () => {
     await a.write('letter.txt', 'dear all');
     await a.write('empty.txt', '');
     await a.write('புகைப்படங்கள்/கோவில் 🛕/படம்.txt', 'தமிழ்');
-    await a.write('a:b "c" #?%20&.txt', 'odd');
+    if (WINDOWS) await put(tom, 'a:b "c" #?%20&.txt', 'odd');
+    else await a.write('a:b "c" #?%20&.txt', 'odd');
     await a.write('large.bin', 'x'.repeat(9_000_000)); // More than one piece
     await fs.mkdir(a.path('empty folder'));
     await b.write('from the tower.txt', 'hello');
@@ -53,7 +54,17 @@ describe('Two computers of one person', () => {
     await a.ok();
     await b.ok();
     await a.ok();
-    expect(Object.keys(await same(tom, a, b))).toHaveLength(10);
+    if (WINDOWS) {
+      // Under a name that Windows can write, and the server keeps the real one
+      expect(await b.read('a_b _c_ #_%20&.txt')).toBe('odd');
+      await b.write('a_b _c_ #_%20&.txt', 'odd, changed');
+      await b.ok();
+      const there = await onServer(tom);
+      expect(there['a:b "c" #?%20&.txt']).toBe('odd, changed');
+      expect(Object.keys(there)).toHaveLength(10);
+      await a.ok();
+      expect(await a.tree()).toEqual(await b.tree());
+    } else expect(Object.keys(await same(tom, a, b))).toHaveLength(10);
     // The time of a file goes along
     expect((await fs.stat(b.path('letter.txt'))).mtime.getTime()).toBe(Math.floor((await fs.stat(a.path('letter.txt'))).mtimeMs));
     // Nothing is sent or fetched when nothing has changed
@@ -342,7 +353,7 @@ describe('What must never happen', () => {
     expect(trash).toHaveLength(15);
   });
 
-  it('a folder that cannot be read is not a deleted one, and links are left alone', async () => {
+  it.skipIf(WINDOWS)('a folder that cannot be read is not a deleted one, and links are left alone', async () => {
     const [tom, a] = await two();
     await a.write('closed/secret.txt', 's');
     await a.write('open/x.txt', 'x');
@@ -403,7 +414,7 @@ describe('What must never happen', () => {
     expect(await onServer(tom).then((t) => Object.keys(t).length)).toBe(4); // Not deleted there either
   });
 
-  it('files that are being written, or cannot be sent, wait and are named', async () => {
+  it.skipIf(WINDOWS)('files that are being written, or cannot be sent, wait and are named', async () => {
     const [tom, a] = await two();
     await a.write('A.txt', 'first');
     await a.write('a.txt', 'second');

@@ -6,7 +6,7 @@ use dainas_sync_engine::scan::HIDDEN;
 use dainas_sync_engine::setup::{
     self, check_address, lock, not_nested, open_journal, Connected, Files, NO_KEYRING,
 };
-use dainas_sync_engine::{autostart, choice, disk, keyring, scan};
+use dainas_sync_engine::{autostart, choice, disk, keyring, os, scan};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -113,7 +113,7 @@ fn folder(args: &Args, at: usize) -> Result<PathBuf, String> {
             args.words[at + 1]
         ));
     }
-    fs::canonicalize(given).map_err(|e| format!("The folder {given} cannot be used: {e}"))
+    os::real_path(Path::new(given)).map_err(|e| format!("The folder {given} cannot be used: {e}"))
 }
 
 fn connect(mut args: Args) -> Result<(), String> {
@@ -146,7 +146,7 @@ fn connect(mut args: Args) -> Result<(), String> {
     }
     let device = name
         .filter(|n| !n.is_empty())
-        .unwrap_or_else(setup::computer_name);
+        .unwrap_or_else(os::computer_name);
 
     let mut api = Api::new(&address, None);
     let say = |e: dainas_sync_engine::api::Error| e.to_string();
@@ -424,13 +424,13 @@ fn never_sent(root: &Path, journal: &Journal, id: &str) -> usize {
     let mut open = vec![path];
     while let Some(dir) = open.pop() {
         for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let Ok(meta) = fs::symlink_metadata(entry.path()) else {
+            let Ok(meta) = os::look(&entry.path()) else {
                 continue;
             };
-            if meta.is_dir() {
+            if meta.what == scan::What::Folder {
                 open.push(entry.path());
             } else if scan::is_scratch(&entry.file_name().to_string_lossy())
-                && !known.contains(&scan::stamp(&meta).inode)
+                && !known.contains(&meta.stamp.inode)
             {
                 count += 1;
             }
@@ -452,7 +452,7 @@ fn asked(question: &str) -> Result<bool, String> {
 
 /// Without links and `..`, also if the last parts of it are not there any more.
 fn real_path(path: &Path) -> Option<PathBuf> {
-    fs::canonicalize(path)
+    os::real_path(path)
         .ok()
         .or_else(|| Some(real_path(path.parent()?)?.join(path.file_name()?)))
 }

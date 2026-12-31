@@ -1,12 +1,11 @@
 //! Connects a folder on this computer with files on a server. Used by the program for the terminal and by the window.
 
 use crate::api::Api;
-use crate::disk;
 use crate::engine::{journal_file, Engine, Options, Stop};
 use crate::journal::Journal;
+use crate::os;
 use crate::scan::HIDDEN;
 use std::fs::{self, File, TryLockError};
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -26,15 +25,6 @@ pub fn check_address(address: &str, plain_allowed: bool) -> Result<(), String> {
         None if address.starts_with("https://") => Ok(()),
         None => Err("Give the address as in the browser, for example https://cloud.example.com".into()),
     }
-}
-
-/// How this computer is called if nobody says otherwise.
-pub fn computer_name() -> String {
-    fs::read_to_string("/proc/sys/kernel/hostname")
-        .ok()
-        .map(|n| n.trim().to_string())
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "Linux".into())
 }
 
 /// One synced folder inside another would be sent into itself without end.
@@ -131,7 +121,7 @@ pub fn connect(
     not_nested(root)?;
     let io = |e: std::io::Error| format!("The folder cannot be prepared: {e}");
     fs::create_dir_all(&hidden).map_err(io)?;
-    fs::set_permissions(&hidden, fs::Permissions::from_mode(0o700)).map_err(io)?;
+    os::make_private(&hidden).map_err(io)?;
     // Under its name only when everything is in it
     let unfinished = hidden.join("journal.new");
     let _ = fs::remove_file(&unfinished);
@@ -157,7 +147,7 @@ pub fn connect(
         }
     }
     fs::rename(&unfinished, journal_file(root)).map_err(io)?;
-    disk::sync_folder(&hidden).map_err(io)?;
+    os::sync_folder(&hidden).map_err(io)?;
     if let Err(why) = keep() {
         fs::remove_file(journal_file(root)).map_err(io)?;
         return Err(why);

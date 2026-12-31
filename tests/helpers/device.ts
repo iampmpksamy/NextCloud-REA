@@ -11,6 +11,10 @@ import type { Person, TestServer } from './test-server';
 /** Built with `npm run build:sync`. It can be ended at chosen places, which the delivered program cannot. */
 export const PROGRAM = process.env['DAINAS_SYNC'] ?? path.resolve(import.meta.dirname, '../../crates/target/debug/dainas-sync');
 
+/** The program is the one for Windows. DAINAS_SYNC_WINDOWS: it runs in Wine. */
+export const WINDOWS = process.platform === 'win32' || Boolean(process.env['DAINAS_SYNC_WINDOWS']);
+const below = (...names: string[]) => path.join(...names).replaceAll(path.sep, '/');
+
 export interface Ended {
   code: number | null;
   signal: NodeJS.Signals | null;
@@ -100,7 +104,7 @@ export class Device {
   }
 
   start(args: string[], env: Record<string, string> = {}, seen?: (child: ChildProcess) => void): Promise<Ended> {
-    const child = spawn(PROGRAM, args, { env: { PATH: process.env['PATH']!, HOME: '/nowhere', ...env } });
+    const child = spawn(PROGRAM, args, { env: { PATH: process.env['PATH']!, HOME: '/nowhere', ...(process.env['SystemRoot'] ? { SystemRoot: process.env['SystemRoot'] } : {}), ...env } });
     this.started.push(child);
     let out = '';
     child.stdout.on('data', (d: Buffer) => (out += String(d)));
@@ -116,7 +120,8 @@ export class Device {
     return new Promise((done, wrong) => {
       child.on('error', wrong);
       child.on('close', () => clearTimeout(late));
-      child.on('close', (code, signal) => done({ code, signal, out }));
+      // Windows knows no signals: there the program says where it was ended
+      child.on('close', (code, signal) => done({ code, signal: WINDOWS && code && out.includes('fault: ') ? 'SIGABRT' : signal, out }));
     });
   }
 
@@ -145,10 +150,10 @@ export class Device {
   }
 
   /** Every file with its content, every folder with a "/" at the end. Without the part of the program. */
-  async tree(below = '', hidden = false): Promise<Record<string, string>> {
+  async tree(folder = '', hidden = false): Promise<Record<string, string>> {
     const all: Record<string, string> = {};
-    for (const e of await fs.readdir(this.path(below), { withFileTypes: true })) {
-      const name = path.join(below, e.name);
+    for (const e of await fs.readdir(this.path(folder), { withFileTypes: true })) {
+      const name = below(folder, e.name);
       if (name === '.dainas-sync' && !hidden) continue;
       if (e.isDirectory()) Object.assign(all, { [`${name}/`]: '' }, await this.tree(name, hidden));
       else if (e.isFile()) all[name] = await this.read(name);
@@ -171,16 +176,16 @@ export class Device {
 /** The same picture of what the server shows to this person, of everything or of one folder. */
 export async function onServer(p: Person, space = '', folder = ''): Promise<Record<string, string>> {
   const all: Record<string, string> = {};
-  const below = async (query: string, above: string): Promise<void> => {
+  const look = async (query: string, above: string): Promise<void> => {
     for (const i of ((await call(p, 'get', `/files?${query}`).expect(200)).body as FolderListing).items) {
-      const name = path.join(above, i.name);
+      const name = below(above, i.name);
       if (i.kind === 'folder') {
         all[`${name}/`] = '';
-        await below(`folder=${i.id}`, name);
+        await look(`folder=${i.id}`, name);
       } else all[name] = await contentOf(p, i);
     }
   };
-  await below(folder ? `folder=${folder}` : space && `space=${space}`, '');
+  await look(folder ? `folder=${folder}` : space && `space=${space}`, '');
   return all;
 }
 
