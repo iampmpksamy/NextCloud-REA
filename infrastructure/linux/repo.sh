@@ -80,6 +80,10 @@ REF
 mkdir -p /out/appimage
 cp /in/*.AppImage /out/appimage/
 cd /out/appimage
+for f in *.AppImage; do
+  [ "$(sha256sum < "$f")" = "$(cat /in/sources/FOR.sha256 2> /dev/null)" ] || { echo "The sources of what is in $f are missing. First: node scripts/get-appimage-sources.mjs $f <packages>/sources" >&2; exit 1; }
+done
+cp -r /in/sources sources
 for f in *.AppImage; do sign --armor --detach-sign -o "$f.asc" "$f"; done
 
 cd /out

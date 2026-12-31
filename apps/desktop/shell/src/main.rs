@@ -270,7 +270,7 @@ fn desktop() -> Value {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let package = if var("FLATPAK_ID").is_some() {
         "Flatpak"
-    } else if var("APPIMAGE").is_some() {
+    } else if dainas_sync_engine::os::appimage().is_some() {
         "AppImage"
     } else {
         ""

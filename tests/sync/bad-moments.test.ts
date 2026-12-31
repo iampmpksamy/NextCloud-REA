@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { FileItem, FolderListing } from '@dainas/shared-types';
+import type { FileItem, FileVersion, FolderListing } from '@dainas/shared-types';
 import { call, sha } from '../helpers/machine';
 import { Device, type Line, onServer, startLine } from '../helpers/device';
 import { type Person, startServer, type TestServer } from '../helpers/test-server';
@@ -16,7 +16,7 @@ let line: Line;
 const person = async (name: string) => server.signIn(name);
 
 beforeAll(async () => {
-  server = await startServer({ people: ['admin', ...POINTS.map((_, i) => `k${i}`), 'net', 'full'] });
+  server = await startServer({ people: ['admin', ...POINTS.map((_, i) => `k${i}`), 'net', 'full', 'back'] });
   line = await startLine(server);
 }, 60_000);
 afterAll(async () => {
@@ -160,3 +160,30 @@ it('a server that takes no more files is named, and everything else goes on', as
     await a.remove();
   }
 });
+
+it('ended while a file was replaced, and then the older version came back: it is not deleted', async () => {
+  const tom = await person('back');
+  const [a, b] = [await Device.connect(server, line, tom, 'laptop'), await Device.connect(server, line, tom, 'tower')];
+  try {
+    await a.write('plan.txt', 'first');
+    await a.ok();
+    await b.ok();
+    await a.write('plan.txt', 'second');
+    await a.ok();
+    // As on Windows, and on disks that cannot exchange two files in one step
+    const ended = await b.sync([], { DAINAS_SYNC_NO_SWAP: '1', DAINAS_SYNC_FAULT: 'during-replace' });
+    expect(ended.signal).toBe('SIGABRT');
+    expect(await b.tree()).toEqual({});
+    const plan = (await top(tom))[0]!;
+    const { items } = (await call(tom, 'get', `/files/${plan.id}/versions`).expect(200)).body as { items: FileVersion[] };
+    await call(tom, 'post', `/files/${plan.id}/versions/${items.at(-1)!.id}/restore`).expect((r) => expect(r.status).toBeLessThan(300));
+    await b.ok();
+    await a.ok();
+    expect(await onServer(tom)).toEqual({ 'plan.txt': 'first' });
+    expect(await b.tree()).toEqual({ 'plan.txt': 'first' });
+    expect(await a.tree()).toEqual({ 'plan.txt': 'first' });
+  } finally {
+    await a.remove();
+    await b.remove();
+  }
+}, 60_000);

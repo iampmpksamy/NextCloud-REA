@@ -18,7 +18,9 @@ use crate::disk::{self, point};
 use crate::journal::{Base, Journal, Remote, Stamp};
 use crate::os::{self, look, look_at, open_file, HERE};
 use crate::scan::{self, is_scratch, Tree, What, HIDDEN, MOVING};
-use dainas_sync_contracts::{conflict_name, local_name, name_key, server_name};
+use dainas_sync_contracts::{
+    conflict_name, local_name, name_key, numbered_name, server_name, System,
+};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
@@ -155,6 +157,8 @@ pub struct Engine {
     in_the_way: Vec<(usize, String)>,
     /// Left out on this computer, with everything inside: it stays on the server only.
     left_out: HashSet<String>,
+    /// Whose names could become one on this computer.
+    alike: HashSet<String>,
     /// To be left out soon. Nothing new is fetched for it.
     wished: HashSet<String>,
     /// Of these the ones that are made, because something that lies here has to go into them.
@@ -170,6 +174,9 @@ pub struct Engine {
     out: Round,
 }
 
+/// Under this name the journal keeps the ID of the file that is just being replaced.
+const REPLACING: &str = "replacing";
+
 const MOVING_NOTE: &str = "(moving ";
 
 /// What a name has in it that `untie` has given on this device.
@@ -183,7 +190,7 @@ pub fn journal_file(root: &Path) -> PathBuf {
 }
 
 impl Engine {
-    pub fn new(root: &Path, journal: Journal, mut api: Api, options: Options) -> Res<Engine> {
+    pub fn new(root: &Path, mut journal: Journal, mut api: Api, options: Options) -> Res<Engine> {
         let need = |key: &str| -> Res<String> {
             journal
                 .get(key)?
@@ -198,6 +205,14 @@ impl Engine {
         let hidden = root.join(HIDDEN);
         for dir in ["tmp", MOVING, "trash"] {
             fs::create_dir_all(hidden.join(dir))?;
+        }
+        if cfg!(windows) {
+            // Numbers begin again on each disk. On Linux the time of creation belongs to them, which tells files apart
+            let disk = look(root)?.device.to_string();
+            if journal.get("disk")?.as_ref() != Some(&disk) {
+                journal.forget_numbers()?;
+                journal.set("disk", &disk)?;
+            }
         }
         let journal_inode = look(&journal_file(root))?.stamp.inode;
         let engine = Engine {
@@ -221,6 +236,7 @@ impl Engine {
             idle: 0,
             in_the_way: Vec::new(),
             left_out: HashSet::new(),
+            alike: HashSet::new(),
             wished: HashSet::new(),
             way_in: HashSet::new(),
             deletes_ready: false,
@@ -249,6 +265,7 @@ impl Engine {
         self.pull()?;
         self.ask_rights()?;
         self.after_untie()?;
+        self.find_alike();
         let mut view = self.look()?;
         self.recall(&mut view)?;
         self.after_leaving(&mut view)?;
@@ -284,6 +301,15 @@ impl Engine {
 
     /// What this program was taking away when it was ended. A person has not deleted it.
     fn after_leaving(&mut self, v: &mut View) -> Res<()> {
+        let replaced = self.journal.get(REPLACING)?.unwrap_or_default();
+        if !replaced.is_empty() && v.at.get(&replaced) != Some(&At::Unknown) {
+            // Ended when the old content was gone from its place and the new one was not there yet
+            if v.at.get(&replaced) == Some(&At::Missing) {
+                v.at.remove(&replaced);
+                self.journal.forget_base(&replaced)?;
+            }
+            self.journal.set(REPLACING, "")?;
+        }
         let leaving = self.journal.leaving()?;
         if leaving.is_empty() {
             return Ok(());
@@ -346,17 +372,68 @@ impl Engine {
         Ok(())
     }
 
+    /// Windows cannot write every name, so `a:b` and `a_b` would both be `a_b` there. Only few are concerned, if any.
+    fn find_alike(&mut self) {
+        self.alike.clear();
+        if HERE == System::Linux {
+            return;
+        }
+        let mut places: HashMap<(Option<&str>, String), &str> = HashMap::new();
+        for r in self.journal.remote.values() {
+            let mut names = vec![local_name(&r.name, HERE)];
+            if let Some(b) = self.journal.base.get(&r.id) {
+                names.push(b.local_name.clone());
+            }
+            for name in names {
+                let place = (r.parent.as_deref(), os::place_key(&name));
+                let first = places.entry(place).or_insert(&r.id);
+                if *first != r.id {
+                    self.alike.insert(first.to_string());
+                    self.alike.insert(r.id.clone());
+                }
+            }
+        }
+    }
+
+    /// The name on this disk. If another item of the same folder has it already, this one gets a number.
+    fn name_here(&self, r: &Remote) -> String {
+        let first = match self.journal.base.get(&r.id) {
+            Some(b) if b.name == r.name => b.local_name.clone(),
+            _ => local_name(&r.name, HERE),
+        };
+        if !self.alike.contains(&r.id) {
+            return first;
+        }
+        let taken = |name: &str| {
+            self.alike.iter().any(|id| {
+                let (Some(o), Some(b)) = (self.journal.remote.get(id), self.journal.base.get(id))
+                else {
+                    return false;
+                };
+                *id != r.id
+                    && o.parent == r.parent
+                    && (&b.parent, &b.name) == (&o.parent, &o.name)
+                    && os::same_place(&b.local_name, name)
+            })
+        };
+        let plain = local_name(&r.name, HERE);
+        std::iter::once(first)
+            .chain((2..).map(|n| numbered_name(&plain, n)))
+            .find(|name| !taken(name))
+            .expect("one of all numbers is free")
+    }
+
     /// Something at the place on the disk that this item has on the server.
     fn lies_at(&self, v: &mut View, id: &str) -> Option<usize> {
         let mut names = Vec::new();
         let mut at = Some(id);
         while let Some(r) = at.and_then(|id| self.journal.remote.get(id)) {
-            names.push(r.name.clone());
+            names.push(self.name_here(r));
             at = r.parent.as_deref();
         }
         let mut folder = 0;
         for name in names.iter().rev() {
-            folder = self.candidate_any(v, folder, &local_name(name, HERE))?;
+            folder = self.candidate_any(v, folder, name)?;
         }
         Some(folder)
     }
@@ -918,6 +995,8 @@ impl Engine {
                         }
                         self.step("gone on the server", &id);
                     }
+                    // On its way, and changed here: first it finds its place again, as long as its name is known
+                    Some(false) if v.tree.nodes[n].parent.is_none() => continue,
                     Some(false) => {
                         self.step("gone on the server", &id);
                     }
@@ -1080,8 +1159,8 @@ impl Engine {
                 // Deleted here. That is sent later, from the place where it is now. Its folder may be deleted as well.
                 if b.parent != r.parent || b.name != r.name || b.version != r.version {
                     self.journal.save_base(Base {
+                        local_name: self.name_here(&r),
                         parent: r.parent,
-                        local_name: local_name(&r.name, HERE),
                         name: r.name,
                         version: r.version,
                         ..b
@@ -1175,7 +1254,7 @@ impl Engine {
         folder: usize,
         downloads: &mut Vec<String>,
     ) -> Res<bool> {
-        let name = local_name(&r.name, HERE);
+        let name = self.name_here(r);
         if let Some(n) = self.candidate(v, folder, &name) {
             if let Some(owner) = v.owner.get(&n).cloned() {
                 if !self.aside_to_moving(v, n, &owner)? {
@@ -1325,11 +1404,7 @@ impl Engine {
         ) else {
             return Ok(false);
         };
-        let name = if r.name == b.name {
-            b.local_name.clone()
-        } else {
-            local_name(&r.name, HERE)
-        };
+        let name = self.name_here(&r);
         let there = v.tree.nodes[n].parent == Some(folder) && v.tree.nodes[n].name == name;
         if !there {
             if v.tree.is_inside(folder, n) {
@@ -1602,7 +1677,7 @@ impl Engine {
         };
         let name = match self.journal.base.get(id) {
             Some(b) => b.local_name.clone(),
-            None => local_name(&r.name, HERE),
+            None => self.name_here(&r),
         };
         // Where it lies now: somebody may have renamed it here, which is sent later
         let target = match v.at.get(id) {
@@ -1644,7 +1719,7 @@ impl Engine {
         };
         let done = match v.at.get(id).copied() {
             Some(At::Here(n)) if self.journal.base.contains_key(id) => {
-                self.replace(v, n, &part, &target)
+                self.replace(v, id, n, &part, &target)
             }
             _ => disk::move_to(&part, &target).map(|()| true),
         };
@@ -1659,6 +1734,7 @@ impl Engine {
             Ok((true, meta)) => {
                 point("after-place");
                 self.held.remove(id);
+                let noted = self.journal.get(REPLACING)?.is_some_and(|x| x == id);
                 self.journal.save_base(Base {
                     id: r.id,
                     parent: r.parent,
@@ -1670,6 +1746,9 @@ impl Engine {
                     // Somebody may have written to it already
                     stamp: meta.stamp.if_only_moved(ready),
                 })?;
+                if noted {
+                    self.journal.set(REPLACING, "")?;
+                }
                 self.step("fetched", id);
             }
         }
@@ -1724,7 +1803,14 @@ impl Engine {
 
     /// Puts the new content in the place of the old one. The old one goes to the trash. False: somebody has
     /// written to the file in this moment, and both versions are there now.
-    fn replace(&mut self, v: &View, n: usize, part: &Path, target: &Path) -> io::Result<bool> {
+    fn replace(
+        &mut self,
+        v: &View,
+        id: &str,
+        n: usize,
+        part: &Path,
+        target: &Path,
+    ) -> io::Result<bool> {
         let seen = v.tree.nodes[n].stamp;
         let old = fs::symlink_metadata(target)?;
         let same = |s: Stamp| s.if_only_moved(seen) == s;
@@ -1739,9 +1825,17 @@ impl Engine {
             if linked {
                 fs::remove_file(&kept)?;
             }
+            // For a moment nothing is there. It must not look as if a person had deleted it
+            self.journal.set(REPLACING, id).map_err(io::Error::other)?;
             disk::move_to(target, &kept)?;
             point("during-replace");
-            disk::move_to(part, target)?;
+            if let Err(e) = disk::move_to(part, target) {
+                // Back to how it was. If somebody has put something there, only what was written here comes beside it
+                if disk::move_to(&kept, target).is_err() && !same(look(&kept)?.stamp) {
+                    self.give_back(&kept, target)?;
+                }
+                return Err(e);
+            }
             if same(look(&kept)?.stamp) {
                 return Ok(true);
             }

@@ -53,8 +53,7 @@ pub fn start_alone(on: bool) -> Result<(), String> {
         write(&file, start_with(&format!("flatpak run {id}")).as_bytes())
     } else if on {
         // An AppImage lies in another place each time it runs, and says itself where it really is
-        let program = std::env::var_os("APPIMAGE")
-            .map(PathBuf::from)
+        let program = dainas_sync_engine::os::appimage()
             .or_else(|| std::env::current_exe().ok())
             .map(|p| place(&p))
             .and_then(|p| p.to_str().map(str::to_string))

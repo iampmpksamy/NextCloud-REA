@@ -2,6 +2,7 @@
 // Usage: node tests/stack/linux-packages.mjs <folder with the packages> <folder with the same programs> [jammy | ubuntu | debian | fedora | flatpak | appimage]
 // Needs Docker, and the image dainas-linux from scripts/make-linux-packages.mjs. Fedora is asked for its own libraries
 // only with FEDORA_MIRRORS=1. BOX_ARGS: more words for docker. BOX_SETUP: a script that is run first in each system.
+import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -53,7 +54,19 @@ try {
   makeKey('key');
   makeKey('other');
   node('make-linux-packages.mjs', [at('next'), '9.0.0'], { BINARIES: binaries });
-  node('make-linux-repo.mjs', [first, at('one'), address, at('key')]);
+  // The real sources are 400 MB. Without them the folder is refused, and this test only needs the note about them
+  const sources = (folder) => {
+    if (fs.existsSync(path.join(folder, 'sources'))) return;
+    const app = fs.readFileSync(path.join(folder, fs.readdirSync(folder).find((f) => f.endsWith('.AppImage'))));
+    fs.mkdirSync(path.join(folder, 'sources'));
+    fs.writeFileSync(path.join(folder, 'sources/FOR.sha256'), `${createHash('sha256').update(app).digest('hex')}  -\n`);
+  };
+  const refused = spawnSync(process.execPath, [path.join(root, 'scripts/make-linux-repo.mjs'), at('next'), at('no-sources'), address, at('key')], { encoding: 'utf8' });
+  must(refused.status !== 0 && refused.stderr.includes('sources of what is in'), 'An AppImage without the sources of its libraries is not offered');
+  fs.cpSync(first, at('first'), { recursive: true });
+  sources(at('first'));
+  sources(at('next'));
+  node('make-linux-repo.mjs', [at('first'), at('one'), address, at('key')]);
   node('make-linux-repo.mjs', [at('next'), at('two'), address, at('key')]);
   node('make-linux-repo.mjs', [at('next'), at('stranger'), address, at('other')]);
   must(!fs.readdirSync(at('one'), { recursive: true }).some((f) => fs.statSync(at('one', f)).isFile() && fs.readFileSync(at('one', f), 'latin1').includes('PRIVATE KEY')), 'The secret key is in none of the files');

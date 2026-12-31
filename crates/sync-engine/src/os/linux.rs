@@ -47,16 +47,36 @@ pub fn open_file(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
+/// The same for two names that are one place in a folder.
+pub fn place_key(name: &str) -> String {
+    name.into()
+}
+
+/// The AppImage and the folder in which it lies open, if this program is in one. The variables alone say nothing: they
+/// are still there when another AppImage, such as a terminal, has started this program.
+pub fn appimage() -> Option<PathBuf> {
+    let inside = std::env::var_os("APPDIR").map(PathBuf::from)?;
+    let program = std::env::current_exe().ok()?;
+    let ours = inside.is_absolute() && program.starts_with(fs::canonicalize(inside).ok()?);
+    std::env::var_os("APPIMAGE")
+        .filter(|_| ours)
+        .map(PathBuf::from)
+}
+
 /// Another program of the system, such as `xdg-open`.
 pub fn program(name: &str) -> Command {
     let mut command = Command::new(name);
-    if std::env::var_os("APPIMAGE").is_some() {
+    if appimage().is_some() {
         // These lead to the libraries inside the AppImage, which others must not take. See AppRun in appimage.sh
         for name in [
             "GDK_PIXBUF_MODULE_FILE",
             "GTK_IM_MODULE_FILE",
             "GIO_MODULE_DIR",
             "GSETTINGS_SCHEMA_DIR",
+            "APPIMAGE",
+            "APPDIR",
+            "ARGV0",
+            "OWD",
         ] {
             command.env_remove(name);
         }

@@ -241,11 +241,29 @@ The same engine. What differs between the systems is in `crates/sync-engine/src/
 |---|---|
 | Which file is which | By its number. NTFS counts in it how often it was given away. The time of creation is not used: a file that takes the name of another one within 15 seconds gets the time of that one |
 | `a.txt` and `A.txt` | One place. What is in the way there gives way first |
+| `a:b` and `a_b` from the server | Windows can write only the second one. The other one gets a number, `a_b (2)`, and keeps its real name on the server |
+| The folder comes to another disk | The numbers are forgotten, and files are found by place and content |
 | Files that another program has open | They wait, and the program says so |
-| Replacing a file | In two steps, because Windows cannot exchange two files in one. After a power cut in between it is found in the trash or at its place |
+| Replacing a file | In two steps, because Windows cannot exchange two files in one. It is noted before, so that a power cut in between does not look like a deletion |
 | The key of the device | In the Credential Manager |
 | Links and programs | Links are left alone. What Windows would start is not opened from the app |
 
 `.github/workflows/windows.yml` runs the Rust tests and the runs with two and three computers, bad moments and random changes on `windows-latest`. The first runs there found that new content could land in the wrong file after names had been exchanged, and that names with other capital letters waited for ever. Both came from the first two rows, and are fixed. They also showed a mistake on all systems: a file that took exactly the name of the deleted folder it came out of left an empty "conflicted copy" folder behind.
+
+### Independent review of the port, the Flatpak and the AppImage
+
+A reader who had not written them (another Claude, without changing files) looked at them on 31 December 2026. No P0. 3 P1, 3 P2, 8 P3; all are changed.
+
+| | Found | Now |
+|---|---|---|
+| P1 | Two names of the server that become one on Windows, such as `a:b` and `a_b`: the program went round in circles, and nothing was sent any more | The second one gets a number |
+| P1 | Numbers of files were believed on another disk. After copying a connected folder, the program could have exchanged two items on the server, with their shares | They are forgotten when the disk is another one |
+| P1 | Ended while a file was replaced in two steps, and then the older version was brought back on the server: the file was deleted there | Noted before, and fetched again |
+| P2 | If the second step failed, the file was missing at its place | The old one goes back |
+| P2 | AppImage: some licence texts and sources were missing | Complete, and `make-linux-repo.mjs` refuses an AppImage without its sources |
+| P2 | The guide named a way to start the AppImage that is not safe on a computer with several people | A safe one |
+| P3 | Started from another AppImage, the app took itself for that one; Windows compares some letters differently; a Windows computer was called Linux on the server; numbers on disks that are not NTFS; a file on its way that was gone on the server lost its name; X11 for the Flatpak on Wayland; some kinds of files that start something | Changed |
+
+The first three have tests that fail without the change. The changes were checked by tests, not by another reader.
 
 Not there: a window, an icon, starting with the sign-in, an installer. Not tried: FAT disks, network disks, OneDrive folders, a virus scanner that holds files for long.

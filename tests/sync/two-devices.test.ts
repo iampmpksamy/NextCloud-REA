@@ -74,6 +74,35 @@ describe('Two computers of one person', () => {
     expect(line.requests.filter((r) => !/^GET \/(account|sync\/changes)$/.test(r))).toEqual([]);
   });
 
+  it.runIf(WINDOWS)('keep apart what Windows can only write with one name', async () => {
+    const [tom, a, b] = await two();
+    await put(tom, 'a:b.txt', 'colon');
+    await put(tom, 'a_b.txt', 'line');
+    for (const name of ['x?', 'x_']) {
+      const folder = (await call(tom, 'post', '/files/folders', { parentId: null, name }).expect(201)).body as FileItem;
+      await put(tom, `in ${name}`, name);
+      await call(tom, 'patch', `/files/${(await item(tom, `in ${name}`)).id}`, { parentId: folder.id, name: 'inside.txt' }).expect(200);
+    }
+    await a.write('new here.txt', 'is sent all the same');
+    await a.ok();
+    await b.ok();
+    const there = { 'a:b.txt': 'colon', 'a_b.txt': 'line', 'x?/': '', 'x?/inside.txt': 'x?', 'x_/': '', 'x_/inside.txt': 'x_', 'new here.txt': 'is sent all the same' };
+    expect(await onServer(tom)).toEqual(there);
+    const tree = await a.tree();
+    expect(Object.keys(tree).filter((n) => /^a_b( \(2\))?\.txt$|^x_( \(2\))?\/$/.test(n))).toHaveLength(4);
+    expect(Object.values(tree).sort()).toEqual(Object.values(there).sort());
+    // Each change goes to the right one, and nothing moves without a reason
+    const colon = Object.keys(tree).find((n) => tree[n] === 'colon')!;
+    await a.write(colon, 'colon, changed');
+    line.requests.length = 0;
+    await a.ok();
+    expect(line.requests.length).toBeLessThan(20);
+    await b.ok();
+    expect(await onServer(tom)).toEqual({ ...there, 'a:b.txt': 'colon, changed' });
+    expect(Object.values(await b.tree())).toContain('colon, changed');
+    expect(await fs.readdir(a.path('.dainas-sync/moving'))).toEqual([]);
+  });
+
   it('follow changes, renaming, moving and deleting, without sending the content again', async () => {
     const [tom, a, b] = await two();
     for (const n of ['one', 'two', 'three']) await a.write(`work/${n}.txt`, n);
@@ -348,6 +377,25 @@ describe('What must never happen', () => {
     await fs.rename(`${a.folder}-away`, a.folder);
     await a.ok();
     await same(tom, a);
+  });
+
+  it.runIf(WINDOWS)('the numbers of files are not believed on another disk', async () => {
+    const [tom, a] = await two();
+    await a.write('private/salary.txt', 'private');
+    await a.write('shared/plan.txt', 'shared');
+    await a.ok();
+    const before = [(await item(tom, 'private')).id, (await item(tom, 'shared')).id];
+    // As after copying the folder: there these numbers belong to others
+    const { DatabaseSync } = await import('node:sqlite');
+    const notes = new DatabaseSync(a.path('.dainas-sync/journal.db'));
+    const number = (id: string) => (notes.prepare('SELECT CAST(inode AS TEXT) AS n FROM base WHERE id = ?').get(id) as { n: string }).n;
+    const [x, y] = [number(before[0]!), number(before[1]!)];
+    for (const [id, n] of [[before[0]!, y], [before[1]!, x]] as const) notes.prepare('UPDATE base SET inode = CAST(? AS INTEGER) WHERE id = ?').run(n, id);
+    notes.exec("UPDATE meta SET value = 'another' WHERE key = 'disk'");
+    notes.close();
+    await a.ok();
+    expect([(await item(tom, 'private')).id, (await item(tom, 'shared')).id]).toEqual(before);
+    expect(await same(tom, a)).toMatchObject({ 'private/salary.txt': 'private', 'shared/plan.txt': 'shared' });
   });
 
   it('many missing files are not deleted without asking, and can be fetched again', async () => {

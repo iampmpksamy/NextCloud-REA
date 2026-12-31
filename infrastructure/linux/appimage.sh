@@ -41,7 +41,7 @@ grep -q '^"lib/' "$pixbuf/loaders.cache" && grep -q '^"lib/' "$input/immodules.c
 
 # Who made what is in it, and where the sources are
 doc=usr/share/doc/6dainas-cloud
-{ cat /build/needed; for f in "$webkit"/WebKit*Process "$webkit/injected-bundle"/*.so "$pixbuf"/loaders/*.so "$input"/immodules/*.so "$gio"/*.so; do echo "/$f"; done; } | while read -r f; do
+{ cat /build/needed; for f in "$webkit"/WebKit*Process "$webkit/injected-bundle"/*.so "$pixbuf"/loaders/*.so "$input"/immodules/*.so "$gio"/*.so usr/share/glib-2.0/schemas/*.xml usr/share/glib-2.0/schemas/*.override; do echo "/$f"; done; } | while read -r f; do
   name=$(basename "$f")
   [ -n "$(find usr -name "$name" -print -quit)" ] || continue
   dpkg -S "$f" 2> /dev/null || dpkg -S "${f#/usr}" 2> /dev/null || dpkg -S "/usr$f" 2> /dev/null || { echo "Nobody knows where $f comes from" >&2; touch /build/unknown; }
@@ -53,17 +53,22 @@ mkdir -p "$doc/ubuntu"
   echo 'ubuntu beside this file; most are under the LGPL. They are unchanged but for the paths where they look for each other.'
   echo 'You may replace them with versions of your own: take the AppImage apart with --appimage-extract, put them into'
   echo 'usr/lib, and start AppRun. The sources lie beside this AppImage where it is offered, and at'
-  echo 'https://launchpad.net/ubuntu/+source/<source>/<version>. The first part of the file, which opens the rest, is the runtime of the AppImage'
-  echo 'project (MIT, with libfuse under the LGPL-2.1): https://github.com/AppImage/type2-runtime, release 20251108.'
+  echo 'https://launchpad.net/ubuntu/+source/<source>/<version>. The first part of the file, which opens the rest, is the'
+  echo 'runtime of the AppImage project, release 20251108. What is in it: RUNTIME.txt beside this file.'
   echo
   xargs dpkg-query -W -f '${source:Package} ${source:Version}\n' < /build/from | sort -u
 } > "$doc/BUNDLED.txt"
 while read -r p; do cp -L "/usr/share/doc/${p%:*}/copyright" "$doc/ubuntu/${p%:*}.txt"; done < /build/from
+cp /src/infrastructure/linux/appimage-runtime.txt "$doc/RUNTIME.txt"
 cp -rL /usr/share/common-licenses "$doc/ubuntu/common-licenses" # The files above name these texts
 
 cat > AppRun <<'RUN'
 #!/bin/sh
-here=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+here=$(dirname "$(readlink -f "$0")")
+# Taken apart, or started by the AppImage of another program: then these names are not about us
+[ "$(readlink -f "${APPDIR:-/}")" = "$here" ] || APPIMAGE=$here/AppRun
+APPDIR=$here
+export APPIMAGE APPDIR
 cd "$here/usr" || exit 1
 lib=lib/x86_64-linux-gnu
 # The names are in `program` of os/linux.rs as well: programs that the app opens must not get them

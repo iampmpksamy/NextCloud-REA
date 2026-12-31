@@ -23,14 +23,7 @@ pub const HERE: System = if cfg!(windows) {
 
 /// For Windows `a.txt` and `A.TXT` are the same place.
 pub fn same_place(a: &str, b: &str) -> bool {
-    let large = |c: char| {
-        let mut all = c.to_uppercase();
-        match (all.next(), all.next()) {
-            (Some(one), None) => one,
-            _ => c, // Windows does not make two letters out of one
-        }
-    };
-    a == b || cfg!(windows) && a.chars().map(large).eq(b.chars().map(large))
+    a == b || cfg!(windows) && place_key(a) == place_key(b)
 }
 
 /// An item on the disk at one moment. Links are not followed.

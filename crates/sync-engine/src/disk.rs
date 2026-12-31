@@ -42,6 +42,10 @@ pub fn move_to(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Both change places in one step, so that the file is never missing. False: this disk cannot do that.
 pub fn exchange(a: &Path, b: &Path) -> io::Result<bool> {
+    #[cfg(feature = "faults")]
+    if std::env::var_os("DAINAS_SYNC_NO_SWAP").is_some() {
+        return Ok(false);
+    }
     if !os::swap(a, b)? {
         return Ok(false);
     }

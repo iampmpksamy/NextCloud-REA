@@ -8,18 +8,21 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{
     ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, HANDLE, WAIT_OBJECT_0,
 };
+use windows_sys::Win32::Globalization::{LCMapStringEx, LCMAP_UPPERCASE};
 use windows_sys::Win32::Storage::FileSystem::{
     FileBasicInfo, GetDiskFreeSpaceExW, GetFileInformationByHandle, GetFileInformationByHandleEx,
-    MoveFileExW, ReadDirectoryChangesW, SetFileAttributesW, BY_HANDLE_FILE_INFORMATION,
-    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_OVERLAPPED,
-    FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME,
-    FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
-    FILE_READ_ATTRIBUTES, MOVEFILE_WRITE_THROUGH,
+    GetVolumeInformationByHandleW, MoveFileExW, ReadDirectoryChangesW, SetFileAttributesW,
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
+    FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
+    FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_READ_ATTRIBUTES,
+    MOVEFILE_WRITE_THROUGH,
 };
 use windows_sys::Win32::System::Threading::{
     CreateEventW, ResetEvent, SetEvent, WaitForMultipleObjects,
@@ -63,6 +66,59 @@ pub fn look(path: &Path) -> io::Result<Meta> {
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)?;
     look_at(&file)
+}
+
+/// Asked once for each disk.
+fn is_ntfs(handle: HANDLE, disk: u32) -> bool {
+    static KNOWN: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, is)) = known.iter().find(|(d, _)| *d == disk) {
+        return *is;
+    }
+    let mut name = [0u16; 32];
+    // SAFETY: the handle is open, `name` is as long as is said, and the others may be missing
+    let told = unsafe {
+        GetVolumeInformationByHandleW(
+            handle,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+        )
+    } != 0;
+    let is = told && name.starts_with(&[0x4e, 0x54, 0x46, 0x53, 0]); // NTFS
+    if told {
+        known.push((disk, is));
+    }
+    is
+}
+
+/// The same for two names that are one place in a folder: Windows compares them in large letters, by a list of its own.
+pub fn place_key(name: &str) -> String {
+    let from: Vec<u16> = name.encode_utf16().collect();
+    let mut large = vec![0u16; from.len()];
+    // SAFETY: both have the length that is said. One letter never becomes two here
+    let made = unsafe {
+        LCMapStringEx(
+            [0u16].as_ptr(), // An empty name: the same rules on every computer
+            LCMAP_UPPERCASE,
+            from.as_ptr(),
+            from.len() as i32,
+            large.as_mut_ptr(),
+            large.len() as i32,
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+        )
+    };
+    if made as usize == from.len() {
+        String::from_utf16_lossy(&large)
+    } else {
+        name.to_lowercase()
+    }
 }
 
 /// From 100 nanoseconds since 1601 to nanoseconds since 1970.
@@ -112,7 +168,7 @@ pub fn look_at(file: &File) -> io::Result<Meta> {
             ctime: nanos(b.ChangeTime),
             // On NTFS the number says enough: its upper part counts how often it was given away. And the time does not:
             // a file that takes the name of another one within 15 seconds gets the time of that one
-            born: if a.nFileIndexHigh >> 16 != 0 {
+            born: if a.nFileIndexHigh >> 16 != 0 && is_ntfs(handle, a.dwVolumeSerialNumber) {
                 1
             } else {
                 nanos(b.CreationTime)
@@ -185,6 +241,14 @@ pub fn is_program(path: &Path) -> io::Result<bool> {
     // What Windows starts by itself, and what the programs that come with it start
     const STARTS: &[&str] = &[
         "appinstaller",
+        "docm",
+        "img",
+        "iso",
+        "jnlp",
+        "library-ms",
+        "vhd",
+        "vhdx",
+        "xlsm",
         "application",
         "appref-ms",
         "appx",
@@ -552,6 +616,20 @@ mod tests {
         assert!(begun.elapsed() < Duration::from_secs(1));
         drop(watch);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn names_are_compared_as_windows_does_it() {
+        assert_eq!(place_key("\u{e4}pfel.TXT"), place_key("\u{c4}PFEL.txt"));
+        for (a, b) in [
+            ("\u{df}", "ss"),
+            ("a", "b"),
+            ("\u{131}", "i"),
+            ("\u{212a}", "k"),
+        ] {
+            assert_ne!(place_key(a), place_key(b), "{a} {b}");
+        }
+        assert_eq!(place_key(""), "");
     }
 
     #[test]

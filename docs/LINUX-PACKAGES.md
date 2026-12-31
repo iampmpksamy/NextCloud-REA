@@ -93,7 +93,7 @@ It sees nothing outside of your home, such as another disk. If you want a folder
 
 ## The AppImage
 
-One file with everything in it, also GTK and WebKit. Make it executable and start it. It needs a desktop with glibc 2.35 or newer, OpenGL and `fusermount3` or `fusermount`; without the last one, start it with `--appimage-extract-and-run`.
+One file with everything in it, also GTK and WebKit. Make it executable and start it. It needs a desktop with glibc 2.35 or newer, OpenGL and `fusermount3` or `fusermount`. Without the last one, take it apart in a folder of your own with `--appimage-extract`, and start `squashfs-root/AppRun`. Do not use `--appimage-extract-and-run` on a computer with several people: it goes by way of `/tmp`, where others could put something in between.
 
 | Topic | How it is |
 |---|---|
@@ -102,10 +102,10 @@ One file with everything in it, also GTK and WebKit. Make it executable and star
 | The keyring | As with the other packages, it uses `secret-tool` of the system (`libsecret-tools`, `libsecret`) |
 | Writing Tamil and other scripts | On Wayland with the keyboard of the desktop. On X11 only over XIM; the parts for IBus and Fcitx are not in it |
 
-Most of the libraries are under the LGPL. The owner agreed to it on 31 December 2026. What is in it, with versions and licences, is inside under `usr/share/doc/6dainas-cloud` (`BUNDLED.txt`, `ubuntu`). Whoever gives the AppImage to others also has to offer the sources. Fetch them on the day on which it is built, because Ubuntu only keeps the newest ones there, and put them beside it (about 400 MB):
+Most of the libraries are under the LGPL. The owner agreed to it on 31 December 2026. What is in it, with versions and licences, is inside under `usr/share/doc/6dainas-cloud` (`BUNDLED.txt`, `ubuntu`). Whoever gives the AppImage to others also has to offer the sources. Fetch them on the day on which it is built, because Ubuntu only keeps the newest ones there, about 400 MB. `make-linux-repo.mjs` refuses an AppImage without them:
 
 ```bash
-node scripts/get-appimage-sources.mjs out/linux/6dainas-cloud_*.AppImage out/sources
+node scripts/get-appimage-sources.mjs out/linux/6dainas-cloud_*.AppImage out/linux/sources
 ```
 
 ## What is checked

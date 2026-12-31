@@ -128,6 +128,11 @@ fn with_note(name: &str, note: &str) -> String {
     format!("{}{note}{ending}", &stem[..cut])
 }
 
+/// Windows cannot write every name of the server, and two of them may become one there. Then the second gets a number.
+pub fn numbered_name(name: &str, n: u32) -> String {
+    with_note(name, &format!(" ({n})"))
+}
+
 /// The name for the second version when two people changed the same file.
 /// `n`: 1 for the first try, more if that name is taken as well.
 pub fn conflict_name(name: &str, device: &str, day_and_time: &str, n: u32) -> String {

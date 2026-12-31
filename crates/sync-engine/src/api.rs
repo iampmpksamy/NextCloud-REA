@@ -382,7 +382,7 @@ impl Api {
         self.json(
             "POST",
             "/devices/login",
-            Some(json!({ "kind": "linux", "name": name })),
+            Some(json!({ "kind": std::env::consts::OS, "name": name })),
         )
     }
 
