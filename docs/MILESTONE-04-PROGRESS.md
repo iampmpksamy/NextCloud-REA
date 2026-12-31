@@ -9,7 +9,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 3 | Tests with made-up files: several computers, bad line, ended at bad moments | Built, see below |
 | 4 | Choosing folders, noticing changes at once, starting with the sign-in | Built and reviewed, see below |
 | 5 | Folders that others have shared | Built and reviewed, see below |
-| 6 | Window and tray for Linux | Built: [guide](DESKTOP.md), see below. Not reviewed yet |
+| 6 | Window and tray for Linux | Built and reviewed: [guide](DESKTOP.md), see below |
 | 7 | Windows | Open |
 | 8 | WebDAV, file locks (ADR-020, ADR-022) | Open |
 | 9 | Packages, signed updates | Open |
@@ -127,7 +127,7 @@ Three parts, so that nearly everything can be tested without a window:
 - The pages may only listen for news and call one command. An address that a server names is opened only if it is a web page; a file only if it lies in the folder and is no program
 - Of two versions the one that was not chosen goes to the trash. If "this computer" wins, its content becomes a new version of the same file, so the other one stays in the history on the server
 
-Tests: `npm run test:desktop`, 14 situations behind the window and 4 long ways through the pages, with a real server, and with the automatic check for barriers in both themes. `npm run test:window`, the real program on a screen that nobody sees: window, tray menu, closing, starting twice, quitting. The second one needs WebKitGTK and is not part of the tests on GitHub.
+Tests: `npm run test:desktop`, 16 situations behind the window and 5 long ways through the pages, with a real server, and with the automatic check for barriers in both themes. `npm run test:window`, the real program on a screen that nobody sees: window, tray menu, closing, starting twice, quitting. The second one needs WebKitGTK and is not part of the tests on GitHub.
 
 **Different from the design:**
 
@@ -142,6 +142,19 @@ Tests: `npm run test:desktop`, 14 situations behind the window and 4 long ways t
 | "Disconnect and clean up", updates | Signing out in Accounts, files stay | Belongs to the packages |
 
 Not tried: a real GNOME or KDE desktop, Wayland, a real keyring, a screen reader, large folders (the list of files reads all notes of the folder each time).
+
+### Independent review of the window
+
+Somebody who had not written it read this part on 31 December 2026. No P0. 1 P1, 2 P2, 4 P3; all are changed.
+
+| | Found | Now |
+|---|---|---|
+| P1 | "Keep the version on this computer": if the trash or the disk failed in the moment of the exchange, what somebody had written in the other version was deleted for good | Everything goes back to its place. Only what is certainly the copy is deleted |
+| P2 | "Go on" in the menu, or "Sync now", began to fetch everything into a folder for which nobody had chosen yet | Nothing starts before the choice |
+| P2 | While the keyring asked for its password, the window and the menu stood still | They go on. Cancelling is refused in this moment |
+| P3 | A second folder that was connected but not chosen could not be started after closing the app; the device of another person who had signed in by mistake stayed on the server; the storage line showed the numbers of the folder before; "Start when I sign in" looked on after the desktop had turned it off | Changed |
+
+Six of the seven have a test; the storage line has none. The changes were checked by tests, not by another reviewer. Still not tried: a real GNOME or KDE desktop, Wayland, a real keyring, a screen reader.
 
 **For the owner to decide before a release:** Tauri brings five small libraries under the MPL-2.0 (`cssparser`, `cssparser-macros`, `dtoa-short`, `selectors`, `option-ext`), and uses GTK and WebKitGTK of the system, which are under the LGPL. See [Licences](LICENSE-AUDIT.md).
 

@@ -43,6 +43,12 @@ impl Desktop for Test {
         say(json!({ "changed": true }));
     }
     fn keep_key(&self, folder: &str, server: &str, key: &str) -> bool {
+        // A keyring that asks for its password first, until somebody has typed it
+        if let Some(question) = std::env::var_os("KEYRING_ASKS").map(PathBuf::from) {
+            while question.exists() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
         let mut all = self.all();
         all.insert(format!("{folder} {server}"), key.into());
         self.write(&all)

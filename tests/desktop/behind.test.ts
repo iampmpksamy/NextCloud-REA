@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import type { DeviceSummary, FolderListing } from '@dainas/shared-types';
 import { call, put } from '../helpers/machine';
@@ -234,6 +236,7 @@ it('says so when the device was signed out in the browser, and goes on with a ne
   const s = await b.until((x) => x.signIn?.step === 'failed');
   expect(s.signIn!.why).toContain('connected with other files');
   expect(await onServer(lena)).toEqual({ 'hers.txt': 'hers' });
+  await expect.poll(() => list(lena)).toEqual([]);
 }, 90_000);
 
 it('without a keyring: says so, never writes the key down, and asks again after a restart', async () => {
@@ -304,6 +307,49 @@ it('refuses what could harm: odd addresses, places outside, programs, and unencr
   await expect(b.call('connect', { folder: b.path('x'), kind: 'space', place: 'x' })).rejects.toThrow('Sign in first');
   await expect(b.call('nonsense')).rejects.toThrow('no call');
 }, 90_000);
+
+it('fetches nothing into a folder for which nobody has chosen yet, whatever else goes on', async () => {
+  const tom = await someone();
+  const { b, id } = await connected(tom);
+  const space = (await call(tom, 'post', '/workspaces', { name: 'Team', kind: 'business' }).expect(201)).body.id as string;
+  await put(tom, 'team.txt', 'team', { spaceId: space });
+  await b.signIn(line.url, tom);
+  const second = (await b.call<{ id: string }>('connect', { folder: b.path('Team'), kind: 'space', place: space })).id;
+  await b.call('pause');
+  await b.until((s) => s.folders.find((f) => f.id === id)!.state === 'paused');
+  await b.call('go_on');
+  for (const name of ['go_on', 'try_again']) await b.call(name, { id: second });
+  await put(tom, 'mark.txt', 'mark');
+  await expect.poll(() => b.tree(id), { timeout: 20_000 }).toEqual({ 'mark.txt': 'mark' });
+  await new Promise((r) => setTimeout(r, 1500));
+  expect(await b.tree(second)).toEqual({});
+  expect((await b.state()).folders.find((f) => f.id === second)!.state).toBe('new');
+  await b.call('choose', { id: second, out: [] });
+  await expect.poll(() => b.tree(second), { timeout: 20_000 }).toEqual({ 'team.txt': 'team' });
+}, 90_000);
+
+it('goes on showing everything while the keyring asks for its password', async () => {
+  const tom = await someone();
+  const question = path.join(os.tmpdir(), `dainas-question-${process.pid}`);
+  await fs.writeFile(question, '');
+  try {
+    const b = await start({ KEYRING_ASKS: question });
+    const { signIn } = await b.signIn(line.url, tom);
+    const joined = b.call<{ id: string }>('connect', { folder: b.path('Cloud'), kind: 'space', place: signIn!.places!.find((p) => p.own)!.id });
+    await new Promise((r) => setTimeout(r, 300));
+    const said = await Promise.race([b.state(), new Promise((r) => setTimeout(() => r('stands still'), 3000))]);
+    expect(said).toMatchObject({ signIn: { step: 'choose' } });
+    // Not taken away under the feet of the folder that needs it
+    await expect(b.call('cancel_sign_in')).rejects.toThrow('being connected');
+    await fs.rm(question);
+    const { id } = await joined;
+    await b.call('choose', { id, out: [] });
+    await inStep(b);
+    expect(await list(tom)).toHaveLength(1);
+  } finally {
+    await fs.rm(question, { force: true });
+  }
+}, 60_000);
 
 it('starts with the sign-in to the computer if somebody wants that', async () => {
   const b = await start();

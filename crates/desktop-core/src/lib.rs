@@ -47,8 +47,11 @@ struct SignIn {
     login: Login,
     device: String,
     done: Option<Result<Approved, String>>,
+    /// A folder is being connected with it. The keyring may ask for its password meanwhile, and nobody else waits.
+    joining: bool,
 }
 
+#[derive(Clone)]
 struct Approved {
     key: String,
     user: String,
@@ -128,7 +131,9 @@ impl Core {
                 nothing
             }
             "cancel_sign_in" => {
-                self.cancel();
+                if !self.cancel() {
+                    return Err("The folder is being connected already.".into());
+                }
                 nothing
             }
             "connect" => self.connect(args),
@@ -346,7 +351,11 @@ impl Core {
         } else {
             setup::check_address(&address, false)?;
         }
-        self.cancel();
+        if !self.cancel() {
+            return Err(
+                "A folder is being connected. Is your keyring asking for its password?".into(),
+            );
+        }
         let api = Api::new(&address, None);
         let (_, generation) = api.server().map_err(text)?;
         let device = setup::computer_name();
@@ -366,6 +375,7 @@ impl Core {
             login,
             device,
             done: None,
+            joining: false,
         });
         let core = self.clone();
         let again = s.again;
@@ -439,8 +449,15 @@ impl Core {
     }
 
     /// The device that was approved but is not used is signed out on the server.
-    fn cancel(&self) {
-        let old = held(&self.sign_in).take();
+    /// False: a folder is being connected with it at this moment.
+    fn cancel(&self) -> bool {
+        let old = {
+            let mut now = held(&self.sign_in);
+            if now.as_ref().is_some_and(|s| s.joining) {
+                return false;
+            }
+            now.take()
+        };
         if let Some(SignIn {
             address,
             done: Some(Ok(a)),
@@ -452,6 +469,7 @@ impl Core {
             });
         }
         self.desktop.changed();
+        true
     }
 
     fn connect(&self, args: Value) -> Result<Value, String> {
@@ -494,21 +512,27 @@ impl Core {
     }
 
     fn join(&self, root: &Path, kind: &str, id: &str, name: &str) -> Result<Value, String> {
-        let now = held(&self.sign_in);
-        let Some(s) = now.as_ref() else {
-            return Err("Sign in first.".into());
-        };
-        let Some(Ok(a)) = &s.done else {
-            return Err("Sign in first.".into());
-        };
         let path = root.to_str().ok_or("The path is no valid text.")?;
+        let (a, address, generation, device) = {
+            let mut now = held(&self.sign_in);
+            let s = now
+                .as_mut()
+                .filter(|s| !s.joining)
+                .ok_or("Sign in first.")?;
+            let Some(Ok(a)) = &s.done else {
+                return Err("Sign in first.".into());
+            };
+            let a = a.clone();
+            s.joining = true;
+            (a, s.address.clone(), s.generation.clone(), s.device.clone())
+        };
         let files = Files {
-            address: &s.address,
+            address: &address,
             user: &a.user,
-            generation: &s.generation,
+            generation: &generation,
             place: kind,
             id,
-            device: &s.device,
+            device: &device,
             about: &[
                 ("user_name", &a.name),
                 ("place_name", name),
@@ -517,12 +541,23 @@ impl Core {
         };
         let mut remembered = true;
         let done = setup::connect(root, &files, || {
-            remembered = self.desktop.keep_key(path, &s.address, &a.key);
+            remembered = self.desktop.keep_key(path, &address, &a.key);
             Ok(())
-        })?;
-        let (address, key) = (s.address.clone(), a.key.clone());
-        drop(now);
-        *held(&self.sign_in) = None;
+        });
+        let done = {
+            let mut now = held(&self.sign_in);
+            match done {
+                Ok(done) => {
+                    *now = None;
+                    done
+                }
+                Err(why) => {
+                    now.iter_mut().for_each(|s| s.joining = false);
+                    return Err(why);
+                }
+            }
+        };
+        let key = a.key;
         self.settings.change(|all| {
             if !all.folders.iter().any(|f| f.path == root) {
                 all.folders.push(settings::Known {
@@ -558,10 +593,15 @@ impl Core {
             let a = f.about();
             self.join(&f.root, &a.kind, &a.space, &a.place)
         });
-        if let (Err(why), Some(s)) = (done, held(&self.sign_in).as_mut()) {
-            if matches!(s.done, Some(Ok(_))) {
-                s.done = Some(Err(why));
-            }
+        let Err(why) = done else { return };
+        let unused = held(&self.sign_in).as_mut().and_then(|s| {
+            let old = s.done.take();
+            s.done = Some(Err(why));
+            Some((s.address.clone(), old?.ok()?.key))
+        });
+        if let Some((address, key)) = unused {
+            // For example somebody else has signed in: no device stays behind on the server
+            let _ = Api::new(&address, Some(key)).sign_out();
         }
     }
 

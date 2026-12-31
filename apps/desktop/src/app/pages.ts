@@ -410,7 +410,7 @@ export class ActivityComponent {
       <p class="notice"><dainas-icon name="info" /><span class="words">Folders without a tick are simply not shown on this computer.</span></p>
       <div class="actions end">
         <button type="button" class="btn btn-secondary" [disabled]="!out()" (click)="load()">Cancel</button>
-        <button type="button" class="btn btn-primary" [disabled]="!out()" (click)="apply()">Apply</button>
+        <button type="button" class="btn btn-primary" [disabled]="!out() && !fresh()" (click)="apply()">{{ fresh() ? 'Start syncing' : 'Apply' }}</button>
       </div>
       @if (applied()) {
         <p role="status">Saved. The folders are brought in line now.</p>
@@ -425,6 +425,8 @@ export class FoldersComponent {
   protected readonly tree = signal<Tree | null>(null);
   protected readonly out = signal<string[] | null>(null);
   protected readonly applied = signal(false);
+  /** Connected, and closed before anybody had chosen. Without a change everything is wanted. */
+  protected readonly fresh = computed(() => this.folder().state === 'new');
   /** Names of what is here now and is to go. */
   protected readonly going = computed(() => {
     const all = this.tree()?.folders ?? [];
@@ -446,7 +448,7 @@ export class FoldersComponent {
   }
 
   protected async apply(): Promise<void> {
-    await this.state.do('choose', { id: this.id(), out: this.out() });
+    await this.state.do('choose', { id: this.id(), out: this.out() ?? [] });
     if (this.state.error()) return;
     await this.load();
     this.applied.set(true);

@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 pub struct Two {
@@ -178,28 +179,30 @@ impl Folder {
             if mark(copy)?.0 != d.seen[0] {
                 return Ok(false);
             }
-            let kept = self.trash_for(&two.original).map_err(io::Error::other)?;
-            if disk::exchange(&new, original)? {
-                if !still(&new, &d.seen[1]) {
-                    disk::exchange(&new, original)?;
-                    return Ok(false);
-                }
-                disk::move_to(&new, &kept)?;
-            } else {
-                disk::move_to(original, &kept)?;
-                disk::move_to(&new, original)?;
-            }
             Ok(true)
         })();
-        match done {
-            Ok(true) => {}
-            other => {
-                let _ = fs::remove_file(&new);
-                return Err(other.err().map_or(again.into(), text));
+        let ready = match done {
+            Ok(true) => self.trash_for(&two.original),
+            other => Err(other.err().map_or(again.into(), text)),
+        };
+        let kept = match ready {
+            Ok(kept) => kept,
+            Err(why) => {
+                let _ = fs::remove_file(&new); // Only a copy so far
+                return Err(why);
             }
+        };
+        if !put_in_place(&new, original, &kept, &d.seen[1]).map_err(text)? {
+            return Err(again.into());
         }
         let trash = self.trash_for(&two.copy)?;
-        disk::move_to(copy, &trash).map_err(text)
+        disk::move_to(copy, &trash).map_err(text)?;
+        if !still(&trash, &d.seen[0]) {
+            // Written to in this moment: it stays as a second version, to be looked at again
+            disk::move_to(&trash, copy).map_err(text)?;
+            return Err(again.into());
+        }
+        Ok(())
     }
 
     fn trash_for(&self, path: &Path) -> Result<PathBuf, String> {
@@ -211,8 +214,95 @@ impl Folder {
     }
 }
 
+/// `new` takes the place of `original`, which goes to `kept`. False: the original has changed, and everything is as
+/// before. From the exchange on, `new` holds what people wrote: it is only deleted while it is certainly the copy.
+fn put_in_place(new: &Path, original: &Path, kept: &Path, seen: &str) -> io::Result<bool> {
+    let copy = fs::metadata(new)?.ino();
+    let is_copy = |path: &Path| fs::symlink_metadata(path).is_ok_and(|m| m.ino() == copy);
+    let done = (|| -> io::Result<bool> {
+        if disk::exchange(new, original)? {
+            if !still(new, seen) {
+                return Ok(false);
+            }
+            disk::move_to(new, kept)?;
+        } else {
+            disk::move_to(original, kept)?;
+            if !still(kept, seen) {
+                return Ok(false);
+            }
+            disk::move_to(new, original)?;
+        }
+        Ok(true)
+    })();
+    if matches!(done, Ok(true)) {
+        return done;
+    }
+    // Back to how it was, as far as it came
+    if is_copy(original) {
+        if fs::symlink_metadata(new).is_ok() {
+            disk::exchange(new, original)?;
+        } else {
+            disk::move_to(original, new)?;
+        }
+    }
+    if fs::symlink_metadata(original).is_err() && fs::symlink_metadata(kept).is_ok() {
+        disk::move_to(kept, original)?;
+    }
+    if is_copy(new) {
+        let _ = fs::remove_file(new);
+    }
+    done
+}
+
 /// The same content as when it was looked at. Only the time of the move may be different.
 fn still(path: &Path, seen: &str) -> bool {
     let part = |t: &str| t.split(", ctime:").next().map(str::to_string);
     mark(path).is_ok_and(|(m, _)| part(&m) == part(seen))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn place() -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("dainas-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let (new, original) = (dir.join("new.part"), dir.join("plan.txt"));
+        fs::write(&new, "chosen").unwrap();
+        fs::write(&original, "written by hand").unwrap();
+        (dir.clone(), new, original, dir.join("kept.txt"))
+    }
+
+    #[test]
+    fn the_replaced_version_goes_to_the_trash() {
+        let (dir, new, original, kept) = place();
+        let seen = mark(&original).unwrap().0;
+        assert!(put_in_place(&new, &original, &kept, &seen).unwrap());
+        assert_eq!(fs::read(&original).unwrap(), b"chosen");
+        assert_eq!(fs::read(&kept).unwrap(), b"written by hand");
+        assert!(!new.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_trash_that_takes_nothing_loses_nothing() {
+        let (dir, new, original, _) = place();
+        let seen = mark(&original).unwrap().0;
+        let nowhere = dir.join("missing").join("kept.txt");
+        assert!(put_in_place(&new, &original, &nowhere, &seen).is_err());
+        assert_eq!(fs::read(&original).unwrap(), b"written by hand");
+        assert!(!new.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_version_that_changed_meanwhile_stays() {
+        let (dir, new, original, kept) = place();
+        let seen = mark(&original).unwrap().0;
+        fs::write(&original, "and written again").unwrap();
+        assert!(!put_in_place(&new, &original, &kept, &seen).unwrap());
+        assert_eq!(fs::read(&original).unwrap(), b"and written again");
+        assert!(!new.exists() && !kept.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

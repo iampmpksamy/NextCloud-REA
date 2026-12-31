@@ -129,7 +129,16 @@ impl Folder {
         self.start_with(None);
     }
 
+    /// Somebody has said which folders are wanted here. Before that nothing may be fetched, whoever asks for it.
+    fn chosen(&self) -> bool {
+        let all = self.settings.get();
+        all.folders.iter().any(|f| f.path == self.root && f.chosen)
+    }
+
     fn start_with(self: &Arc<Self>, missing: Option<bool>) {
+        if !self.chosen() {
+            return;
+        }
         let mut running = held(&self.running);
         if running.as_ref().is_some_and(|r| !r.thread.is_finished()) {
             return;
@@ -368,12 +377,7 @@ impl Folder {
     pub fn state(&self) -> Value {
         let about = self.about();
         let live = held(&self.live);
-        let chosen = self
-            .settings
-            .get()
-            .folders
-            .iter()
-            .any(|f| f.path == self.root && f.chosen);
+        let chosen = self.chosen();
         let (state, why) = match (&live.ended, live.state) {
             _ if !chosen => ("new", None),
             (Some(why), _) => match why.strip_prefix("SIGN_IN ") {

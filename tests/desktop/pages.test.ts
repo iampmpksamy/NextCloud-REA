@@ -197,6 +197,23 @@ it('connects from the first page to the first files, and changes the choice of f
   await expect.poll(() => b.opened.at(-1)).toBe(`${line.url}/search?q=plan%20b`);
 }, 120_000);
 
+it('lets a second folder start that was connected before the app was closed', async () => {
+  const tom = await server.signIn(PEOPLE[next++]!);
+  await put(tom, 'mine.txt', 'mine');
+  const own = (await b.signIn(line.url, tom)).signIn!.places!.find((p) => p.own)!;
+  const { id } = await b.call<{ id: string }>('connect', { folder: b.path('Cloud'), kind: 'space', place: own.id });
+  await b.call('choose', { id, out: [] });
+  const space = (await call(tom, 'post', '/workspaces', { name: 'Team', kind: 'business' }).expect(201)).body.id as string;
+  await put(tom, 'team.txt', 'team', { spaceId: space });
+  await b.signIn(line.url, tom);
+  const second = (await b.call<{ id: string }>('connect', { folder: b.path('Team'), kind: 'space', place: space })).id;
+  await page.reload();
+  await page.getByLabel('Folder', { exact: true }).selectOption(second);
+  await page.getByRole('button', { name: 'Synced folders' }).click();
+  await page.getByRole('button', { name: 'Start syncing' }).click();
+  await expect.poll(() => b.tree(second), { timeout: 20_000 }).toEqual({ 'team.txt': 'team' });
+}, 60_000);
+
 it('shows two versions, lets both be opened, and applies only a choice', async () => {
   const tom = await server.signIn(PEOPLE[next++]!);
   await put(tom, 'plan.txt', 'first');

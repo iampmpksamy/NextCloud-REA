@@ -98,7 +98,21 @@ fn start_file() -> Option<PathBuf> {
 }
 
 pub fn starts_alone() -> bool {
-    start_file().is_some_and(|f| f.exists())
+    // The settings of a desktop turn it off with a line, and leave the file
+    start_file()
+        .and_then(|f| fs::read_to_string(f).ok())
+        .is_some_and(|t| is_on(&t))
+}
+
+fn is_on(entry: &str) -> bool {
+    !entry.lines().any(|line| {
+        line.split_once('=').is_some_and(|(key, value)| {
+            matches!(
+                (key.trim(), value.trim()),
+                ("Hidden", "true") | ("X-GNOME-Autostart-enabled", "false")
+            )
+        })
+    })
 }
 
 pub fn start_alone(on: bool) -> Result<(), String> {
@@ -145,6 +159,14 @@ mod tests {
             text.contains("Exec=\"/opt/a b/50%% \\\\$x \\\\\"y\\\\\"\" --background\n"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_desktop_can_turn_it_off() {
+        let text = entry("/opt/app");
+        assert!(is_on(&text));
+        assert!(!is_on(&text.replace("enabled=true", "enabled=false")));
+        assert!(!is_on(&format!("{text}Hidden=true\n")));
     }
 
     #[test]
