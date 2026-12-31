@@ -13,6 +13,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 7 | Windows | Open |
 | 8 | WebDAV, file locks (ADR-020, ADR-022) | Built and reviewed: [guide](WEBDAV.md), see below |
 | 9 | Packages, signed updates | Open |
+| 10 | Two versions of one file: choosing in the browser | Built and reviewed, see below |
 
 ## How it works
 
@@ -203,3 +204,25 @@ A second reviewer looked at it on 31 December 2026. No P0. 3 P1, 3 P2, 4 smaller
 | P3 | 409 instead of 412 when somebody was faster at the last moment; a check in a test that proved nothing | Changed. The first one is not tested |
 
 Also, only WebDAV may take longer than five minutes for one request. The changes after the review were checked by tests only.
+
+## Two versions of one file, in the browser
+
+The sync program keeps both versions when two computers change the same file. Until now only the window for Linux could settle that. Now everybody can, in the browser.
+
+| Topic | How it is |
+|---|---|
+| What counts | A file called `name (conflicted copy <computer> <date>)` with `name` beside it. Server and sync program read the rule from the same list of cases, `crates/sync-contracts/name-cases.json` |
+| Where it is seen | On the home page with the number, in the list `/files/conflicts`, and as "Compare" beside the file in its folder |
+| Choosing | Both versions side by side with who, when and size, and both can be opened. Nothing is chosen beforehand |
+| Keep one | It becomes the content of the file. The other one becomes an older version of the same file and stays for 90 days. The second file is gone |
+| Keep both | Both files stay, and nobody is asked again in the browser. The Linux window keeps its own list and may ask once more |
+| Changed meanwhile | Nothing happens; both are shown again as they are now |
+| Who | Whoever may change the file, also in a folder that was shared for editing. The number and the list show only one's own files and workspaces |
+| Locked | A locked file is not replaced |
+| Limits | A name so long that the sync program had to shorten it for the second version is not recognised, neither here nor in the Linux window. Both files stay. If a second version was itself changed in two places, settle the outer one first |
+
+The design planned a table `conflicts`. It is not needed: what is open can be seen from the files themselves, so it can never disagree with them. Migration 15 only notes that both should stay.
+
+A second reader (another Claude, without changing files) found no way to lose content. Changed after it: many look-alike names no longer hide a real pair; "keep both" also holds after moving to another workspace and in copies; the home page says so if it could not check; the page can try again; server and sync program refuse the same strange names; guests read who can bring the other version back.
+
+Not there: a message under the bell when a second version appears.

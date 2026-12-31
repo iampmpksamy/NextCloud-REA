@@ -158,12 +158,19 @@ pub fn split_conflict_name(name: &str) -> Option<(String, String)> {
     let note = note.strip_suffix(')')?;
     // The day, the time, and perhaps a number behind the device
     let is_number = |t: &str, n: usize| t.len() == n && t.bytes().all(|b| b.is_ascii_digit());
-    let is_day = |t: &str| t.len() == 10 && t.split('-').map(str::len).eq([4, 2, 2]);
+    let is_day = |t: &str| {
+        let parts: Vec<&str> = t.split('-').collect();
+        parts.len() == 3 && parts.iter().zip([4, 2, 2]).all(|(p, n)| is_number(p, n))
+    };
     let words: Vec<&str> = note.split(' ').collect();
     let at = words
         .windows(2)
         .rposition(|w| is_day(w[0]) && is_number(w[1], 6))?;
-    (at > 0 && !first.is_empty()).then(|| (format!("{first}{ending}"), words[..at].join(" ")))
+    let rest = &words[at + 2..];
+    let ends = rest.is_empty()
+        || (rest.len() == 1 && is_number(rest[0], rest[0].len()) && !rest[0].is_empty());
+    (at > 0 && ends && !first.is_empty())
+        .then(|| (format!("{first}{ending}"), words[..at].join(" ")))
 }
 
 #[cfg(test)]
@@ -183,12 +190,16 @@ mod tests {
                 Some((name.into(), device.into()))
             );
         }
-        for name in [
-            "a.txt",
-            "a (conflicted copy).txt",
-            "a (conflicted copy x 2026).txt",
-        ] {
-            assert_eq!(split_conflict_name(name), None);
+        // The same ones as in the server
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../name-cases.json")).unwrap();
+        for case in all["secondVersion"].as_array().unwrap() {
+            let name = case[0].as_str().unwrap();
+            let parts = case[1].as_array().map(|p| {
+                let text = |n: usize| p[n].as_str().unwrap().to_string();
+                (text(0), text(1))
+            });
+            assert_eq!(split_conflict_name(name), parts, "{name}");
         }
     }
 

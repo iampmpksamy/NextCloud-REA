@@ -34,7 +34,7 @@ import { RestoresController, RestoresService } from './modules/backup/restores.c
 import { BlobStore } from './modules/files/blob-store';
 import { ArchiveService } from './modules/files/archive.service';
 import { BatchService } from './modules/files/batch.service';
-import { FavouritesController, RecentController, FilesController, SearchController, SyncController, TagsController, TrashController, UploadsController } from './modules/files/files.controller';
+import { ConflictsController, FavouritesController, RecentController, FilesController, SearchController, SyncController, TagsController, TrashController, UploadsController } from './modules/files/files.controller';
 import { FavouritesService } from './modules/files/favourites.service';
 import { FilesService } from './modules/files/files.service';
 import { LocksService } from './modules/files/locks.service';
@@ -192,6 +192,7 @@ export class AppModule {
         TrashController,
         SyncController,
         SearchController,
+        ConflictsController,
         FavouritesController,
         RecentController,
         TagsController,

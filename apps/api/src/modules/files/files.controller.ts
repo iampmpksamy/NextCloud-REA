@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import type { Archive, BatchResult, FileItem, FileLock, FileVersion, FolderListing, ItemDetails, RecentItem, SearchHit, SearchResults, SyncChanges, SyncScope, Tag, TagRef, TrashItem, UnfinishedUpload, UploadState } from '@dainas/shared-types';
+import type { Archive, BatchResult, FileItem, FileLock, FileVersion, FolderListing, ItemDetails, RecentItem, SearchHit, SearchResults, SyncChanges, SyncScope, Tag, TagRef, TrashItem, TwoVersions, UnfinishedUpload, UploadState } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
 import { IdPipe } from '../../common/id.pipe';
 import { RateLimit } from '../../common/rate-limit.guard';
@@ -332,6 +332,33 @@ export class RecentController {
   @Get()
   async list(@Req() req: AuthenticatedRequest): Promise<{ items: RecentItem[] }> {
     return { items: await this.finder.recent(req.auth!.userId) };
+  }
+}
+
+@ApiTags('Files')
+@UseGuards(SessionGuard)
+@Controller('api/v1/conflicts')
+export class ConflictsController {
+  constructor(
+    @Inject(SearchService) private readonly finder: SearchService,
+    @Inject(FilesService) private readonly files: FilesService
+  ) {}
+
+  @Get()
+  list(@Req() req: AuthenticatedRequest): Promise<{ items: TwoVersions[]; total: number }> {
+    return this.finder.conflicts(req.auth!.userId);
+  }
+
+  @Get(':id')
+  get(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<TwoVersions> {
+    return this.finder.conflict(req.auth!.userId, id);
+  }
+
+  /** Answers with what lies there now: one file, or both. */
+  @Post(':id/resolve')
+  @HttpCode(200)
+  async resolve(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<{ items: FileItem[] }> {
+    return { items: await this.files.decideVersions(req.auth!.userId, id, body) };
   }
 }
 

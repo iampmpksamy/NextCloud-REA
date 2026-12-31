@@ -99,6 +99,9 @@ import { ViewerComponent } from './viewer.component';
         @if (item.lock; as lock) {
           <button type="button" class="lock" [title]="lock.mine ? 'You have locked this file' : lock.by.displayName + ' is changing this file'" [attr.aria-label]="'Locked: ' + item.name" (click)="locked.set(item)"><dainas-icon name="lock" [size]="16" /></button>
         }
+        @if (item.secondVersion) {
+          <a class="btn btn-secondary btn-sm two" [routerLink]="['/files/conflicts', item.id]" title="Changed in two places at once. Choose a version" [attr.aria-label]="'Compare versions: ' + item.name">Compare</a>
+        }
       </ng-template>
       <ng-template #more let-item>
         <app-star [item]="item" (changed)="mark(item.id, $event)" (failed)="error.set($event)" />
@@ -330,6 +333,8 @@ import { ViewerComponent } from './viewer.component';
         position: relative;
         z-index: 1;
         display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
         align-items: center;
         margin: auto -0.35rem -0.35rem 0;
         padding-top: 0.35rem;
@@ -390,6 +395,9 @@ import { ViewerComponent } from './viewer.component';
         background: none;
         color: var(--dainas-text-secondary);
         cursor: pointer;
+      }
+      .two {
+        flex: none;
       }
       .lock:hover {
         background: var(--dainas-bg-hover);
@@ -465,6 +473,7 @@ import { ViewerComponent } from './viewer.component';
       .all input,
       .foot input,
       .pick input {
+        flex: none;
         width: 18px;
         height: 18px;
         vertical-align: middle;

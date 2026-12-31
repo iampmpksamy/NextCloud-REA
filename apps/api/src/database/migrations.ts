@@ -607,5 +607,18 @@ ALTER TABLE notifications DROP CONSTRAINT notifications_lock_check, DROP CONSTRA
 ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check CHECK (kind IN ('share', 'workspace', 'backup'));
 DROP TABLE locks, app_passwords;
 `
+  },
+  {
+    id: 15,
+    name: 'both_versions_stay',
+    up: `
+-- Of the second version of a file: somebody has decided that both stay
+ALTER TABLE nodes ADD COLUMN both_stay BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX nodes_second_versions ON nodes (space_id) WHERE name LIKE '% (conflicted copy %' AND NOT both_stay AND trashed_at IS NULL AND purged_at IS NULL;
+`,
+    down: `
+DROP INDEX nodes_second_versions;
+ALTER TABLE nodes DROP COLUMN both_stay;
+`
   }
 ];

@@ -4,6 +4,11 @@ const [security, people, spaces, uploads, routes, backup, worker, copies, limits
 
 /** name, file, what is replaced, by what, which tests have to notice */
 export const CASES = [
+  ['two versions are merged although one has changed', 'apps/api/src/modules/files/files.service.ts', 'if (copy[\'version_id\'] !== seen.copy || original[\'version_id\'] !== seen.original)', 'if (copy[\'version_id\'] !== seen.copy)', 'tests/server/conflicts.test.ts'],
+  ['a version that was not chosen is lost', 'apps/api/src/modules/files/files.service.ts', '      await tx.query(\'UPDATE versions SET node_id = $2 WHERE node_id = $1\', [id, to]);\n      await this.purgeNodes(tx, space.spaceId, [id], space.revision);\n      return [', '      if (keep === \'copy\') await tx.query(\'UPDATE versions SET node_id = $2 WHERE node_id = $1\', [id, to]);\n      await this.purgeNodes(tx, space.spaceId, [id], space.revision);\n      return [', 'tests/server/conflicts.test.ts'],
+  ['a locked file is replaced by its second version', 'apps/api/src/modules/files/files.service.ts', '      await this.locks.mustBeFree(tx, to);\n', '', 'tests/server/conflicts.test.ts'],
+  ['a guest hears what lies beside a shared file', 'apps/api/src/modules/files/search.service.ts', 'if (!original || !open(r) || !open(original)) return [];', 'if (!original || !open(r)) return [];', 'tests/server/conflicts.test.ts'],
+  ['a guest with a single file decides about its neighbour', 'apps/api/src/modules/files/files.service.ts', '      this.mustBeInside(space, id);\n      const copy =', '      const copy =', 'tests/server/conflicts.test.ts'],
   ['a lost list is believed without looking again', 'apps/api/src/modules/backup/worker.service.ts', "if (lost.length) await this.countDamage", "if (false) await this.countDamage", 'tests/server/backup-history.test.ts'],
   ['deleting a folder takes other things out of the trash', 'apps/api/src/modules/files/files.service.ts', 'ON c.parent_id = down.id WHERE c.purged_at IS NULL\n       )\n       UPDATE', 'ON c.parent_id = down.id\n       )\n       UPDATE', 'tests/server/files-again.test.ts'],
   ['the clean-up goes by an old list', 'apps/api/src/modules/files/files.service.ts', "String(rows[0]['revision']), true))", "String(rows[0]['revision'])))", 'tests/server/files-again.test.ts'],

@@ -77,6 +77,8 @@ describe('Every page follows the rules for accessibility that a program can chec
     ids['plans'] = await folder(admin, 'Plans', { spaceId: ids['team'] });
     await put(admin, 'agenda.txt', 'one, two', { parentId: ids['plans'] });
     ids['box'] = await folder(admin, 'Box');
+    await put(admin, 'plan.txt', 'one', { parentId: ids['box'] });
+    ids['two'] = (await put(admin, 'plan (conflicted copy laptop 2026-12-28 101500).txt', 'two', { parentId: ids['box'] })).id;
     const file = await put(admin, 'letter.txt', 'dear all', { parentId: ids['box'] });
     await put(admin, 'letter.txt', 'dear all, again', { parentId: ids['box'], replaces: file.versionId });
     ids['file'] = file.id;
@@ -142,6 +144,8 @@ describe('Every page follows the rules for accessibility that a program can chec
       ...(await visit('home')),
       ...(await visit('files')),
       ...(await visit('files/:folder', `/files/${ids['box']}`)),
+      ...(await visit('files/conflicts')),
+      ...(await visit('files/conflicts/:id', `/files/conflicts/${ids['two']}`)),
       ...(await visit('shared')),
       ...(await visit('shared', '/shared?view=by-me')),
       ...(await visit('shared', '/shared?view=links')),

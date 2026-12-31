@@ -1,12 +1,12 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { type ItemDetails, type RecentItem, type SearchHit, type SearchResults, SearchSchema, type SearchType, type SpaceKind } from '@dainas/shared-types';
+import { type ItemDetails, type RecentItem, type SearchHit, type SearchResults, SearchSchema, type SearchType, type SpaceKind, splitConflictName, type TwoVersions } from '@dainas/shared-types';
 import { fail, notFound } from '../../common/errors';
 import { Turns } from '../../common/turns';
 import { Database } from '../../database/database.service';
 import { SpacesService } from '../spaces/spaces.service';
 import { showTags } from './tags.service';
 import { queryOf } from './words';
-import { ITEM_COLUMNS, ITEM_FROM, markFavourites, toItem } from './files.service';
+import { ITEM_COLUMNS, ITEM_FROM, markFavourites, nameKey, NOTHING_TO_DECIDE, toItem } from './files.service';
 
 type Row = Record<string, unknown>;
 type Dated = { r: Row; last: Omit<RecentItem['last'], 'at'> & { at: Date } };
@@ -19,6 +19,8 @@ interface Above {
 const named = (path: Above[]) => path.map(({ id, name }) => ({ id, name }));
 const PAGE = 50;
 const RECENT = 8;
+/** Shown, and looked at: a name alone does not say yet that the first version is there. */
+const [MOST_CONFLICTS, MOST_SECOND_NAMES] = [200, 10_000];
 /** Files of each place, by their last change of any kind: at first, and if too few of them can be opened. */
 const LOOKED_AT = [100, 1000, 5000];
 const LOOKED_AT_IN_ALL = 20_000;
@@ -93,6 +95,57 @@ export class SearchService {
       lent: new Map((await this.sharedWith(userId)).map((r) => [String(r['id']), String(r['by_name'])])),
       above: await this.above(rows.map((r) => String(r['id'])))
     };
+  }
+
+  /** Files that were changed in two places at once, in one's own places. */
+  async conflicts(userId: string): Promise<{ items: TwoVersions[]; total: number }> {
+    const all = await this.homeTurns.run(userId, () => this.twoVersions(userId, null));
+    return { items: all.slice(0, MOST_CONFLICTS), total: all.length };
+  }
+
+  /** Also in what was shared for editing. */
+  async conflict(userId: string, id: string): Promise<TwoVersions> {
+    this.spaces.mustEdit(await this.spaces.reach(this.db, userId, id));
+    const [two] = await this.twoVersions(userId, id);
+    return two ?? notFound(NOTHING_TO_DECIDE);
+  }
+
+  private async twoVersions(userId: string, id: string | null): Promise<TwoVersions[]> {
+    const spaces = await this.db.query('SELECT s.id, s.kind, s.name FROM memberships m JOIN spaces s ON s.id = m.space_id WHERE m.user_id = $1', [userId]);
+    const columns = `SELECT ${ITEM_COLUMNS}, n.space_id, n.name_key, u.id AS by_id, u.display_name AS by_name ${ITEM_FROM} LEFT JOIN users u ON u.id = v.created_by`;
+    // The words are those of the index `nodes_second_versions`
+    const second = await this.db.query(
+      `${columns} WHERE n.name LIKE '% (conflicted copy %' AND NOT n.both_stay AND n.trashed_at IS NULL AND n.purged_at IS NULL AND n.kind = 'file'
+         AND ${id === null ? 'n.space_id = ANY($1::uuid[])' : 'n.id = $1'} ORDER BY n.modified_at DESC, n.id LIMIT ${MOST_SECOND_NAMES}`,
+      [id ?? spaces.map((s) => s['id'])]
+    );
+    const wanted = second.flatMap((r) => {
+      const first = splitConflictName(String(r['name']));
+      return first ? [{ r, first }] : [];
+    });
+    if (!wanted.length) return [];
+    const place = (r: Row, key: unknown) => JSON.stringify([r['space_id'], r['parent_id'], key]);
+    const top = "'00000000-0000-0000-0000-000000000000'";
+    const firsts = await this.db.query(
+      `${columns} JOIN unnest($1::uuid[], $2::uuid[], $3::text[]) AS w(space_id, parent_id, name_key)
+         ON n.space_id = w.space_id AND COALESCE(n.parent_id, ${top}) = COALESCE(w.parent_id, ${top}) AND n.name_key = w.name_key
+       WHERE n.trashed_at IS NULL AND n.purged_at IS NULL AND n.kind = 'file'`,
+      [wanted.map(({ r }) => r['space_id']), wanted.map(({ r }) => r['parent_id']), wanted.map(({ first }) => nameKey(first.name))]
+    );
+    const beside = new Map(firsts.map((r) => [place(r, r['name_key']), r]));
+    const own = new Map(spaces.map((s) => [String(s['id']), s]));
+    const lent = new Map(id === null ? [] : (await this.sharedWith(userId)).map((r) => [String(r['id']), String(r['by_name'])]));
+    const above = await this.above([...second, ...firsts].map((r) => String(r['id'])));
+    return wanted.flatMap(({ r, first }): TwoVersions[] => {
+      const original = beside.get(place(r, nameKey(first.name)));
+      const open = (x: Row) => this.within(x, own, lent, above) && !above.get(String(x['id']))!.some((p) => p.gone);
+      if (!original || !open(r) || !open(original)) return [];
+      const one = (x: Row) => ({
+        ...this.toHit(x, above.get(String(x['id']))!, own, lent),
+        author: x['by_id'] && (own.has(String(x['space_id'])) || x['by_id'] === userId) ? String(x['by_name']) : null
+      });
+      return [{ id: String(r['id']), name: String(original['name']), device: first.device, copy: one(r), original: one(original) }];
+    });
   }
 
   /** The newest first. */

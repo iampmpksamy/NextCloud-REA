@@ -66,6 +66,8 @@ A folder that is left out stays on the server and on your other devices. Only th
 | More than half of all files are missing here | It asks first. `--allow-deletes`: yes, delete them. `--bring-back`: fetch them again |
 | The server went back to a backup | Everything is compared again. Nothing is deleted on your computer |
 
+Where both versions were kept, the browser shows "Compare" beside the file. There you choose one of them or keep both; the one you do not choose stays as an older version for 90 days.
+
 Deleted and replaced files lie in `.dainas-sync/trash` inside the folder for 30 days. On the server they lie in the trash for 30 days as well, and older versions for 90. `.dainas-sync` belongs to the program: do not change anything else in it.
 
 ## Folders that others have shared with you

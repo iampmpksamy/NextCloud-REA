@@ -7,6 +7,7 @@ Begun, see `docs/MILESTONE-04-PROGRESS.md`. Only what other programs and people 
 - Other apps can open the files over WebDAV, each with an app password of its own: Settings, Other apps. See `docs/WEBDAV.md`.
 - File locks: a program can lock a file while somebody works on it. Others can read it, see who has it, and work on a copy. Owners and managers can end a lock with a reason.
 - Library `saxes` 6.0.0 (ISC) with `xmlchars` 2.2.0 (MIT) for reading the XML of WebDAV requests.
+- Two versions of one file, after a change in two places at once, can be compared and settled in the browser. The version that is not kept stays as an older version.
 ### Changed
 - Changing the own password asks whether app passwords should go too. A password that an administrator sets, and going back to a backup, always remove them.
 

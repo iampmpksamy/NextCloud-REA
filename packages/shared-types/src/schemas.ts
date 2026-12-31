@@ -673,6 +673,36 @@ export interface RecentItem extends SearchHit {
     who: { id: string; displayName: string } | null;
   };
 }
+
+const LONGEST_ENDING = 32;
+/**
+ * "Plan (conflicted copy my laptop 2026-12-28 101500).txt": the name of the first version and the device, or null.
+ * The sync program gives these names; the rule is the same in crates/sync-contracts.
+ */
+export function splitConflictName(name: string): { name: string; device: string } | null {
+  const dot = name.lastIndexOf('.');
+  const at = dot > 0 && new TextEncoder().encode(name.slice(dot)).length <= LONGEST_ENDING ? dot : name.length;
+  const m = /^(.+) \(conflicted copy (.+) \d{4}-\d{2}-\d{2} \d{6}(?: \d+)?\)$/su.exec(name.slice(0, at));
+  return m && { name: m[1] + name.slice(at), device: m[2]! };
+}
+/** With who wrote it. Null: unknown, or nobody that a guest should hear about. */
+export type OneVersion = SearchHit & { author: string | null };
+/** One file was changed in two places at once, and both versions lie side by side. */
+export interface TwoVersions {
+  /** Of the second version. */
+  id: string;
+  name: string;
+  /** Where the second version comes from. */
+  device: string;
+  copy: OneVersion;
+  original: OneVersion;
+}
+/** The version that is not kept becomes an older version of the same file. `seen`: the versionId of both. */
+export const DecideVersionsSchema = z.strictObject({
+  keep: z.enum(['copy', 'original', 'both']),
+  seen: z.strictObject({ copy: z.uuid(), original: z.uuid() })
+});
+export type DecideVersions = z.infer<typeof DecideVersionsSchema>;
 export interface ItemDetails {
   /** From the top down, as far as this person may see. Without the item itself. */
   folders: Array<{ id: string; name: string }>;
@@ -800,6 +830,8 @@ export interface FileItem {
   tags?: TagRef[];
   /** Only in lists: somebody is changing the content. */
   lock?: FileLock;
+  /** Only in lists, for those who may change it: the second version of a file beside it. Nobody has decided yet. */
+  secondVersion?: boolean;
 }
 
 /** Against writing only. It ends by itself unless it is renewed, and together with the session or app password it belongs to. */

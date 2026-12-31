@@ -4,7 +4,9 @@ import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/c
 import {
   CompleteUploadSchema,
   CreateFolderSchema,
+  DecideVersionsSchema,
   RestoreItemSchema,
+  splitConflictName,
   StartUploadSchema,
   UpdateNodeSchema,
   type CompleteUpload,
@@ -68,6 +70,7 @@ export interface TreeEntry {
   modifiedAt: Date;
 }
 const UPLOAD_GONE = 'This upload does not exist or has expired.';
+export const NOTHING_TO_DECIDE = 'There is nothing to decide here any more.';
 const VERSION_GONE = 'This version does not exist any more.';
 
 const ITEM = `n.id, n.parent_id, n.name, n.kind, n.version_id, n.created_at, n.modified_at, n.revision,
@@ -123,6 +126,18 @@ const IN_FOLDER = `COALESCE(n.parent_id, ${TOP}) = COALESCE($2::uuid, ${TOP})`;
 export async function markFavourites(db: Database, userId: string, items: FileItem[]): Promise<void> {
   const marked = new Set((await db.query('SELECT node_id FROM favourites WHERE user_id = $1', [userId])).map((r) => String(r['node_id'])));
   for (const item of items) if (marked.has(item.id)) item.favourite = true;
+}
+
+/** Second versions whose first one lies beside them, while nobody has decided. `items`: a whole folder. */
+async function markSecondVersions(db: Database, items: FileItem[]): Promise<void> {
+  const files = new Set(items.filter((i) => i.kind === 'file').map((i) => nameKey(i.name)));
+  const second = items.filter((i) => {
+    const first = i.kind === 'file' && splitConflictName(i.name);
+    return first && files.has(nameKey(first.name));
+  });
+  if (!second.length) return;
+  const open = new Set((await db.query('SELECT id FROM nodes WHERE id = ANY($1::uuid[]) AND NOT both_stay', [second.map((i) => i.id)])).map((r) => String(r['id'])));
+  for (const item of second) if (open.has(item.id)) item.secondVersion = true;
 }
 
 @Injectable()
@@ -190,6 +205,7 @@ export class FilesService {
     const items = rows.map(toItem);
     await markFavourites(this.db, userId, items);
     await this.locks.show(items);
+    if (space.share?.rights !== 'view') await markSecondVersions(this.db, items);
     if (!space.share) await showTags(this.db, items);
     if (!space.share && space.role !== 'member') await this.addAccess(items, path.map((r) => String(r['id'])), userId);
     return {
@@ -359,6 +375,33 @@ export class FilesService {
       await readLater(tx, newId);
       await addUsed(tx, spaceId, size);
       return this.load(tx, id);
+    });
+  }
+
+  /** Of two versions side by side. Nothing is lost: what is not kept becomes an older version of the file. */
+  async decideVersions(userId: string, id: string, body: unknown): Promise<FileItem[]> {
+    const { keep, seen } = DecideVersionsSchema.parse(body);
+    return this.changeAt(userId, id, async (tx, space) => {
+      this.mustBeInside(space, id);
+      const copy = (await this.pathTo(tx, space.spaceId, id)).at(-1)!;
+      const first = copy['kind'] === 'file' ? splitConflictName(String(copy['name'])) : null;
+      const original = first && (await this.childNamed(tx, space.spaceId, copy['parent_id'] as string | null, first.name));
+      const { rows } = await tx.query('SELECT 1 FROM nodes WHERE id = $1 AND NOT both_stay', [id]);
+      if (!original || original['kind'] !== 'file' || !rows.length) notFound(NOTHING_TO_DECIDE);
+      if (copy['version_id'] !== seen.copy || original['version_id'] !== seen.original) conflict('ITEM_CHANGED', 'One of the versions has just changed. Compare them again.');
+      if (keep === 'both') {
+        await tx.query('UPDATE nodes SET both_stay = TRUE WHERE id = $1', [id]);
+        return [toItem(original), toItem(copy)];
+      }
+      const to = String(original['id']);
+      await this.locks.mustBeFree(tx, to);
+      await this.locks.mustBeFree(tx, id);
+      await this.locks.forget(tx, id);
+      if (keep === 'copy') await this.replaceVersion(tx, to, seen.copy, space.revision, copy['modified_at'] as Date);
+      else await tx.query('UPDATE versions SET replaced_at = NOW() WHERE id = $1', [seen.copy]);
+      await tx.query('UPDATE versions SET node_id = $2 WHERE node_id = $1', [id, to]);
+      await this.purgeNodes(tx, space.spaceId, [id], space.revision);
+      return [await this.load(tx, to)];
     });
   }
 
@@ -662,9 +705,9 @@ export class FilesService {
 
       // Parents and children in one statement, because they refer to each other
       await tx.query(
-        `INSERT INTO nodes (id, space_id, parent_id, name, name_key, kind, version_id, revision, created_at, modified_at)
+        `INSERT INTO nodes (id, space_id, parent_id, name, name_key, kind, version_id, revision, created_at, modified_at, both_stay)
          SELECT m.new_id, $3, COALESCE(p.new_id, $4), CASE WHEN n.id = $5 THEN $6 ELSE n.name END,
-           CASE WHEN n.id = $5 THEN $7 ELSE n.name_key END, n.kind, n.version_id, $8, n.created_at, n.modified_at
+           CASE WHEN n.id = $5 THEN $7 ELSE n.name_key END, n.kind, n.version_id, $8, n.created_at, n.modified_at, n.both_stay
          FROM unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) JOIN nodes n ON n.id = m.old_id
            LEFT JOIN unnest($1::uuid[], $2::uuid[]) AS p(old_id, new_id) ON p.old_id = n.parent_id AND n.id <> $5`,
         [...pairs, to, parentId, id, name, nameKey(name), target.revision]
@@ -732,9 +775,9 @@ export class FilesService {
       const [ids, newIds, newVersions] = ['id', 'new_id', 'new_version'].map((c) => rows.map((r) => r[c] as string | null));
       // Parents and children in one statement, because they refer to each other
       await tx.query(
-        `INSERT INTO nodes (id, space_id, parent_id, name, name_key, kind, version_id, revision, modified_at)
+        `INSERT INTO nodes (id, space_id, parent_id, name, name_key, kind, version_id, revision, modified_at, both_stay)
          SELECT m.new_id, $4, COALESCE(p.new_id, $5), CASE WHEN n.id = $6 THEN $7 ELSE n.name END,
-           CASE WHEN n.id = $6 THEN $8 ELSE n.name_key END, n.kind, m.new_version, $9, n.modified_at
+           CASE WHEN n.id = $6 THEN $8 ELSE n.name_key END, n.kind, m.new_version, $9, n.modified_at, n.both_stay
          FROM unnest($1::uuid[], $2::uuid[], $3::uuid[]) AS m(old_id, new_id, new_version) JOIN nodes n ON n.id = m.old_id
            LEFT JOIN unnest($1::uuid[], $2::uuid[]) AS p(old_id, new_id) ON p.old_id = n.parent_id AND n.id <> $6`,
         [ids, newIds, newVersions, target.spaceId, to.parentId, id, name, nameKey(name), target.revision]

@@ -72,6 +72,8 @@ export const routes: Routes = [
       { path: 'diagnostics', title: title('Connection check'), loadComponent: () => import('./features/settings/connection-check.component').then((m) => m.ConnectionCheckComponent) },
       { path: 'home', title: title('Home'), loadComponent: () => import('./features/home/home.component').then((m) => m.HomeComponent) },
       { path: 'files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
+      { path: 'files/conflicts', title: title('Files with two versions'), loadComponent: () => import('./features/files/conflicts.component').then((m) => m.ConflictsComponent) },
+      { path: 'files/conflicts/:id', title: title('Choose a version'), loadComponent: () => import('./features/files/conflict.component').then((m) => m.ConflictComponent) },
       { path: 'files/:folder', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'shared', title: title('Shared'), loadComponent: () => import('./features/files/shared.component').then((m) => m.SharedComponent) },
       { path: 'shared/:folder', title: title('Shared'), data: { shared: true }, loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },

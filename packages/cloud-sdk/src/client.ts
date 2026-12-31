@@ -26,7 +26,9 @@ import type {
   DeviceKind,
   DeviceSummary,
   FileItem,
+  DecideVersions,
   FileLock,
+  TwoVersions,
   FileVersion,
   FolderListing,
   FoundBackup,
@@ -531,6 +533,17 @@ export class DainasCloudClient {
   }
   downloadUrl(id: string): string {
     return `${this.baseUrl}/files/${encodeURIComponent(id)}/content`;
+  }
+  /** Files with two versions side by side, where somebody has to choose. */
+  listConflicts(): Promise<{ items: TwoVersions[]; total: number }> {
+    return this.request('/conflicts');
+  }
+  getConflict(id: string): Promise<TwoVersions> {
+    return this.request(`/conflicts/${encodeURIComponent(id)}`);
+  }
+  /** Answers with what lies there now: one file, or both. */
+  async decideVersions(id: string, decision: DecideVersions): Promise<FileItem[]> {
+    return (await this.request<{ items: FileItem[] }>(`/conflicts/${encodeURIComponent(id)}/resolve`, 'POST', decision)).items;
   }
   /** Nobody else can write until the lock ends. Again: it lasts longer. */
   lockFile(id: string, minutes: number): Promise<FileLock> {
