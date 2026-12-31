@@ -14,7 +14,7 @@ export const FilesViewSchema = z.enum(['list', 'grid']);
 export type FilesView = z.infer<typeof FilesViewSchema>;
 
 /** What somebody can be told about. More kinds come together with what they are about. */
-export const NOTICE_KINDS = ['share', 'workspace', 'backup'] as const;
+export const NOTICE_KINDS = ['share', 'workspace', 'lock', 'backup'] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 interface NotificationBase {
   id: string;
@@ -33,7 +33,9 @@ export type Notification =
       through: string | null;
     })
   | (NotificationBase & { kind: 'workspace'; workspace: { id: string; name: string } })
-  | (NotificationBase & { kind: 'backup'; title: string; text: string });
+  | (NotificationBase & { kind: 'backup'; title: string; text: string })
+  /** Somebody ended the lock that this person had on a file. */
+  | (NotificationBase & { kind: 'lock'; item: { id: string; name: string }; reason: string });
 export interface NotificationList {
   items: Notification[];
   unread: number;
@@ -129,6 +131,7 @@ export const ChangePasswordSchema = z.object({
   next: PasswordSchema,
   /** For somebody who suspects that a stranger was in the account. */
   removePasskeys: z.boolean().default(false),
+  removeAppPasswords: z.boolean().default(false),
   removeEmail: z.boolean().default(false)
 });
 export type ChangePassword = z.input<typeof ChangePasswordSchema>;
@@ -795,6 +798,35 @@ export interface FileItem {
   favourite?: boolean;
   /** Only in lists, for members of the space. */
   tags?: TagRef[];
+  /** Only in lists: somebody is changing the content. */
+  lock?: FileLock;
+}
+
+/** Against writing only. It ends by itself unless it is renewed, and together with the session or app password it belongs to. */
+export interface FileLock {
+  by: { id: string; displayName: string };
+  /** The browser, device or app password. */
+  with: string;
+  since: string;
+  until: string;
+  /** Taken by whoever asks, with the same browser, device or app password. */
+  mine: boolean;
+}
+export const MOST_LOCK_MINUTES = 30;
+export const TakeLockSchema = z.strictObject({ minutes: z.number().int().min(1).max(MOST_LOCK_MINUTES).default(MOST_LOCK_MINUTES) });
+/** The reason is needed for the lock of somebody else. That person reads it. */
+export const EndLockSchema = z.strictObject({ reason: line(300).optional() });
+
+/** For programs that use an open standard. Each works for one app, opens only the files, and is shown once. */
+export const CreateAppPasswordSchema = z.strictObject({ name: line(100) });
+export interface AppPassword {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+export interface NewAppPassword extends AppPassword {
+  password: string;
 }
 
 const PREVIEW_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];

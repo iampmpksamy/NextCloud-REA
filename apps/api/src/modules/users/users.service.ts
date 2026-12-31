@@ -97,7 +97,7 @@ export class UsersService {
   }
 
   async changePassword(session: ActiveSession, body: unknown): Promise<void> {
-    const { current, next, removePasskeys, removeEmail } = ChangePasswordSchema.parse(body);
+    const { current, next, removePasskeys, removeAppPasswords, removeEmail } = ChangePasswordSchema.parse(body);
     const { userId, username } = session;
     const wrong = () => fail(HttpStatus.FORBIDDEN, 'WRONG_PASSWORD', 'The current password is not right.');
     const person = (await this.checkPassword(username, current)) ?? wrong();
@@ -112,6 +112,7 @@ export class UsersService {
       ]);
       if (!rowCount) wrong(); // Changed by somebody else a moment ago
       if (removePasskeys) await tx.query('DELETE FROM passkeys WHERE user_id = $1', [userId]);
+      if (removeAppPasswords) await tx.query('DELETE FROM app_passwords WHERE user_id = $1', [userId]);
       if (removeEmail) await tx.query('UPDATE users SET email = NULL WHERE id = $1', [userId]);
       await this.sessions.endOthers(tx, userId, session.sessionId);
       await this.sessions.unlockCodes(tx, userId);
@@ -206,7 +207,7 @@ export class UsersService {
 
   /**
    * The only way for an administrator into the account of somebody else. It is logged, and the person
-   * is told. A lost phone may hold a passkey too, so both ways remove passkeys.
+   * is told. A lost phone may hold a passkey or an app password too, so both ways remove them.
    */
   async recover(admin: ActiveSession, id: string, body: unknown): Promise<void> {
     const input = RecoverUserSchema.parse(body);
@@ -223,6 +224,7 @@ export class UsersService {
         await tx.query('DELETE FROM second_factors WHERE user_id = $1', [id]);
       }
       await tx.query('DELETE FROM passkeys WHERE user_id = $1', [id]);
+      await tx.query('DELETE FROM app_passwords WHERE user_id = $1', [id]);
       await this.sessions.endOthers(tx, id, null);
       await this.audit.record(admin.userId, newPassword ? 'user.password_set' : 'user.second_factor_off', String(user['username']), tx);
       return user['email'] as string | null;
@@ -231,13 +233,13 @@ export class UsersService {
       this.mail.tellAddress(
         email,
         'New password',
-        'An administrator set a new password for your account. You replace it when you sign in. Passkeys and this mail address were removed from the account. You can add them again in Settings. This is the last message to this address until then, also if an administrator turns off your second factor.'
+        'An administrator set a new password for your account. You replace it when you sign in. Passkeys, app passwords and this mail address were removed from the account. You can add them again in Settings. This is the last message to this address until then, also if an administrator turns off your second factor.'
       );
     } else {
       this.mail.tellAddress(
         email,
         'Second factor turned off',
-        'An administrator turned off the second factor of your account and removed its passkeys. You can set them up again in Settings.'
+        'An administrator turned off the second factor of your account and removed its passkeys and app passwords. You can set them up again in Settings.'
       );
     }
   }

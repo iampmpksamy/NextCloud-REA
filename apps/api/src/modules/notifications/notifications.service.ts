@@ -20,6 +20,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULTS: Record<NoticeKind, { inApp: boolean; mail: boolean }> = {
   share: { inApp: true, mail: false },
   workspace: { inApp: true, mail: false },
+  lock: { inApp: true, mail: false },
   backup: { inApp: true, mail: true }
 };
 const KEPT = "INTERVAL '90 days'";
@@ -30,7 +31,7 @@ const SHOWN = 100;
 const MAIL_PAUSE = "INTERVAL '15 minutes'";
 
 /** `x` is the notice, `$1` the person, `admin` whether the person is an administrator: is the access still there? */
-const JOINED = `LEFT JOIN shares h ON h.id = x.share_id LEFT JOIN nodes n ON n.id = h.node_id LEFT JOIN spaces t ON t.id = h.space_id
+const JOINED = `LEFT JOIN shares h ON h.id = x.share_id LEFT JOIN nodes n ON n.id = COALESCE(h.node_id, x.node_id) LEFT JOIN spaces t ON t.id = h.space_id
   LEFT JOIN spaces s ON s.id = x.space_id LEFT JOIN users b ON b.id = COALESCE(h.created_by, x.by_user)`;
 const holds = (admin: string) => `CASE x.kind
   WHEN 'share' THEN h.id IS NOT NULL AND (h.expires_at IS NULL OR h.expires_at > NOW())
@@ -40,6 +41,11 @@ const holds = (admin: string) => `CASE x.kind
       UNION ALL SELECT p.id, p.parent_id, p.trashed_at, p.purged_at FROM nodes p JOIN a ON p.id = a.parent_id)
       SELECT 1 FROM a WHERE a.trashed_at IS NOT NULL OR a.purged_at IS NOT NULL)
   WHEN 'workspace' THEN EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = x.space_id AND m.user_id = $1)
+  WHEN 'lock' THEN EXISTS (WITH RECURSIVE a AS (SELECT n.id, n.parent_id, n.trashed_at, n.purged_at
+      UNION ALL SELECT p.id, p.parent_id, p.trashed_at, p.purged_at FROM nodes p JOIN a ON p.id = a.parent_id)
+      SELECT 1 FROM a HAVING BOOL_AND(a.trashed_at IS NULL AND a.purged_at IS NULL) AND (EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = n.space_id AND m.user_id = $1)
+        OR EXISTS (SELECT 1 FROM a b JOIN shares y ON y.node_id = b.id AND y.kind <> 'link' AND (y.expires_at IS NULL OR y.expires_at > NOW())
+          WHERE y.user_id = $1 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = y.space_id AND m.user_id = $1))))
   ELSE ${admin} END`;
 
 /** People choose these names. In a mail from this server a link in one would look as if it came from the server. */
@@ -92,6 +98,15 @@ export class NotificationsService {
     return () => this.write('workspace', [userId], spaceId, by);
   }
 
+  /** Inside the transaction that ends the lock of somebody else. */
+  async lockEnded(tx: Queryable, userId: string, nodeId: string, by: string, reason: string): Promise<() => void> {
+    await tx.query(
+      `INSERT INTO notifications (user_id, kind, node_id, by_user, text) SELECT u.id, 'lock', $2, $3, $4 FROM users u WHERE u.id = $1 AND ${wants('lock', 'in_app')}`,
+      [userId, nodeId, by, reason]
+    );
+    return () => this.write('lock', [userId], nodeId, by);
+  }
+
   /** Of the same topic only the newest is kept. The mails come first: they must not depend on anything else. */
   async administrators(topic: string, title: string, text: string): Promise<void> {
     const rows = await this.db.query(`SELECT email FROM users u WHERE role = 'admin' AND disabled_at IS NULL AND email IS NOT NULL AND ${wants('backup', 'mail')}`);
@@ -108,7 +123,7 @@ export class NotificationsService {
     );
   }
 
-  private write(kind: 'share' | 'workspace', userIds: string[], about: string, by: string | null = null): void {
+  private write(kind: 'share' | 'workspace' | 'lock', userIds: string[], about: string, by: string | null = null): void {
     if (!userIds.length) return;
     this.mail.inBackground(async () => {
       if (!(await this.mail.isReady())) return;
@@ -123,7 +138,7 @@ export class NotificationsService {
         // Looked at again before each one: with many people the first mail can be minutes before the last
         const [now] = await this.db.query(
           `SELECT n.name AS item, s.name AS space, b.display_name AS by_name
-           FROM (SELECT $2::text AS kind, CASE WHEN $2 = 'share' THEN $3::uuid END AS share_id, CASE WHEN $2 = 'workspace' THEN $3::uuid END AS space_id, $4::uuid AS by_user) x
+           FROM (SELECT $2::text AS kind, CASE WHEN $2 = 'share' THEN $3::uuid END AS share_id, CASE WHEN $2 = 'workspace' THEN $3::uuid END AS space_id, CASE WHEN $2 = 'lock' THEN $3::uuid END AS node_id, $4::uuid AS by_user) x
            ${JOINED} WHERE ${holds('FALSE')}`,
           [r['id'], kind, about, by]
         );
@@ -133,9 +148,12 @@ export class NotificationsService {
     });
   }
 
-  private words(kind: 'share' | 'workspace', about: string, r: Row): [subject: string, text: string] {
+  private words(kind: 'share' | 'workspace' | 'lock', about: string, r: Row): [subject: string, text: string] {
     const by = harmless(r['by_name'], 'Somebody');
     const end = 'At most one such mail comes in a quarter of an hour, so look there for more. You can turn them off under Settings, Notifications.';
+    if (kind === 'lock') {
+      return ['Somebody ended your lock', `${by} ended your lock on ${harmlessFile(r['item'])}, so others can change it now. The reason is under the bell.\n\nOpen: ${this.config.webOrigin}/files\n\n${end}`];
+    }
     return kind === 'share'
       ? ['Something was shared with you', `${by} shared ${harmlessFile(r['item'])} with you.\n\nOpen: ${this.config.webOrigin}/shared\n\n${end}`]
       : ['You are in a workspace', `${by} added you to ${harmless(r['space'], 'a workspace')}.\n\nOpen: ${this.config.webOrigin}/w/${about}/files\n\n${end}`];
@@ -209,6 +227,7 @@ function toNotification(r: Row): Notification {
       item: { id: String(r['node_id']), name: String(r['item_name']), kind: r['item_kind'] as 'file' | 'folder' }
     };
   }
+  if (kind === 'lock') return { ...about, kind, item: { id: String(r['node_id']), name: String(r['item_name']) }, reason: String(r['text']) };
   if (kind === 'workspace') return { ...about, kind, workspace: { id: String(r['space_id']), name: String(r['space_name']) } };
   return { ...about, kind, title: String(r['title']), text: String(r['text']) };
 }

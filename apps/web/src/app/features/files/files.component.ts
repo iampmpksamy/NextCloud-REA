@@ -14,6 +14,7 @@ import { StarComponent } from './star.component';
 import { ThumbComponent } from './thumb.component';
 import { DetailsComponent } from './details.component';
 import { DialogComponent } from './dialog.component';
+import { LockDialogComponent } from './lock-dialog.component';
 import { MoveDialogComponent, items as countItems } from './move-dialog.component';
 import { ShareDialogComponent } from './share-dialog.component';
 import { ViewerComponent } from './viewer.component';
@@ -21,7 +22,7 @@ import { ViewerComponent } from './viewer.component';
 @Component({
   selector: 'app-files',
   standalone: true,
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent, MoveDialogComponent, ShareDialogComponent, StarComponent, TagDialogComponent, TagsComponent, ThumbComponent, ViewerComponent],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent, LockDialogComponent, MoveDialogComponent, ShareDialogComponent, StarComponent, TagDialogComponent, TagsComponent, ThumbComponent, ViewerComponent],
   template: `
     <div class="page-stack" (dragover)="onDrag($event, true)" (dragleave)="onDrag($event, false)" (drop)="onDrop($event)">
       <h1 class="sr-only">Files</h1>
@@ -94,6 +95,11 @@ import { ViewerComponent } from './viewer.component';
       <ng-template #pick let-item>
         <input type="checkbox" [attr.aria-label]="'Select ' + item.name" [checked]="isSelected(item.id)" (click)="select(item.id, $event)" />
       </ng-template>
+      <ng-template #lockOf let-item>
+        @if (item.lock; as lock) {
+          <button type="button" class="lock" [title]="lock.mine ? 'You have locked this file' : lock.by.displayName + ' is changing this file'" [attr.aria-label]="'Locked: ' + item.name" (click)="locked.set(item)"><dainas-icon name="lock" [size]="16" /></button>
+        }
+      </ng-template>
       <ng-template #more let-item>
         <app-star [item]="item" (changed)="mark(item.id, $event)" (failed)="error.set($event)" />
         <button type="button" class="icon-button" [id]="'details-' + item.id" [attr.aria-label]="'Details of ' + item.name" title="Details and versions" [attr.aria-expanded]="detailed()?.id === item.id" (click)="detailsOf.set(item.id)"><dainas-icon name="info" [size]="18" /></button>
@@ -113,6 +119,7 @@ import { ViewerComponent } from './viewer.component';
                 @if (item.tags?.length) { <app-tags class="one-line" [tags]="item.tags!" [most]="2" /> }
                 <div class="foot">
                   <ng-container [ngTemplateOutlet]="pick" [ngTemplateOutletContext]="{ $implicit: item }" />
+                  <ng-container [ngTemplateOutlet]="lockOf" [ngTemplateOutletContext]="{ $implicit: item }" />
                   <span class="space"></span>
                   <ng-container [ngTemplateOutlet]="more" [ngTemplateOutletContext]="{ $implicit: item }" />
                 </div>
@@ -145,6 +152,7 @@ import { ViewerComponent } from './viewer.component';
                       <ng-container [ngTemplateOutlet]="nameOf" [ngTemplateOutletContext]="{ $implicit: item }" />
                       @if (item.tags?.length) { <app-tags class="one-line" [tags]="item.tags!" [most]="3" /> }
                     </div>
+                    <ng-container [ngTemplateOutlet]="lockOf" [ngTemplateOutletContext]="{ $implicit: item }" />
                   </div>
                 </td>
                 @if (canShare()) { <td class="access">{{ accessOf(item) }}</td> }
@@ -190,8 +198,11 @@ import { ViewerComponent } from './viewer.component';
     @if (tagging(); as chosen) {
       <app-tag-dialog [chosen]="chosen" [space]="space() ?? null" (closed)="tagging.set(null)" (changed)="load()" />
     }
+    @if (locked(); as item) {
+      <app-lock-dialog [item]="item" [manages]="canShare()" [readAt]="viewOf(item) ? null : state.client.downloadUrl(item.id)" (closed)="locked.set(null)" (read)="locked.set(null); view(item.id)" (copy)="locked.set(null); onlyCopy.set(true); moving.set([item])" (ended)="lockEnded(item)" />
+    }
     @if (moving(); as chosen) {
-      <app-move-dialog [chosen]="chosen" [from]="listing()!" [copyOnly]="!canEdit()" (closed)="moved()" (changed)="notice.set($event || null)" />
+      <app-move-dialog [chosen]="chosen" [from]="listing()!" [copyOnly]="!canEdit() || onlyCopy()" (closed)="moved()" (changed)="notice.set($event || null)" />
     }
     @if (viewing(); as file) {
       <app-viewer [files]="files()" [current]="file.id" [address]="contentOf" [pdfAddress]="pdfOf" (moved)="view($event)" (closed)="view(null)" />
@@ -366,6 +377,22 @@ import { ViewerComponent } from './viewer.component';
         min-width: 0;
         display: flex;
         flex-direction: column;
+      }
+      .lock {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 32px;
+        height: 32px;
+        border: 0;
+        border-radius: var(--dainas-radius-sm);
+        background: none;
+        color: var(--dainas-text-secondary);
+        cursor: pointer;
+      }
+      .lock:hover {
+        background: var(--dainas-bg-hover);
       }
       .words app-tags {
         margin-bottom: 0.2rem;
@@ -566,6 +593,8 @@ export class FilesComponent {
   });
   private lastPicked: string | null = null;
   readonly moving = signal<FileItem[] | null>(null);
+  readonly onlyCopy = signal(false);
+  readonly locked = signal<FileItem | null>(null);
   readonly tagging = signal<FileItem[] | null>(null);
   /** Several items are being deleted, or packed. */
   readonly busy = signal(false);
@@ -606,6 +635,8 @@ export class FilesComponent {
         this.sharing.set(null);
         this.selected.set([]);
         this.moving.set(null);
+        this.onlyCopy.set(false);
+        this.locked.set(null);
         this.tagging.set(null);
         this.dialog.set(null); // It belonged to the other folder
         void this.load();
@@ -719,8 +750,16 @@ export class FilesComponent {
     void this.router.navigate([], { queryParams: { open: id }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
+  lockEnded(item: FileItem): void {
+    this.locked.set(null);
+    this.error.set(null);
+    this.notice.set(`“${item.name}” is not locked any more.`);
+    void this.load();
+  }
+
   moved(): void {
     this.moving.set(null);
+    this.onlyCopy.set(false);
     this.selected.set([]);
     void this.load();
   }

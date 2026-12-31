@@ -8,6 +8,7 @@ import {
 import type { Request } from 'express';
 import { fail } from '../../common/errors';
 import { generationChanged, serverGeneration } from '../../common/generation';
+import { holder } from '../../common/holder';
 import { readSessionCredential } from '../../common/session-credential';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { Database } from '../../database/database.service';
@@ -42,6 +43,8 @@ export class SessionGuard implements CanActivate {
     const known = req.headers['x-server-generation'];
     if (known !== undefined && known !== (await serverGeneration(this.db))) generationChanged();
     req.auth = session;
+    const now = holder.getStore();
+    if (now) now.session = session.sessionId;
     return true;
   }
 }

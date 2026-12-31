@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] - Milestone 04
+Begun, see `docs/MILESTONE-04-PROGRESS.md`. Only what other programs and people on the server notice is listed here so far.
+
+### Added
+- Other apps can open the files over WebDAV, each with an app password of its own: Settings, Other apps. See `docs/WEBDAV.md`.
+- File locks: a program can lock a file while somebody works on it. Others can read it, see who has it, and work on a copy. Owners and managers can end a lock with a reason.
+- Library `saxes` 6.0.0 (ISC) with `xmlchars` 2.2.0 (MIT) for reading the XML of WebDAV requests.
+### Changed
+- Changing the own password asks whether app passwords should go too. A password that an administrator sets, and going back to a backup, always remove them.
+
 ## [0.3.0] - Milestone 03, test version, 27 December 2026
 First release, under the AGPL-3.0. Backup with a tested restore, sharing, older versions and search. A database of 0.2.0 is brought up to date at the first start; how to update and go back is in `docs/INSTALL.md`.
 

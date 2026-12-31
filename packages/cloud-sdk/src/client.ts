@@ -2,6 +2,7 @@ import type {
   AccountSecurity,
   AddMember,
   AddPasskey,
+  AppPassword,
   AdminUpdateWorkspace,
   AdminUser,
   AdminWorkspace,
@@ -25,6 +26,7 @@ import type {
   DeviceKind,
   DeviceSummary,
   FileItem,
+  FileLock,
   FileVersion,
   FolderListing,
   FoundBackup,
@@ -36,6 +38,7 @@ import type {
   NewRecoveryCodes,
   OpenServer,
   OtherAccount,
+  NewAppPassword,
   Passkey,
   PasskeyRequest,
   PasskeySignIn,
@@ -405,6 +408,16 @@ export class DainasCloudClient {
   removePasskey(id: string): Promise<void> {
     return this.request(`/account/passkeys/${encodeURIComponent(id)}`, 'DELETE');
   }
+  async listAppPasswords(): Promise<AppPassword[]> {
+    return (await this.request<{ items: AppPassword[] }>('/account/app-passwords')).items;
+  }
+  /** The password is in this answer only. */
+  createAppPassword(name: string): Promise<NewAppPassword> {
+    return this.request('/account/app-passwords', 'POST', { name });
+  }
+  removeAppPassword(id: string): Promise<void> {
+    return this.request(`/account/app-passwords/${encodeURIComponent(id)}`, 'DELETE');
+  }
   /** Sends a code to the new address. Null removes the address at once. */
   changeEmail(email: string | null): Promise<void> {
     return this.request('/account/email', 'POST', { email });
@@ -518,6 +531,14 @@ export class DainasCloudClient {
   }
   downloadUrl(id: string): string {
     return `${this.baseUrl}/files/${encodeURIComponent(id)}/content`;
+  }
+  /** Nobody else can write until the lock ends. Again: it lasts longer. */
+  lockFile(id: string, minutes: number): Promise<FileLock> {
+    return this.request(`/files/${encodeURIComponent(id)}/lock`, 'PUT', { minutes });
+  }
+  /** The lock of somebody else needs a reason, which that person reads. */
+  endLock(id: string, reason?: string): Promise<void> {
+    return this.request(`/files/${encodeURIComponent(id)}/lock`, 'DELETE', reason ? { reason } : {});
   }
   async listVersions(id: string): Promise<FileVersion[]> {
     return (await this.request<{ items: FileVersion[] }>(`/files/${encodeURIComponent(id)}/versions`)).items;

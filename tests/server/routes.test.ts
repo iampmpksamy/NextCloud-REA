@@ -82,12 +82,17 @@ describe('Every route of the server', () => {
     const label = await make('/tags', { name: 'private label' });
     await lena.agent.post('/api/v1/tags/assign').set('X-CSRF-Token', lena.csrf).send({ ids: [folder], add: [label] }).expect(204);
     const { rows: told } = await server.storage.pool.query(`INSERT INTO notifications (user_id, kind, topic, title, text) VALUES ($1, 'backup', 'x', 'private', 'private') RETURNING id`, [lena.id]);
-    const ids = [String(told[0].id), label, shared, folder, trashed, upload, workspace, personal, device, String(rows[0].id), lena.id];
+    const app = await make('/account/app-passwords', { name: 'her scanner' });
+    const locked = await make('/uploads', { parentId: null, name: 'locked.txt', size: 0 });
+    await lena.agent.post(`/api/v1/uploads/${locked}/complete`).set('X-CSRF-Token', lena.csrf).send({ sha256: crypto.createHash('sha256').digest('hex') }).expect(200);
+    const { rows: [node] } = await server.storage.pool.query("SELECT id FROM nodes WHERE name = 'locked.txt'");
+    await lena.agent.put(`/api/v1/files/${node.id}/lock`).set('X-CSRF-Token', lena.csrf).send({ minutes: 30 }).expect(200);
+    const ids = [app, String(node.id), String(told[0].id), label, shared, folder, trashed, upload, workspace, personal, device, String(rows[0].id), lena.id];
     const state = async () =>
       JSON.stringify(
         await Promise.all(
           [
-            ...['nodes', 'versions', 'uploads', 'spaces', 'memberships', 'passkeys', 'second_factors', 'users', 'shares', 'favourites', 'tags', 'node_tags', 'notifications', 'notification_settings'].map((t) => `SELECT t::text AS row FROM ${t} t`),
+            ...['nodes', 'versions', 'uploads', 'spaces', 'memberships', 'passkeys', 'second_factors', 'users', 'shares', 'favourites', 'tags', 'node_tags', 'notifications', 'notification_settings', 'app_passwords', 'locks'].map((t) => `SELECT t::text AS row FROM ${t} t`),
             'SELECT id::text AS row FROM sessions'
           ].map(async (sql) => (await server.storage.pool.query(`${sql} ORDER BY 1`)).rows)
         )

@@ -37,6 +37,9 @@ import { BatchService } from './modules/files/batch.service';
 import { FavouritesController, RecentController, FilesController, SearchController, SyncController, TagsController, TrashController, UploadsController } from './modules/files/files.controller';
 import { FavouritesService } from './modules/files/favourites.service';
 import { FilesService } from './modules/files/files.service';
+import { LocksService } from './modules/files/locks.service';
+import { DavService } from './modules/dav/dav.service';
+import { AppPasswordsService } from './modules/auth/app-passwords.service';
 import { PreviewsService } from './modules/files/previews.service';
 import { SearchService } from './modules/files/search.service';
 import { SyncService } from './modules/files/sync.service';
@@ -75,6 +78,7 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(FilesService) private readonly files: FilesService,
+    @Inject(LocksService) private readonly locks: LocksService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ServerKey) private readonly key: ServerKey,
     @Inject(TicketsService) private readonly tickets: TicketsService,
@@ -145,6 +149,7 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
         await this.tickets.cleanUp();
         await this.audit.cleanUp();
         await this.notifications.cleanUp();
+        await this.locks.cleanUp();
         await this.files.cleanUp();
         await this.backups.warn();
       } catch (err) {
@@ -214,10 +219,13 @@ export class AppModule {
         SecurityService,
         AccountService,
         SessionsService,
+        AppPasswordsService,
         SpacesService,
         UsersService,
         AuthService,
+        LocksService,
         FilesService,
+        DavService,
         BatchService,
         ArchiveService,
         PreviewsService,

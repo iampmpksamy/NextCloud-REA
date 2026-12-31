@@ -6,8 +6,8 @@
 
 | Licence | Packages |
 |---|---:|
-| MIT | 139 |
-| ISC | 8 |
+| MIT | 140 |
+| ISC | 9 |
 | Apache-2.0 | 5 |
 | BSD-3-Clause | 3 |
 | 0BSD | 2 |

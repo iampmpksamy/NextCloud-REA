@@ -25,6 +25,7 @@ const SETTINGS_NAV: NavItem[] = [
   { icon: 'user', label: 'Account', link: '/settings/account' },
   { icon: 'sun', label: 'Appearance', link: '/settings/appearance' },
   { icon: 'shield', label: 'Security and devices', link: '/settings/devices' },
+  { icon: 'link', label: 'Other apps', link: '/settings/apps' },
   { icon: 'users', label: 'Workspaces', link: '/settings/workspaces' },
   { icon: 'bell', label: 'Notifications', link: '/settings/notifications' },
   { icon: 'activity', label: 'Connection check', link: '/diagnostics' },

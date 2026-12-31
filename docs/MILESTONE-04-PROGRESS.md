@@ -11,7 +11,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 5 | Folders that others have shared | Built and reviewed, see below |
 | 6 | Window and tray for Linux | Built and reviewed: [guide](DESKTOP.md), see below |
 | 7 | Windows | Open |
-| 8 | WebDAV, file locks (ADR-020, ADR-022) | Open |
+| 8 | WebDAV, file locks (ADR-020, ADR-022) | Built: [guide](WEBDAV.md), see below. Not reviewed by a second person yet |
 | 9 | Packages, signed updates | Open |
 
 ## How it works
@@ -164,3 +164,24 @@ Six of the seven have a test; the storage line has none. The changes were checke
 |---|---|---|
 | P2 | A text of 20 MB in Tamil, or any other script outside of English, nearly filled the memory that its reader may use (600 MB). On some machines it was too much: the file was tried once more after ten minutes and then left out of the search | Half the memory (0.28 GB instead of 0.57 GB). A test reads such a file with 450 MB |
 | Tests | The line between device and server in the tests stood still when the server refused an upload before it had arrived. Seen as "Peer disconnected" once on GitHub. The server itself was not the reason: 4,157 refused uploads sent straight to a small Node server all got their answer | The line takes the rest of the upload |
+
+## WebDAV, app passwords and locks
+
+31 December 2026. How to use it: [WebDAV](WEBDAV.md). The code is in `apps/api/src/modules/dav`, `files/locks.service.ts` and `auth/app-passwords.service.ts`, the tables came with migration 14.
+
+| Decision | Why |
+|---|---|
+| WebDAV has no rules of its own. Every change goes through the services of the API | Access, limits, versions, trash and locks cannot differ between the two ways |
+| It opens only with an app password, never with a cookie or the password of the account | One program can be shut out alone, and the second factor is not passed by |
+| Requests from pages of others are refused | A browser keeps such a password and would send it along |
+| A file is written aside first and compared by checksum. A broken connection leaves nothing | Nobody sees half a file |
+| Without a condition in the request the last one wins, and the older content stays among the versions | These programs expect it, and nothing is lost |
+| A lock belongs to one browser session, one device or one app password. A program also has to name it | As ADR-022 says |
+| Only owners and managers end the lock of somebody else, with a reason that the holder reads. It is in the audit log | As in the design |
+| Nothing moves into or out of a shared folder over WebDAV, it can only be copied | The file would change its owner without a question |
+
+**Tried:** 19 tests of the server, among them every method with the files of somebody else; 13 protections switched off one by one, all noticed; 3 tests in the browser with the check for accessibility. `rclone` sent, compared, moved and deleted files up to 60 MB. `litmus`: basic 16 of 16, copy and move 13 of 13, http 4 of 4. In its groups `props` and `locks` it fails where it wants what is left out on purpose: properties of its own, shared locks, locks on folders. Two more of its tests cut off our long checksum in a header and get 400 for it.
+
+**Different from the design:** there is no "Ask Lena" (chat comes with M07), and an app password may use all files, not some or only for reading. Calendar and contacts have no address before M06.
+
+**Not tried:** Windows Explorer, Finder, Office, a phone app, nginx in front with a file of many gigabytes.

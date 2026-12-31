@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { Readable } from 'node:stream';
+import { type Readable, Transform } from 'node:stream';
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
   CompleteUploadSchema,
@@ -29,6 +29,7 @@ import { BACKUP_LOCK } from '../backup/lock';
 import { FEW_LEFTOVERS, LEFTOVERS_ACCEPTED } from '../backup/leftovers';
 import { lockHash, namedNowhere, neededElsewhere } from '../backup/sides';
 import { BlobStore } from './blob-store';
+import { LocksService } from './locks.service';
 import { mimeTypeOf } from './mime';
 import { carryTags, showTags } from './tags.service';
 import { readLater } from './texts.service';
@@ -133,6 +134,7 @@ export class FilesService {
     @Inject(BlobStore) private readonly blobs: BlobStore,
     @Inject(SpacesService) private readonly spaces: SpacesService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(LocksService) private readonly locks: LocksService,
     @Inject(APP_CONFIG) private readonly config: AppConfig
   ) {}
 
@@ -187,6 +189,7 @@ export class FilesService {
     );
     const items = rows.map(toItem);
     await markFavourites(this.db, userId, items);
+    await this.locks.show(items);
     if (!space.share) await showTags(this.db, items);
     if (!space.share && space.role !== 'member') await this.addAccess(items, path.map((r) => String(r['id'])), userId);
     return {
@@ -342,6 +345,7 @@ export class FilesService {
     return this.change(userId, await this.spaces.ofNode(userId, id), async (tx, { spaceId, revision }) => {
       const node = (await this.pathTo(tx, spaceId, id)).at(-1)!;
       if (node['version_id'] === versionId) return toItem(node);
+      await this.locks.mustBeFree(tx, id);
       if (!UUID.test(versionId)) notFound(VERSION_GONE);
       const { rows } = await tx.query('SELECT blob_hash, size, mime_type FROM versions WHERE id = $1 AND node_id = $2', [versionId, id]);
       if (!rows[0]) notFound(VERSION_GONE);
@@ -512,6 +516,29 @@ export class FilesService {
     });
   }
 
+  /** One step for each name, from the top folder of a space or from a folder. Ask `get` whether the person may see what is found. */
+  async findByNames(at: { spaceId: string } | { folderId: string }, names: string[]): Promise<string | null> {
+    if (!names.length) return 'folderId' in at ? at.folderId : null;
+    const [r] = await this.db.query(
+      `WITH RECURSIVE walk AS (
+         SELECT ${'spaceId' in at ? '$1::uuid' : '(SELECT space_id FROM nodes WHERE id = $1)'} AS space, ${'spaceId' in at ? `${TOP}::uuid` : '$1::uuid'} AS id, 0 AS step
+         UNION ALL SELECT walk.space, n.id, walk.step + 1 FROM walk JOIN nodes n ON n.space_id = walk.space AND COALESCE(n.parent_id, ${TOP}) = walk.id
+           AND n.name_key = ($2::text[])[walk.step + 1] AND n.trashed_at IS NULL AND n.purged_at IS NULL WHERE walk.step < $3
+       ) SELECT id FROM walk WHERE step = $3`,
+      ['spaceId' in at ? at.spaceId : at.folderId, names.map(nameKey), names.length]
+    );
+    return r ? String(r['id']) : null;
+  }
+
+  /** Some programs copy a file and then say when it was changed. */
+  async setModified(userId: string, id: string, at: Date): Promise<void> {
+    await this.changeAt(userId, id, async (tx, { spaceId, revision }) => {
+      await this.pathTo(tx, spaceId, id);
+      await this.locks.mustBeFree(tx, id);
+      await tx.query('UPDATE nodes SET modified_at = $2, revision = $3 WHERE id = $1', [id, at, revision]);
+    });
+  }
+
   /** For devices that were away: somebody else may have been faster. */
   private mustStillBe(node: Row, expected: Expected | undefined, rootId?: string): void {
     if (!expected) return;
@@ -556,6 +583,8 @@ export class FilesService {
   /** Under the lock of the space. */
   private async rename(tx: Queryable, space: Locked, path: Row[], wanted: string, parentId: string | null, taken: Settle): Promise<FileItem> {
     const id = String(path.at(-1)!['id']);
+    // What is locked inside a folder goes along with it
+    await this.locks.mustBeFree(tx, id);
     const target = await this.folderPath(tx, space.spaceId, parentId);
     if (target.some((r) => r['id'] === id)) {
       fail(HttpStatus.BAD_REQUEST, 'MOVE_INTO_ITSELF', 'A folder cannot be moved into itself.');
@@ -611,6 +640,7 @@ export class FilesService {
       const path = await this.pathTo(tx, from, id);
       const node = path.at(-1)!;
       this.mustStillBe(node, expected);
+      await this.locks.mustBeFree(tx, id);
       await this.mustNotBeTooDeep(tx, await this.folderPath(tx, to, parentId), id);
       const name = await this.settleName(tx, target, parentId, path, newName ?? String(node['name']), taken);
 
@@ -645,6 +675,7 @@ export class FilesService {
         'UPDATE versions v SET node_id = m.new_id FROM unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) WHERE v.node_id = m.old_id',
         pairs
       );
+      await tx.query('UPDATE locks l SET node_id = m.new_id FROM unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) WHERE l.node_id = m.old_id', pairs);
       await carryTags(tx, pairs[0]!, pairs[1]!, to);
       await tx.query('DELETE FROM node_tags WHERE node_id = ANY($1::uuid[])', [pairs[0]]);
       await tx.query('UPDATE favourites f SET node_id = m.new_id FROM unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) WHERE f.node_id = m.old_id', pairs);
@@ -661,7 +692,7 @@ export class FilesService {
    * Older versions and shares stay with the original: they are not for whoever sees the copy. So do tags that are
    * not known at the new place.
    */
-  async copy(userId: string, id: string, to: { parentId: string | null; spaceId?: string | undefined }, taken: Settle): Promise<FileItem> {
+  async copy(userId: string, id: string, to: { parentId: string | null; spaceId?: string | undefined; name?: string }, taken: Settle): Promise<FileItem> {
     const from = (await this.spaces.reach(this.db, userId, id)).spaceId;
     const aim = to.parentId === null ? await this.spaces.enter(this.db, userId, to.spaceId ?? null) : await this.spaces.reach(this.db, userId, to.parentId);
     return this.db.tx(async (tx) => {
@@ -692,7 +723,7 @@ export class FilesService {
       }
       const bytes = rows.reduce((sum, r) => sum + Number(r['size'] ?? 0), 0);
       await this.checkSpace(tx, target.spaceId, bytes + (await this.openBytes(tx, target.spaceId)), target.share !== null);
-      const name = await this.settleName(tx, target, to.parentId, path, String(node['name']), taken, true);
+      const name = await this.settleName(tx, target, to.parentId, path, to.name ?? String(node['name']), taken, true);
 
       const [ids, newIds, newVersions] = ['id', 'new_id', 'new_version'].map((c) => rows.map((r) => r[c] as string | null));
       // Parents and children in one statement, because they refer to each other
@@ -710,6 +741,7 @@ export class FilesService {
          FROM unnest($1::uuid[], $2::uuid[], $3::uuid[]) AS m(old_id, new_id, new_version) JOIN nodes n ON n.id = m.old_id JOIN versions v ON v.id = n.version_id`,
         [ids, newIds, newVersions, userId]
       );
+      if (to.name !== undefined && to.name !== node['name']) await this.retype(tx, newIds![ids!.indexOf(id)]!, name);
       if (!source.share && !target.share) await carryTags(tx, ids as string[], newIds as string[], target.spaceId);
       await addUsed(tx, target.spaceId, bytes);
       return this.load(tx, newIds![ids!.indexOf(id)]!);
@@ -762,6 +794,10 @@ export class FilesService {
           return u.id;
         }
       }
+      // Said now, and not after a long upload. It is looked at again at the end.
+      const [replaced] = u.replaces ? await rowsOf(tx, 'SELECT node_id FROM versions WHERE id = $1', [u.replaces]) : [];
+      const changes = place.fileId ?? (replaced?.['node_id'] as string | undefined);
+      if (changes && (await this.spaces.reach(tx, userId, changes).catch(() => null))) await this.locks.mustBeFree(tx, changes);
       await this.reserve(tx, spaceId, u.size, access.share !== null);
       const { rows } = await tx.query(
         'SELECT COUNT(*) AS mine FROM uploads WHERE user_id = $1 AND result IS NULL AND expires_at > NOW()',
@@ -915,6 +951,44 @@ export class FilesService {
     });
   }
 
+  /**
+   * A whole file in one request, for programs that know nothing else. Whatever goes wrong, nothing is kept.
+   * `settle` is asked when somebody was faster: it says what is replaced now, or throws.
+   */
+  async receive(userId: string, start: object, body: Readable, settle: (err: unknown) => string): Promise<FileItem> {
+    const { id, size } = await this.startUpload(userId, start);
+    const sha = crypto.createHash('sha256');
+    // It can take hours, and the space must stay reserved
+    const touch = setInterval(() => void this.db.query('UPDATE uploads SET touched_at = NOW() WHERE id = $1', [id]).catch(() => undefined), 10 * 60_000);
+    touch.unref();
+    try {
+      const counted = new Transform({
+        transform(chunk: Buffer, _enc, done) {
+          sha.update(chunk);
+          done(null, chunk);
+        }
+      });
+      body.once('error', (err) => counted.destroy(err));
+      body.once('close', () => body.readableEnded || counted.destroy());
+      await this.blobs.exclusive(id, () => this.blobs.append(id, 0, size, size, body.pipe(counted)));
+      const done = { sha256: sha.digest('hex') };
+      let replaces: string | undefined;
+      for (let i = 0; ; i += 1) {
+        try {
+          return await this.completeUpload(userId, id, replaces ? { ...done, replaces } : done);
+        } catch (err) {
+          if (i >= 5) throw err;
+          replaces = settle(err);
+        }
+      }
+    } catch (err) {
+      await this.blobs.exclusive(id, () => this.dropUpload(id)).catch(() => undefined);
+      throw err;
+    } finally {
+      clearInterval(touch);
+    }
+  }
+
   cancelUpload(userId: string, id: string): Promise<void> {
     return this.blobs.exclusive(id, async () => {
       // Also when the folder is no longer shared: it is still their upload
@@ -975,6 +1049,7 @@ export class FilesService {
         }
         this.nameTaken(existing);
       }
+      if (existing) await this.locks.mustBeFree(tx, String(existing['id']));
       await this.checkSpace(tx, spaceId, size, share !== null);
 
       await lockHash(tx, hash);
@@ -1024,6 +1099,8 @@ export class FilesService {
   }
 
   private async toTrash(tx: Queryable, id: string, revision: string, by: string): Promise<void> {
+    await this.locks.mustBeFree(tx, id, true);
+    await this.locks.forget(tx, id);
     // Nobody sees in the trash that there is a link, so it must not begin to work again by itself
     await tx.query(
       `WITH RECURSIVE down AS (SELECT $1::uuid AS id UNION ALL SELECT n.id FROM nodes n JOIN down ON n.parent_id = down.id)

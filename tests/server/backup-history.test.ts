@@ -214,6 +214,8 @@ describe('The history of backups', () => {
       const byHand = new Backup(s.pool, s.server.storage.dataDir, s.disk);
       expect((await byHand.check(name)).damaged).toHaveLength(1);
       await fs.chmod(path.dirname(copy), 0o755);
+      // Of two backups in one second, chance decides which one is kept for this day
+      await new Promise((done) => setTimeout(done, 1000));
       const next = (await s.run()).result!;
       expect((await byHand.check(next.name)).damaged).toEqual([]);
     } finally {

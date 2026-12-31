@@ -3,6 +3,8 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   CodeOnlySchema,
   type AccountSecurity,
+  type AppPassword,
+  type NewAppPassword,
   type NewRecoveryCodes,
   type Passkey,
   type PasskeyRequest,
@@ -11,6 +13,7 @@ import {
 import { IdPipe } from '../../common/id.pipe';
 import { RateLimit } from '../../common/rate-limit.guard';
 import { AccountService } from './account.service';
+import { AppPasswordsService } from './app-passwords.service';
 import { SecurityService } from './security.service';
 import { type AuthenticatedRequest, RecentSignInGuard, SessionGuard } from './session.guard';
 
@@ -21,7 +24,8 @@ import { type AuthenticatedRequest, RecentSignInGuard, SessionGuard } from './se
 export class SecurityController {
   constructor(
     @Inject(SecurityService) private readonly security: SecurityService,
-    @Inject(AccountService) private readonly account: AccountService
+    @Inject(AccountService) private readonly account: AccountService,
+    @Inject(AppPasswordsService) private readonly appPasswords: AppPasswordsService
   ) {}
 
   @Get('security')
@@ -86,6 +90,24 @@ export class SecurityController {
   @UseGuards(RecentSignInGuard)
   async removePasskey(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
     await this.security.removePasskey(req.auth!, id);
+  }
+
+  @Get('app-passwords')
+  async appPasswordList(@Req() req: AuthenticatedRequest): Promise<{ items: AppPassword[] }> {
+    return { items: await this.appPasswords.list(req.auth!.userId) };
+  }
+
+  @Post('app-passwords')
+  @UseGuards(RecentSignInGuard)
+  addAppPassword(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<NewAppPassword> {
+    return this.appPasswords.create(req.auth!, body);
+  }
+
+  /** Without another password: somebody who has lost a device should not be held up. */
+  @Delete('app-passwords/:id')
+  @HttpCode(204)
+  async removeAppPassword(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
+    await this.appPasswords.remove(req.auth!, id);
   }
 
   @Post('email')

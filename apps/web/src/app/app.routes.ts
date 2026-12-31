@@ -90,6 +90,7 @@ export const routes: Routes = [
       { path: 'settings/appearance', title: title('Appearance'), loadComponent: () => import('./features/settings/appearance-settings.component').then((m) => m.AppearanceSettingsComponent) },
       { path: 'settings/notifications', title: title('Notifications'), loadComponent: () => import('./features/settings/notification-settings.component').then((m) => m.NotificationSettingsComponent) },
       { path: 'settings/devices', title: title('Security and devices'), loadComponent: () => import('./features/settings/devices.component').then((m) => m.DevicesComponent) },
+      { path: 'settings/apps', title: title('Other apps'), loadComponent: () => import('./features/settings/apps.component').then((m) => m.AppsComponent) },
       { path: 'settings/workspaces', title: title('Workspaces'), loadComponent: () => import('./features/workspaces/workspaces.component').then((m) => m.WorkspacesComponent) },
       { path: 'settings/workspaces/:id', title: title('Workspace'), loadComponent: () => import('./features/workspaces/workspace.component').then((m) => m.WorkspaceComponent) },
       { path: 'settings/release', title: title('Release status'), loadComponent: () => import('./features/settings/release.component').then((m) => m.ReleaseComponent) },

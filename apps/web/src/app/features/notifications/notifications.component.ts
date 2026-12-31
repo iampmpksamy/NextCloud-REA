@@ -6,7 +6,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
 import { formatWhen } from '../../core/format';
 
 const ASK_EVERY = 60_000;
-const ICONS: Record<Notification['kind'], IconName> = { share: 'share', workspace: 'users', backup: 'archive' };
+const ICONS: Record<Notification['kind'], IconName> = { share: 'share', workspace: 'users', backup: 'archive', lock: 'lock' };
 
 /** The bell in the top bar, and the list beside the page. */
 @Component({
@@ -110,12 +110,14 @@ export class NotificationsComponent {
   title(n: Notification): string {
     if (n.kind === 'share') return `${n.by ?? 'Somebody'} shared ${n.item.name}`;
     if (n.kind === 'workspace') return `${n.by ?? 'An administrator'} added you to ${n.workspace.name}`;
+    if (n.kind === 'lock') return `${n.by ?? 'Somebody'} ended your lock on ${n.item.name}`;
     return n.title;
   }
 
   details(n: Notification): string {
     if (n.kind === 'share') return `${n.rights === 'edit' ? 'You can edit.' : 'You can view.'}${n.through ? ` Through ${n.through}.` : ''}`;
     if (n.kind === 'workspace') return 'You see all its files.';
+    if (n.kind === 'lock') return `“${n.reason}” Others can change the file now.`;
     return n.text;
   }
 
@@ -195,6 +197,7 @@ export class NotificationsComponent {
     if (!n.read) void this.change(() => this.state.client.readNotifications({ ids: [n.id] }));
     if (n.kind === 'workspace') void this.router.navigate(['/w', n.workspace.id, 'files']);
     else if (n.kind === 'backup') void this.router.navigate(['/admin/backup']);
+    else if (n.kind === 'lock') void this.router.navigate(['/search'], { queryParams: { q: n.item.name } });
     else if (n.item.kind === 'folder') void this.router.navigate(['/shared', n.item.id]);
     else void this.router.navigate(['/shared'], { queryParams: { view: 'with-me', item: n.shareId } });
   }
