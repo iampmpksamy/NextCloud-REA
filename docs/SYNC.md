@@ -6,7 +6,7 @@
 
 ## Build it
 
-There is no package yet. You need Rust and a C compiler:
+No package is published yet, see [LINUX-PACKAGES.md](LINUX-PACKAGES.md). To build the program alone you need Rust and a C compiler:
 
 ```bash
 cargo build --release --locked --manifest-path crates/Cargo.toml

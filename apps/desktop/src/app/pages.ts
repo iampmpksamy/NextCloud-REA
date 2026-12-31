@@ -537,6 +537,7 @@ export class AccountsComponent {
           <strong>Version {{ state.state()!.version }}</strong>
           @if (info(); as i) {
             <span class="muted">{{ i.package }} on {{ i.display }}{{ i.name ? ', ' + i.name : '' }}. A test version: keep another copy of your files.</span>
+            @if (i.updated) { <span role="status">A newer version is installed. Quit, and open the app again to use it.</span> }
           }
         </span>
       </li>

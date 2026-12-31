@@ -122,6 +122,7 @@ pub fn start_alone(on: bool) -> Result<(), String> {
         let program = std::env::var_os("APPIMAGE")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok())
+            .map(|p| place(&p))
             .and_then(|p| p.to_str().map(str::to_string))
             .filter(|p| !p.contains('\n'))
             .ok_or("It is not known where this program lies.")?;
@@ -133,6 +134,14 @@ pub fn start_alone(on: bool) -> Result<(), String> {
         }
     };
     done.map_err(|e| format!("That cannot be changed: {e}"))
+}
+
+/// After an update Linux names the file that this program was started from "… (deleted)". The new one lies there.
+fn place(program: &Path) -> PathBuf {
+    match program.to_str().and_then(|p| p.strip_suffix(" (deleted)")) {
+        Some(p) if !program.exists() => p.into(),
+        _ => program.into(),
+    }
 }
 
 fn entry(program: &str) -> String {
@@ -159,6 +168,15 @@ mod tests {
             text.contains("Exec=\"/opt/a b/50%% \\\\$x \\\\\"y\\\\\"\" --background\n"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn an_updated_program_is_found_at_its_place() {
+        assert_eq!(
+            place(Path::new("/usr/bin/x (deleted)")),
+            Path::new("/usr/bin/x")
+        );
+        assert_eq!(place(Path::new("/usr/bin/x")), Path::new("/usr/bin/x"));
     }
 
     #[test]

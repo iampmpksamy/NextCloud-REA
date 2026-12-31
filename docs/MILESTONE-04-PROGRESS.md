@@ -12,7 +12,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 6 | Window and tray for Linux | Built and reviewed: [guide](DESKTOP.md), see below |
 | 7 | Windows | Open |
 | 8 | WebDAV, file locks (ADR-020, ADR-022) | Built and reviewed: [guide](WEBDAV.md), see below |
-| 9 | Packages, signed updates | Open |
+| 9 | Packages, signed updates | `.deb`, `.rpm` and the signed folder for updates built: [guide](LINUX-PACKAGES.md). AppImage and Flatpak open. Nothing published; the key and the address are up to the owner |
 | 10 | Two versions of one file: choosing in the browser | Built and reviewed, see below |
 
 ## How it works

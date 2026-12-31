@@ -82,8 +82,16 @@ fn main() -> ExitCode {
         "status" => status(args).map(|()| true),
         "choose" => choose(args).map(|()| true),
         "autostart" => start_by_itself(args).map(|()| true),
-        _ => {
+        "--help" | "-h" | "help" => {
             println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        "--version" | "-V" => {
+            println!("dainas-sync {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        _ => {
+            eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     };

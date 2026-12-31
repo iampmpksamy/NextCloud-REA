@@ -52,3 +52,4 @@ reference/
 !tests/fixtures/*.zip
 .DS_Store
 Thumbs.db
+infrastructure/linux/extra-ca*

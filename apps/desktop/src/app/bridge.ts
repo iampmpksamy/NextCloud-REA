@@ -95,6 +95,8 @@ export interface DesktopInfo {
   display: string;
   name: string | null;
   package: string;
+  /** A newer version is installed, but this one is still running. */
+  updated: boolean;
 }
 
 interface Tauri {

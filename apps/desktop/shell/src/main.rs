@@ -200,13 +200,23 @@ fn desktop() -> Value {
     } else if var("APPIMAGE").is_some() {
         "AppImage"
     } else {
-        "Program"
+        ""
+    };
+    // Each package says itself what it is
+    let program = std::env::current_exe().unwrap_or_default();
+    let named = std::fs::read_to_string("/usr/share/6dainas-cloud/package").ok();
+    let package = match named {
+        _ if !package.is_empty() => package.to_string(),
+        Some(name) if program.starts_with("/usr/bin") => name.trim().to_string(),
+        _ => "Program".into(),
     };
     json!({
         "tray": has_tray(),
         "display": if var("WAYLAND_DISPLAY").is_some() { "Wayland" } else { "X11" },
         "name": var("XDG_CURRENT_DESKTOP"),
         "package": package,
+        // The file that this program was started from is not there any more: a package put a newer one in its place
+        "updated": program.to_string_lossy().ends_with(" (deleted)"),
     })
 }
 

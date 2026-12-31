@@ -51,7 +51,7 @@ beforeEach(async () => {
   page.on('pageerror', (e) => wrong.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('favicon') && wrong.push(m.text()));
   await page.exposeFunction('toProgram', async (command: string, args: { name: string; args: object }) => {
-    if (command === 'desktop') return { ok: { tray: false, display: 'Wayland', name: 'GNOME', package: 'Program' } };
+    if (command === 'desktop') return { ok: { tray: false, display: 'Wayland', name: 'GNOME', package: 'Program', updated: false } };
     if (command === 'pick_folder') return { ok: b.path('Picked') };
     if (command === 'quit') return { ok: (quits += 1) };
     return b.call(args.name, args.args).then((ok) => ({ ok }), (e: Error) => ({ error: e.message }));
