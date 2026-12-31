@@ -841,6 +841,10 @@ impl Engine {
     fn down(&mut self, v: &mut View) -> Res<()> {
         self.take_away(v, false)?;
         let downloads = self.arrange(v)?;
+        if !v.tree.moving.is_empty() {
+            // A folder that is gone may have given way to something that was in it. Empty by now, it finds no new place
+            self.take_away(v, false)?;
+        }
         self.settle_moving(v)?;
         self.take_away(v, true)?;
         let mut wishes = self.journal.choices(choice::WISH)?;
@@ -1245,7 +1249,7 @@ impl Engine {
 
     /// What has this name here, or one that the server takes for the same.
     fn candidate(&self, v: &mut View, folder: usize, name: &str) -> Option<usize> {
-        v.tree.child(folder, name).or_else(|| {
+        v.tree.in_the_way(folder, name).or_else(|| {
             let key = name_key(&server_name(name).ok()?);
             let names = v.keys.entry(folder).or_insert_with(|| {
                 let mut names: HashMap<String, Vec<usize>> = HashMap::new();
@@ -1345,7 +1349,7 @@ impl Engine {
                     return Ok(false);
                 }
             }
-            if let Some(other) = v.tree.child(folder, &name) {
+            if let Some(other) = v.tree.in_the_way(folder, &name).filter(|x| *x != n) {
                 let free = match v.owner.get(&other).cloned() {
                     Some(owner) => self.aside_to_moving(v, other, &owner)?,
                     None => self.step_aside(v, other)?,
@@ -1450,7 +1454,7 @@ impl Engine {
     }
 
     fn free_name(&self, v: &View, folder: usize, name: &str) -> String {
-        if v.tree.child(folder, name).is_none() {
+        if v.tree.in_the_way(folder, name).is_none() {
             return name.to_string();
         }
         self.conflict_name(v, folder, name)

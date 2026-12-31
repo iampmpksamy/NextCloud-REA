@@ -229,12 +229,26 @@ describe('Two computers of one person', () => {
     await a.ok();
     await b.ok();
     expect(await same(tom, a, b)).toEqual({ 'f.txt': 'was inside' });
+    // With exactly the same name
+    await a.write('same/deep/inside.txt', 'was deep');
+    await a.write('same/other.txt', 'other');
+    await a.ok();
+    await b.ok();
+    await fs.rename(a.path('same/deep/inside.txt'), a.path('x'));
+    await fs.rm(a.path('same'), { recursive: true });
+    await fs.rename(a.path('x'), a.path('same'));
+    await a.ok();
+    await b.ok();
+    expect(await same(tom, a, b)).toEqual({ 'f.txt': 'was inside', same: 'was deep' });
+    await fs.rm(a.path('same'));
+    await a.ok();
     // Out of a folder with nearly the same name, without a new name
     await a.write('box/BOX/thing.txt', 'thing');
     await a.write('box/more.txt', 'more');
     await a.ok();
-    await fs.rename(a.path('box/BOX'), a.path('BOX'));
+    await fs.rename(a.path('box/BOX'), a.path('x'));
     await fs.rm(a.path('box'), { recursive: true });
+    await fs.rename(a.path('x'), a.path('BOX'));
     await a.ok();
     await b.ok();
     expect(await same(tom, a, b)).toEqual({ 'f.txt': 'was inside', 'BOX/': '', 'BOX/thing.txt': 'thing' });
@@ -260,7 +274,8 @@ describe('Two computers of one person', () => {
     expect(Object.keys(await same(tom, a, b)).sort()).toEqual(['Photos/', 'Photos/one.txt', 'Photos/two.txt', 'f.txt']);
   });
 
-  it('come to rest when a deleted folder has to wait for a person', async () => {
+  // For Windows both names are the same place, so this cannot come up there
+  it.skipIf(WINDOWS)('come to rest when a deleted folder has to wait for a person', async () => {
     const [tom, a] = await two();
     await a.write('c/d.txt', 'came out');
     await a.write('f.txt', 'was there');

@@ -1,11 +1,12 @@
 //! The Secret Service. It is reached through `secret-tool`, which the desktops bring along.
 
+use crate::os::program;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
 /// The address belongs to it: whoever changes the notes in the folder must not get the key sent somewhere else.
 fn tool(action: &str, folder: &str, server: &str) -> Command {
-    let mut command = Command::new("secret-tool");
+    let mut command = program("secret-tool");
     command.arg(action);
     if action == "store" {
         command.arg(format!("--label=6DAiNAS Cloud, {folder}"));

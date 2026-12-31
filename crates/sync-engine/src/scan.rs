@@ -205,6 +205,17 @@ impl Tree {
         self.children[parent].get(name).copied()
     }
 
+    /// What has to go before something else can have this name.
+    pub fn in_the_way(&self, folder: usize, name: &str) -> Option<usize> {
+        self.child(folder, name).or_else(|| {
+            let mut all = self.children[folder].iter();
+            cfg!(windows).then(|| {
+                all.find(|(n, _)| os::same_place(n, name))
+                    .map(|(_, at)| *at)
+            })?
+        })
+    }
+
     /// Children in the order of their names.
     pub fn children(&self, folder: usize) -> Vec<usize> {
         self.children[folder].values().copied().collect()

@@ -9,6 +9,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, UNIX_EPOCH};
 
 pub fn look(path: &Path) -> io::Result<Meta> {
@@ -44,6 +45,24 @@ pub fn open_file(path: &Path) -> io::Result<File> {
         .read(true)
         .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
         .open(path)
+}
+
+/// Another program of the system, such as `xdg-open`.
+pub fn program(name: &str) -> Command {
+    let mut command = Command::new(name);
+    if std::env::var_os("APPIMAGE").is_some() {
+        // These lead to the libraries inside the AppImage, which others must not take. See AppRun in appimage.sh
+        for name in [
+            "GDK_PIXBUF_MODULE_FILE",
+            "GTK_IM_MODULE_FILE",
+            "GIO_MODULE_DIR",
+            "GSETTINGS_SCHEMA_DIR",
+        ] {
+            command.env_remove(name);
+        }
+        command.current_dir("/");
+    }
+    command
 }
 
 /// Another program has it open and lets nobody read it. That ends by itself.

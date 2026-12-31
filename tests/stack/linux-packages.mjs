@@ -1,5 +1,5 @@
 // The packages for Linux on real systems in containers: install, update, remove, and refuse what somebody has changed.
-// Usage: node tests/stack/linux-packages.mjs <folder with the packages> <folder with the same programs> [jammy | ubuntu | debian | fedora | flatpak]
+// Usage: node tests/stack/linux-packages.mjs <folder with the packages> <folder with the same programs> [jammy | ubuntu | debian | fedora | flatpak | appimage]
 // Needs Docker, and the image dainas-linux from scripts/make-linux-packages.mjs. Fedora is asked for its own libraries
 // only with FEDORA_MIRRORS=1. BOX_ARGS: more words for docker. BOX_SETUP: a script that is run first in each system.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -21,8 +21,8 @@ const must = (ok, text) => {
 const node = (script, args, env = {}) => execFileSync(process.execPath, [path.join(root, 'scripts', script), ...args], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, ...env }, encoding: 'utf8' });
 const boxes = [];
 /** A machine that stays, so that it can be updated. */
-const box = (image) => {
-  const id = execFileSync('docker', ['run', '-d', '--rm', '--network=host', ...(process.env.BOX_ARGS ?? '').split(' ').filter(Boolean), image, 'sleep', '3600'], { encoding: 'utf8' }).trim();
+const box = (image, more = []) => {
+  const id = execFileSync('docker', ['run', '-d', '--rm', '--network=host', ...(process.env.BOX_ARGS ?? '').split(' ').filter(Boolean), ...more, image, 'sleep', '3600'], { encoding: 'utf8' }).trim();
   boxes.push(id);
   if (process.env.BOX_SETUP) execFileSync('docker', ['exec', id, 'sh', '-euc', process.env.BOX_SETUP]);
   return (script) => {
@@ -158,6 +158,29 @@ try {
     good(run(update));
     must(before !== '9.0.0' && version() === '9.0.0', `Flatpak: updated from ${before} to 9.0.0`);
   };
+  /** With what every desktop has, and without GTK and WebKit. It opens a window on a screen that nobody sees. */
+  const appimage = () => {
+    const file = fs.readdirSync(first).find((f) => f.endsWith('.AppImage'));
+    const screen = `cd /tmp; ./app --appimage-extract > /dev/null; export HOME=/tmp/home LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1 GDK_BACKEND=x11 XDG_RUNTIME_DIR=/tmp/run APPIMAGE=/tmp/app
+      mkdir -p -m 700 $HOME $XDG_RUNTIME_DIR
+      missing=$(find squashfs-root/usr -type f \\( -path '*/bin/*' -o -name '*.so' -o -name '*.so.[0-9]*' -o -name 'WebKit*Process' \\) -exec ldd {} + | grep 'not found' || true); echo "$missing"; [ -z "$missing" ]
+      Xvfb :7 -screen 0 1280x900x24 -nolisten tcp > /dev/null 2>&1 & sleep 2; export DISPLAY=:7
+      dbus-run-session -- squashfs-root/AppRun > /tmp/said 2>&1 &
+      for i in $(seq 40); do sleep 0.5; [ "$(import -window root -format %k info:- 2>/dev/null || echo 0)" -gt 50 ] && ps ax | grep -q '[W]ebKitWebProcess' && echo drawn && exit 0; done; cat /tmp/said; exit 1`;
+    const systems = [
+      ['ubuntu:24.04', 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -yq --no-install-recommends dbus fonts-dejavu-core imagemagick libasound2t64 libegl1 libfribidi0 libgbm1 libgl1 libharfbuzz0b libsm6 libusb-1.0-0 libwayland-client0 procps xvfb'],
+      ['debian:13-slim', 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -yq --no-install-recommends dbus fonts-dejavu-core imagemagick libasound2t64 libegl1 libfribidi0 libgbm1 libgl1 libharfbuzz0b libsm6 libusb-1.0-0 libwayland-client0 procps xvfb'],
+      ...(process.env.FEDORA_MIRRORS ? [['fedora:43', 'dnf install -yq alsa-lib dbus-daemon dejavu-sans-fonts findutils fribidi harfbuzz ImageMagick libSM libX11-xcb libglvnd-egl libglvnd-glx libusb1 libwayland-client mesa-dri-drivers mesa-libEGL mesa-libgbm procps-ng xorg-x11-server-Xvfb']] : [])
+    ];
+    for (const [image, install] of systems) {
+      const run = box(image, ['-v', `${path.join(first, file)}:/tmp/app:ro`]);
+      good(run(install));
+      must(good(run(screen)).includes('drawn'), `AppImage: opens its window on ${image}, without GTK and WebKit of the system`);
+    }
+    execFileSync('docker', ['run', '--rm', '--network=none', '--tmpfs', '/tmp', '-v', `${at('one')}:/in:ro`, 'dainas-linux', 'sh', '-euc', 'export GNUPGHOME=$(mktemp -d); gpg -q --import /in/6dainas.asc; for f in /in/appimage/*.asc; do gpg -q --verify $f; done'], { stdio: 'pipe' });
+    say('AppImage: signed with the same key');
+  };
+  if (!system || system === 'appimage') appimage();
   if (!system || system === 'ubuntu') apt('ubuntu:24.04', 'Ubuntu 24.04');
   if (!system || system === 'jammy') apt('ubuntu:22.04', 'Ubuntu 22.04');
   if (!system || system === 'debian') apt('debian:13-slim', 'Debian 13');

@@ -110,9 +110,13 @@ pub fn look_at(file: &File) -> io::Result<Meta> {
             },
             mtime: nanos(b.LastWriteTime),
             ctime: nanos(b.ChangeTime),
-            // A file that takes the name of another one gets its time of creation for the next 15 seconds. The number says
-            // enough: NTFS counts in it how often it was given away
-            born: 0,
+            // On NTFS the number says enough: its upper part counts how often it was given away. And the time does not:
+            // a file that takes the name of another one within 15 seconds gets the time of that one
+            born: if a.nFileIndexHigh >> 16 != 0 {
+                1
+            } else {
+                nanos(b.CreationTime)
+            },
         },
         device: u64::from(a.dwVolumeSerialNumber),
     })

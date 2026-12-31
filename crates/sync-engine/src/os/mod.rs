@@ -21,6 +21,18 @@ pub const HERE: System = if cfg!(windows) {
     System::Linux
 };
 
+/// For Windows `a.txt` and `A.TXT` are the same place.
+pub fn same_place(a: &str, b: &str) -> bool {
+    let large = |c: char| {
+        let mut all = c.to_uppercase();
+        match (all.next(), all.next()) {
+            (Some(one), None) => one,
+            _ => c, // Windows does not make two letters out of one
+        }
+    };
+    a == b || cfg!(windows) && a.chars().map(large).eq(b.chars().map(large))
+}
+
 /// An item on the disk at one moment. Links are not followed.
 #[derive(Debug, Clone, Copy)]
 pub struct Meta {
