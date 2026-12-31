@@ -9,6 +9,8 @@ import path from 'node:path';
 const [out, version = ''] = process.argv.slice(2);
 if (!out) throw new Error('Usage: node scripts/make-linux-packages.mjs <folder> [version]');
 const root = path.resolve(import.meta.dirname, '..');
+const own = /^version = "(.*)"/m.exec(fs.readFileSync(path.join(root, 'apps/desktop/shell/Cargo.toml'), 'utf8'))[1];
+if (version && version !== own && !process.env.BINARIES) throw new Error(`The program would still say ${own}. Change the version in the Cargo.toml files first.`);
 const work = path.join(root, 'build/linux');
 const more = (process.env.DOCKER_ARGS ?? '').split(' ').filter(Boolean);
 const docker = (args) => execFileSync('docker', args, { stdio: 'inherit', cwd: root });

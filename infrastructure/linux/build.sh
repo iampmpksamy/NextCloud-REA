@@ -30,6 +30,8 @@ common() { # name, manifest, crate
   put 644 LICENSE "$doc/LICENSE"
   notices "$2" "$3" > /build/notices
   put 644 /build/notices "$doc/LIBRARIES.txt"
+  # The standard library of Rust is in every program, but in no list of cargo
+  put 644 "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$doc/RUST.html"
 }
 
 # ── What lies where, the same in every kind of package ──
@@ -54,7 +56,9 @@ common dainas-sync crates/Cargo.toml dainas-sync-engine
 # ── Debian and Ubuntu ──
 deb() { # folder, name, needs, recommends, short, long
   mkdir -p "/build/shlibs/debian"; printf 'Source: x\n\nPackage: x\nArchitecture: amd64\n' > /build/shlibs/debian/control
-  libraries=$(cd /build/shlibs && dpkg-shlibdeps -O "/build/$1/usr/bin/$2" | sed 's/^shlibs:Depends=//')
+  (cd /build/shlibs && dpkg-shlibdeps -O "/build/$1/usr/bin/$2") > /build/needed
+  libraries=$(sed -n 's/^shlibs:Depends=//p' /build/needed)
+  [ -n "$libraries" ] || { echo "It is not known what $2 needs" >&2; exit 1; }
   copy=/build/deb-$1; rm -rf "$copy"; cp -a "/build/$1" "$copy"
   gzip -9n "$copy/usr/share/doc/$2/LIBRARIES.txt"
   printf 'Files: *\nCopyright: 2026 6DAiNAS\nLicense: AGPL-3.0-only\n The text is in the file LICENSE beside this one.\n' > "$copy/usr/share/doc/$2/copyright"

@@ -1,7 +1,7 @@
 // The packages for Linux on real systems in containers: install, update, remove, and refuse what somebody has changed.
-// Usage: node tests/stack/linux-packages.mjs <folder with the packages> <folder with the same programs> [ubuntu | fedora]
+// Usage: node tests/stack/linux-packages.mjs <folder with the packages> <folder with the same programs> [jammy | ubuntu | debian | fedora]
 // Needs Docker, and the image dainas-linux from scripts/make-linux-packages.mjs. Fedora is asked for its own libraries
-// only with FEDORA_MIRRORS=1.
+// only with FEDORA_MIRRORS=1. BOX_ARGS: more words for docker. BOX_SETUP: a script that is run first in each system.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,8 +22,9 @@ const node = (script, args, env = {}) => execFileSync(process.execPath, [path.jo
 const boxes = [];
 /** A machine that stays, so that it can be updated. */
 const box = (image) => {
-  const id = execFileSync('docker', ['run', '-d', '--rm', '--network=host', image, 'sleep', '3600'], { encoding: 'utf8' }).trim();
+  const id = execFileSync('docker', ['run', '-d', '--rm', '--network=host', ...(process.env.BOX_ARGS ?? '').split(' ').filter(Boolean), image, 'sleep', '3600'], { encoding: 'utf8' }).trim();
   boxes.push(id);
+  if (process.env.BOX_SETUP) execFileSync('docker', ['exec', id, 'sh', '-euc', process.env.BOX_SETUP]);
   return (script) => {
     const { status, stdout, stderr } = spawnSync('docker', ['exec', id, 'sh', '-euc', script], { encoding: 'utf8', maxBuffer: 64e6 });
     return { ok: status === 0, out: `${stdout}${stderr}` };
@@ -69,33 +70,33 @@ try {
     return copy;
   };
 
-  const ubuntu = () => {
+  const apt = (image, system) => {
     serve(at('one'));
-    const run = box('ubuntu:24.04');
+    const run = box(image);
     good(run(`export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -yq --no-install-recommends curl
-      rm -f /etc/dpkg/dpkg.cfg.d/excludes # This image leaves documents out
+      rm -f /etc/dpkg/dpkg.cfg.d/* # This image leaves documents out
       curl -fsS ${address}/6dainas.gpg -o /usr/share/keyrings/6dainas.gpg; curl -fsS ${address}/deb/6dainas.sources -o /etc/apt/sources.list.d/6dainas.sources; apt-get update -q`));
     good(run('DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends 6dainas-cloud dainas-sync'));
-    must(!/not found/.test(good(run('ldd /usr/bin/6dainas-cloud /usr/bin/dainas-sync'))), 'Ubuntu 24.04: installed, with every library that the programs need');
+    must(!/not found/.test(good(run('ldd /usr/bin/6dainas-cloud /usr/bin/dainas-sync'))), `${system}: installed, with every library that the programs need`);
     good(run('dainas-sync --version'));
-    must(good(run('dpkg -V 6dainas-cloud dainas-sync; zcat /usr/share/doc/6dainas-cloud/LIBRARIES.txt.gz | head -3')).includes('contains these'), 'Ubuntu 24.04: nothing differs from the package, and the licences are there');
+    must(good(run('dpkg -V 6dainas-cloud dainas-sync; zcat /usr/share/doc/6dainas-cloud/LIBRARIES.txt.gz | head -3')).includes('contains these'), `${system}: nothing differs from the package, and the licences are there`);
     const update = 'apt-get update -q -o APT::Update::Error-Mode=any && DEBIAN_FRONTEND=noninteractive apt-get install -yq --only-upgrade 6dainas-cloud';
     const version = () => good(run("dpkg-query -W -f '${Version}' 6dainas-cloud"));
     const before = version();
     for (const [what, folder] of [
       ['a list signed by somebody else', at('stranger')],
-      ['a list that was changed', changed('list', 'two', /InRelease$/, (d) => Buffer.from(d.toString().replace(/SHA256:\n [0-9a-f]/, 'SHA256:\n 0')))],
+      ['a list that was changed', changed('list', 'two', /InRelease$/, (d) => Buffer.from(d.toString().replace(/(SHA256:\n )([0-9a-f])/, (_, a, c) => a + (c === '0' ? '1' : '0'))))],
       ['a package that was changed', changed('package', 'two', /6dainas-cloud.*\.deb$/, flip)]
     ]) {
       serve(folder);
-      const { ok } = run(update);
-      must(!ok && version() === before, `Ubuntu 24.04 refuses ${what}`);
+      const { ok, out } = run(update);
+      must(!ok && version() === before && /signature|signed|Hash Sum|size/i.test(out), `${system} refuses ${what}`);
     }
     serve(at('two'));
     good(run(update));
-    must(before !== '9.0.0' && version() === '9.0.0', `Ubuntu 24.04: updated from ${before} to 9.0.0`);
+    must(before !== '9.0.0' && version() === '9.0.0', `${system}: updated from ${before} to 9.0.0`);
     good(run('DEBIAN_FRONTEND=noninteractive apt-get purge -yq 6dainas-cloud dainas-sync'));
-    must(good(run('find /usr /etc -iname "*6dainas-cloud*" -o -iname "*sixdainas*" -o -name dainas-sync')).trim() === '', 'Ubuntu 24.04: removed without a trace');
+    must(good(run('find /usr /etc -iname "*6dainas-cloud*" -o -iname "*sixdainas*" -o -name dainas-sync')).trim() === '', `${system}: nothing is left in /usr and /etc`);
   };
 
   const fedora = () => {
@@ -120,16 +121,18 @@ try {
       ['a package that was changed', changed('rpackage', 'two', /dainas-sync.*\.rpm$/, flip)]
     ]) {
       serve(folder);
-      run(update);
-      must(version() === before, `Fedora 43 refuses ${what}`);
+      const { out } = run(update);
+      must(version() === before && /signature|checksum|GPG|OpenPGP|digest/i.test(out), `Fedora 43 refuses ${what}`);
     }
     serve(at('two'));
     good(run(update));
     must(before !== '9.0.0' && version() === '9.0.0', `Fedora 43: updated from ${before} to 9.0.0`);
     good(run('dnf remove -y dainas-sync && rpm -e --nodeps 6dainas-cloud'));
-    must(good(run('find /usr /etc -iname "*6dainas-cloud*" -o -iname "*sixdainas*" -o -name dainas-sync')).trim() === '', 'Fedora 43: removed without a trace');
+    must(good(run('find /usr /etc -iname "*6dainas-cloud*" -o -iname "*sixdainas*" -o -name dainas-sync')).trim() === '', 'Fedora 43: nothing is left in /usr and /etc');
   };
-  if (!system || system === 'ubuntu') ubuntu();
+  if (!system || system === 'ubuntu') apt('ubuntu:24.04', 'Ubuntu 24.04');
+  if (!system || system === 'jammy') apt('ubuntu:22.04', 'Ubuntu 22.04');
+  if (!system || system === 'debian') apt('debian:13-slim', 'Debian 13');
   if (!system || system === 'fedora') fedora();
 } finally {
   if (boxes.length) spawnSync('docker', ['kill', ...boxes]);

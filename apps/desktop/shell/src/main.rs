@@ -216,7 +216,10 @@ fn desktop() -> Value {
         "name": var("XDG_CURRENT_DESKTOP"),
         "package": package,
         // The file that this program was started from is not there any more: a package put a newer one in its place
-        "updated": program.to_string_lossy().ends_with(" (deleted)"),
+        "updated": program
+            .to_str()
+            .and_then(|p| p.strip_suffix(" (deleted)"))
+            .is_some_and(|p| std::path::Path::new(p).exists()),
     })
 }
 

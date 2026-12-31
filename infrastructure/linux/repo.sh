@@ -4,9 +4,10 @@
 #   ADDRESS  where the folder will be, as https://packages.example.com
 set -eu
 address=${ADDRESS:?}
-case $address in https://*[!A-Za-z0-9./:_-]* | *' '*) echo "This is no address: $address" >&2; exit 1 ;; https://?* | http://127.0.0.1*) ;; *) echo "The address has to begin with https://" >&2; exit 1 ;; esac
+case $address in https://*[!A-Za-z0-9./:_-]* | *' '*) echo "This is no address: $address" >&2; exit 1 ;; https://?* | http://127.0.0.1:*) ;; *) echo "The address has to begin with https://" >&2; exit 1 ;; esac
 export GNUPGHOME=$(mktemp -d)
 trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
+trap 'exit 1' INT TERM
 gpg --batch --quiet --import /key
 key=$(gpg --batch --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')
 [ -n "$key" ] || { echo "There is no secret key in this file" >&2; exit 1; }

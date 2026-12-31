@@ -226,3 +226,7 @@ The design planned a table `conflicts`. It is not needed: what is open can be se
 A second reader (another Claude, without changing files) found no way to lose content. Changed after it: many look-alike names no longer hide a real pair; "keep both" also holds after moving to another workspace and in copies; the home page says so if it could not check; the page can try again; server and sync program refuse the same strange names; guests read who can bring the other version back.
 
 Not there: a message under the bell when a second version appears.
+
+## Packages for Linux
+
+A second reader (another Claude, without changing files) looked at the packages and the signed folder and found nothing serious, but fourteen smaller points. Changed after it: the signing key is refused inside the repository and stays in the memory of the container; the licences of Rust's own library and of parts deep inside others are in the packages; a failed search for the needed libraries stops the building; the guide says what an update and a removal do not reach. Tried on: see the end of the [guide](LINUX-PACKAGES.md).

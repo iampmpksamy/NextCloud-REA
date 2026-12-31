@@ -32,8 +32,9 @@ for p in sorted((packages[i] for i in seen), key=lambda p: (p["name"], p["versio
         sys.exit(f"{title} names no licence")
     listed.append(f'{title}  {p["license"] or "see its text"}')
     folder = pathlib.Path(p["manifest_path"]).parent
-    files = sorted(f for f in folder.iterdir() if f.is_file() and f.name.lower().startswith(NAMES))
-    files += [f for f in sorted(folder.glob("LICENSES/*")) if f.is_file()]
+    # Also deeper: some bring parts of others
+    files = sorted(f for f in folder.rglob("*") if f.is_file() and f.suffix not in (".rs", ".c", ".h", ".py", ".go")
+                   and (f.name.lower().startswith(NAMES) or f.parent.name.lower() in ("licenses", "license")))
     if not files:
         bare.append(f'{title}: {p["license"]}, by {", ".join(p["authors"]) or "its authors"}. {p["repository"] or ""}')
     for f in files:
@@ -41,7 +42,8 @@ for p in sorted((packages[i] for i in seen), key=lambda p: (p["name"], p["versio
         texts.setdefault(text, []).append(title)
 
 line = "=" * 80
-print(f"{program} contains these {len(listed)} libraries, unchanged. Their sources are at https://crates.io/crates/<name>/<version>.\n")
+print(f"{program} contains these {len(listed)} libraries, unchanged. Their sources are at https://crates.io/crates/<name>/<version>.")
+print("The standard library of Rust is in it as well: see RUST.html.\n")
 print("\n".join(listed))
 print(f"\n{line}\nThese give no text of their licence in their package. The texts are those of the same licences below.\n")
 print("\n".join(bare) or "None.")
