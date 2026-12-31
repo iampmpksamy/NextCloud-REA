@@ -1,4 +1,4 @@
-// Makes the signed folder from which apt, dnf and zypper update. Put it on any web server.
+// Makes the signed folder from which apt, dnf, zypper and flatpak update. Put it on any web server.
 // Usage: node scripts/make-linux-repo.mjs <folder with the packages> <empty folder> <https address> <file with the secret key>
 // The key stays outside of the repository, and in the container only in its memory. How to make one: docs/LINUX-PACKAGES.md
 import { execFileSync } from 'node:child_process';

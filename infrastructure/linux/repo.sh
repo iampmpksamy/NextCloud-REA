@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs inside the image of infrastructure/linux/Dockerfile. Makes a folder that any web server can give out, from which
-# apt, dnf and zypper install and update. /in has the packages, /out gets the folder, /key is the secret signing key.
+# apt, dnf, zypper and flatpak install and update. /in has the packages, /out gets the folder, /key is the secret signing key.
 #   ADDRESS  where the folder will be, as https://packages.example.com
 set -eu
 address=${ADDRESS:?}
@@ -56,6 +56,25 @@ gpgcheck=1
 repo_gpgcheck=1
 gpgkey=file:///etc/pki/rpm-gpg/6dainas.asc
 REPO
+
+# ── Flatpak: every version is signed, and the list as well. The key stays on the computer after the first time ──
+mkdir -p /out/flatpak
+cd /out/flatpak
+ostree init --repo=repo --mode=archive-z2
+# This version complains about a missing name of a source, and does its work
+for f in /in/*.flatpak; do flatpak build-import-bundle --no-update-summary --gpg-homedir="$GNUPGHOME" --gpg-sign="$key" repo "$f" > /tmp/import 2>&1 || { cat /tmp/import >&2; exit 1; }; done
+flatpak build-update-repo --title='6DAiNAS Cloud' --default-branch=stable --gpg-homedir="$GNUPGHOME" --gpg-sign="$key" repo > /dev/null
+cat > 6dainas-cloud.flatpakref <<REF
+[Flatpak Ref]
+Title=6DAiNAS Cloud
+Name=com.sixdainas.cloud
+Branch=stable
+Url=$address/flatpak/repo
+SuggestRemoteName=6dainas
+IsRuntime=false
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+GPGKey=$(base64 -w0 /out/6dainas.gpg)
+REF
 
 cd /out
 find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > /tmp/sums && mv /tmp/sums SHA256SUMS

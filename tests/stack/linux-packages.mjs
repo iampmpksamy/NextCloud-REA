@@ -1,5 +1,5 @@
 // The packages for Linux on real systems in containers: install, update, remove, and refuse what somebody has changed.
-// Usage: node tests/stack/linux-packages.mjs <folder with the packages> <folder with the same programs> [jammy | ubuntu | debian | fedora]
+// Usage: node tests/stack/linux-packages.mjs <folder with the packages> <folder with the same programs> [jammy | ubuntu | debian | fedora | flatpak]
 // Needs Docker, and the image dainas-linux from scripts/make-linux-packages.mjs. Fedora is asked for its own libraries
 // only with FEDORA_MIRRORS=1. BOX_ARGS: more words for docker. BOX_SETUP: a script that is run first in each system.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -57,11 +57,12 @@ try {
   node('make-linux-repo.mjs', [at('next'), at('two'), address, at('key')]);
   node('make-linux-repo.mjs', [at('next'), at('stranger'), address, at('other')]);
   must(!fs.readdirSync(at('one'), { recursive: true }).some((f) => fs.statSync(at('one', f)).isFile() && fs.readFileSync(at('one', f), 'latin1').includes('PRIVATE KEY')), 'The secret key is in none of the files');
-  const changed = (name, folder, file, change) => {
+  const changed = (name, folder, file, change, all = false, without = undefined) => {
     fs.cpSync(at(folder), at(name), { recursive: true });
-    const found = fs.readdirSync(at(name), { recursive: true }).find((f) => file.test(f));
-    const data = fs.readFileSync(at(name, found));
-    fs.writeFileSync(at(name, found), change(data));
+    const files = fs.readdirSync(at(name), { recursive: true });
+    for (const f of files.filter((f) => without?.test(f) && fs.statSync(at(name, f)).isFile())) fs.rmSync(at(name, f));
+    const found = files.filter((f) => file.test(f));
+    for (const f of all ? found : found.slice(0, 1)) fs.writeFileSync(at(name, f), change(fs.readFileSync(at(name, f))));
     return at(name);
   };
   const flip = (data) => {
@@ -130,10 +131,38 @@ try {
     good(run('dnf remove -y dainas-sync && rpm -e --nodeps 6dainas-cloud'));
     must(good(run('find /usr /etc -iname "*6dainas-cloud*" -o -iname "*sixdainas*" -o -name dainas-sync')).trim() === '', 'Fedora 43: nothing is left in /usr and /etc');
   };
+  /** Without the runtime of GNOME, which is a gigabyte. So the app is installed here, but not started. */
+  const flatpak = () => {
+    serve(at('one'));
+    const run = box('ubuntu:24.04');
+    good(run('apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends ca-certificates flatpak'));
+    const key = /^GPGKey=(.*)$/m.exec(fs.readFileSync(at('one/flatpak/6dainas-cloud.flatpakref'), 'utf8'))[1];
+    must(Buffer.from(key, 'base64').equals(fs.readFileSync(at('one/6dainas.gpg'))), 'Flatpak: the file to install from brings the key');
+    good(run(`echo ${key} | base64 -d > /tmp/key; flatpak remote-add --user --gpg-import=/tmp/key 6dainas ${address}/flatpak/repo; flatpak install --user -y --noninteractive --no-deps 6dainas com.sixdainas.cloud`));
+    const place = '/root/.local/share/flatpak/app/com.sixdainas.cloud/current/active';
+    const version = () => /<release version="([^"]+)"/.exec(good(run(`cat ${place}/files/share/metainfo/*.xml`)))[1];
+    must(!/not found|No such/.test(good(run(`ls ${place}/files/bin/6dainas-cloud; grep "^Exec=" /root/.local/share/flatpak/exports/share/applications/com.sixdainas.cloud.desktop`))), 'Flatpak: installed, and the desktop finds it');
+    const before = version();
+    const update = 'flatpak update --user -y --noninteractive --no-deps com.sixdainas.cloud';
+    for (const [what, folder] of [
+      ['a list signed by somebody else', at('stranger')],
+      ['a list that was changed', changed('flist', 'two', /repo\/summary(\.idx)?$/, flip, true)],
+      ['a version that was changed', changed('fversion', 'two', /objects\/.*\.(filez|dirtree|commit)$/, flip, true, /deltas\//)]
+    ]) {
+      serve(folder);
+      // An update that is not possible is only a remark for flatpak, so the reason is asked for
+      const out = run(update).out + run('flatpak remote-ls --user 6dainas').out;
+      must(version() === before && /signature|checksum|GPG|corrupt|invalid/i.test(out), `Flatpak refuses ${what}`);
+    }
+    serve(at('two'));
+    good(run(update));
+    must(before !== '9.0.0' && version() === '9.0.0', `Flatpak: updated from ${before} to 9.0.0`);
+  };
   if (!system || system === 'ubuntu') apt('ubuntu:24.04', 'Ubuntu 24.04');
   if (!system || system === 'jammy') apt('ubuntu:22.04', 'Ubuntu 22.04');
   if (!system || system === 'debian') apt('debian:13-slim', 'Debian 13');
   if (!system || system === 'fedora') fedora();
+  if (!system || system === 'flatpak') flatpak();
 } finally {
   if (boxes.length) spawnSync('docker', ['kill', ...boxes]);
   fs.rmSync(work, { recursive: true, force: true });

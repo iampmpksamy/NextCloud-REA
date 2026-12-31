@@ -2,16 +2,16 @@
 
 use dainas_desktop_core::{Core, Desktop};
 use dainas_sync_engine::keyring;
-use gtk::gio;
 use gtk::prelude::*;
+use gtk::{gio, glib};
+use ksni::blocking::TrayMethods;
+use ksni::menu::StandardItem;
 use serde_json::{json, Value};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 const NAME: &str = "6DAiNAS Cloud";
@@ -40,13 +40,33 @@ impl Desktop for Linux {
         let (title, text) = (title.to_string(), escaped(text));
         // A desktop that does not answer must not hold up the files
         std::thread::spawn(move || {
-            let _ = notify_rust::Notification::new()
-                .appname(NAME)
-                .summary(&title)
-                .body(&text)
-                .icon(ID)
-                .hint(notify_rust::Hint::DesktopEntry(ID.into()))
-                .show();
+            let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+                return;
+            };
+            let hints = glib::VariantDict::new(None);
+            hints.insert("desktop-entry", ID);
+            let nothing: [&str; 0] = [];
+            let message = glib::Variant::tuple_from_iter([
+                NAME.to_variant(),
+                0u32.to_variant(),
+                ID.to_variant(),
+                title.to_variant(),
+                text.to_variant(),
+                nothing.to_variant(),
+                hints.end(),
+                (-1i32).to_variant(),
+            ]);
+            let _ = bus.call_sync(
+                Some("org.freedesktop.Notifications"),
+                "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications",
+                "Notify",
+                Some(&message),
+                None,
+                gio::DBusCallFlags::NONE,
+                5000,
+                gio::Cancellable::NONE,
+            );
         });
     }
 
@@ -86,16 +106,70 @@ fn escaped(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// What the icon in the bar shows. How it looks is up to the desktop.
 struct Tray {
-    state: MenuItem<Wry>,
-    folder: MenuItem<Wry>,
-    pause: MenuItem<Wry>,
+    app: AppHandle,
+    icon: Vec<ksni::Icon>,
+    words: String,
+    connected: bool,
+    paused: bool,
+}
+
+impl ksni::Tray for Tray {
+    fn id(&self) -> String {
+        ID.into()
+    }
+    fn title(&self) -> String {
+        NAME.into()
+    }
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        self.icon.clone()
+    }
+    fn tool_tip(&self) -> ksni::ToolTip {
+        ksni::ToolTip {
+            title: NAME.into(),
+            description: self.words.clone(),
+            ..Default::default()
+        }
+    }
+    fn activate(&mut self, _x: i32, _y: i32) {
+        chosen(&self.app, "open");
+    }
+    fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+        let item = |what: &'static str, text: &str, on: bool| {
+            ksni::MenuItem::from(StandardItem {
+                // An underscore would mark the letter for the keyboard
+                label: text.replace('_', "__"),
+                enabled: on,
+                activate: Box::new(move |t: &mut Self| chosen(&t.app, what)),
+                ..Default::default()
+            })
+        };
+        vec![
+            item("", &self.words, false),
+            ksni::MenuItem::Separator,
+            item("folder", "Open folder", self.connected),
+            item("open", "Open 6DAiNAS Cloud", true),
+            item(
+                "pause",
+                if self.paused {
+                    "Go on"
+                } else {
+                    "Pause for 1 hour"
+                },
+                self.connected,
+            ),
+            item("settings", "Settings", true),
+            ksni::MenuItem::Separator,
+            item("quit", "Quit", true),
+        ]
+    }
 }
 
 struct All {
     linux: Arc<Linux>,
     core: OnceLock<Arc<Core>>,
-    tray: Mutex<Option<Tray>>,
+    tray: Mutex<Option<ksni::blocking::Handle<Tray>>>,
     ends: AtomicBool,
 }
 
@@ -158,12 +232,11 @@ fn draw_tray(all: &All, state: &Value) {
     let connected = state["folders"].as_array().is_some_and(|f| !f.is_empty());
     let tray = all.tray.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(t) = tray.as_ref() {
-        let _ = t.state.set_text(words);
-        let _ = t.folder.set_enabled(connected);
-        let _ = t.pause.set_enabled(connected);
-        let _ = t
-            .pause
-            .set_text(if paused { "Go on" } else { "Pause for 1 hour" });
+        t.update(|t| {
+            t.words = words;
+            t.connected = connected;
+            t.paused = paused;
+        });
     }
 }
 
@@ -216,10 +289,15 @@ fn desktop() -> Value {
         "name": var("XDG_CURRENT_DESKTOP"),
         "package": package,
         // The file that this program was started from is not there any more: a package put a newer one in its place
-        "updated": program
-            .to_str()
-            .and_then(|p| p.strip_suffix(" (deleted)"))
-            .is_some_and(|p| std::path::Path::new(p).exists()),
+        "updated": if package == "Flatpak" {
+            // Flatpak says it with a file of its own
+            std::path::Path::new("/app/.updated").exists()
+        } else {
+            program
+                .to_str()
+                .and_then(|p| p.strip_suffix(" (deleted)"))
+                .is_some_and(|p| std::path::Path::new(p).exists())
+        },
     })
 }
 
@@ -311,8 +389,12 @@ fn chosen(app: &AppHandle, what: &str) {
         }
     };
     match what {
-        "open" => show(app, None),
-        "settings" => show(app, Some("settings")),
+        "open" | "settings" => {
+            let page = (what == "settings").then_some("settings");
+            let inner = app.clone();
+            // Windows belong to the first thread, and the icon has one of its own
+            let _ = app.run_on_main_thread(move || show(&inner, page));
+        }
         "folder" => {
             if let Some(f) = all.folders().first() {
                 act("open", json!({ "id": f["id"] }));
@@ -331,37 +413,33 @@ fn chosen(app: &AppHandle, what: &str) {
     }
 }
 
-fn make_tray(app: &AppHandle) -> tauri::Result<Tray> {
-    let item = |id: &str, text: &str, on: bool| MenuItem::with_id(app, id, text, on, None::<&str>);
-    let state = item("state", "Starting", false)?;
-    let folder = item("folder", "Open folder", false)?;
-    let pause = item("pause", "Pause for 1 hour", false)?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &state,
-            &PredefinedMenuItem::separator(app)?,
-            &folder,
-            &item("open", "Open 6DAiNAS Cloud", true)?,
-            &pause,
-            &item("settings", "Settings", true)?,
-            &PredefinedMenuItem::separator(app)?,
-            &item("quit", "Quit", true)?,
-        ],
-    )?;
-    TrayIconBuilder::with_id("main")
-        .icon(tauri::image::Image::from_bytes(include_bytes!(
-            "../icons/tray.png"
-        ))?)
-        .title(NAME)
-        .menu(&menu)
-        .on_menu_event(|app, event| chosen(app, event.id().as_ref()))
-        .build(app)?;
-    Ok(Tray {
-        state,
-        folder,
-        pause,
-    })
+fn make_tray(app: &AppHandle) -> Result<ksni::blocking::Handle<Tray>, String> {
+    let picture = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
+        .map_err(|e| e.to_string())?;
+    let icon = ksni::Icon {
+        width: picture.width() as i32,
+        height: picture.height() as i32,
+        // From red, green, blue, alpha to alpha, red, green, blue
+        data: picture
+            .rgba()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[3], p[0], p[1], p[2]])
+            .collect(),
+    };
+    Tray {
+        app: app.clone(),
+        icon: vec![icon],
+        words: "Starting".into(),
+        connected: false,
+        paused: false,
+    }
+    // The bar may start later than this program. In a sandbox no name can be taken, and none is needed
+    .assume_sni_available(true)
+    .disable_dbus_name(std::env::var_os("FLATPAK_ID").is_some())
+    .spawn()
+    .map_err(|e| e.to_string())
 }
 
 fn main() {

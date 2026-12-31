@@ -495,6 +495,10 @@ impl Core {
         if !root.is_absolute() {
             return Err("Choose a folder on this computer.".into());
         }
+        // A Flatpak sees other places only through a window of the desktop, where changes are not noticed
+        if lent(&root) {
+            return Err("As a Flatpak, this app can only use folders in your home. Choose one there, or allow another place: see the guide.".into());
+        }
         let made = !root.exists();
         fs::create_dir_all(&root).map_err(|e| format!("The folder cannot be used: {e}"))?;
         let done = fs::canonicalize(&root).map_err(text).and_then(|root| {
@@ -628,5 +632,28 @@ impl Core {
         for f in self.all() {
             f.end();
         }
+    }
+}
+/// The places where a desktop shows a program single folders of others: /run/user/1000/doc and /run/flatpak/doc.
+fn lent(folder: &Path) -> bool {
+    let mut parts = folder.components().skip(1).map(|c| c.as_os_str());
+    parts.next().is_some_and(|p| p == "run")
+        && match parts.next().and_then(|p| p.to_str()) {
+            Some("user") => parts.nth(1).is_some_and(|p| p == "doc"),
+            Some("flatpak") => parts.next().is_some_and(|p| p == "doc"),
+            _ => false,
+        }
+}
+
+#[test]
+fn folders_that_are_only_lent_are_known() {
+    for (folder, is) in [
+        ("/run/user/1000/doc/1a2b/Files", true),
+        ("/run/flatpak/doc/1a2b", true),
+        ("/run/media/tom/disk", false),
+        ("/run/user/1000/gvfs/x", false),
+        ("/home/tom/run/user/1/doc", false),
+    ] {
+        assert_eq!(lent(Path::new(folder)), is, "{folder}");
     }
 }

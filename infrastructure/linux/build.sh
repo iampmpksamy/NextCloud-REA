@@ -82,7 +82,7 @@ CONTROL
   dpkg-deb --root-owner-group -Zxz -b "$copy" "/out/$2_${package}_amd64.deb"
 }
 short='6DAiNAS Cloud: keeps your folders in step with your own server'
-deb window 6dainas-cloud ', libayatana-appindicator3-1, xdg-utils' 'libsecret-tools, gnome-keyring | kwalletmanager' "$short" 'The app with a window and an icon in the bar. A test version.'
+deb window 6dainas-cloud ', xdg-utils' 'libsecret-tools, gnome-keyring | kwalletmanager' "$short" 'The app with a window and an icon in the bar. A test version.'
 deb terminal dainas-sync '' 'libsecret-tools, ca-certificates' "$short, in the terminal" 'The same without a window, also for servers. A test version.'
 
 # ── Fedora and openSUSE ──
@@ -103,6 +103,15 @@ rpm_() { # folder, name, needs, short, long
     -D '_binary_payload w19.zstdio' -D 'use_source_date_epoch_as_buildtime 1' -D 'clamp_mtime_to_source_date_epoch 1' -D '_buildhost 6dainas' "/build/$2.spec"
   cp "/build/rpms/x86_64/$2-$package-1.x86_64.rpm" /out/
 }
-rpm_ window 6dainas-cloud 'libayatana-appindicator3.so.1()(64bit) xdg-utils' "$short" 'The app with a window and an icon in the bar. A test version.'
+rpm_ window 6dainas-cloud 'xdg-utils' "$short" 'The app with a window and an icon in the bar. A test version.'
 rpm_ terminal dainas-sync ca-certificates "$short, in the terminal" 'The same without a window, also for servers. A test version.'
+
+# ── Flatpak: GTK and WebKit come from the runtime of GNOME that is named in the file ──
+copy=/build/flatpak; rm -rf "$copy" /build/flatpak-repo; mkdir -p "$copy/export/share"
+cp -a /build/window/usr "$copy/files"
+cp -a "$copy/files/share/applications" "$copy/files/share/icons" "$copy/files/share/metainfo" "$copy/export/share/"
+cp $here/flatpak.metadata "$copy/metadata"
+id=com.sixdainas.cloud
+flatpak build-export --disable-sandbox --timestamp="$(date -u -d "@$SOURCE_DATE_EPOCH" +%FT%TZ)" --subject="6DAiNAS Cloud $version" /build/flatpak-repo "$copy" stable
+flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo /build/flatpak-repo "/out/6dainas-cloud_${package}_x86_64.flatpak" $id stable
 ls -l /out

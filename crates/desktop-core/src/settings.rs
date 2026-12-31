@@ -2,6 +2,7 @@
 
 use crate::held;
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -88,12 +89,26 @@ fn write(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::rename(&new, file)
 }
 
+fn flatpak() -> Option<String> {
+    std::env::var("FLATPAK_ID").ok().filter(|v| !v.is_empty())
+}
+
 /// As the desktops do it: a small file that names the program.
 fn start_file() -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
+    start_file_in(flatpak().is_some(), |name| std::env::var_os(name))
+}
+
+fn start_file_in(flatpak: bool, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    // Inside a Flatpak the usual name points to a place of its own, and the desktop looks at the real one
+    let name = if flatpak {
+        "HOST_XDG_CONFIG_HOME"
+    } else {
+        "XDG_CONFIG_HOME"
+    };
+    let config = var(name)
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+        .or_else(|| var("HOME").map(|h| PathBuf::from(h).join(".config")))?;
     Some(config.join("autostart/com.sixdainas.cloud.desktop"))
 }
 
@@ -117,7 +132,10 @@ fn is_on(entry: &str) -> bool {
 
 pub fn start_alone(on: bool) -> Result<(), String> {
     let file = start_file().ok_or("It is not known where your settings lie.")?;
-    let done = if on {
+    let done = if let (true, Some(id)) = (on, flatpak()) {
+        // Where it lies inside means nothing outside
+        write(&file, start_with(&format!("flatpak run {id}")).as_bytes())
+    } else if on {
         // An AppImage lies in another place each time it runs, and says itself where it really is
         let program = std::env::var_os("APPIMAGE")
             .map(PathBuf::from)
@@ -154,7 +172,11 @@ fn entry(program: &str) -> String {
         quoted.push(c);
     }
     let line = quoted.replace('\\', "\\\\").replace('%', "%%");
-    format!("[Desktop Entry]\nType=Application\nName=6DAiNAS Cloud\nComment=Keeps your folders in step\nExec=\"{line}\" --background\nX-GNOME-Autostart-enabled=true\n")
+    start_with(&format!("\"{line}\""))
+}
+
+fn start_with(command: &str) -> String {
+    format!("[Desktop Entry]\nType=Application\nName=6DAiNAS Cloud\nComment=Keeps your folders in step\nExec={command} --background\nX-GNOME-Autostart-enabled=true\n")
 }
 
 #[cfg(test)]
@@ -177,6 +199,24 @@ mod tests {
             Path::new("/usr/bin/x")
         );
         assert_eq!(place(Path::new("/usr/bin/x")), Path::new("/usr/bin/x"));
+    }
+
+    #[test]
+    fn a_flatpak_is_started_from_the_place_where_the_desktop_looks() {
+        let var = |name: &str| match name {
+            "HOME" => Some("/home/tom".into()),
+            "XDG_CONFIG_HOME" => Some("/home/tom/.var/app/x/config".into()),
+            _ => None,
+        };
+        let name = "autostart/com.sixdainas.cloud.desktop";
+        assert_eq!(
+            start_file_in(true, var),
+            Some(Path::new("/home/tom/.config").join(name))
+        );
+        assert_eq!(
+            start_file_in(false, var),
+            Some(Path::new("/home/tom/.var/app/x/config").join(name))
+        );
     }
 
     #[test]

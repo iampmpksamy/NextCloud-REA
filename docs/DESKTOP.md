@@ -7,7 +7,7 @@ A window and an icon in the bar for [the sync program](SYNC.md). A test version:
 On Ubuntu 24.04, with Node.js 22.18 or newer and Rust 1.92 or newer:
 
 ```bash
-sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libsecret-tools
+sudo apt install libwebkit2gtk-4.1-dev libsecret-tools
 npm ci
 npm run build:packages
 npm run build:desktop

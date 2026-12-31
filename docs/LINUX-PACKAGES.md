@@ -7,7 +7,7 @@ For the owner of the project, and for everybody who builds the packages. **Nothi
 | `6dainas-cloud` | [The app](DESKTOP.md) with a window and an icon | Computers with a desktop |
 | `dainas-sync` | [The program for the terminal](SYNC.md) | Computers without one, also servers |
 
-Both come as `.deb` for Debian and Ubuntu, and as `.rpm` for Fedora and openSUSE, for x86-64 processors. They need glibc 2.34 and WebKitGTK 4.1; what they were tried on is listed at the end.
+Both come as `.deb` for Debian and Ubuntu, and as `.rpm` for Fedora and openSUSE, for x86-64 processors. The app also comes as a Flatpak for any Linux, see below. The `.deb` and `.rpm` need glibc 2.34 and WebKitGTK 4.1; what they were tried on is listed at the end.
 
 ## Building
 
@@ -67,13 +67,31 @@ sudo zypper addrepo https://packages.example.com/rpm/6dainas.repo
 sudo zypper install 6dainas-cloud
 ```
 
+Any Linux with [Flatpak](https://flatpak.org), only the app:
+
+```bash
+flatpak install https://packages.example.com/flatpak/6dainas-cloud.flatpakref
+```
+
 Updates then come with those of the system. The app that runs goes on with the old version until you quit it; its settings say when a newer one is installed. A folder that `dainas-sync autostart` keeps in step also goes on with the old version, until you sign in again or run `systemctl --user restart 'dainas-sync-*'`.
 
 Before you remove a package, turn the start with the sign-in off: in the settings of the app, or with `dainas-sync autostart <folder> --off`. Packages cannot see what lies in your home folder, so your files, your settings and that entry stay.
 
+## The Flatpak
+
+It uses GTK and WebKit from the runtime of GNOME 51, which Flatpak fetches from Flathub. A runtime gets updates for about a year; then `infrastructure/linux/flatpak.metadata` has to name a newer one.
+
+| It may | Why |
+|---|---|
+| Read and change your home folder | You choose the folder that is kept in step, and the start with the sign-in needs an entry there. So this Flatpak does not protect your home from the app |
+| Use the network | To reach your server |
+| Reach the keyring, messages and the bar of the desktop | For the key of this computer, for messages and for the icon |
+
+It sees nothing outside of your home, such as another disk. If you want a folder there, allow it first: `flatpak override --user --filesystem=/media/disk com.sixdainas.cloud`.
+
 ## What is checked
 
-`node tests/stack/linux-packages.mjs <packages> <programs> [jammy | ubuntu | debian | fedora]` does it in fresh containers:
+`node tests/stack/linux-packages.mjs <packages> <programs> [jammy | ubuntu | debian | fedora | flatpak]` does it in fresh containers:
 
 | Check | Ubuntu 22.04 and 24.04, Debian 13 | Fedora 43 |
 |---|---|---|
@@ -81,6 +99,8 @@ Before you remove a package, turn the start with the sign-in off: in the setting
 | Update to a newer version | Yes | Yes |
 | Refuse a list signed by somebody else, a changed list, a changed package | Yes | Yes |
 | Remove: nothing is left in `/usr` and `/etc` | Yes | Yes |
+
+For the Flatpak (`flatpak`, on Ubuntu 24.04): installed from the signed folder, updated, and a list signed by somebody else, a changed list and a changed version are refused. It is not started there, because the runtime is a gigabyte. By hand, on 31 December 2026: the tests of the window pass with the Flatpak, and a key that it keeps is in the real keyring.
 
 The program from the package also passes the tests of the window (`npm run test:window` with `DAINAS_DESKTOP`) on Ubuntu 24.04.
 

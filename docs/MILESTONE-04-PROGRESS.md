@@ -12,7 +12,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 6 | Window and tray for Linux | Built and reviewed: [guide](DESKTOP.md), see below |
 | 7 | Windows | Open |
 | 8 | WebDAV, file locks (ADR-020, ADR-022) | Built and reviewed: [guide](WEBDAV.md), see below |
-| 9 | Packages, signed updates | `.deb`, `.rpm` and the signed folder for updates built: [guide](LINUX-PACKAGES.md). AppImage and Flatpak open. Nothing published; the key and the address are up to the owner |
+| 9 | Packages, signed updates | `.deb`, `.rpm`, Flatpak and the signed folder for updates built: [guide](LINUX-PACKAGES.md). AppImage open. Nothing published; the key and the address are up to the owner |
 | 10 | Two versions of one file: choosing in the browser | Built and reviewed, see below |
 
 ## How it works
@@ -230,3 +230,5 @@ Not there: a message under the bell when a second version appears.
 ## Packages for Linux
 
 A second reader (another Claude, without changing files) looked at the packages and the signed folder and found nothing serious, but fourteen smaller points. Changed after it: the signing key is refused inside the repository and stays in the memory of the container; the licences of Rust's own library and of parts deep inside others are in the packages; a failed search for the needed libraries stops the building; the guide says what an update and a removal do not reach. Tried on: see the end of the [guide](LINUX-PACKAGES.md).
+
+The Flatpak showed two mistakes that the other packages hid: the app stopped at once where the library for the icon is missing, and an older Flatpak cut off its messages to the desktop. The icon now needs no library (`ksni`), and messages go the way of GTK.
