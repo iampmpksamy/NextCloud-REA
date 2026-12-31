@@ -1,13 +1,13 @@
 //! The window and the tray. What they show and do is decided in `dainas-desktop-core`.
 
 use dainas_desktop_core::{Core, Desktop};
-use dainas_sync_engine::keyring;
+use dainas_sync_engine::{keyring, os::program};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ksni::blocking::TrayMethods;
 use ksni::menu::StandardItem;
 use serde_json::{json, Value};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -25,7 +25,7 @@ struct Linux {
 
 impl Desktop for Linux {
     fn open(&self, what: &str) -> Result<(), String> {
-        let child = Command::new("xdg-open")
+        let child = program("xdg-open")
             .arg(what)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

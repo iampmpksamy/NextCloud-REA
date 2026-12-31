@@ -8,8 +8,10 @@ Begun, see `docs/MILESTONE-04-PROGRESS.md`. Only what other programs and people 
 - File locks: a program can lock a file while somebody works on it. Others can read it, see who has it, and work on a copy. Owners and managers can end a lock with a reason.
 - Library `saxes` 6.0.0 (ISC) with `xmlchars` 2.2.0 (MIT) for reading the XML of WebDAV requests.
 - Two versions of one file, after a change in two places at once, can be compared and settled in the browser. The version that is not kept stays as an older version.
-- Packages for Linux (`.deb`, `.rpm`, Flatpak) and a signed folder for their updates can be built. See `docs/LINUX-PACKAGES.md`. None are published yet.
+- The sync program for the terminal also builds for Windows. There is no window and no installer for it yet. Library `windows-sys` 0.61 (MIT or Apache-2.0).
+- Packages for Linux (`.deb`, `.rpm`, Flatpak, AppImage) and a signed folder for their updates can be built. See `docs/LINUX-PACKAGES.md`. None are published yet.
 ### Changed
+- A file that takes the name of the deleted folder it came out of no longer leaves an empty folder behind.
 - Changing the own password asks whether app passwords should go too. A password that an administrator sets, and going back to a backup, always remove them.
 
 ## [0.3.0] - Milestone 03, test version, 27 December 2026

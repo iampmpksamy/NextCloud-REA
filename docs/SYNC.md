@@ -102,7 +102,7 @@ The program names everything else that it could not send. `--verbose` shows ever
 
 ## Not there yet
 
-- Windows, a window, a sign in the panel
+- An installer for Windows, a window, a sign in the panel
 - All shared folders in one place. Each has to be connected by itself
 - Rights to execute a file, and other owners and rights, are not carried over
 - One file is sent after the other. Very many small files take a while the first time, about 20 in a second

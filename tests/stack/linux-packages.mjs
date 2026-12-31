@@ -168,9 +168,9 @@ try {
       dbus-run-session -- squashfs-root/AppRun > /tmp/said 2>&1 &
       for i in $(seq 40); do sleep 0.5; [ "$(import -window root -format %k info:- 2>/dev/null || echo 0)" -gt 50 ] && ps ax | grep -q '[W]ebKitWebProcess' && echo drawn && exit 0; done; cat /tmp/said; exit 1`;
     const systems = [
-      ['ubuntu:24.04', 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -yq --no-install-recommends dbus fonts-dejavu-core imagemagick libasound2t64 libegl1 libfribidi0 libgbm1 libgl1 libharfbuzz0b libsm6 libusb-1.0-0 libwayland-client0 procps xvfb'],
-      ['debian:13-slim', 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -yq --no-install-recommends dbus fonts-dejavu-core imagemagick libasound2t64 libegl1 libfribidi0 libgbm1 libgl1 libharfbuzz0b libsm6 libusb-1.0-0 libwayland-client0 procps xvfb'],
-      ...(process.env.FEDORA_MIRRORS ? [['fedora:43', 'dnf install -yq alsa-lib dbus-daemon dejavu-sans-fonts findutils fribidi harfbuzz ImageMagick libSM libX11-xcb libglvnd-egl libglvnd-glx libusb1 libwayland-client mesa-dri-drivers mesa-libEGL mesa-libgbm procps-ng xorg-x11-server-Xvfb']] : [])
+      ['ubuntu:24.04', 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -yq --no-install-recommends dbus fonts-dejavu-core imagemagick libasound2t64 libegl1 libfribidi0 libgles2 libgbm1 libgl1 libharfbuzz0b libsm6 libwayland-client0 procps xvfb'],
+      ['debian:13-slim', 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -yq --no-install-recommends dbus fonts-dejavu-core imagemagick libasound2t64 libegl1 libfribidi0 libgles2 libgbm1 libgl1 libharfbuzz0b libsm6 libwayland-client0 procps xvfb'],
+      ...(process.env.FEDORA_MIRRORS ? [['fedora:43', 'dnf install -yq alsa-lib dbus-daemon dejavu-sans-fonts findutils fribidi harfbuzz ImageMagick libSM libX11-xcb libglvnd-egl libglvnd-gles libglvnd-glx libwayland-client mesa-dri-drivers mesa-libEGL mesa-libgbm procps-ng xorg-x11-server-Xvfb']] : [])
     ];
     for (const [image, install] of systems) {
       const run = box(image, ['-v', `${path.join(first, file)}:/tmp/app:ro`]);

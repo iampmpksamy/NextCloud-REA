@@ -114,4 +114,7 @@ cp $here/flatpak.metadata "$copy/metadata"
 id=com.sixdainas.cloud
 flatpak build-export --disable-sandbox --timestamp="$(date -u -d "@$SOURCE_DATE_EPOCH" +%FT%TZ)" --subject="6DAiNAS Cloud $version" /build/flatpak-repo "$copy" stable
 flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo /build/flatpak-repo "/out/6dainas-cloud_${package}_x86_64.flatpak" $id stable
+
+# ── AppImage ──
+sh $here/appimage.sh /build/window "/out/6dainas-cloud_${package}_x86_64.AppImage"
 ls -l /out

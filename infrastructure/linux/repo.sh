@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs inside the image of infrastructure/linux/Dockerfile. Makes a folder that any web server can give out, from which
-# apt, dnf, zypper and flatpak install and update. /in has the packages, /out gets the folder, /key is the secret signing key.
+# apt, dnf, zypper and flatpak install and update, with the AppImage beside it. /in has the packages, /out gets the folder, /key is the secret signing key.
 #   ADDRESS  where the folder will be, as https://packages.example.com
 set -eu
 address=${ADDRESS:?}
@@ -75,6 +75,12 @@ IsRuntime=false
 RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
 GPGKey=$(base64 -w0 /out/6dainas.gpg)
 REF
+
+# ── AppImage: it does not update itself. Whoever wants to be sure compares the signature ──
+mkdir -p /out/appimage
+cp /in/*.AppImage /out/appimage/
+cd /out/appimage
+for f in *.AppImage; do sign --armor --detach-sign -o "$f.asc" "$f"; done
 
 cd /out
 find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > /tmp/sums && mv /tmp/sums SHA256SUMS

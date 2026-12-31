@@ -41,6 +41,10 @@ The sync program (`crates`, milestone 04, not delivered yet) uses SQLite (public
 
 The desktop app (`apps/desktop/shell`, milestone 04, not delivered yet) adds Tauri 2, `ksni` for the icon in the bar (Unlicense) and what they need, 376 Rust packages together with the above. Checked on 31 December 2026 with `cargo metadata` for Linux. All but five offer one of the permissive licences above. `cssparser`, `cssparser-macros`, `dtoa-short`, `selectors` and `option-ext` are under the **MPL-2.0**: used unchanged, their files stay under it, and it fits the AGPL-3.0. GTK 3 and WebKitGTK come from the system of the person, and for the Flatpak from the runtime of GNOME. They are under the LGPL or, in parts, permissive licences; they are not in our program. Rule 3 below asks the owner to agree before this is delivered.
 
+The **AppImage** contains GTK, WebKitGTK and what they need, about 75 packages of Ubuntu 22.04, most of them under the **LGPL**. The owner agreed to that on 31 December 2026. They stay files of their own, changed only in the paths where they look for each other, and anybody can replace them. Their licence texts and the list with versions are inside, and `scripts/get-appimage-sources.mjs` fetches the sources that have to lie beside it. Its first part is the runtime of the AppImage project (MIT, with `libfuse` under the LGPL-2.1).
+
+For Windows, `windows-sys` 0.61 (MIT or Apache-2.0) takes the place of `rustix`.
+
 `axe-core` (MPL-2.0) checks the pages in the tests. It is used unchanged and is not delivered. Until 0.3.0 was prepared, the image of the server contained all development tools by mistake. Looking into the finished image showed it; now they are removed while it is built.
 
 ## Rules

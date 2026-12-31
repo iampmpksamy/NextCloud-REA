@@ -10,9 +10,9 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 4 | Choosing folders, noticing changes at once, starting with the sign-in | Built and reviewed, see below |
 | 5 | Folders that others have shared | Built and reviewed, see below |
 | 6 | Window and tray for Linux | Built and reviewed: [guide](DESKTOP.md), see below |
-| 7 | Windows | Open |
+| 7 | Windows | The sync program for the terminal is built and tried on a real Windows, see below. Window, icon and installer are open |
 | 8 | WebDAV, file locks (ADR-020, ADR-022) | Built and reviewed: [guide](WEBDAV.md), see below |
-| 9 | Packages, signed updates | `.deb`, `.rpm`, Flatpak and the signed folder for updates built: [guide](LINUX-PACKAGES.md). AppImage open. Nothing published; the key and the address are up to the owner |
+| 9 | Packages, signed updates | `.deb`, `.rpm`, Flatpak, AppImage and the signed folder for updates built: [guide](LINUX-PACKAGES.md). Nothing published; the key and the address are up to the owner |
 | 10 | Two versions of one file: choosing in the browser | Built and reviewed, see below |
 
 ## How it works
@@ -232,3 +232,20 @@ Not there: a message under the bell when a second version appears.
 A second reader (another Claude, without changing files) looked at the packages and the signed folder and found nothing serious, but fourteen smaller points. Changed after it: the signing key is refused inside the repository and stays in the memory of the container; the licences of Rust's own library and of parts deep inside others are in the packages; a failed search for the needed libraries stops the building; the guide says what an update and a removal do not reach. Tried on: see the end of the [guide](LINUX-PACKAGES.md).
 
 The Flatpak showed two mistakes that the other packages hid: the app stopped at once where the library for the icon is missing, and an older Flatpak cut off its messages to the desktop. The icon now needs no library (`ksni`), and messages go the way of GTK.
+
+## Windows
+
+The same engine. What differs between the systems is in `crates/sync-engine/src/os`: one file for each, with the same functions.
+
+| Topic | On Windows |
+|---|---|
+| Which file is which | By its number. NTFS counts in it how often it was given away. The time of creation is not used: a file that takes the name of another one within 15 seconds gets the time of that one |
+| `a.txt` and `A.txt` | One place. What is in the way there gives way first |
+| Files that another program has open | They wait, and the program says so |
+| Replacing a file | In two steps, because Windows cannot exchange two files in one. After a power cut in between it is found in the trash or at its place |
+| The key of the device | In the Credential Manager |
+| Links and programs | Links are left alone. What Windows would start is not opened from the app |
+
+`.github/workflows/windows.yml` runs the Rust tests and the runs with two and three computers, bad moments and random changes on `windows-latest`. The first runs there found that new content could land in the wrong file after names had been exchanged, and that names with other capital letters waited for ever. Both came from the first two rows, and are fixed. They also showed a mistake on all systems: a file that took exactly the name of the deleted folder it came out of left an empty "conflicted copy" folder behind.
+
+Not there: a window, an icon, starting with the sign-in, an installer. Not tried: FAT disks, network disks, OneDrive folders, a virus scanner that holds files for long.

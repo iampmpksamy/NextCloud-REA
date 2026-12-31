@@ -1,4 +1,4 @@
-// Makes the packages of the app and of the sync program for Linux: .deb, .rpm and Flatpak, in a container with an old Ubuntu.
+// Makes the packages of the app and of the sync program for Linux: .deb, .rpm, Flatpak and AppImage, in a container with an old Ubuntu.
 // Usage: npm run build:desktop, then node scripts/make-linux-packages.mjs <folder> [version]
 //   DOCKER_ARGS: more words for docker, and NAME=value for inside, for example for a proxy. infrastructure/linux/extra-ca.crt: one more certificate to trust
 //   BINARIES: a folder with programs that are built already. For tests of the packages themselves
