@@ -61,6 +61,12 @@ export class AppPasswordsService {
     });
   }
 
+  /** Something long has begun with it. Was it removed meanwhile? */
+  async stillWorks(id: string): Promise<boolean> {
+    const rows = await this.db.query('SELECT 1 FROM app_passwords a JOIN users u ON u.id = a.user_id WHERE a.id = $1 AND u.disabled_at IS NULL AND NOT u.password_given', [id]);
+    return rows.length > 0;
+  }
+
   async signIn(username: string, password: string): Promise<{ id: string; userId: string } | undefined> {
     const [r] = await this.db.query(
       `SELECT a.id, a.user_id, a.last_used_at IS NULL OR a.last_used_at < NOW() - INTERVAL '5 minutes' AS stale

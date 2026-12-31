@@ -19,11 +19,12 @@ If your own reverse proxy stands in front, it has to let through files of any si
 | Folder | What is in it |
 |---|---|
 | My files | Your personal files |
-| The names of your workspaces | Their files. Two with the same name get a number |
+| The names of your workspaces | Their files. If two have the same name, both get a piece of their ID, such as `Team (3f2a)` |
 | Shared with me | What people have shared with you. Shared for viewing: nothing can be changed |
 
-- What an app deletes lies in the trash. What it replaces stays among the versions for 90 days.
+- What an app deletes lies in the trash. The content of a file that it replaces stays among the versions for 90 days, also when it writes a new file first and then gives it the old name.
 - Nothing can be moved into or out of a shared folder, only copied.
+- A name can change: when a second workspace or share of the same name comes, the plain name works for neither of them. So a script never writes into the wrong place. Give it the new address.
 - Workspaces are made and shares are given in the browser.
 - Names that not every system can use are refused, as everywhere on this server.
 

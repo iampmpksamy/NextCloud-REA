@@ -233,7 +233,7 @@ export const CASES = [
   ['details tell a guest the folders above', 'apps/api/src/modules/files/search.service.ts', 'const from = access.share ? path.findIndex((p) => p.id === access.share!.rootId) : 0;', 'const from = 0;', recent],
   ['the trash names whoever deleted something before it was restored', 'apps/api/src/modules/files/files.service.ts', 'trashed_at = NULL, trashed_by = NULL,', 'trashed_at = NULL,', recent],
   ['an app password opens the files of somebody else', 'apps/api/src/modules/auth/app-passwords.service.ts', 'AND LOWER(u.username) = LOWER($2) ', 'AND $2 <> \'\' ', 'tests/server/dav.test.ts'],
-  ['a disabled person still comes in over WebDAV', 'apps/api/src/modules/auth/app-passwords.service.ts', ' AND u.disabled_at IS NULL AND NOT u.password_given', '', 'tests/server/dav.test.ts'],
+  ['a disabled person still comes in over WebDAV', 'apps/api/src/modules/auth/app-passwords.service.ts', 'LOWER($2) AND u.disabled_at IS NULL AND NOT u.password_given', 'LOWER($2)', 'tests/server/dav.test.ts'],
   ['app passwords of others can be removed', 'apps/api/src/modules/auth/app-passwords.service.ts', 'WHERE id = $1 AND user_id = $2 RETURNING name', 'WHERE id = $1 AND $2::uuid IS NOT NULL RETURNING name', 'tests/server/dav.test.ts'],
   ['app passwords are made without a new sign-in', 'apps/api/src/modules/auth/security.controller.ts', '  @Post(\'app-passwords\')\n  @UseGuards(RecentSignInGuard)', '  @Post(\'app-passwords\')', 'tests/server/dav.test.ts'],
   ['pages of others may use WebDAV', 'apps/api/src/modules/dav/dav.service.ts', '    if ((site && site', '    if (false && (site && site', 'tests/server/dav.test.ts'],
@@ -242,7 +242,10 @@ export const CASES = [
   ['a program needs no token for its lock', 'apps/api/src/modules/files/locks.service.ts', 'if (!lock.mine || (r[\'app_password_id\'] && !holder.getStore()?.tokens?.has(lock.token)))', 'if (!lock.mine)', 'tests/server/dav.test.ts'],
   ['everybody ends the lock of somebody else', 'apps/api/src/modules/files/locks.service.ts', 'if (access.share || access.role === \'member\')', 'if (false)', 'tests/server/dav.test.ts'],
   ['others see the token of a lock', 'apps/api/src/modules/dav/dav.service.ts', '${lock.mine ? `<d:locktoken>', '${lock ? `<d:locktoken>', 'tests/server/dav.test.ts'],
-  ['WebDAV overwrites what the program has not seen', 'apps/api/src/modules/dav/dav.service.ts', 'if ((ifMatch && (!old || !listed(ifMatch))) || (ifNone && old && listed(ifNone)))', 'if (false)', 'tests/server/dav.test.ts'],
+  ['WebDAV overwrites what the program has not seen', 'apps/api/src/modules/dav/dav.service.ts', 'if ((match !== undefined && !listed(match)) || (none !== undefined && !reads && listed(none)) || newer)', 'if (false)', 'tests/server/dav.test.ts'],
   ['XML may name other documents', 'apps/api/src/modules/dav/xml.ts', '  parser.on(\'doctype\', bad);\n', '', 'tests/server/dav.test.ts'],
-  ['an older version replaces a locked file', 'apps/api/src/modules/files/files.service.ts', "if (node['version_id'] === versionId) return toItem(node);\n      await this.locks.mustBeFree(tx, id);", "if (node['version_id'] === versionId) return toItem(node);", 'tests/server/dav.test.ts']
+  ['an older version replaces a locked file', 'apps/api/src/modules/files/files.service.ts', "if (node['version_id'] === versionId) return toItem(node);\n      await this.locks.mustBeFree(tx, id);", "if (node['version_id'] === versionId) return toItem(node);", 'tests/server/dav.test.ts'],
+  ['workspaces of the same name take the place of each other', 'apps/api/src/modules/dav/dav.service.ts', 'count.get(nameKey(t.name))! > 1 || ', '', 'tests/server/dav.test.ts'],
+  ['a removed app password still finishes its upload', 'apps/api/src/modules/files/files.service.ts', '      await again();\n', '', 'tests/server/dav.test.ts'],
+  ['one question over WebDAV makes an endless answer', 'apps/api/src/modules/dav/dav.service.ts', '    mustBeShort(wanted ?? []);\n', '', 'tests/server/dav.test.ts']
 ];

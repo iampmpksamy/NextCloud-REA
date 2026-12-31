@@ -159,7 +159,7 @@ export class BlobStore {
   }
 
   /** Appends a chunk, inside exclusive(). After an interruption the bytes that did arrive are kept. */
-  async append(uploadId: string, offset: number, total: number, maxChunk: number, body: Readable): Promise<number> {
+  async append(uploadId: string, offset: number, total: number, maxChunk: number, body: Readable, look?: (chunk: Buffer) => void): Promise<number> {
     const file = this.partPath(uploadId);
     const received = await this.receivedBytes(uploadId);
     if (received !== offset) {
@@ -173,6 +173,7 @@ export class BlobStore {
     const limit = new Transform({
       transform(chunk: Buffer, _enc, done) {
         seen += chunk.length;
+        look?.(chunk);
         done(seen > allowed ? new RangeError('too much data') : null, chunk);
       }
     });

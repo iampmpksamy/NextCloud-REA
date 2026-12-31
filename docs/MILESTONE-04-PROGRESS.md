@@ -11,7 +11,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 5 | Folders that others have shared | Built and reviewed, see below |
 | 6 | Window and tray for Linux | Built and reviewed: [guide](DESKTOP.md), see below |
 | 7 | Windows | Open |
-| 8 | WebDAV, file locks (ADR-020, ADR-022) | Built: [guide](WEBDAV.md), see below. Not reviewed by a second person yet |
+| 8 | WebDAV, file locks (ADR-020, ADR-022) | Built and reviewed: [guide](WEBDAV.md), see below |
 | 9 | Packages, signed updates | Open |
 
 ## How it works
@@ -180,8 +180,26 @@ Six of the seven have a test; the storage line has none. The changes were checke
 | Only owners and managers end the lock of somebody else, with a reason that the holder reads. It is in the audit log | As in the design |
 | Nothing moves into or out of a shared folder over WebDAV, it can only be copied | The file would change its owner without a question |
 
-**Tried:** 19 tests of the server, among them every method with the files of somebody else; 13 protections switched off one by one, all noticed; 3 tests in the browser with the check for accessibility. `rclone` sent, compared, moved and deleted files up to 60 MB. `litmus`: basic 16 of 16, copy and move 13 of 13, http 4 of 4. In its groups `props` and `locks` it fails where it wants what is left out on purpose: properties of its own, shared locks, locks on folders. Two more of its tests cut off our long checksum in a header and get 400 for it.
+**Tried:** 25 tests of the server, among them every method with the files of somebody else; 16 protections switched off one by one, all noticed; 3 tests in the browser with the check for accessibility. `rclone` sent, compared, moved and deleted files up to 60 MB. `litmus`: basic 16 of 16, copy and move 13 of 13, http 4 of 4. In its groups `props` and `locks` it fails where it wants what is left out on purpose: properties of its own, shared locks, locks on folders. Two more of its tests cut off our long checksum in a header and get 400 for it.
 
 **Different from the design:** there is no "Ask Lena" (chat comes with M07), and an app password may use all files, not some or only for reading. Calendar and contacts have no address before M06.
 
 **Not tried:** Windows Explorer, Finder, Office, a phone app, nginx in front with a file of many gigabytes.
+
+### Independent review of WebDAV
+
+A second reviewer looked at it on 31 December 2026. No P0. 3 P1, 3 P2, 4 smaller points; all are changed, each with a test unless it says otherwise.
+
+| | Found | Now |
+|---|---|---|
+| P1 | A program that went away right after its first words left an upload hanging, and its whole size stayed reserved | The broken connection is noticed at every moment |
+| P1 | A new workspace with the same name could take over the address of an older one, and a program wrote into it | With two of one name, the plain name works for neither |
+| P1 | A small question for many made-up properties filled the memory of the server | At most 100 properties and 8 KB of names, 4 questions of one person at a time, and the answer goes out piece by piece |
+| P2 | `If-Match` counted only for writing | Also for moving and deleting, and `If-Unmodified-Since` too |
+| P2 | Copying a folder without its contents over the folder it lies in threw that one away | Refused, and done in one step |
+| P2 | Moving a file over another one ended its shares and hid its versions | The other one stays and gets the content as its newest version |
+| P3 | A removed app password still finished the upload that was running | Looked at again before the file is saved |
+| P3 | After a crash half a file stayed for up to 7 days | 20 minutes. Not tested |
+| P3 | 409 instead of 412 when somebody was faster at the last moment; a check in a test that proved nothing | Changed. The first one is not tested |
+
+Also, only WebDAV may take longer than five minutes for one request. The changes after the review were checked by tests only.

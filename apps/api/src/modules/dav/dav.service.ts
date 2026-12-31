@@ -1,14 +1,17 @@
 import { type IncomingHttpHeaders } from 'node:http';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ZodError } from 'zod';
 import { type FileItem, MOST_LOCK_MINUTES, redactString, type Space } from '@dainas/shared-types';
 import { fail, notFound } from '../../common/errors';
 import { holder } from '../../common/holder';
+import { Turns } from '../../common/turns';
 import { APP_CONFIG, type AppConfig } from '../../config';
 import { AppPasswordsService } from '../auth/app-passwords.service';
 import { sendContent } from '../files/content';
-import { FilesService, nameKey, numberedName } from '../files/files.service';
+import { FilesService, nameKey } from '../files/files.service';
 import { type HeldLock, LocksService } from '../files/locks.service';
 import { SharesService } from '../shares/shares.service';
 import { SpacesService } from '../spaces/spaces.service';
@@ -41,6 +44,15 @@ interface Folder {
   parentId: string | null;
 }
 
+/** Every property that is not there is named again for each file, so long questions would make endless answers. */
+const MOST_ASKED = 100;
+const MOST_ASKED_SIGNS = 8 * 1024;
+const mustBeShort = (some: Element[]) => {
+  if (some.length > MOST_ASKED || some.reduce((n, p) => n + p.ns.length + p.name.length, 0) > MOST_ASKED_SIGNS) {
+    fail(HttpStatus.PAYLOAD_TOO_LARGE, 'TOO_MANY_PROPERTIES', 'Ask for fewer properties at once.');
+  }
+};
+
 const isFolder = (p: Place) => p.kind !== 'free' && (p.kind !== 'item' || p.item.kind === 'folder');
 const etagOf = (item: FileItem) => `"${item.sha256 ?? ''}"`;
 const encode = (names: string[], folder: boolean) => `/${[...BASE, ...names].map(encodeURIComponent).join('/')}${folder ? '/' : ''}`;
@@ -56,6 +68,7 @@ const propstat = (status: number, inside: string) => (inside ? `<d:propstat><d:p
 @Injectable()
 export class DavService {
   private readonly logger = new Logger(DavService.name);
+  private readonly listings = new Turns(4, 40);
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -80,7 +93,7 @@ export class DavService {
       status = err.getStatus();
       const said = err.getResponse() as { code?: string; message?: string };
       [code, message] = [said.code ?? '', said.message ?? err.message];
-      if (code === 'NAME_TAKEN') status = 412;
+      if (['NAME_TAKEN', 'VERSION_CONFLICT', 'ITEM_CHANGED'].includes(code)) status = 412;
       if (code === 'MOVE_INTO_ITSELF' || code === 'COPY_INTO_ITSELF') status = 403;
     } else if (err instanceof ZodError) {
       [status, code, message] = [400, 'VALIDATION_ERROR', err.issues.map((i) => i.message).join(' ')];
@@ -124,12 +137,13 @@ export class DavService {
     holder.getStore()!.tokens = new Set(lists.flatMap((l) => l.conditions).flatMap((c) => (!c.not && c.token?.startsWith(TOKEN) ? [c.token.slice(TOKEN.length)] : [])));
     const place = await this.find(userId, this.namesOf(req.originalUrl));
     if (lists.length) await this.mustHold(userId, place, lists);
+    this.mustMatch(req, place);
     switch (req.method) {
       case 'GET':
       case 'HEAD':
         return this.get(req, res, userId, place);
       case 'PROPFIND':
-        return this.propfind(req, res, userId, place);
+        return this.listings.run(userId, () => this.propfind(req, res, userId, place));
       case 'PROPPATCH':
         return this.proppatch(req, res, userId, place);
       case 'PUT':
@@ -137,7 +151,7 @@ export class DavService {
       case 'MKCOL':
         return this.mkcol(req, res, userId, place);
       case 'DELETE':
-        return this.remove(res, userId, place);
+        return this.remove(req, res, userId, place);
       case 'COPY':
       case 'MOVE':
         return this.transfer(req, res, userId, place);
@@ -221,22 +235,18 @@ export class DavService {
     return { kind: 'free', name: rest.at(-1)!, into: { space, parentId: above }, names };
   }
 
-  /** Personal files and workspaces. Two of the same name get a number. */
+  /** Personal files and workspaces. */
   private async topFolders(userId: string): Promise<Array<{ name: string; space: Space }>> {
-    const used = new Set([nameKey(SHARED)]);
-    return (await this.spaces.list(userId)).map((space) => ({ space, name: this.unused(used, space.kind === 'personal' ? MINE : this.asName(space.name), false) }));
+    const [personal, others] = [[] as Space[], [] as Space[]];
+    for (const s of await this.spaces.list(userId)) (s.kind === 'personal' ? personal : others).push(s);
+    const named = this.apart(others.map((space) => ({ id: space.id, name: this.asName(space.name), isFile: false, space })), [MINE, SHARED]);
+    return [...personal.map((space) => ({ name: MINE, space })), ...named];
   }
 
-  /** The oldest share keeps its name, whatever comes later. */
   private async sharedItems(userId: string): Promise<Array<{ name: string; id: string }>> {
-    const used = new Set<string>();
-    const seen = new Set<string>(); // Shared with the person, and with a workspace of theirs
-    const all = (await this.shares.list(userId, 'with-me')).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
-    return all.flatMap((s) => {
-      if (seen.has(s.item.id)) return [];
-      seen.add(s.item.id);
-      return [{ id: s.item.id, name: this.unused(used, s.item.name, s.item.kind === 'file') }];
-    });
+    // Shared with the person, and with a workspace of theirs: once
+    const items = new Map((await this.shares.list(userId, 'with-me')).map((s) => [s.item.id, s.item]));
+    return this.apart([...items.values()].map((i) => ({ id: i.id, name: i.name, isFile: i.kind === 'file' })), []);
   }
 
   /** Names of workspaces may hold signs that a name of a folder cannot. */
@@ -245,11 +255,28 @@ export class DavService {
     return /^\.{1,2}$/.test(plain) ? '-' : plain;
   }
 
-  private unused(used: Set<string>, name: string, isFile: boolean): string {
-    let free = name;
-    for (let n = 2; used.has(nameKey(free)); n += 1) free = numberedName(name, n, isFile);
-    used.add(nameKey(free));
-    return free;
+  /**
+   * What has the same name gets a piece of its ID, all of them. Anybody can share something or make a workspace: if one
+   * of them kept the bare name, a program could suddenly write into, or delete from, the place of somebody else.
+   */
+  private apart<T extends { id: string; name: string; isFile: boolean }>(all: T[], taken: string[]): T[] {
+    const count = new Map<string, number>();
+    for (const { name } of all) count.set(nameKey(name), (count.get(nameKey(name)) ?? 0) + 1);
+    const used = new Set(taken.map(nameKey));
+    const free = (name: string) => !used.has(nameKey(name)) && used.add(nameKey(name));
+    const double = all.filter((t) => count.get(nameKey(t.name))! > 1 || !free(t.name)).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const names = new Map<string, string>();
+    for (const { id, name, isFile } of double) {
+      const dot = isFile ? name.lastIndexOf('.') : -1;
+      const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+      for (let n = 4; ; n += 4) {
+        const next = `${stem} (${id.replace(/-/g, '').slice(0, n)})${end}`;
+        if (!free(next)) continue;
+        names.set(id, next);
+        break;
+      }
+    }
+    return all.map((t) => ({ ...t, name: names.get(t.id) ?? t.name }));
   }
 
   /** The conditions of the header `If`: one of the lists has to hold as a whole. */
@@ -261,6 +288,23 @@ export class DavService {
       if (list.conditions.every((c) => c.not !== (c.token !== undefined ? Boolean(lock) && c.token === TOKEN + lock!.token : item?.kind === 'file' && c.etag === etagOf(item)))) return;
     }
     fail(HttpStatus.PRECONDITION_FAILED, 'CONDITION_FAILED', 'This was changed or unlocked in the meantime.');
+  }
+
+  /** The other conditions of HTTP. For reading, the content answers `If-None-Match` itself. */
+  private mustMatch(req: Request, place: Place): void {
+    const { 'if-match': match, 'if-none-match': none, 'if-unmodified-since': since } = req.headers;
+    const etag = place.kind === 'item' && place.item.kind === 'file' ? etagOf(place.item) : null;
+    const listed = (header: string) => (header.trim() === '*' ? place.kind !== 'free' : header.split(',').some((e) => e.trim() === etag));
+    const reads = req.method === 'GET' || req.method === 'HEAD' || req.method === 'PROPFIND';
+    const newer = match === undefined && since !== undefined && place.kind === 'item' && Math.floor(Date.parse(place.item.modifiedAt) / 1000) * 1000 > Date.parse(since);
+    if ((match !== undefined && !listed(match)) || (none !== undefined && !reads && listed(none)) || newer) {
+      fail(HttpStatus.PRECONDITION_FAILED, 'CONDITION_FAILED', 'This was changed in the meantime.');
+    }
+  }
+
+  /** The state that the program has named: nothing newer may be replaced, moved or deleted. */
+  private seen(req: Request, item: FileItem): string | undefined {
+    return (req.headers['if-match'] ?? req.headers['if-unmodified-since']) !== undefined && item.kind === 'file' ? (item.versionId ?? undefined) : undefined;
   }
 
   private pathOf(address: string): string[] {
@@ -293,10 +337,11 @@ export class DavService {
     const body = await readXml(req);
     if (body && (body.ns !== DAV || body.name !== 'propfind')) fail(HttpStatus.BAD_REQUEST, 'BAD_XML', 'This is no question for properties.');
     const wanted = child(body ?? undefined, 'prop')?.children ?? null;
+    mustBeShort(wanted ?? []);
     const namesOnly = Boolean(child(body ?? undefined, 'propname'));
     const all = [place, ...(depth === '1' ? await this.inside(userId, place) : [])];
     const locks = await this.locks.of(all.flatMap((p) => (p.kind === 'item' && p.item.kind === 'file' ? [p.item.id] : [])));
-    const answers = all.map((p) => {
+    const answer = (p: Place) => {
       const has = this.properties(p, p.kind === 'item' ? locks.get(p.item.id) : undefined);
       const href = p.kind === 'base' ? '/dav/' : encode(p.names, isFolder(p));
       if (namesOnly) return response(href, propstat(200, [...has.keys()].map((name) => tag(DAV, name)).join('')));
@@ -308,8 +353,15 @@ export class DavService {
         else found.push(tag(DAV, name, value));
       }
       return response(href, propstat(200, found.join('')) + propstat(404, missing.join('')) || propstat(200, ' '));
-    });
-    this.xml(res, 207, `<d:multistatus xmlns:d="DAV:">${answers.join('')}</d:multistatus>`);
+    };
+    // Piece by piece, as fast as it is read: a large folder does not have to fit into memory as one text
+    const parts = function* () {
+      yield document('<d:multistatus xmlns:d="DAV:">');
+      for (const p of all) yield answer(p);
+      yield '</d:multistatus>';
+    };
+    res.status(207).setHeader('Content-Type', 'application/xml; charset=utf-8');
+    await pipeline(Readable.from(parts()), res).catch(() => res.destroy());
   }
 
   private async inside(userId: string, place: Place): Promise<Place[]> {
@@ -374,6 +426,7 @@ export class DavService {
     const body = await readXml(req);
     if (!body || body.ns !== DAV || body.name !== 'propertyupdate') fail(HttpStatus.BAD_REQUEST, 'BAD_XML', 'This is no change of properties.');
     const changes = body.children.filter((c) => c.ns === DAV && ['set', 'remove'].includes(c.name)).flatMap((c) => (child(c, 'prop')?.children ?? []).map((p) => ({ ...p, set: c.name === 'set' })));
+    mustBeShort(changes);
     const known = (p: Element & { set: boolean }) => p.set && p.ns === WINDOWS && WINDOWS_TIMES.includes(p.name);
     const bad = changes.filter((p) => !known(p));
     const names = (some: Element[]) => some.map((p) => tag(p.ns, p.name)).join('');
@@ -395,11 +448,9 @@ export class DavService {
   private async put(req: Request, res: Response, userId: string, place: Place): Promise<void> {
     if (isFolder(place)) fail(HttpStatus.METHOD_NOT_ALLOWED, 'NOT_A_FILE', 'This is a folder.');
     if (req.headers['content-range']) fail(HttpStatus.BAD_REQUEST, 'NO_PARTS', 'A file has to be sent as a whole.');
-    const [ifMatch, ifNone] = [req.headers['if-match'], req.headers['if-none-match']];
     const old = place.kind === 'item' ? place.item : null;
-    const listed = (header: string) => header.trim() === '*' || header.split(',').some((e) => e.trim() === (old && etagOf(old)));
-    if ((ifMatch && (!old || !listed(ifMatch))) || (ifNone && old && listed(ifNone))) fail(HttpStatus.PRECONDITION_FAILED, 'CONDITION_FAILED', 'This was changed in the meantime.');
-    const { item } = await this.write(userId, place, req, this.lengthOf(req), Boolean(ifMatch || ifNone));
+    const strict = ['if-match', 'if-none-match', 'if-unmodified-since'].some((h) => req.headers[h] !== undefined);
+    const { item } = await this.write(userId, place, req, this.lengthOf(req), strict);
     res.setHeader('ETag', etagOf(item));
     res.status(old ? 204 : 201).end();
   }
@@ -421,7 +472,10 @@ export class DavService {
     const start = old
       ? { fileId: old.id, parentId: null, name: old.name, size, replaces: old.versionId }
       : (({ space, parentId }) => ({ parentId, name: (place as { name: string }).name, size, ...(space ? { spaceId: space.id } : {}) }))(this.folderFor(place));
-    const item = await this.files.receive(userId, start, body, (err) => {
+    const again = async () => {
+      if (!(await this.passwords.stillWorks(holder.getStore()!.app!))) fail(HttpStatus.UNAUTHORIZED, 'APP_PASSWORD_REQUIRED', 'This app password was removed.');
+    };
+    const item = await this.files.receive(userId, start, body, again, (err) => {
       const said = err instanceof HttpException ? (err.getResponse() as { code?: string; details?: { existing?: FileItem } }) : {};
       const now = said.details?.existing;
       if (strict || now?.kind !== 'file' || !now.versionId || !['NAME_TAKEN', 'VERSION_CONFLICT'].includes(said.code ?? '')) throw err;
@@ -447,8 +501,9 @@ export class DavService {
     return place;
   }
 
-  private async remove(res: Response, userId: string, place: Place): Promise<void> {
-    await this.files.trash(userId, this.movable(place).item.id);
+  private async remove(req: Request, res: Response, userId: string, place: Place): Promise<void> {
+    const { item } = this.movable(place);
+    await this.files.trash(userId, item.id, this.seen(req, item));
     res.status(204).end();
   }
 
@@ -459,23 +514,27 @@ export class DavService {
     const same = target.kind === 'item' && target.item.id === source.item.id;
     if (same && (!moving || encode(target.names, false) === encode(source.names, false))) fail(HttpStatus.FORBIDDEN, 'SAME_PLACE', 'It is there already.');
     if (target.kind !== 'item' && target.kind !== 'free') fail(HttpStatus.FORBIDDEN, 'FIXED_FOLDER', 'This folder cannot be replaced.');
-    if (target.kind === 'item' && target.top) fail(HttpStatus.FORBIDDEN, 'SHARED_ITEM', 'Only whoever shared this can replace it.');
+    const ontoFile = target.kind === 'item' && target.item.kind === 'file' && source.item.kind === 'file' && !same;
+    if (target.kind === 'item' && target.top && !ontoFile) fail(HttpStatus.FORBIDDEN, 'SHARED_ITEM', 'Only whoever shared this can replace it.');
     const replaced = target.kind === 'item' && !same ? target.item : null;
     if (replaced && String(req.headers.overwrite ?? 'T').toUpperCase() === 'F') fail(HttpStatus.PRECONDITION_FAILED, 'NAME_IN_USE', 'Something with this name is there already.');
     const into: Folder = target.kind === 'free' ? this.folderFor(target) : { space: target.space, parentId: target.item.parentId };
     const name = target.names.at(-1)!;
     const where = { parentId: into.parentId, ...(into.space && into.parentId === null ? { spaceId: into.space.id } : {}) };
+    if (replaced && ontoFile && (!moving || Boolean(source.space) === Boolean(target.kind === 'item' && target.space))) {
+      if (await this.files.putOnto(userId, source.item.id, replaced.id, moving, this.seen(req, source.item))) return void res.status(204).end();
+    }
     const settle = replaced ? { replace: replaced.id } : ('ask' as const);
     if (moving) {
       // One belongs to somebody else. What a shared folder gets or loses this way has to be copied.
       if (Boolean(source.space) !== Boolean(into.space)) fail(HttpStatus.FORBIDDEN, 'LEAVES_SHARE', 'Nothing can be moved into or out of a shared folder. Copy it instead.');
-      const moved = await this.files.update(userId, source.item.id, { name, ...(into.space || into.parentId !== source.item.parentId ? where : {}) }, settle);
+      const expected = this.seen(req, source.item);
+      const moved = await this.files.update(userId, source.item.id, { name, ...(into.space || into.parentId !== source.item.parentId ? where : {}), ...(expected ? { expected: { versionId: expected } } : {}) }, settle);
       // A lock belongs to an address, and nothing is locked at the new one
       const lock = moved.kind === 'file' ? (await this.locks.of([moved.id])).get(moved.id) : undefined;
       if (lock?.mine) await this.locks.release(moved.id, lock.token);
     } else if (source.item.kind === 'folder' && String(req.headers.depth ?? '') === '0') {
-      if (replaced) await this.files.trash(userId, replaced.id);
-      await this.files.createFolder(userId, { ...where, name });
+      await this.files.createFolder(userId, { ...where, name }, replaced ? { replace: replaced.id, for: source.item.id } : undefined);
     } else {
       await this.files.copy(userId, source.item.id, { ...where, name }, settle);
     }

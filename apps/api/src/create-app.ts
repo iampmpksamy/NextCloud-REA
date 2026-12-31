@@ -29,6 +29,13 @@ export async function createConfiguredApp(overrides: Partial<AppConfig> = {}): P
   app.use('/dav', (req: Request, res: Response) => void app.get(DavService).handle(req, res));
   // A whole file in one request can take hours. nginx in front ends connections on which nothing moves.
   app.getHttpServer().requestTimeout = 0;
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    // Everything else keeps the usual limit
+    const late = setTimeout(() => req.complete || req.destroy(), 300_000);
+    late.unref();
+    req.once('close', () => clearTimeout(late));
+    next();
+  });
   app.useGlobalFilters(new StructuredExceptionFilter());
 
   if (cfg.apiDocsEnabled) {

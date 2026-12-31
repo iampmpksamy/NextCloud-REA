@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { type Readable, Transform } from 'node:stream';
+import type { Readable } from 'node:stream';
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
   CompleteUploadSchema,
@@ -476,12 +476,16 @@ export class FilesService {
     return toItem((await tx.query(`SELECT ${ITEM} ${ITEM_FROM} WHERE n.id = $1`, [id])).rows[0] as Row);
   }
 
-  async createFolder(userId: string, body: unknown): Promise<FileItem> {
+  /** `instead`: takes the place of something that goes to the trash, but never of a folder that `for` lies in. */
+  async createFolder(userId: string, body: unknown, instead?: { replace: string; for: string }): Promise<FileItem> {
     const { spaceId, parentId, name } = CreateFolderSchema.parse(body);
     const create = async (tx: Queryable, space: Locked): Promise<FileItem> => {
       await this.mustNotBeTooDeep(tx, await this.folderPath(tx, space.spaceId, parentId), null);
       const taken = await this.childNamed(tx, space.spaceId, parentId, name);
-      if (taken) this.nameTaken(taken);
+      if (taken && instead) {
+        const { spaceId: at } = await this.spaces.reach(tx, userId, instead.for);
+        await this.settleName(tx, space, parentId, await this.pathTo(tx, at, instead.for), name, instead);
+      } else if (taken) this.nameTaken(taken);
       const { rows } = await tx.query(
         `INSERT INTO nodes (space_id, parent_id, name, name_key, kind, revision) VALUES ($1, $2, $3, $4, 'folder', $5)
          RETURNING id`,
@@ -747,6 +751,53 @@ export class FilesService {
       return this.load(tx, newIds![ids!.indexOf(id)]!);
     });
   }
+  /**
+   * The content of one file becomes the newest version of another one, which keeps its place, shares and history. That
+   * is what programs mean that write a new file and give it the name of the old one. `move`: the first file goes, and
+   * its older versions come along. Null: not possible in this place.
+   */
+  async putOnto(userId: string, id: string, targetId: string, move: boolean, versionId?: string): Promise<FileItem | null> {
+    const [from, to] = [await this.spaces.reach(this.db, userId, id), await this.spaces.reach(this.db, userId, targetId)];
+    if (move && from.spaceId !== to.spaceId) return null;
+    return this.db.tx(async (tx) => {
+      await tx.query('SELECT 1 FROM spaces WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE', [[from.spaceId, to.spaceId]]);
+      const target = await this.spaces.lockAt(tx, userId, targetId);
+      const locked = move ? await this.spaces.lockAt(tx, userId, id) : null;
+      const source = locked ?? (await this.spaces.reach(tx, userId, id));
+      const revision = (locked ?? target).revision;
+      if (move) {
+        if (source.spaceId !== target.spaceId) return null;
+        this.mustBeInside(source, id);
+        if (source.share?.rootId !== target.share?.rootId) fail(HttpStatus.FORBIDDEN, 'LEAVES_SHARE', 'This can only be moved inside the folder that was shared with you.');
+      }
+      const node = (await this.pathTo(tx, source.spaceId, id)).at(-1)!;
+      const old = (await this.pathTo(tx, target.spaceId, targetId)).at(-1)!;
+      if (node['kind'] !== 'file' || old['kind'] !== 'file') return null;
+      this.mustStillBe(node, { versionId }, source.share?.rootId);
+      await this.locks.mustBeFree(tx, targetId);
+      if (move) {
+        await this.locks.mustBeFree(tx, id);
+        await this.locks.forget(tx, id);
+        await this.replaceVersion(tx, targetId, String(node['version_id']), revision, node['modified_at'] as Date);
+        await tx.query('UPDATE versions SET node_id = $2 WHERE node_id = $1', [id, targetId]);
+        await this.retype(tx, targetId, String(old['name']));
+        await this.purgeNodes(tx, source.spaceId, [id], revision);
+      } else {
+        const { rows } = await tx.query('SELECT blob_hash, size FROM versions WHERE id = $1', [node['version_id']]);
+        const size = Number(rows[0]!['size']);
+        await this.checkSpace(tx, target.spaceId, size + (await this.openBytes(tx, target.spaceId)), target.share !== null);
+        const newId = crypto.randomUUID();
+        await this.replaceVersion(tx, targetId, newId, revision, node['modified_at'] as Date);
+        await tx.query('INSERT INTO versions (id, node_id, blob_hash, size, mime_type, created_by) VALUES ($1, $2, $3, $4, $5, $6)', [
+          newId, targetId, rows[0]!['blob_hash'], size, mimeTypeOf(String(old['name'])), userId
+        ]);
+        await readLater(tx, newId);
+        await addUsed(tx, target.spaceId, size);
+      }
+      return this.load(tx, targetId);
+    });
+  }
+
 
   // ── Uploads ──
 
@@ -953,25 +1004,21 @@ export class FilesService {
 
   /**
    * A whole file in one request, for programs that know nothing else. Whatever goes wrong, nothing is kept.
-   * `settle` is asked when somebody was faster: it says what is replaced now, or throws.
+   * `again` looks once more whether the program may still write. `settle` is asked when somebody was faster: it says
+   * what is replaced now, or throws.
    */
-  async receive(userId: string, start: object, body: Readable, settle: (err: unknown) => string): Promise<FileItem> {
+  async receive(userId: string, start: object, body: Readable, again: () => Promise<void>, settle: (err: unknown) => string): Promise<FileItem> {
     const { id, size } = await this.startUpload(userId, start);
     const sha = crypto.createHash('sha256');
-    // It can take hours, and the space must stay reserved
-    const touch = setInterval(() => void this.db.query('UPDATE uploads SET touched_at = NOW() WHERE id = $1', [id]).catch(() => undefined), 10 * 60_000);
-    touch.unref();
+    // It can take hours, and the space must stay reserved. After a crash nobody continues, so it does not stay for long.
+    const hold = () => this.db.query("UPDATE uploads SET touched_at = NOW(), expires_at = NOW() + INTERVAL '20 minutes' WHERE id = $1", [id]);
+    const timer = setInterval(() => void hold().catch(() => undefined), 5 * 60_000);
+    timer.unref();
     try {
-      const counted = new Transform({
-        transform(chunk: Buffer, _enc, done) {
-          sha.update(chunk);
-          done(null, chunk);
-        }
-      });
-      body.once('error', (err) => counted.destroy(err));
-      body.once('close', () => body.readableEnded || counted.destroy());
-      await this.blobs.exclusive(id, () => this.blobs.append(id, 0, size, size, body.pipe(counted)));
+      await hold();
+      await this.blobs.exclusive(id, () => this.blobs.append(id, 0, size, size, body, (chunk) => sha.update(chunk)));
       const done = { sha256: sha.digest('hex') };
+      await again();
       let replaces: string | undefined;
       for (let i = 0; ; i += 1) {
         try {
@@ -985,7 +1032,7 @@ export class FilesService {
       await this.blobs.exclusive(id, () => this.dropUpload(id)).catch(() => undefined);
       throw err;
     } finally {
-      clearInterval(touch);
+      clearInterval(timer);
     }
   }
 

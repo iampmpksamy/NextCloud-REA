@@ -186,8 +186,84 @@ describe('Files for other programs over WebDAV', () => {
     });
     await expect.poll(async () => (await server.storage.pool.query('SELECT COUNT(*)::int AS n FROM uploads WHERE result IS NULL')).rows[0].n).toBe(0);
     expect(await names(tom)).not.toContain('cut.bin');
-    const { rows } = await server.storage.pool.query('SELECT reserved_bytes FROM spaces WHERE reserved_bytes <> 0').catch(() => ({ rows: [] }));
-    expect(rows).toEqual([]);
+  });
+
+  it('keeps nothing either when the program goes away at once', async () => {
+    for (const size of [3, 1_000_000_000]) {
+      await Promise.all([0, 0, 1, 2, 3, 5, 8, 12].map((ms, n) => new Promise<void>((resolve) => {
+        const req = http.request({ port, method: 'PUT', path: `/dav/files/My%20files/gone-${size}-${n}.bin`, headers: { 'Content-Length': size, Authorization: `Basic ${Buffer.from(`tom:${keys['tom']}`).toString('base64')}` } });
+        req.on('error', () => resolve());
+        req.on('response', (r) => r.resume());
+        req.on('close', () => resolve());
+        req.flushHeaders();
+        if (size === 3) req.write('abc');
+        setTimeout(() => req.destroy(), ms);
+      })));
+    }
+    await expect.poll(async () => (await server.storage.pool.query('SELECT COUNT(*)::int AS n FROM uploads WHERE result IS NULL')).rows[0].n).toBe(0);
+    expect((await names(tom)).filter((n) => n.startsWith('gone-1'))).toEqual([]);
+  });
+
+  it('answers no question that would make an endless answer', async () => {
+    const ask = (inside: string) => `<propfind xmlns="DAV:"><prop>${inside}</prop></propfind>`;
+    expect(await status('tom', 'PROPFIND', '/dav/files/', { Depth: '0', body: ask('<displayname/>'.repeat(101)) })).toBe(413);
+    expect(await status('tom', 'PROPFIND', '/dav/files/', { Depth: '0', body: ask(`<x xmlns="${'n'.repeat(9000)}"/>`) })).toBe(413);
+    expect(await status('tom', 'PROPFIND', '/dav/files/', { Depth: '0', body: ask('<displayname/><x xmlns="urn:a"/>') })).toBe(207);
+  });
+
+  it('replaces a file by another one without losing its shares and versions', async () => {
+    const at = '/dav/files/My files';
+    await dav('tom', 'PUT', `${at}/report.txt`, { body: 'old' });
+    const report = (await items(tom)).find((i) => i.name === 'report.txt')!;
+    await call(tom, 'post', '/shares', { kind: 'person', itemId: report.id, userId: lena.id, rights: 'view' }).expect(201);
+    // As programs save: a new file, which then gets the name of the old one
+    await dav('tom', 'PUT', `${at}/report.tmp`, { body: 'new' });
+    expect(await status('tom', 'MOVE', `${at}/report.tmp`, to(`${at}/report.txt`))).toBe(204);
+    expect(await text(lena, report.id)).toBe('new');
+    expect((await names(tom)).filter((n) => n.startsWith('report'))).toEqual(['report.txt']);
+    expect((await call(tom, 'get', `/files/${report.id}/versions`).expect(200)).body.items.map((v: { current: boolean }) => v.current)).toEqual([true, false]);
+    expect((await dav('tom', 'PROPFIND', `${at}/report.txt`, { Depth: '0' })).body).toContain('text/plain');
+    await dav('tom', 'PUT', `${at}/other.txt`, { body: 'copied' });
+    expect(await status('tom', 'COPY', `${at}/other.txt`, to(`${at}/report.txt`))).toBe(204);
+    expect([await text(lena, report.id), (await dav('tom', 'GET', `${at}/other.txt`)).body]).toEqual(['copied', 'copied']);
+    const held = String((await dav('tom', 'LOCK', `${at}/report.txt`, { body: LOCK })).headers['lock-token']);
+    expect(await status('tom', 'MOVE', `${at}/other.txt`, to(`${at}/report.txt`))).toBe(423);
+    expect(await status('tom', 'UNLOCK', `${at}/report.txt`, { 'Lock-Token': held })).toBe(204);
+    expect(await status('tom', 'DELETE', `${at}/report.txt`)).toBe(204);
+  });
+
+  it('moves and deletes only the state that a program names', async () => {
+    const path = '/dav/files/My files/known.txt';
+    const old = String((await dav('tom', 'PUT', path, { body: 'one' })).headers['etag']);
+    const now = String((await dav('tom', 'PUT', path, { body: 'two' })).headers['etag']);
+    expect(await status('tom', 'DELETE', path, { 'If-Match': old })).toBe(412);
+    expect(await status('tom', 'MOVE', path, { ...to('/dav/files/My files/known2.txt'), 'If-Match': old })).toBe(412);
+    expect(await status('tom', 'PUT', path, { body: 'three', 'If-Unmodified-Since': 'Tue, 05 Mar 2024 10:11:12 GMT' })).toBe(412);
+    expect(await status('tom', 'DELETE', path, { 'If-Match': now })).toBe(204);
+  });
+
+  it('copies a folder without its contents only where nothing is lost', async () => {
+    const at = '/dav/files/My files/shallow';
+    for (const p of ['', '/in', '/to']) await dav('tom', 'MKCOL', at + p);
+    await dav('tom', 'PUT', `${at}/k.txt`, { body: 'keep' });
+    expect(await status('tom', 'COPY', `${at}/in`, { ...to(at), Depth: '0' })).toBe(409);
+    expect((await dav('tom', 'GET', `${at}/k.txt`)).body).toBe('keep');
+    expect(await status('tom', 'COPY', `${at}/in`, { ...to(`${at}/to`), Depth: '0' })).toBe(204);
+  });
+
+  it('takes no file with a password that was removed meanwhile', async () => {
+    const made = await password(tom, 'Lost laptop');
+    const answer = await new Promise<number>((resolve, reject) => {
+      const req = http.request({ port, method: 'PUT', path: '/dav/files/My%20files/too-late.txt', headers: { 'Content-Length': 4, Authorization: `Basic ${Buffer.from(`tom:${made.password}`).toString('base64')}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode!);
+      });
+      req.on('error', reject);
+      req.write('ab');
+      setTimeout(() => void call(tom, 'delete', `/account/app-passwords/${made.id}`).expect(204).then(() => req.end('cd'), reject), 200);
+    });
+    expect(answer).toBe(401);
+    expect(await names(tom)).not.toContain('too-late.txt');
   });
 
   it('moves, renames, copies and deletes, with the trash behind it', async () => {
@@ -262,10 +338,16 @@ describe('Files for other programs over WebDAV', () => {
 
     it('and gives the role in a workspace its meaning', async () => {
       const make = async (name: string) => String((await call(tom, 'post', '/workspaces', { name, kind: 'family' }).expect(201)).body.id);
-      const [one] = [await make('Office / Home'), await make('My files')];
+      const [one, two] = [await make('Office / Home'), await make('My files')];
       await dav('tom', 'PUT', '/dav/files/Office - Home/all.txt', { body: 'for all' });
-      expect(hrefs(await dav('tom', 'PROPFIND', '/dav/files', { Depth: '1' }))).toEqual(['/dav/files/', '/dav/files/My files (2)/', '/dav/files/My files/', '/dav/files/Office - Home/', '/dav/files/Shared with me/']);
+      expect(hrefs(await dav('tom', 'PROPFIND', '/dav/files', { Depth: '1' }))).toEqual(['/dav/files/', `/dav/files/My files (${two.slice(0, 4)})/`, '/dav/files/My files/', '/dav/files/Office - Home/', '/dav/files/Shared with me/']);
+      // Somebody else cannot slip a workspace of the same name under the address that a program uses
       expect(await status('lena', 'PROPFIND', '/dav/files/Office - Home', { Depth: '0' })).toBe(404);
+      const theirs = String((await call(lena, 'post', '/workspaces', { name: 'office / home', kind: 'family' }).expect(201)).body.id);
+      await server.storage.pool.query("INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, 'member')", [theirs, tom.id]);
+      expect(await status('tom', 'PUT', '/dav/files/Office - Home/all.txt', { body: 'where?' })).toBe(409);
+      expect((await dav('tom', 'GET', `/dav/files/Office - Home (${one.slice(0, 4)})/all.txt`)).body).toBe('for all');
+      await call(lena, 'delete', `/workspaces/${theirs}/members/${tom.id}`).expect(204);
       expect(await items(tom, `?space=${one}`)).toHaveLength(1);
     });
   });

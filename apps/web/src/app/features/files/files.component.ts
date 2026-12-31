@@ -753,8 +753,7 @@ export class FilesComponent {
   lockEnded(item: FileItem): void {
     this.locked.set(null);
     this.error.set(null);
-    this.notice.set(`“${item.name}” is not locked any more.`);
-    void this.load();
+    void this.load().then(() => this.notice.set(`“${item.name}” is not locked any more.`)); // When the sign is gone
   }
 
   moved(): void {
