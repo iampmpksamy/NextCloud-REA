@@ -144,3 +144,10 @@ Tests: `npm run test:desktop`, 14 situations behind the window and 4 long ways t
 Not tried: a real GNOME or KDE desktop, Wayland, a real keyring, a screen reader, large folders (the list of files reads all notes of the folder each time).
 
 **For the owner to decide before a release:** Tauri brings five small libraries under the MPL-2.0 (`cssparser`, `cssparser-macros`, `dtoa-short`, `selectors`, `option-ext`), and uses GTK and WebKitGTK of the system, which are under the LGPL. See [Licences](LICENSE-AUDIT.md).
+
+## Corrections of earlier parts
+
+| | Found | Now |
+|---|---|---|
+| P2 | A text of 20 MB in Tamil, or any other script outside of English, nearly filled the memory that its reader may use (600 MB). On some machines it was too much: the file was tried once more after ten minutes and then left out of the search | Half the memory (0.28 GB instead of 0.57 GB). A test reads such a file with 450 MB |
+| Tests | The line between device and server in the tests stood still when the server refused an upload before it had arrived. Seen as "Peer disconnected" once on GitHub. The server itself was not the reason: 4,157 refused uploads sent straight to a small Node server all got their answer | The line takes the rest of the upload |

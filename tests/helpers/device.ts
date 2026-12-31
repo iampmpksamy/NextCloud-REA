@@ -45,8 +45,15 @@ export async function startLine(server: TestServer): Promise<Line> {
         return;
       }
       answer.pipe(res);
+      // Refused before everything was sent: take the rest off the line, or the next request of this connection waits
+      // behind it until the connection is cut
+      if (!req.readableEnded) {
+        req.unpipe(onward);
+        req.resume();
+        answer.on('end', () => onward.destroy());
+      }
     });
-    onward.on('error', () => res.destroy());
+    onward.on('error', () => res.headersSent || res.destroy());
     if (what === 'half' && req.method === 'PUT') {
       let left = 500_000;
       req.on('data', (part: Buffer) => {
