@@ -320,13 +320,12 @@ describe('What must never happen', () => {
     const [tom, a] = await two();
     for (let i = 0; i < 5; i += 1) await a.write(`f${i}.txt`, String(i));
     await a.ok();
-    // The program runs, and the disk is taken out
-    const running = a.start(['run', a.folder, '--token-stdin', '--interval', '1', '--settle-ms', '40']);
+    // The program runs, and the disk is taken out. Windows does not let a folder go that is in use
+    const running = WINDOWS ? null : a.start(['run', a.folder, '--token-stdin', '--interval', '1', '--settle-ms', '40']);
     await new Promise((r) => setTimeout(r, 500));
     await fs.rename(a.folder, `${a.folder}-away`);
     await fs.mkdir(a.folder);
-    const ended = await running;
-    expect(ended).toMatchObject({ code: 1, out: expect.stringContaining('Is its disk connected?') });
+    if (running) expect(await running).toMatchObject({ code: 1, out: expect.stringContaining('Is its disk connected?') });
     expect((await a.sync()).out).toContain('not connected');
     expect(await fs.readdir(a.folder)).toEqual([]);
     expect(Object.keys(await onServer(tom))).toHaveLength(5);

@@ -110,7 +110,9 @@ pub fn look_at(file: &File) -> io::Result<Meta> {
             },
             mtime: nanos(b.LastWriteTime),
             ctime: nanos(b.ChangeTime),
-            born: nanos(b.CreationTime),
+            // A file that takes the name of another one gets its time of creation for the next 15 seconds. The number says
+            // enough: NTFS counts in it how often it was given away
+            born: 0,
         },
         device: u64::from(a.dwVolumeSerialNumber),
     })
@@ -560,6 +562,17 @@ mod tests {
         rename_to_free(&a, &b).unwrap();
         let after = look(&b).unwrap().stamp;
         assert_eq!(after.if_only_moved(before.stamp), after);
+        // Into a name that another file had a moment ago
+        fs::write(&a, "other").unwrap();
+        let (other, free) = (look(&a).unwrap().stamp, dir.join("c.txt"));
+        rename_to_free(&a, &free).unwrap();
+        rename_to_free(&b, &a).unwrap();
+        assert_eq!(
+            look(&a).unwrap().stamp.if_only_moved(before.stamp),
+            look(&a).unwrap().stamp
+        );
+        assert_eq!(look(&free).unwrap().stamp.inode, other.inode);
+        rename_to_free(&a, &b).unwrap();
         assert_eq!(look(&dir).unwrap().what, What::Folder);
         assert!(look(&a).is_err());
         assert!(free_space(&dir).unwrap() > 0);
