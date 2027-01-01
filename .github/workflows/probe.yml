@@ -10,37 +10,16 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           $dir = "$env:USERPROFILE\probe\Cloud & more"
           New-Item -ItemType Directory -Force "$dir\sub" | Out-Null
           "a" > "$dir\a.txt"; "b" > "$env:USERPROFILE\probe\b.txt"
-          $sh = New-Object -ComObject Shell.Application
-          $it = $sh.NameSpace($dir).ParseName('a.txt')
-          foreach ($p in 'System.ItemPathDisplay','System.ParsingPath','System.ItemFolderPathDisplay','System.ItemFolderPathDisplayNarrow','System.ItemUrl') { "$p = $($it.ExtendedProperty($p))" }
-          $conds = [ordered]@{
-            none = $null
-            begins_slash = "System.ItemPathDisplay:~<`"$dir\`""
-            begins = "System.ItemPathDisplay:~<`"$dir`""
-            begins_bare = "System.ItemPathDisplay:~<$dir"
-            word = "System.ItemPathDisplay:~=`"$dir`""
-            contains = "System.ItemPathDisplay:~~`"$dir`""
-            wild = "System.ItemPathDisplay:~`"$dir\*`""
-            folder = "System.ItemFolderPathDisplay:~<`"$dir`""
-            folder_eq = "System.ItemFolderPathDisplay:=`"$dir`""
-            parsing = "System.ParsingPath:~<`"$dir`""
-            parsing_slash = "System.ParsingPath:~<`"$dir\`""
-            name = "System.FileName:`"a.txt`""
-            or_two = "System.ItemPathDisplay:~<`"C:\nothing`" OR System.ItemPathDisplay:~<`"$dir`""
+          $dir = "$dir"
+          foreach ($cond in "System.ParsingPath:~<`"$dir\`"", "System.ParsingPath:~<`"C:\nothing\`"") {
+            $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Software\Classes\AllFileSystemObjects\shell\ProbeX")
+            $k.SetValue('MUIVerb','PROBE'); $k.SetValue('AppliesTo', $cond); $k.SetValue('MultiSelectModel','Single'); $k.SetValue('SubCommands','')
+            foreach ($w in '0one','1two') { $s = $k.CreateSubKey("shell\$w"); $s.SetValue('MUIVerb',$w); $s.CreateSubKey('command').SetValue('','notepad.exe "%1"') }
+            foreach ($f in "$dir\a.txt", "$dir\sub", "$env:USERPROFILE\probe\b.txt") { "== $cond $f"; powershell -NoProfile -STA -ExecutionPolicy Bypass -File tests/helpers/explorer-menu.ps1 $f }
           }
-          foreach ($kind in 'flat','sub') { foreach ($root in 'AllFileSystemObjects','*') { foreach ($c in $conds.Keys) {
-            $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Software\Classes\$root\shell\ProbeX")
-            $k.SetValue('MUIVerb','PROBE')
-            if ($conds[$c]) { $k.SetValue('AppliesTo', $conds[$c]) }
-            if ($kind -eq 'flat') { $k.CreateSubKey('command').SetValue('','notepad.exe "%1"') }
-            else { $k.SetValue('SubCommands',''); $s = $k.CreateSubKey('shell\0a'); $s.SetValue('MUIVerb','one'); $s.CreateSubKey('command').SetValue('','notepad.exe "%1"') }
-            $see = { param($d,$n) powershell -NoProfile -Command "[bool]((New-Object -ComObject Shell.Application).NameSpace('$d').ParseName('$n').Verbs() | Where-Object Name -eq 'PROBE')" }
-            $in = & $see $dir 'a.txt'; $inf = & $see $dir 'sub'; $out = & $see "$env:USERPROFILE\probe" 'b.txt'
-            "$kind $root $c in=$in folder=$inf outside=$out"
-            [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree("Software\Classes\$root\shell\ProbeX")
-          } } }
