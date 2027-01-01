@@ -100,6 +100,8 @@ export const routes: Routes = [
       { path: 'office/:id', title: title('Document'), canDeactivate: [(page: OfficeComponent) => page.mayLeave()], loadComponent: () => import('./features/office/office.component').then((m) => m.OfficeComponent) },
       { path: 'notes', title: title('Notes'), loadComponent: () => import('./features/notes/notes.component').then((m) => m.NotesComponent) },
       { path: 'tasks', title: title('Tasks'), loadComponent: () => import('./features/calendar/tasks.component').then((m) => m.TasksComponent) },
+      { path: 'boards', title: title('Boards'), loadComponent: () => import('./features/boards/boards.component').then((m) => m.BoardsComponent) },
+      { path: 'boards/:id', title: title('Board'), loadComponent: () => import('./features/boards/board.component').then((m) => m.BoardComponent) },
       { path: 'w/:space/files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'w/:space/files/:folder', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'w/:space/trash', title: title('Trash'), loadComponent: () => import('./features/files/trash.component').then((m) => m.TrashComponent) },

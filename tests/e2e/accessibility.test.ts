@@ -58,6 +58,19 @@ describe('Every page follows the rules for accessibility that a program can chec
     seen.add(route);
     return look(address.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'ID'), on);
   };
+  /** One with a card on it */
+  const board = async () => {
+    await button('New board').click();
+    await page.getByLabel('Name', { exact: true }).fill('Access road');
+    await button('Create').click();
+    await button('Add card to To do').click();
+    await page.getByLabel('Title').fill('Order gate parts');
+    await page.getByLabel('Label').fill('Site');
+    await page.getByLabel('Due').fill('2026-01-08');
+    await button('Add').click();
+    await page.locator('.late').waitFor();
+    return visit('boards/:id', new URL(page.url()).pathname);
+  };
   const signIn = async (on: Page, username: string) => {
     await on.getByLabel('Username').fill(username);
     await on.getByLabel('Password', { exact: true }).fill(PASSWORD);
@@ -202,6 +215,8 @@ describe('Every page follows the rules for accessibility that a program can chec
       ...(await visit('notes')),
       ...(await visit('notes', `/notes?id=${ids['note']}`)),
       ...(await visit('tasks')),
+      ...(await visit('boards')),
+      ...(await board()),
       ...(await visit('w/:space/files', `/w/${ids['team']}/files`)),
       ...(await visit('w/:space/files/:folder', `/w/${ids['team']}/files/${ids['plans']}`)),
       ...(await visit('w/:space/trash', `/w/${ids['team']}/trash`)),
