@@ -109,6 +109,13 @@ describe('Calendars and contacts for other programs', () => {
     expect((await ask('tom', 'GET', at)).body).toContain('SUMMARY:2');
     expect((await ask('tom', 'DELETE', at, undefined, { 'If-Match': second.headers.get('etag')! })).status).toBe(204);
     expect((await ask('tom', 'GET', at)).status).toBe(404);
+    // At the same moment: each has seen the same state, and only one of them may be stored
+    for (let i = 0; i < 5; i += 1) {
+      const etag = (await ask('tom', 'PUT', at, event('race', `SUMMARY:start ${i}`))).headers.get('etag')!;
+      const all = await Promise.all([1, 2, 3, 4].map((n) => ask('tom', 'PUT', at, event('race', `SUMMARY:${i} ${n}`), { 'If-Match': etag })));
+      expect(all.map((r) => r.status).sort()).toEqual([204, 412, 412, 412]);
+    }
+    await ask('tom', 'DELETE', at);
   });
 
   it('refuses what is no event, and says so by its name', async () => {

@@ -203,7 +203,7 @@ Six of the seven have a test; the storage line has none. The changes were checke
 
 **Tried:** 25 tests of the server, among them every method with the files of somebody else; 16 protections switched off one by one, all noticed; 3 tests in the browser with the check for accessibility. `rclone` sent, compared, moved and deleted files up to 60 MB. `litmus`: basic 16 of 16, copy and move 13 of 13, http 4 of 4. In its groups `props` and `locks` it fails where it wants what is left out on purpose: properties of its own, shared locks, locks on folders. Two more of its tests cut off our long checksum in a header and get 400 for it.
 
-**Different from the design:** there is no "Ask Lena" (chat comes with M07), and an app password may use all files, not some or only for reading. Calendar and contacts have no address before M06.
+**Different from the design:** there is no "Ask Lena" (chat comes with M07), and an app password may use all files, not some or only for reading. Calendar and contacts got their address with M06.
 
 **Not tried:** Windows Explorer, Finder, Office, a phone app, nginx in front with a file of many gigabytes.
 

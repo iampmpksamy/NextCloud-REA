@@ -114,7 +114,7 @@ type Asking = { kind: 'invite' | 'rename' | 'leave' | 'delete' } | { kind: 'remo
               <p>You will no longer see the files. What you added stays in the workspace.</p>
             }
             @case ('delete') {
-              <p>This works only when the workspace has no files and its trash is empty.</p>
+              <p>This works only when the workspace has no files and its trash is empty. Its calendars, tasks and contacts are deleted with it, for all members.</p>
             }
             @case ('remove') {
               <p>{{ nameOf(a) }} loses access at once. The files stay in the workspace. Copies on their devices may remain.</p>
