@@ -122,12 +122,19 @@ export class AppComponent {
     return f?.state === 'inStep' || f?.state === 'attention' ? `${f.id} ${f.lastChange}` : null;
   });
 
+  private readonly shown = computed(() => this.state.folder()?.id);
+
   constructor() {
+    // Not the numbers of another folder
+    effect(() => {
+      this.shown();
+      this.usage.set(null);
+    });
     // Asked after each time that everything is through, and not while it cannot be reached
     effect(() => {
       if (!this.settled()) return;
-      const id = this.state.folder()!.id;
-      ask<{ used: number; limit: number | null } | null>('usage', { id }).then((u) => this.usage.set(u), () => undefined);
+      const id = this.shown()!;
+      ask<{ used: number; limit: number | null } | null>('usage', { id }).then((u) => id === this.shown() && this.usage.set(u), () => undefined);
     });
   }
 

@@ -7,8 +7,10 @@ import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { StructuredExceptionFilter } from './common/api-exception.filter';
 import { clientAddress } from './common/client-address';
+import { holder } from './common/holder';
 import { RedactingLogger } from './common/redacting-logger';
 import { securityHeaders } from './common/security-headers';
+import { DavService } from './modules/dav/dav.service';
 import { APP_VERSION, type AppConfig, loadConfig } from './config';
 
 export async function createConfiguredApp(overrides: Partial<AppConfig> = {}): Promise<NestExpressApplication> {
@@ -22,7 +24,18 @@ export async function createConfiguredApp(overrides: Partial<AppConfig> = {}): P
   app.set('trust proxy', cfg.trustProxyHops);
   app.use(securityHeaders({ hsts: cfg.webOrigin.startsWith('https://') }));
   app.use(cookieParser());
-  app.use((req: Request, _res: Response, next: NextFunction) => clientAddress.run(req.ip, next));
+  app.use((req: Request, _res: Response, next: NextFunction) => clientAddress.run(req.ip, () => holder.run({}, next)));
+  // Before anything reads the body: there a JSON file is a file. Its answers are not those of the API either.
+  app.use('/dav', (req: Request, res: Response) => void app.get(DavService).handle(req, res));
+  // A whole file in one request can take hours. nginx in front ends connections on which nothing moves.
+  app.getHttpServer().requestTimeout = 0;
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    // Everything else keeps the usual limit
+    const late = setTimeout(() => req.complete || req.destroy(), 300_000);
+    late.unref();
+    req.once('close', () => clearTimeout(late));
+    next();
+  });
   app.useGlobalFilters(new StructuredExceptionFilter());
 
   if (cfg.apiDocsEnabled) {

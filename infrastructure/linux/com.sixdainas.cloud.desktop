@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=6DAiNAS Cloud
+Comment=Keeps your folders in step with your own server
+Exec=6dainas-cloud
+Icon=com.sixdainas.cloud
+Categories=Network;FileTransfer;
+Keywords=sync;cloud;files;backup;
+StartupNotify=true
+StartupWMClass=com.sixdainas.cloud

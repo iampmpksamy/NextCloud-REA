@@ -26,6 +26,7 @@ let page: Page;
 let b: Behind;
 let next = 0;
 let quits = 0;
+const copied: string[] = [];
 const wrong: string[] = [];
 
 beforeAll(async () => {
@@ -51,8 +52,9 @@ beforeEach(async () => {
   page.on('pageerror', (e) => wrong.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('favicon') && wrong.push(m.text()));
   await page.exposeFunction('toProgram', async (command: string, args: { name: string; args: object }) => {
-    if (command === 'desktop') return { ok: { tray: false, display: 'Wayland', name: 'GNOME', package: 'Program' } };
+    if (command === 'desktop') return { ok: { tray: false, display: 'Wayland', name: 'GNOME', package: 'Program', updated: false } };
     if (command === 'pick_folder') return { ok: b.path('Picked') };
+    if (command === 'copy') return { ok: void copied.push((args as unknown as { text: string }).text) };
     if (command === 'quit') return { ok: (quits += 1) };
     return b.call(args.name, args.args).then((ok) => ({ ok }), (e: Error) => ({ error: e.message }));
   });
@@ -181,7 +183,7 @@ it('connects from the first page to the first files, and changes the choice of f
 
   await menu('Files');
   await page.getByRole('row', { name: /Work.*On the server only/ }).waitFor();
-  await page.getByRole('row', { name: /Photos.*Synced/ }).getByRole('button').click();
+  await page.getByRole('row', { name: /Photos.*Synced/ }).getByRole('button', { name: 'Photos', exact: true }).click();
   await page.getByRole('row', { name: /2025.*On the server only/ }).waitFor();
   await button('2026').click();
   await page.getByRole('row', { name: /b\.jpg.*Synced.*3 KB.*Today/ }).waitFor();
@@ -192,10 +194,41 @@ it('connects from the first page to the first files, and changes the choice of f
   await button('b.jpg').click();
   await button('Open folder').click();
   await expect.poll(() => b.opened).toEqual([b.path('Picked/Photos/2026/b.jpg'), b.path('Picked/Photos/2026')]);
+  // The same actions as in file managers, also with the keyboard
+  await button('Actions for b.jpg').click();
+  await checked('files-menu');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.getByText('The link to b.jpg is copied.').waitFor({ state: 'attached' });
+  expect(copied.at(-1)).toMatch(new RegExp(`^${line.url}/item/[0-9a-f-]{36}$`));
+  expect(await page.getByRole('menu').count()).toBe(0);
+  await button('Actions for b.jpg').click();
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Actions for b.jpg');
+  await button('Actions for b.jpg').click();
+  await page.getByRole('menuitem', { name: 'Share (in web)' }).click();
+  await expect.poll(() => b.opened.at(-1)).toBe(`${copied.at(-1)}?show=share`);
   await page.getByLabel('Search in the web app').fill('plan b');
   await page.keyboard.press('Enter');
   await expect.poll(() => b.opened.at(-1)).toBe(`${line.url}/search?q=plan%20b`);
 }, 120_000);
+
+it('lets a second folder start that was connected before the app was closed', async () => {
+  const tom = await server.signIn(PEOPLE[next++]!);
+  await put(tom, 'mine.txt', 'mine');
+  const own = (await b.signIn(line.url, tom)).signIn!.places!.find((p) => p.own)!;
+  const { id } = await b.call<{ id: string }>('connect', { folder: b.path('Cloud'), kind: 'space', place: own.id });
+  await b.call('choose', { id, out: [] });
+  const space = (await call(tom, 'post', '/workspaces', { name: 'Team', kind: 'business' }).expect(201)).body.id as string;
+  await put(tom, 'team.txt', 'team', { spaceId: space });
+  await b.signIn(line.url, tom);
+  const second = (await b.call<{ id: string }>('connect', { folder: b.path('Team'), kind: 'space', place: space })).id;
+  await page.reload();
+  await page.getByLabel('Folder', { exact: true }).selectOption(second);
+  await page.getByRole('button', { name: 'Synced folders' }).click();
+  await page.getByRole('button', { name: 'Start syncing' }).click();
+  await expect.poll(() => b.tree(second), { timeout: 20_000 }).toEqual({ 'team.txt': 'team' });
+}, 60_000);
 
 it('shows two versions, lets both be opened, and applies only a choice', async () => {
   const tom = await server.signIn(PEOPLE[next++]!);
@@ -288,6 +321,11 @@ it('signs out and in, adds a second folder, and keeps the settings', async () =>
   await expect.poll(() => page.locator('html').getAttribute('data-theme')).toBe('dark');
   await page.getByRole('switch', { name: 'Start when I sign in' }).check();
   await expect.poll(async () => (await b.state()).startsAlone).toBe(true);
+  await b.call('metered', { is: true });
+  await page.getByText('This network is metered now').waitFor();
+  await page.getByRole('switch', { name: 'Pause large files on metered networks' }).uncheck();
+  await page.getByLabel('Upload limit').selectOption('2 MB in a second');
+  await expect.poll(() => b.state()).toMatchObject({ spareMetered: false, uploadLimit: 2000 });
   await checked('settings');
   await button('Quit 6DAiNAS Cloud').click();
   await expect.poll(() => quits).toBe(1);

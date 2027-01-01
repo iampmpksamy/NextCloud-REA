@@ -4,17 +4,22 @@ use crate::settings::Settings;
 use crate::{held, text, Desktop};
 use dainas_sync_engine::api::{Api, Kind};
 use dainas_sync_engine::engine::{journal_file, Report, Round};
-use dainas_sync_engine::journal::Journal;
+#[cfg(unix)]
+use dainas_sync_engine::journal::Stamp;
+use dainas_sync_engine::journal::{Base, Journal, Remote};
+use dainas_sync_engine::line::Line;
 use dainas_sync_engine::runner::{self, Control, How, News, State};
 use dainas_sync_engine::scan::HIDDEN;
+#[cfg(unix)]
+use dainas_sync_engine::scan::{is_scratch, What};
 use dainas_sync_engine::setup::open_journal;
-use dainas_sync_engine::{choice, disk};
+use dainas_sync_engine::{choice, cloud, disk, os};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -25,11 +30,13 @@ const RECENT: usize = 30;
 pub struct About {
     pub server: String,
     pub user: String,
+    pub user_id: String,
     pub kind: String,
     pub space: String,
     pub place: String,
     pub device: String,
     pub since: String,
+    pub on_demand: bool,
 }
 
 struct Passing {
@@ -49,6 +56,8 @@ struct Live {
     ended: Option<String>,
     problems: Vec<(String, String)>,
     waiting: usize,
+    /// Large files that wait for another line.
+    later: Vec<String>,
     passing: Option<Passing>,
     recent: VecDeque<Value>,
     last_change: Option<String>,
@@ -65,6 +74,7 @@ pub struct Folder {
     pub root: PathBuf,
     pub(crate) settings: Arc<Settings>,
     desktop: Arc<dyn Desktop>,
+    line: Arc<Line>,
     about: Mutex<About>,
     /// Only on a computer without a keyring.
     key: Mutex<Option<String>>,
@@ -72,11 +82,19 @@ pub struct Folder {
     live: Mutex<Live>,
     /// Second versions that people were told about.
     told: Mutex<Option<HashSet<String>>>,
+    #[cfg(unix)]
+    index: Mutex<Option<Arc<Index>>>,
 }
 
 impl Folder {
-    pub fn new(root: &Path, desktop: Arc<dyn Desktop>, settings: Arc<Settings>) -> Arc<Folder> {
+    pub fn new(
+        root: &Path,
+        desktop: Arc<dyn Desktop>,
+        settings: Arc<Settings>,
+        line: Arc<Line>,
+    ) -> Arc<Folder> {
         Arc::new(Folder {
+            line,
             root: root.into(),
             settings,
             desktop,
@@ -85,6 +103,8 @@ impl Folder {
             running: Mutex::new(None),
             live: Mutex::default(),
             told: Mutex::new(None),
+            #[cfg(unix)]
+            index: Mutex::new(None),
         })
     }
 
@@ -101,11 +121,13 @@ impl Folder {
                 *about = About {
                     server: note("server"),
                     user: note("user_name"),
+                    user_id: note("user"),
                     kind: note("place"),
                     space: note("space"),
                     place: note("place_name"),
                     device: note("device"),
                     since: note("connected_at"),
+                    on_demand: dainas_sync_engine::setup::is_on_demand(&j),
                 };
             }
         }
@@ -129,7 +151,16 @@ impl Folder {
         self.start_with(None);
     }
 
+    /// Somebody has said which folders are wanted here. Before that nothing may be fetched, whoever asks for it.
+    fn chosen(&self) -> bool {
+        let all = self.settings.get();
+        all.folders.iter().any(|f| f.path == self.root && f.chosen)
+    }
+
     fn start_with(self: &Arc<Self>, missing: Option<bool>) {
+        if !self.chosen() {
+            return;
+        }
         let mut running = held(&self.running);
         if running.as_ref().is_some_and(|r| !r.thread.is_finished()) {
             return;
@@ -145,6 +176,7 @@ impl Folder {
             let mut how = How {
                 allow_deletes: missing == Some(true),
                 bring_back: missing == Some(false),
+                line: folder.line.clone(),
                 ..How::default()
             };
             let mut control = own;
@@ -173,7 +205,10 @@ impl Folder {
                 }));
                 if settled.load(std::sync::atomic::Ordering::SeqCst) && folder.goes_on(&mut control)
                 {
-                    how = How::default();
+                    how = How {
+                        line: folder.line.clone(),
+                        ..How::default()
+                    };
                     continue;
                 }
                 let why = match done {
@@ -223,6 +258,14 @@ impl Folder {
                 time.map(|t| disk::iso(disk::now_millis() + t.as_millis() as i64));
             r.control.pause(time);
         }
+    }
+
+    /// It has reached the server, and nobody has signed it out.
+    pub fn is_connected(&self) -> bool {
+        matches!(
+            held(&self.live).state,
+            Some(State::Working | State::InStep | State::NeedsAttention)
+        )
     }
 
     /// After a pause, or to look at once.
@@ -318,10 +361,12 @@ impl Folder {
             let mut live = held(&self.live);
             let before = (live.state, live.waiting);
             let different = before != (Some(state), round.waiting)
+                || live.later != round.later
                 || live.problems != problems
                 || round.changed > 0;
             live.state = Some(state);
             live.waiting = round.waiting;
+            live.later = round.later.clone();
             // While it cannot look, the last known problems are still there
             if !matches!(state, State::Waiting | State::Paused) {
                 live.problems = problems;
@@ -368,12 +413,7 @@ impl Folder {
     pub fn state(&self) -> Value {
         let about = self.about();
         let live = held(&self.live);
-        let chosen = self
-            .settings
-            .get()
-            .folders
-            .iter()
-            .any(|f| f.path == self.root && f.chosen);
+        let chosen = self.chosen();
         let (state, why) = match (&live.ended, live.state) {
             _ if !chosen => ("new", None),
             (Some(why), _) => match why.strip_prefix("SIGN_IN ") {
@@ -397,10 +437,12 @@ impl Folder {
             "place": about.place,
             "device": about.device,
             "since": about.since,
+            "onDemand": about.on_demand,
             "keyRemembered": held(&self.key).is_none(),
             "state": state,
             "why": why,
             "waiting": live.waiting,
+            "later": live.later.len(),
             "problems": live.problems.iter().map(|(path, words)| {
                 // Words for the terminal, which the page says with buttons
                 let missing = words.contains("--allow-deletes");
@@ -457,9 +499,7 @@ impl Folder {
             .filter(|r| r.kind == Kind::File && r.parent.is_none())
             .map(|r| r.size)
             .sum();
-        let most = fs::read_to_string("/proc/sys/fs/inotify/max_user_watches")
-            .ok()
-            .and_then(|t| t.trim().parse::<u64>().ok());
+        let most = os::most_folders();
         Ok(json!({
             "folders": all.iter().map(|f| json!({
                 "id": f.id,
@@ -470,7 +510,9 @@ impl Folder {
                 "here": f.here,
             })).collect::<Vec<_>>(),
             "looseBytes": loose,
-            "free": disk::free_space(&self.root).map_err(text)?,
+            // Null: this system cannot do that
+            "onDemand": cloud::POSSIBLE.then(|| dainas_sync_engine::setup::is_on_demand(journal)),
+            "free": os::free_space(&self.root).map_err(text)?,
             "mostWatched": most,
         }))
     }
@@ -500,6 +542,48 @@ impl Folder {
         }
         self.look();
         Ok(())
+    }
+
+    /// Whether files come only when somebody opens them.
+    pub fn on_demand(&self, on: bool) -> Result<(), String> {
+        dainas_sync_engine::setup::on_demand(&self.root, on)?;
+        held(&self.about).on_demand = on;
+        Ok(())
+    }
+
+    /// Takes the content of files away from this computer that can be fetched again. What it says is for people.
+    pub fn free(&self, path: &Path) -> Result<String, String> {
+        if !self.is_connected() {
+            return Err("This works only while the folder is kept in step. The server is asked first whether it has these files.".into());
+        }
+        let wait = held(&self.running).as_ref().map(|r| r.control.free(path));
+        let done = match wait.map(|w| w.recv_timeout(Duration::from_secs(60))) {
+            Some(Ok(done)) => done?,
+            Some(Err(mpsc::RecvTimeoutError::Timeout)) => {
+                return Ok("The app is still busy with other files. It follows by itself.".into())
+            }
+            _ => return Err("It was ended meanwhile.".into()),
+        };
+        self.look();
+        let mut said = match done.files {
+            0 => "Nothing could be freed.".into(),
+            1 => "1 file is online only now.".to_string(),
+            n => format!("{n} files are online only now."),
+        };
+        if let Some((first, why)) = done.kept.first() {
+            let name = first.file_name().unwrap_or_default().to_string_lossy();
+            said += &match done.kept.len() {
+                1 => format!(" {name} stays: {why}."),
+                n => format!(" {n} stay, for example {name}: {why}."),
+            };
+        }
+        Ok(said)
+    }
+
+    /// Which of these are online only now. Asked again and again while somebody looks, so without the journal.
+    pub fn away(&self, paths: &[String]) -> Vec<bool> {
+        let away = |p: &String| os::look(&self.root.join(p)).is_ok_and(|m| m.away);
+        paths.iter().map(away).collect()
     }
 
     /// At once, but not in the middle of a pause.
@@ -537,11 +621,7 @@ impl Folder {
                 up = j.remote.get(p).and_then(|x| x.parent.as_deref());
             }
         }
-        let mut tops: HashSet<String> = HashSet::new();
-        for state in [choice::LEFT_OUT, choice::WISH] {
-            tops.extend(j.choices(state).map_err(text)?);
-        }
-        let out = choice::below(&j.remote, &tops);
+        let out = choice::below(&j.remote, &left_out(&j)?);
         let two: HashSet<String> = self
             .versions_in(&j)
             .iter()
@@ -557,30 +637,27 @@ impl Folder {
             let below = path
                 .as_ref()
                 .and_then(|p| p.strip_prefix(&self.root).ok())
-                .map(|p| p.display().to_string());
+                .map(os::shown);
             let passing = busy.as_ref().zip(below.as_ref()).is_some_and(|(busy, p)| {
                 busy == p || (r.kind == Kind::Folder && Path::new(busy).starts_with(p))
             });
-            let on_disk = path.as_ref().and_then(|p| fs::symlink_metadata(p).ok());
+            let on_disk = path.as_ref().and_then(|p| os::look(p).ok());
             let status = if out.contains(&r.id) {
                 "serverOnly"
             } else if passing {
                 "passing"
             } else if two.contains(&r.id) {
                 "two"
-            } else {
-                match (b, &on_disk) {
-                    (Some(b), Some(m))
-                        if b.version == r.version
-                            && b.name == r.name
-                            && b.parent == r.parent
-                            && (r.kind == Kind::Folder
-                                || dainas_sync_engine::scan::stamp(m) == b.stamp) =>
-                    {
-                        "same"
-                    }
-                    _ => "waits",
+            } else if b.zip(on_disk.as_ref()).is_some_and(|(b, m)| {
+                agreed(b, r) && (r.kind == Kind::Folder || m.away || m.stamp == b.stamp)
+            }) {
+                if on_disk.as_ref().is_some_and(|m| m.away) {
+                    "away"
+                } else {
+                    "same"
                 }
+            } else {
+                "waits"
             };
             known.insert(local);
             rows.push(json!({
@@ -616,7 +693,7 @@ impl Folder {
                 "size": if m.is_dir() { 0 } else { m.len() },
                 "changed": disk::iso(millis.map_or(0, |d| d.as_millis() as i64)),
                 "status": "hereOnly",
-                "path": e.path().strip_prefix(&self.root).ok().map(|p| p.display().to_string()),
+                "path": e.path().strip_prefix(&self.root).ok().map(os::shown),
             }));
         }
         let key = |v: &Value| {
@@ -625,6 +702,165 @@ impl Folder {
         };
         rows.sort_by_key(key);
         Ok(json!({ "way": way, "rows": rows }))
+    }
+
+    pub fn holds(&self, path: &Path) -> bool {
+        path.starts_with(&self.root)
+    }
+
+    /// The ID of what lies there. None: it is this folder itself.
+    pub fn item_at(&self, path: &Path) -> Result<Option<String>, String> {
+        let j = open_journal(&self.root)?;
+        let below = path.strip_prefix(&self.root).map_err(text)?;
+        if below.as_os_str().is_empty() {
+            return Ok(None);
+        }
+        let known = Places::of(&j)
+            .at(below)
+            .filter(|b| j.remote.contains_key(&b.id));
+        known
+            .map(|b| Some(b.id.clone()))
+            .ok_or_else(|| "This is not on the server yet.".into())
+    }
+
+    /// For the signs in file managers. They ask for whole folders at once.
+    #[cfg(unix)]
+    pub fn states(&self, paths: &[&Path]) -> Vec<Option<&'static str>> {
+        if paths.is_empty() || !self.chosen() {
+            return vec![None; paths.len()];
+        }
+        let (calm, working, busy, open) = {
+            let live = held(&self.live);
+            let problems = live.problems.iter().map(|(p, _)| p);
+            (
+                live.ended.is_none()
+                    && matches!(live.state, Some(State::InStep | State::NeedsAttention)),
+                live.state == Some(State::Working),
+                live.passing.as_ref().map(|p| PathBuf::from(&p.path)),
+                problems
+                    .chain(&live.later)
+                    .map(PathBuf::from)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let Some(index) = self.index(working) else {
+            return vec![None; paths.len()];
+        };
+        // Something about the folder as a whole, for example that much is missing: then no folder in it is called synced
+        let calm = calm && !open.iter().any(|p| p.as_os_str().is_empty());
+        // What is never synced, such as links, is no reason to say that its folder waits
+        let open: Vec<PathBuf> = open
+            .into_iter()
+            .filter(|p| !os::look(&self.root.join(p)).is_ok_and(|m| m.what == What::Other))
+            .collect();
+        let one = |path: &&Path| {
+            let below = path.strip_prefix(&self.root).ok()?;
+            let first = below.components().next()?;
+            if first.as_os_str() == HIDDEN {
+                return None;
+            }
+            let m = os::look(path).ok()?;
+            let inside = |p: &PathBuf| p.starts_with(below);
+            if busy.as_ref().is_some_and(inside) {
+                return Some("passing");
+            }
+            let Some(known) = index.at(below) else {
+                return (!index.view_only && self.may_be_sent(below, &m, index.device))
+                    .then_some("waits");
+            };
+            if index.two.contains(&known.id) {
+                return Some("two");
+            }
+            if !known.agreed || open.iter().any(inside) {
+                return Some("waits");
+            }
+            match known.kind {
+                Kind::Folder if index.open.contains(&known.id) => Some("waits"),
+                // What was changed inside is only known after the next look at everything
+                Kind::Folder => calm.then_some("same"),
+                _ if m.stamp == known.stamp => Some("same"),
+                _ => Some("waits"),
+            }
+        };
+        paths.iter().map(one).collect()
+    }
+
+    /// Something that the server does not know: will it ever go there?
+    #[cfg(unix)]
+    fn may_be_sent(&self, below: &Path, m: &os::Meta, device: u64) -> bool {
+        let scratch = m.what == What::File
+            && below
+                .file_name()
+                .is_some_and(|n| is_scratch(&n.to_string_lossy()));
+        let up = below.ancestors().skip(1);
+        m.what != What::Other
+            && m.device == device
+            && !scratch
+            && up
+                .filter(|p| !p.as_os_str().is_empty())
+                .all(|p| os::look(&self.root.join(p)).is_ok_and(|m| m.what == What::Folder))
+    }
+
+    /// Reading all notes takes a while with many files, and file managers ask often. So it is read again only when
+    /// something was written. While much is written, what was read a moment ago is good enough: at the end the file
+    /// managers hear of it once more.
+    #[cfg(unix)]
+    fn index(&self, working: bool) -> Option<Arc<Index>> {
+        let mut kept = held(&self.index);
+        let kept_both = self.settings.get().both_stay;
+        let written = written(&self.root);
+        if let Some(i) = kept.as_ref() {
+            let same = i.written == written && i.both_stay == kept_both;
+            let young = i.read_at.elapsed() < (i.took * 10).max(Duration::from_secs(1));
+            if (same && i.settled) || (working && young) {
+                return Some(i.clone());
+            }
+        }
+        let began = Instant::now();
+        // The time of a file changes only every few milliseconds: what was written just now may be written again with
+        // the same time
+        let settled = written.iter().all(|(time, _)| {
+            time.is_none_or(|t| t.elapsed().is_ok_and(|e| e > Duration::from_millis(100)))
+        });
+        let j = open_journal(&self.root).ok()?;
+        let mut open: HashSet<String> = HashSet::new();
+        let out = choice::below(&j.remote, &left_out(&j).unwrap_or_default());
+        for r in j.remote.values().filter(|r| !out.contains(&r.id)) {
+            if !j.base.get(&r.id).is_some_and(|b| agreed(b, r)) {
+                let mut up = r.parent.as_deref();
+                while let Some(p) = up.filter(|p| open.insert(p.to_string())) {
+                    up = j.remote.get(p).and_then(|x| x.parent.as_deref());
+                }
+            }
+        }
+        let known = j.base.values().map(|b| {
+            let place = (
+                b.parent.clone().unwrap_or_default(),
+                os::place_key(&b.local_name),
+            );
+            let known = Known {
+                id: b.id.clone(),
+                kind: b.kind,
+                stamp: b.stamp,
+                agreed: j.remote.get(&b.id).is_some_and(|r| agreed(b, r)),
+            };
+            (place, known)
+        });
+        let two = self.versions_in(&j).into_iter().map(|v| v.original_id);
+        let index = Arc::new(Index {
+            known: known.collect(),
+            two: two.collect(),
+            open,
+            view_only: j.get("rights").ok().flatten().as_deref() == Some("view"),
+            device: os::look(&self.root).ok()?.device,
+            written,
+            both_stay: kept_both,
+            settled,
+            read_at: Instant::now(),
+            took: began.elapsed(),
+        });
+        *kept = Some(index.clone());
+        Some(index)
     }
 
     /// A path below this folder, for the programs of the desktop.
@@ -641,17 +877,11 @@ impl Folder {
             }
         }
         // Not through links that lead somewhere else
-        let real = fs::canonicalize(&full).map_err(|_| "It is not there any more.")?;
+        let real = os::real_path(&full).map_err(|_| "It is not there any more.")?;
         if !harmless || !real.starts_with(&self.root) {
             return Err("This lies outside of the folder.".into());
         }
-        let m = fs::metadata(&real).map_err(text)?;
-        use std::os::unix::fs::PermissionsExt;
-        let runs = real
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("desktop"))
-            || m.permissions().mode() & 0o111 != 0;
-        if m.is_file() && runs {
+        if os::is_program(&real).map_err(text)? {
             return Err(
                 "This file is a program. Open it from the file manager if you trust it.".into(),
             );
@@ -668,5 +898,94 @@ impl Folder {
             let _ = j.close();
         }
         let _ = fs::rename(&file, file.with_file_name("journal.old"));
+        // Files that are online only could not be opened any more, so their names go. Nothing happens if this folder has
+        // none, or if it belongs to another program
+        let _ = cloud::unregister(&self.root);
     }
+}
+
+fn left_out(j: &Journal) -> Result<HashSet<String>, String> {
+    let mut tops = HashSet::new();
+    for state in [choice::LEFT_OUT, choice::WISH] {
+        tops.extend(j.choices(state).map_err(text)?);
+    }
+    Ok(tops)
+}
+
+/// What this computer last had is what the server has now.
+fn agreed(b: &Base, r: &Remote) -> bool {
+    b.version == r.version && b.name == r.name && b.parent == r.parent
+}
+
+/// Items by where they lie on this disk.
+struct Places<'a>(HashMap<(Option<&'a str>, String), &'a Base>);
+
+impl<'a> Places<'a> {
+    fn of(j: &'a Journal) -> Places<'a> {
+        let key = |b: &'a Base| (b.parent.as_deref(), os::place_key(&b.local_name));
+        Places(j.base.values().map(|b| (key(b), b)).collect())
+    }
+
+    fn at(&self, below: &Path) -> Option<&'a Base> {
+        let mut found: Option<&Base> = None;
+        for part in below.components() {
+            let name = os::place_key(part.as_os_str().to_str()?);
+            found = Some(self.0.get(&(found.map(|f| f.id.as_str()), name))?);
+        }
+        found
+    }
+}
+
+/// What file managers ask for, from the notes of one moment.
+#[cfg(unix)]
+struct Index {
+    /// By the folder (empty: the top) and the name here.
+    known: HashMap<(String, String), Known>,
+    /// Files that have a second version.
+    two: HashSet<String>,
+    /// Folders in which something has not arrived yet, or has to go.
+    open: HashSet<String>,
+    view_only: bool,
+    device: u64,
+    written: Written,
+    both_stay: Vec<String>,
+    /// Nothing else can have been written with the same time.
+    settled: bool,
+    read_at: Instant,
+    took: Duration,
+}
+
+#[cfg(unix)]
+struct Known {
+    id: String,
+    kind: Kind,
+    stamp: Stamp,
+    /// What this computer last had is what the server has now.
+    agreed: bool,
+}
+
+#[cfg(unix)]
+impl Index {
+    fn at(&self, below: &Path) -> Option<&Known> {
+        let mut found: Option<&Known> = None;
+        for part in below.components() {
+            let name = os::place_key(part.as_os_str().to_str()?);
+            let up = found.map_or(String::new(), |f| f.id.clone());
+            found = Some(self.known.get(&(up, name))?);
+        }
+        found
+    }
+}
+
+/// When the notes were written the last time, and how long they are.
+#[cfg(unix)]
+type Written = [(Option<std::time::SystemTime>, u64); 2];
+
+#[cfg(unix)]
+fn written(root: &Path) -> Written {
+    ["journal.db", "journal.db-wal"].map(|name| {
+        let meta = fs::metadata(root.join(HIDDEN).join(name)).ok();
+        let time = meta.as_ref().and_then(|m| m.modified().ok());
+        (time, meta.map_or(0, |m| m.len()))
+    })
 }

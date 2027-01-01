@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.sixdainas.cloud</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <name>6DAiNAS Cloud</name>
+  <summary>Keeps your folders in step with your own server</summary>
+  <description>
+    <p>Choose folders on your 6DAiNAS Cloud server and have them on this computer too. What changes on one side changes on the other.</p>
+    <ul>
+      <li>If a file was changed in two places at once, both versions are kept.</li>
+      <li>You choose which folders come to this computer.</li>
+      <li>You sign in with your browser. The app never sees your password.</li>
+    </ul>
+    <p>A test version: keep another copy of your files. You need a 6DAiNAS Cloud server of your own.</p>
+  </description>
+  <launchable type="desktop-id">com.sixdainas.cloud.desktop</launchable>
+  <provides><binary>6dainas-cloud</binary></provides>
+  <url type="homepage">https://github.com/iampmpksamy/NextCloud-REA</url>
+  <url type="bugtracker">https://github.com/iampmpksamy/NextCloud-REA/issues</url>
+  <developer_name>6DAiNAS</developer_name>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="@VERSION@" date="@DATE@" type="@KIND@"/></releases>
+</component>

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { FileItem, FolderListing } from '@dainas/shared-types';
 import { call, put } from '../helpers/machine';
-import { Device, type Line, onServer, startLine } from '../helpers/device';
+import { Device, type Line, onServer, startLine, WINDOWS } from '../helpers/device';
 import { type Person, startServer, type TestServer } from '../helpers/test-server';
 
 /** Every test gets a person of its own, with two computers. */
@@ -45,7 +45,8 @@ describe('Two computers of one person', () => {
     await a.write('letter.txt', 'dear all');
     await a.write('empty.txt', '');
     await a.write('புகைப்படங்கள்/கோவில் 🛕/படம்.txt', 'தமிழ்');
-    await a.write('a:b "c" #?%20&.txt', 'odd');
+    if (WINDOWS) await put(tom, 'a:b "c" #?%20&.txt', 'odd');
+    else await a.write('a:b "c" #?%20&.txt', 'odd');
     await a.write('large.bin', 'x'.repeat(9_000_000)); // More than one piece
     await fs.mkdir(a.path('empty folder'));
     await b.write('from the tower.txt', 'hello');
@@ -53,7 +54,17 @@ describe('Two computers of one person', () => {
     await a.ok();
     await b.ok();
     await a.ok();
-    expect(Object.keys(await same(tom, a, b))).toHaveLength(10);
+    if (WINDOWS) {
+      // Under a name that Windows can write, and the server keeps the real one
+      expect(await b.read('a_b _c_ #_%20&.txt')).toBe('odd');
+      await b.write('a_b _c_ #_%20&.txt', 'odd, changed');
+      await b.ok();
+      const there = await onServer(tom);
+      expect(there['a:b "c" #?%20&.txt']).toBe('odd, changed');
+      expect(Object.keys(there)).toHaveLength(10);
+      await a.ok();
+      expect(await a.tree()).toEqual(await b.tree());
+    } else expect(Object.keys(await same(tom, a, b))).toHaveLength(10);
     // The time of a file goes along
     expect((await fs.stat(b.path('letter.txt'))).mtime.getTime()).toBe(Math.floor((await fs.stat(a.path('letter.txt'))).mtimeMs));
     // Nothing is sent or fetched when nothing has changed
@@ -61,6 +72,35 @@ describe('Two computers of one person', () => {
     await a.ok();
     await b.ok();
     expect(line.requests.filter((r) => !/^GET \/(account|sync\/changes)$/.test(r))).toEqual([]);
+  });
+
+  it.runIf(WINDOWS)('keep apart what Windows can only write with one name', async () => {
+    const [tom, a, b] = await two();
+    await put(tom, 'a:b.txt', 'colon');
+    await put(tom, 'a_b.txt', 'line');
+    for (const name of ['x?', 'x_']) {
+      const folder = (await call(tom, 'post', '/files/folders', { parentId: null, name }).expect(201)).body as FileItem;
+      await put(tom, `in ${name}`, name);
+      await call(tom, 'patch', `/files/${(await item(tom, `in ${name}`)).id}`, { parentId: folder.id, name: 'inside.txt' }).expect(200);
+    }
+    await a.write('new here.txt', 'is sent all the same');
+    await a.ok();
+    await b.ok();
+    const there = { 'a:b.txt': 'colon', 'a_b.txt': 'line', 'x?/': '', 'x?/inside.txt': 'x?', 'x_/': '', 'x_/inside.txt': 'x_', 'new here.txt': 'is sent all the same' };
+    expect(await onServer(tom)).toEqual(there);
+    const tree = await a.tree();
+    expect(Object.keys(tree).filter((n) => /^a_b( \(2\))?\.txt$|^x_( \(2\))?\/$/.test(n))).toHaveLength(4);
+    expect(Object.values(tree).sort()).toEqual(Object.values(there).sort());
+    // Each change goes to the right one, and nothing moves without a reason
+    const colon = Object.keys(tree).find((n) => tree[n] === 'colon')!;
+    await a.write(colon, 'colon, changed');
+    line.requests.length = 0;
+    await a.ok();
+    expect(line.requests.length).toBeLessThan(20);
+    await b.ok();
+    expect(await onServer(tom)).toEqual({ ...there, 'a:b.txt': 'colon, changed' });
+    expect(Object.values(await b.tree())).toContain('colon, changed');
+    expect(await fs.readdir(a.path('.dainas-sync/moving'))).toEqual([]);
   });
 
   it('follow changes, renaming, moving and deleting, without sending the content again', async () => {
@@ -218,12 +258,26 @@ describe('Two computers of one person', () => {
     await a.ok();
     await b.ok();
     expect(await same(tom, a, b)).toEqual({ 'f.txt': 'was inside' });
+    // With exactly the same name
+    await a.write('same/deep/inside.txt', 'was deep');
+    await a.write('same/other.txt', 'other');
+    await a.ok();
+    await b.ok();
+    await fs.rename(a.path('same/deep/inside.txt'), a.path('x'));
+    await fs.rm(a.path('same'), { recursive: true });
+    await fs.rename(a.path('x'), a.path('same'));
+    await a.ok();
+    await b.ok();
+    expect(await same(tom, a, b)).toEqual({ 'f.txt': 'was inside', same: 'was deep' });
+    await fs.rm(a.path('same'));
+    await a.ok();
     // Out of a folder with nearly the same name, without a new name
     await a.write('box/BOX/thing.txt', 'thing');
     await a.write('box/more.txt', 'more');
     await a.ok();
-    await fs.rename(a.path('box/BOX'), a.path('BOX'));
+    await fs.rename(a.path('box/BOX'), a.path('x'));
     await fs.rm(a.path('box'), { recursive: true });
+    await fs.rename(a.path('x'), a.path('BOX'));
     await a.ok();
     await b.ok();
     expect(await same(tom, a, b)).toEqual({ 'f.txt': 'was inside', 'BOX/': '', 'BOX/thing.txt': 'thing' });
@@ -249,7 +303,8 @@ describe('Two computers of one person', () => {
     expect(Object.keys(await same(tom, a, b)).sort()).toEqual(['Photos/', 'Photos/one.txt', 'Photos/two.txt', 'f.txt']);
   });
 
-  it('come to rest when a deleted folder has to wait for a person', async () => {
+  // For Windows both names are the same place, so this cannot come up there
+  it.skipIf(WINDOWS)('come to rest when a deleted folder has to wait for a person', async () => {
     const [tom, a] = await two();
     await a.write('c/d.txt', 'came out');
     await a.write('f.txt', 'was there');
@@ -309,13 +364,12 @@ describe('What must never happen', () => {
     const [tom, a] = await two();
     for (let i = 0; i < 5; i += 1) await a.write(`f${i}.txt`, String(i));
     await a.ok();
-    // The program runs, and the disk is taken out
-    const running = a.start(['run', a.folder, '--token-stdin', '--interval', '1', '--settle-ms', '40']);
+    // The program runs, and the disk is taken out. Windows does not let a folder go that is in use
+    const running = WINDOWS ? null : a.start(['run', a.folder, '--token-stdin', '--interval', '1', '--settle-ms', '40']);
     await new Promise((r) => setTimeout(r, 500));
     await fs.rename(a.folder, `${a.folder}-away`);
     await fs.mkdir(a.folder);
-    const ended = await running;
-    expect(ended).toMatchObject({ code: 1, out: expect.stringContaining('Is its disk connected?') });
+    if (running) expect(await running).toMatchObject({ code: 1, out: expect.stringContaining('Is its disk connected?') });
     expect((await a.sync()).out).toContain('not connected');
     expect(await fs.readdir(a.folder)).toEqual([]);
     expect(Object.keys(await onServer(tom))).toHaveLength(5);
@@ -323,6 +377,25 @@ describe('What must never happen', () => {
     await fs.rename(`${a.folder}-away`, a.folder);
     await a.ok();
     await same(tom, a);
+  });
+
+  it.runIf(WINDOWS)('the numbers of files are not believed on another disk', async () => {
+    const [tom, a] = await two();
+    await a.write('private/salary.txt', 'private');
+    await a.write('shared/plan.txt', 'shared');
+    await a.ok();
+    const before = [(await item(tom, 'private')).id, (await item(tom, 'shared')).id];
+    // As after copying the folder: there these numbers belong to others
+    const { DatabaseSync } = await import('node:sqlite');
+    const notes = new DatabaseSync(a.path('.dainas-sync/journal.db'));
+    const number = (id: string) => (notes.prepare('SELECT CAST(inode AS TEXT) AS n FROM base WHERE id = ?').get(id) as { n: string }).n;
+    const [x, y] = [number(before[0]!), number(before[1]!)];
+    for (const [id, n] of [[before[0]!, y], [before[1]!, x]] as const) notes.prepare('UPDATE base SET inode = CAST(? AS INTEGER) WHERE id = ?').run(n, id);
+    notes.exec("UPDATE meta SET value = 'another' WHERE key = 'disk'");
+    notes.close();
+    await a.ok();
+    expect([(await item(tom, 'private')).id, (await item(tom, 'shared')).id]).toEqual(before);
+    expect(await same(tom, a)).toMatchObject({ 'private/salary.txt': 'private', 'shared/plan.txt': 'shared' });
   });
 
   it('many missing files are not deleted without asking, and can be fetched again', async () => {
@@ -342,7 +415,7 @@ describe('What must never happen', () => {
     expect(trash).toHaveLength(15);
   });
 
-  it('a folder that cannot be read is not a deleted one, and links are left alone', async () => {
+  it.skipIf(WINDOWS)('a folder that cannot be read is not a deleted one, and links are left alone', async () => {
     const [tom, a] = await two();
     await a.write('closed/secret.txt', 's');
     await a.write('open/x.txt', 'x');
@@ -403,7 +476,7 @@ describe('What must never happen', () => {
     expect(await onServer(tom).then((t) => Object.keys(t).length)).toBe(4); // Not deleted there either
   });
 
-  it('files that are being written, or cannot be sent, wait and are named', async () => {
+  it.skipIf(WINDOWS)('files that are being written, or cannot be sent, wait and are named', async () => {
     const [tom, a] = await two();
     await a.write('A.txt', 'first');
     await a.write('a.txt', 'second');

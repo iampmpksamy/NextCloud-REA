@@ -23,6 +23,11 @@ pub struct All {
     pub both_stay: Vec<String>,
     /// People know that closing the window does not end the program.
     pub told_background: bool,
+    /// KB in a second. `None`: as fast as it goes.
+    pub upload_limit: Option<u64>,
+    /// Large files wait while the line costs money.
+    pub spare_metered: bool,
+    pub seen: crate::news::Seen,
 }
 
 impl Default for All {
@@ -32,6 +37,9 @@ impl Default for All {
             theme: "system".into(),
             both_stay: Vec::new(),
             told_background: false,
+            upload_limit: None,
+            spare_metered: true,
+            seen: Default::default(),
         }
     }
 }
@@ -77,7 +85,7 @@ impl Settings {
 }
 
 /// The old content or the new one, never a part.
-fn write(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -88,64 +96,9 @@ fn write(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::rename(&new, file)
 }
 
-/// As the desktops do it: a small file that names the program.
-fn start_file() -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(config.join("autostart/com.sixdainas.cloud.desktop"))
-}
-
-pub fn starts_alone() -> bool {
-    start_file().is_some_and(|f| f.exists())
-}
-
-pub fn start_alone(on: bool) -> Result<(), String> {
-    let file = start_file().ok_or("It is not known where your settings lie.")?;
-    let done = if on {
-        // An AppImage lies in another place each time it runs, and says itself where it really is
-        let program = std::env::var_os("APPIMAGE")
-            .map(PathBuf::from)
-            .or_else(|| std::env::current_exe().ok())
-            .and_then(|p| p.to_str().map(str::to_string))
-            .filter(|p| !p.contains('\n'))
-            .ok_or("It is not known where this program lies.")?;
-        write(&file, entry(&program).as_bytes())
-    } else {
-        match fs::remove_file(&file) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
-    };
-    done.map_err(|e| format!("That cannot be changed: {e}"))
-}
-
-fn entry(program: &str) -> String {
-    // The rules of the Desktop Entry Specification: first for the quotes, then for the line
-    let mut quoted = String::new();
-    for c in program.chars() {
-        if matches!(c, '"' | '`' | '$' | '\\') {
-            quoted.push('\\');
-        }
-        quoted.push(c);
-    }
-    let line = quoted.replace('\\', "\\\\").replace('%', "%%");
-    format!("[Desktop Entry]\nType=Application\nName=6DAiNAS Cloud\nComment=Keeps your folders in step\nExec=\"{line}\" --background\nX-GNOME-Autostart-enabled=true\n")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn odd_paths_stay_one_word() {
-        let text = entry("/opt/a b/50% $x \"y\"");
-        assert!(
-            text.contains("Exec=\"/opt/a b/50%% \\\\$x \\\\\"y\\\\\"\" --background\n"),
-            "{text}"
-        );
-    }
 
     #[test]
     fn a_damaged_file_is_kept_aside() {

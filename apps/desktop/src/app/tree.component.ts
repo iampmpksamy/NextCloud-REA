@@ -31,7 +31,14 @@ import { size } from './words';
       }
     </ul>
     <p class="sum" aria-live="polite">Selected {{ size(selected()) }}. {{ size(tree().free) }} free on this disk.</p>
-    @if (selected() > tree().free) {
+    @if (tree().onDemand !== null) {
+      <label class="demand">
+        <input type="checkbox" aria-describedby="demand" [checked]="onDemand()" (change)="demand($event)" />
+        <span>Download files only when I open them</span>
+      </label>
+      <p id="demand" class="muted">All names are shown, and a file comes from the server when a program opens it. That needs a connection and this app running. What is on this computer already stays.</p>
+    }
+    @if (selected() > tree().free && !onDemand()) {
       <p class="notice" data-tone="warning"><dainas-icon name="info" /><span class="words">That is more than this disk has room for.</span></p>
     }
     @if (tooMany(); as n) {
@@ -55,6 +62,7 @@ import { size } from './words';
       .turn { width: 28px; height: 28px; flex-shrink: 0; }
       .turn span { display: inline-flex; transition: transform 120ms; }
       .turn span.open { transform: rotate(90deg); }
+      .demand { flex: none; }
       .sum { font-size: 0.9rem; }
     `
   ]
@@ -63,6 +71,8 @@ export class TreeComponent {
   readonly tree = input.required<Tree>();
   /** The highest folders that are to stay on the server only. */
   readonly changed = output<string[]>();
+  readonly demanded = output<boolean>();
+  protected readonly onDemand = signal(false);
   protected readonly size = size;
   private readonly out = signal<ReadonlySet<string>>(new Set());
   private readonly opened = signal<ReadonlySet<string>>(new Set());
@@ -104,6 +114,7 @@ export class TreeComponent {
   });
 
   constructor() {
+    effect(() => this.onDemand.set(this.tree().onDemand === true));
     effect(() => {
       const folders = this.byId();
       const isOut = (f: TreeFolder) => !f.here && (f.parent === null || folders.get(f.parent)?.here !== false);
@@ -120,6 +131,11 @@ export class TreeComponent {
       at = this.byId().get(at)?.parent ?? null;
     }
     return way;
+  }
+
+  protected demand(e: Event): void {
+    this.onDemand.set((e.target as HTMLInputElement).checked);
+    this.demanded.emit(this.onDemand());
   }
 
   protected turn(id: string): void {

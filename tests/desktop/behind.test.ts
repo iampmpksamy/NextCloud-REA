@@ -1,4 +1,7 @@
 import fs from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import type { DeviceSummary, FolderListing } from '@dainas/shared-types';
 import { call, put } from '../helpers/machine';
@@ -234,6 +237,7 @@ it('says so when the device was signed out in the browser, and goes on with a ne
   const s = await b.until((x) => x.signIn?.step === 'failed');
   expect(s.signIn!.why).toContain('connected with other files');
   expect(await onServer(lena)).toEqual({ 'hers.txt': 'hers' });
+  await expect.poll(() => list(lena)).toEqual([]);
 }, 90_000);
 
 it('without a keyring: says so, never writes the key down, and asks again after a restart', async () => {
@@ -305,6 +309,49 @@ it('refuses what could harm: odd addresses, places outside, programs, and unencr
   await expect(b.call('nonsense')).rejects.toThrow('no call');
 }, 90_000);
 
+it('fetches nothing into a folder for which nobody has chosen yet, whatever else goes on', async () => {
+  const tom = await someone();
+  const { b, id } = await connected(tom);
+  const space = (await call(tom, 'post', '/workspaces', { name: 'Team', kind: 'business' }).expect(201)).body.id as string;
+  await put(tom, 'team.txt', 'team', { spaceId: space });
+  await b.signIn(line.url, tom);
+  const second = (await b.call<{ id: string }>('connect', { folder: b.path('Team'), kind: 'space', place: space })).id;
+  await b.call('pause');
+  await b.until((s) => s.folders.find((f) => f.id === id)!.state === 'paused');
+  await b.call('go_on');
+  for (const name of ['go_on', 'try_again']) await b.call(name, { id: second });
+  await put(tom, 'mark.txt', 'mark');
+  await expect.poll(() => b.tree(id), { timeout: 20_000 }).toEqual({ 'mark.txt': 'mark' });
+  await new Promise((r) => setTimeout(r, 1500));
+  expect(await b.tree(second)).toEqual({});
+  expect((await b.state()).folders.find((f) => f.id === second)!.state).toBe('new');
+  await b.call('choose', { id: second, out: [] });
+  await expect.poll(() => b.tree(second), { timeout: 20_000 }).toEqual({ 'team.txt': 'team' });
+}, 90_000);
+
+it('goes on showing everything while the keyring asks for its password', async () => {
+  const tom = await someone();
+  const question = path.join(os.tmpdir(), `dainas-question-${process.pid}`);
+  await fs.writeFile(question, '');
+  try {
+    const b = await start({ KEYRING_ASKS: question });
+    const { signIn } = await b.signIn(line.url, tom);
+    const joined = b.call<{ id: string }>('connect', { folder: b.path('Cloud'), kind: 'space', place: signIn!.places!.find((p) => p.own)!.id });
+    await new Promise((r) => setTimeout(r, 300));
+    const said = await Promise.race([b.state(), new Promise((r) => setTimeout(() => r('stands still'), 3000))]);
+    expect(said).toMatchObject({ signIn: { step: 'choose' } });
+    // Not taken away under the feet of the folder that needs it
+    await expect(b.call('cancel_sign_in')).rejects.toThrow('being connected');
+    await fs.rm(question);
+    const { id } = await joined;
+    await b.call('choose', { id, out: [] });
+    await inStep(b);
+    expect(await list(tom)).toHaveLength(1);
+  } finally {
+    await fs.rm(question, { force: true });
+  }
+}, 60_000);
+
 it('starts with the sign-in to the computer if somebody wants that', async () => {
   const b = await start();
   expect((await b.state()).startsAlone).toBe(false);
@@ -318,3 +365,273 @@ it('starts with the sign-in to the computer if somebody wants that', async () =>
   b.begin();
   expect((await b.state()).theme).toBe('dark');
 }, 30_000);
+
+it('lets large files wait while the line costs money, in both directions, and everything else goes on', async () => {
+  const tom = await someone();
+  const { b, id } = await connected(tom);
+  const large = 'x'.repeat(10_000_001);
+  await b.call('metered', { is: true });
+  expect(await b.state()).toMatchObject({ metered: true, spareMetered: true });
+  await fs.writeFile(b.path('Cloud', 'film.mp4'), large);
+  await fs.writeFile(b.path('Cloud', 'note.txt'), 'note');
+  await put(tom, 'music.zip', large);
+  await put(tom, 'small.txt', 'small');
+  await expect.poll(async () => Object.keys(await onServer(tom)).sort(), { timeout: 20_000 }).toEqual(['music.zip', 'note.txt', 'small.txt']);
+  await expect.poll(async () => Object.keys(await b.tree(id)).sort(), { timeout: 20_000 }).toEqual(['film.mp4', 'note.txt', 'small.txt']);
+  // It rests, and says what waits
+  expect((await b.until((s) => s.folders[0]!.state === 'inStep' && s.folders[0]!.later === 2)).folders[0]!.problems).toEqual([]);
+  await b.call('metered', { is: false });
+  await expect.poll(async () => [Object.keys(await onServer(tom)).length, Object.keys(await b.tree(id)).length], { timeout: 30_000 }).toEqual([4, 4]);
+  await b.until((s) => s.folders[0]!.state === 'inStep' && s.folders[0]!.later === 0);
+
+  // In the middle of a file, and only until somebody does not want it
+  await b.call('set', { uploadLimit: 1000 });
+  await fs.writeFile(b.path('Cloud', 'film.mp4'), `${large}${large}`);
+  await b.until((s) => (s.folders[0]!.passing?.done ?? 0) > 0, 30_000);
+  await b.call('metered', { is: true });
+  await b.until((s) => s.folders[0]!.later === 1, 30_000);
+  await b.call('set', { uploadLimit: 0 });
+  await new Promise((r) => setTimeout(r, 1500));
+  expect((await onServer(tom))['film.mp4']).toHaveLength(large.length);
+  await b.call('set', { spareMetered: false });
+  await expect.poll(async () => (await onServer(tom))['film.mp4']!.length, { timeout: 30_000 }).toBe(2 * large.length);
+}, 120_000);
+
+it('leaves a large file that was changed on both sides where it is, until the other one can come', async () => {
+  const tom = await someone();
+  const large = (c: string) => c.repeat(10_000_001);
+  const film = await put(tom, 'film.mp4', large('a'));
+  const { b, id } = await connected(tom);
+  await b.call('metered', { is: true });
+  await put(tom, 'film.mp4', large('b'), { fileId: film.id, replaces: film.versionId });
+  await put(tom, 'new.zip', large('c'));
+  await fs.writeFile(b.path('Cloud', 'film.mp4'), 'mine');
+  await fs.writeFile(b.path('Cloud', 'new.zip'), 'also mine');
+  await b.until((s) => s.folders[0]!.state === 'inStep' && s.folders[0]!.later === 2, 30_000);
+  // Saved once more under the same name
+  await fs.writeFile(b.path('Cloud', 'film.mp4'), 'mine, later');
+  await b.call('go_on', { id });
+  await new Promise((r) => setTimeout(r, 3000));
+  expect((await b.state()).folders[0]).toMatchObject({ state: 'inStep', later: 2, problems: [] });
+  expect(await b.tree(id)).toEqual({ 'film.mp4': 'mine, later', 'new.zip': 'also mine' });
+  await b.call('metered', { is: false });
+  await expect.poll(async () => Object.values(await b.tree(id)).map((t) => t.slice(0, 20)).sort(), { timeout: 30_000 })
+    .toEqual(['also mine', large('b').slice(0, 20), large('c').slice(0, 20), 'mine, later']);
+  expect((await b.tree(id))['film.mp4']!.slice(0, 3)).toBe('bbb');
+
+  // Known before anything starts: nothing of a large file goes out first
+  await b.stop();
+  (b as unknown as { env: object }).env = { METERED: '1' };
+  await fs.writeFile(b.path('Cloud', 'late.zip'), large('d'));
+  b.begin();
+  const s = await b.until((s) => s.folders[0]!.state === 'inStep' && s.folders[0]!.later === 1, 30_000);
+  expect(s.metered).toBe(true);
+  expect(Object.keys(await onServer(tom))).not.toContain('late.zip');
+}, 120_000);
+
+it('sends no faster than somebody wants, and a pause does not wait for the slow rest', async () => {
+  const tom = await someone();
+  const { b } = await connected(tom);
+  for (const bad of [1, 49, 1e12]) await expect(b.call('set', { uploadLimit: bad })).rejects.toThrow('limit');
+  await b.call('set', { uploadLimit: 1000 });
+  const from = Date.now();
+  await fs.writeFile(b.path('Cloud', 'a.bin'), 'x'.repeat(2_500_000));
+  await expect.poll(async () => Object.keys(await onServer(tom)), { timeout: 20_000 }).toEqual(['a.bin']);
+  expect(Date.now() - from).toBeGreaterThan(2400);
+  await b.stop();
+  b.begin();
+  await inStep(b);
+  expect(await b.state()).toMatchObject({ uploadLimit: 1000 });
+  await fs.writeFile(b.path('Cloud', 'b.bin'), 'y'.repeat(9_000_000));
+  await b.until((s) => s.folders[0]!.passing?.path === 'b.bin');
+  const before = Date.now();
+  await b.call('pause');
+  await b.until((s) => s.folders[0]!.state === 'paused');
+  expect(Date.now() - before).toBeLessThan(1500);
+  await b.call('set', { uploadLimit: 0 });
+  await b.call('go_on');
+  await expect.poll(async () => (await onServer(tom))['b.bin']?.length, { timeout: 20_000 }).toBe(9_000_000);
+}, 90_000);
+
+it('tells once what others did, and nothing from before', async () => {
+  const [tom, lena] = [await someone(), await someone()];
+  const share = async (name: string) => {
+    const item = await mkdir(lena, name);
+    await call(lena, 'post', '/shares', { kind: 'person', itemId: item, userId: tom.id, rights: 'view' }).expect(201);
+    return item;
+  };
+  await share('Old');
+  const { b } = await connected(tom, { ASK_EVERY_MS: '150' });
+  const known = async () => Object.values((JSON.parse(await fs.readFile(b.path('config', 'settings.json'), 'utf8')) as { seen: Record<string, string[]> }).seen)[0]?.length;
+  await expect.poll(known, { timeout: 10_000 }).toBe(1);
+  const again = await share('New folder');
+  await expect.poll(() => b.told, { timeout: 10_000 }).toHaveLength(1);
+  expect(b.told[0]).toMatch(/^.+ shared “New folder” with you$/);
+  await b.stop();
+  await share('While away');
+  b.begin();
+  await expect.poll(() => b.told, { timeout: 15_000 }).toHaveLength(2);
+  expect(b.told[1]).toContain('While away');
+  const space = (await call(lena, 'post', '/workspaces', { name: 'Choir', kind: 'business' }).expect(201)).body.id as string;
+  await call(lena, 'post', `/workspaces/${space}/members`, { username: PEOPLE[next - 2], role: 'member' }).expect(201);
+  await expect.poll(() => b.told, { timeout: 10_000 }).toHaveLength(3);
+  expect(b.told[2]).toContain('added you to Choir');
+  await new Promise((r) => setTimeout(r, 800));
+  expect(b.told).toHaveLength(3);
+  // In the trash the notice is gone, and with the folder it comes back. That is not new
+  const bell = async () => ((await call(tom, 'get', '/notifications').expect(200)).body as { items: unknown[] }).items.length;
+  const all = await bell();
+  await call(lena, 'delete', `/files/${again}`).expect((r) => expect(r.status).toBeLessThan(300));
+  await expect.poll(bell).toBe(all - 1);
+  await expect.poll(known).toBe(all);
+  await new Promise((r) => setTimeout(r, 800));
+  await call(lena, 'post', `/trash/${again}/restore`, {}).expect((r) => expect(r.status).toBeLessThan(300));
+  await expect.poll(bell).toBe(all);
+  await new Promise((r) => setTimeout(r, 800));
+  expect(b.told).toHaveLength(3);
+}, 90_000);
+
+/** As a file manager does it. */
+const beside = async (at: string) => {
+  const line = net.connect(at);
+  const roots: string[][] = [];
+  const waiting = new Map<number, (v: Record<string, unknown>) => void>();
+  let [rest, count] = ['', 0];
+  line.on('error', () => undefined);
+  line.on('data', (d) => {
+    const lines = (rest + String(d)).split('\n');
+    rest = lines.pop()!;
+    for (const said of lines.map((l) => JSON.parse(l) as Record<string, unknown>)) {
+      if (said['roots']) roots.push(said['roots'] as string[]);
+      else waiting.get(said['n'] as number)?.(said);
+    }
+  });
+  const ask = (q: object) =>
+    new Promise<Record<string, unknown>>((done) => {
+      waiting.set((count += 1), done);
+      line.write(`${JSON.stringify({ n: count, ...q })}\n`);
+    });
+  const look = async (...paths: string[]) => (await ask({ look: paths }))['states'] as Array<string | null>;
+  return { line, roots, ask, look };
+};
+
+it.skipIf(process.platform === 'win32')('tells file managers how files stand, and opens their pages', async () => {
+  const tom = await someone();
+  const work = await mkdir(tom, 'Work');
+  const plan = await put(tom, 'plan.txt', 'plan', { parentId: work });
+  await put(tom, 'top.txt', 'top');
+  const at = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'dainas-beside-')), 'app', 'files.sock');
+  const { b, id } = await connected(tom, { BESIDE: at });
+  const inside = (...names: string[]) => path.join(id, ...names);
+  const m = await beside(at);
+  // Nobody else may ask
+  expect((await fs.stat(path.dirname(at))).mode & 0o077).toBe(0);
+  expect(await m.look(inside('Work'), inside('Work', 'plan.txt'), inside('top.txt'))).toEqual(['same', 'same', 'same']);
+  expect(m.roots).toEqual([[id]]);
+  expect(await m.look(inside('.dainas-sync'), inside('gone.txt'), b.path('config'), '/', id, 'x', `${id}x/y`)).toEqual([null, null, null, null, null, null, null]);
+
+  // Nothing reaches the server now: what was changed is not called synced, and neither is its folder
+  line.trouble = () => 'before';
+  await fs.writeFile(inside('Work', 'plan.txt'), 'changed here');
+  await fs.writeFile(inside('new.txt'), 'new');
+  await b.until((s) => s.folders[0]!.state === 'offline');
+  expect(await m.look(inside('Work'), inside('Work', 'plan.txt'), inside('new.txt'), inside('top.txt'))).toEqual([null, 'waits', 'waits', 'same']);
+  expect(await m.ask({ do: 'link', path: inside('new.txt') })).toMatchObject({ error: 'This is not on the server yet.' });
+  await expect.poll(() => b.told).toContain('new.txt: not possible');
+  const before = m.roots.length;
+  line.trouble = () => null;
+  await b.call('go_on', { id });
+  await inStep(b);
+  await expect.poll(() => m.roots.length).toBeGreaterThan(before);
+  expect(await m.look(inside('Work'), inside('Work', 'plan.txt'), inside('new.txt'))).toEqual(['same', 'same', 'same']);
+
+  // Pages
+  b.opened.length = 0;
+  expect(await m.ask({ do: 'link', path: inside('Work', 'plan.txt') })).toMatchObject({ link: `${line.url}/item/${plan.id}` });
+  for (const act of ['share', 'versions', 'open']) expect(await m.ask({ do: act, path: inside('Work', 'plan.txt') })).toMatchObject({ done: true });
+  expect(b.opened).toEqual(['?show=share', '?show=versions', ''].map((q) => `${line.url}/item/${plan.id}${q}`));
+  expect(await m.ask({ do: 'link', path: id })).toMatchObject({ link: `${line.url}/files` });
+  expect(await m.ask({ do: 'delete', path: inside('top.txt') })).toMatchObject({ error: 'There is no such page.' });
+  expect(await m.ask({ do: 'share', path: '/etc/passwd' })).toMatchObject({ error: 'This lies in no connected folder.' });
+  await fs.symlink(id, b.path('way'));
+  expect(await m.ask({ do: 'link', path: b.path('way', 'Work') })).toMatchObject({ link: `${line.url}/item/${work}` });
+  expect(await b.call('item_page', { id, item: plan.id, show: 'link' })).toBe(`${line.url}/item/${plan.id}`);
+  await expect(b.call('item_page', { id, item: '../x', show: 'share' })).rejects.toThrow('no such page');
+
+  // Killed: the old socket is in nobody's way, and a second program does not take it from the first
+  const closed = new Promise((r) => m.line.once('close', r));
+  await b.stop(true);
+  await closed;
+  b.begin();
+  await inStep(b);
+  const again = await beside(at);
+  expect(await again.look(inside('top.txt'))).toEqual(['same']);
+  // Something that is no question is no reason to hang up
+  again.line.write('{"n":7,"look":["\\udcff"]}\nno question\n');
+  expect(await again.look(inside('top.txt'))).toEqual(['same']);
+  again.line.destroy();
+  const last = await beside(at);
+  await b.call('sign_out', { id });
+  await expect.poll(() => last.roots.at(-1)).toEqual([]);
+  expect(await last.look(inside('top.txt'))).toEqual([null]);
+  last.line.destroy();
+  await fs.rm(path.dirname(path.dirname(at)), { recursive: true });
+});
+
+it.skipIf(process.platform === 'win32')('calls nothing synced that is not, says nothing of what never will be, and bears those who do not listen', async () => {
+  const tom = await someone();
+  const work = await mkdir(tom, 'Work');
+  const many = await mkdir(tom, 'Many');
+  for (let i = 0; i < 20; i++) await put(tom, `${i}.txt`, `${i}`, { parentId: many });
+  await put(tom, 'plan.txt', 'plan', { parentId: work });
+  const at = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'dainas-beside-')), 'app', 'files.sock');
+  const { b, id } = await connected(tom, { BESIDE: at });
+  const inside = (...names: string[]) => path.join(id, ...names);
+  const m = await beside(at);
+  expect(await m.ask({ folder: id })).toMatchObject({ states: { Many: 'same', Work: 'same', '.dainas-sync': null } });
+  expect(await m.ask({ folder: inside('Work') })).toMatchObject({ states: { 'plan.txt': 'same' } });
+  expect(await m.ask({ folder: '/etc' })).toMatchObject({ states: {} });
+
+  // Links, what lies behind them, and files that programs make for themselves
+  await fs.symlink('/etc', inside('Work', 'link'));
+  await fs.writeFile(inside('Work', 'x.tmp'), 'x');
+  await expect.poll(async () => (await b.state()).folders[0]!.state, { timeout: 15_000 }).toBe('attention');
+  expect(await m.look(inside('Work', 'link'), inside('Work', 'link', 'passwd'), inside('Work', 'x.tmp'), inside('Work'))).toEqual([null, null, null, 'same']);
+
+  // A large file that waits for another line
+  await b.call('metered', { is: true });
+  await fs.writeFile(inside('Work', 'film.mp4'), 'x'.repeat(10_000_001));
+  await b.until((s) => s.folders[0]!.later === 1);
+  expect(await m.look(inside('Work', 'film.mp4'), inside('Work'), inside('Many'))).toEqual(['waits', 'waits', 'same']);
+  await fs.rm(inside('Work', 'film.mp4'));
+  await fs.rm(inside('Work', 'link'));
+  await inStep(b);
+
+  // Much is missing, and the app asks whether that was on purpose
+  for (let i = 0; i < 15; i++) await fs.rm(inside('Many', `${i}.txt`));
+  await b.until((s) => s.folders[0]!.state === 'attention');
+  expect(await m.look(inside('Many'), inside('Many', '19.txt'))).toEqual([null, 'same']);
+
+  // Somebody who asks and never reads the answers, and one who comes by a link to the home folder
+  const deaf = net.connect(at);
+  deaf.on('error', () => undefined);
+  deaf.pause();
+  const question = `${JSON.stringify({ n: 1, look: Array<string>(2000).fill(inside('Many')) })}\n`;
+  for (let i = 0; i < 100; i++) deaf.write(question);
+  const gone = new Promise((r) => deaf.once('close', r));
+  for (let i = 0; i < 20; i++) expect(await m.look(inside('Work'))).toEqual([null]);
+  await new Promise((r) => setTimeout(r, 3000));
+  deaf.resume();
+  await gone;
+  await b.stop();
+  await fs.symlink(b.dir, `${b.dir}-link`);
+  (b as unknown as { env: object }).env = { BESIDE: at, HOME: `${b.dir}-link` };
+  b.begin();
+  await b.until((s) => s.folders[0]!.state === 'attention');
+  const last = await beside(at);
+  expect(await last.look(path.join(`${b.dir}-link`, 'Cloud', 'Many', '19.txt'))).toEqual(['same']);
+  expect(last.roots[0]).toEqual([id, path.join(`${b.dir}-link`, 'Cloud')]);
+  last.line.destroy();
+  await fs.rm(`${b.dir}-link`);
+  await fs.rm(path.dirname(path.dirname(at)), { recursive: true });
+}, 90_000);

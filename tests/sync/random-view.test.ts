@@ -62,7 +62,7 @@ it.concurrent.each(SEEDS)('a guest who may only look changes nothing and loses n
   const change = async () => {
     const names = Object.keys(await d.tree());
     const [files, folders] = [names.filter((n) => !n.endsWith('/')), ['', ...names.filter((n) => n.endsWith('/'))]];
-    const [file, folder, to] = [some(files), some(folders.slice(1)), path.join(some(folders)!, some(NAMES)!)];
+    const [file, folder, to] = [some(files), some(folders.slice(1)), path.posix.join(some(folders)!, some(NAMES)!)];
     const there = await fs.lstat(d.path(to)).then(() => true, () => false);
     const text = `guest ${(made += 1)}`;
     const what = roll(7);

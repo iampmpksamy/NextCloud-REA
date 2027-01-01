@@ -1,8 +1,10 @@
 //! What the server offers to devices. No call follows a redirect: the token must not reach another address.
 
+use crate::line::Line;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cell::RefCell;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -107,6 +109,17 @@ pub struct Space {
     pub used_bytes: u64,
     #[serde(default)]
     pub quota_bytes: Option<u64>,
+}
+
+/// What the bell in the browser shows.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notice {
+    pub id: String,
+    pub created_at: String,
+    pub read: bool,
+    #[serde(flatten)]
+    pub more: Value,
 }
 
 #[derive(Debug, Deserialize)]
@@ -226,6 +239,25 @@ impl Api {
         body: Option<(&str, &[u8])>,
         range: Option<(u64, u64)>,
     ) -> Result<Answer> {
+        let request = self.request(method, path, range);
+        let sent = match body {
+            Some((kind, bytes)) => self.agent.run(
+                request
+                    .header("Content-Type", kind)
+                    .body(bytes)
+                    .map_err(bad)?,
+            ),
+            None => self.agent.run(request.body(()).map_err(bad)?),
+        };
+        Self::answer(sent)
+    }
+
+    fn request(
+        &self,
+        method: &str,
+        path: &str,
+        range: Option<(u64, u64)>,
+    ) -> ureq::http::request::Builder {
         let mut request = ureq::http::Request::builder()
             .method(method)
             .uri(format!("{}{path}", self.base))
@@ -239,16 +271,12 @@ impl Api {
         if let Some((first, last)) = range {
             request = request.header("Range", format!("bytes={first}-{last}"));
         }
-        let bad = |e: ureq::http::Error| Error::Wrong(format!("This address cannot be used: {e}"));
-        let sent = match body {
-            Some((kind, bytes)) => self.agent.run(
-                request
-                    .header("Content-Type", kind)
-                    .body(bytes)
-                    .map_err(bad)?,
-            ),
-            None => self.agent.run(request.body(()).map_err(bad)?),
-        };
+        request
+    }
+
+    fn answer(
+        sent: std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<Answer> {
         let mut response = sent.map_err(|e| Error::Later(e.to_string()))?;
         let status = response.status().as_u16();
         let etag = response
@@ -378,11 +406,19 @@ impl Api {
             .collect()
     }
 
+    pub fn notices(&self) -> Result<Vec<Notice>> {
+        #[derive(Deserialize)]
+        struct List {
+            items: Vec<Notice>,
+        }
+        Ok(self.json::<List>("GET", "/notifications", None)?.items)
+    }
+
     pub fn start_login(&self, name: &str) -> Result<Login> {
         self.json(
             "POST",
             "/devices/login",
-            Some(json!({ "kind": "linux", "name": name })),
+            Some(json!({ "kind": std::env::consts::OS, "name": name })),
         )
     }
 
@@ -454,8 +490,24 @@ impl Api {
     }
 
     /// One piece of a file, and only if the file is still the one with this checksum.
+    /// Another one for the same server and device, for another thread.
+    pub fn twin(&self) -> Api {
+        Api {
+            agent: self.agent.clone(),
+            base: self.base.clone(),
+            token: self.token.clone(),
+            generation: self.generation.clone(),
+            place: self.place.clone(),
+        }
+    }
+
     pub fn content(&self, id: &str, sha256: &str, from: u64, size: u64) -> Result<Vec<u8>> {
-        let last = (from + PIECE).min(size) - 1;
+        self.part(id, sha256, from, size, PIECE)
+    }
+
+    /// Not more than `most` bytes of it.
+    pub fn part(&self, id: &str, sha256: &str, from: u64, size: u64, most: u64) -> Result<Vec<u8>> {
+        let last = (from + most).min(size) - 1;
         let answer = self.send(
             "GET",
             &format!("/files/{id}/content"),
@@ -480,13 +532,23 @@ impl Api {
         self.json("GET", &format!("/uploads/{id}"), None)
     }
 
-    pub fn append(&self, id: &str, offset: u64, bytes: &[u8]) -> Result<Upload> {
-        let answer = self.send(
-            "PUT",
-            &format!("/uploads/{id}?offset={offset}"),
-            Some(("application/octet-stream", bytes)),
-            None,
-        )?;
+    /// As fast as `line` allows, and not to the end once `halt` is set.
+    pub fn append(
+        &self,
+        id: &str,
+        offset: u64,
+        bytes: &[u8],
+        line: &Line,
+        halt: &AtomicBool,
+    ) -> Result<Upload> {
+        let mut slowly = line.slowly(bytes, halt);
+        let request = self
+            .request("PUT", &format!("/uploads/{id}?offset={offset}"), None)
+            .header("Content-Type", "application/octet-stream")
+            .header("Content-Length", bytes.len())
+            .body(ureq::SendBody::from_reader(&mut slowly))
+            .map_err(bad)?;
+        let answer = Self::answer(self.agent.run(request))?;
         serde_json::from_slice(&answer.body)
             .map_err(|_| Error::Later("the answer cannot be read".into()))
     }
@@ -504,6 +566,10 @@ impl Api {
         self.send("DELETE", &format!("/uploads/{id}"), None, None)
             .map(|_| ())
     }
+}
+
+fn bad(e: ureq::http::Error) -> Error {
+    Error::Wrong(format!("This address cannot be used: {e}"))
 }
 
 fn encode(text: &str) -> String {

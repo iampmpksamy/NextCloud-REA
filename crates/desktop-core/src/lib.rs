@@ -1,12 +1,20 @@
 //! What stands behind the window and the tray: connected folders, each kept in step by a thread of its own, and the
 //! calls of the pages. Nothing here knows about windows, so all of it can be tested without one.
 
+#[cfg(unix)]
+mod beside;
 mod folder;
+mod news;
 mod settings;
+#[cfg_attr(windows, path = "start_windows.rs")]
+#[cfg_attr(unix, path = "start_linux.rs")]
+mod start;
 mod versions;
 
 use dainas_sync_engine::api::{self, Api, Kind, Login};
 use dainas_sync_engine::disk;
+use dainas_sync_engine::line::{Line, SLOWEST};
+use dainas_sync_engine::os;
 use dainas_sync_engine::setup::{self, Connected, Files, NO_KEYRING};
 use folder::Folder;
 use serde::de::DeserializeOwned;
@@ -15,6 +23,7 @@ use serde_json::{json, Value};
 use settings::Settings;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -47,8 +56,11 @@ struct SignIn {
     login: Login,
     device: String,
     done: Option<Result<Approved, String>>,
+    /// A folder is being connected with it. The keyring may ask for its password meanwhile, and nobody else waits.
+    joining: bool,
 }
 
+#[derive(Clone)]
 struct Approved {
     key: String,
     user: String,
@@ -62,6 +74,10 @@ pub struct Core {
     folders: Mutex<Vec<Arc<Folder>>>,
     sign_in: Mutex<Option<SignIn>>,
     count: Mutex<u64>,
+    line: Arc<Line>,
+    metered: AtomicBool,
+    #[cfg(unix)]
+    beside: Arc<beside::Listeners>,
 }
 
 fn read<T: DeserializeOwned>(args: Value) -> Result<T, String> {
@@ -73,28 +89,169 @@ struct Which {
     id: String,
 }
 
+/// Of a folder with more files the others are asked for one by one.
+#[cfg(unix)]
+const MOST_IN_ONE: usize = 5000;
+
 impl Core {
     /// `config`: the folder for the settings of this program. Starts what was running before.
-    pub fn new(config: &Path, desktop: Arc<dyn Desktop>) -> Arc<Core> {
+    /// `metered`: whether the line costs money now. Known before anything starts, or large files would begin.
+    pub fn new(config: &Path, desktop: Arc<dyn Desktop>, metered: bool) -> Arc<Core> {
         let settings = Arc::new(Settings::read(config));
-        let folders = settings
-            .get()
-            .folders
-            .iter()
-            .map(|f| Folder::new(&f.path, desktop.clone(), settings.clone()))
-            .collect::<Vec<_>>();
-        for (folder, known) in folders.iter().zip(settings.get().folders) {
+        let line = Arc::new(Line::default());
+        line.set_limit(
+            settings
+                .get()
+                .upload_limit
+                .map(|kb| kb.saturating_mul(1000)),
+        );
+        line.let_large_files_wait(metered && settings.get().spare_metered);
+        #[cfg(unix)]
+        let beside = Arc::new(beside::Listeners::default());
+        let core = Arc::new_cyclic(|_me| {
+            #[cfg(unix)]
+            let desktop: Arc<dyn Desktop> = Arc::new(beside::Both {
+                desktop,
+                beside: beside.clone(),
+                core: _me.clone(),
+            });
+            let folders = settings
+                .get()
+                .folders
+                .iter()
+                .map(|f| Folder::new(&f.path, desktop.clone(), settings.clone(), line.clone()))
+                .collect();
+            Core {
+                desktop,
+                settings,
+                folders: Mutex::new(folders),
+                sign_in: Mutex::new(None),
+                count: Mutex::new(0),
+                line,
+                metered: AtomicBool::new(metered),
+                #[cfg(unix)]
+                beside,
+            }
+        });
+        for (folder, known) in core.all().iter().zip(core.settings.get().folders) {
             if known.chosen {
                 folder.start();
             }
         }
-        Arc::new(Core {
-            desktop,
-            settings,
-            folders: Mutex::new(folders),
-            sign_in: Mutex::new(None),
-            count: Mutex::new(0),
+        core
+    }
+
+    /// For the file managers. `at`: another socket than the usual one.
+    #[cfg(unix)]
+    pub fn listen_beside(self: &Arc<Self>, at: Option<&Path>) -> Result<(), String> {
+        let at = at.map(Path::to_path_buf).or_else(beside::place);
+        beside::listen(self, &at.ok_or("There is no place for it.")?).map_err(text)
+    }
+
+    /// The connected folder that a file lies in. With folders inside each other: the inner one.
+    fn around(&self, path: &Path) -> Option<Arc<Folder>> {
+        let all = self.all().into_iter().filter(|f| f.holds(path));
+        all.max_by_key(|f| f.root.components().count())
+    }
+
+    /// How these files and folders stand, by their whole paths. None: nothing to say about it.
+    #[cfg(unix)]
+    fn states(&self, paths: &[String]) -> Vec<Option<&'static str>> {
+        let mut out = vec![None; paths.len()];
+        for folder in self.all() {
+            let mine: Vec<(usize, &Path)> = paths
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (i, Path::new(p)))
+                .filter(|(_, p)| self.around(p).is_some_and(|f| f.root == folder.root))
+                .collect();
+            let asked: Vec<&Path> = mine.iter().map(|(_, p)| *p).collect();
+            for ((i, _), state) in mine.iter().zip(folder.states(&asked)) {
+                out[*i] = state;
+            }
+        }
+        out
+    }
+
+    /// What lies in a folder, by its names. So a file manager that asks for one file after the other asks once.
+    #[cfg(unix)]
+    fn states_in(&self, folder: &Path) -> serde_json::Map<String, Value> {
+        if self.around(folder).is_none() {
+            return Default::default();
+        }
+        let names: Vec<String> = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .take(MOST_IN_ONE)
+            .collect();
+        let paths: Vec<String> = names
+            .iter()
+            .map(|n| folder.join(n).to_string_lossy().into_owned())
+            .collect();
+        let states = self.states(&paths);
+        names
+            .into_iter()
+            .zip(states.iter().map(|s| json!(s)))
+            .collect()
+    }
+
+    /// The address of a file or folder on the web. `show`: `share`, `versions`, or nothing for the item itself.
+    pub fn page_of(&self, path: &Path, show: &str) -> Result<String, String> {
+        // Somebody may have come here through a link, or on Windows with other letters
+        let real = path
+            .parent()
+            .zip(path.file_name())
+            .and_then(|(up, name)| Some(os::real_path(up).ok()?.join(name)));
+        let path = real.as_deref().unwrap_or(path);
+        let folder = self
+            .around(path)
+            .ok_or("This lies in no connected folder.")?;
+        let server = folder.about().server;
+        Ok(match folder.item_at(path)? {
+            None => match folder.about() {
+                // The folder itself. One's own files, a workspace, or something that was shared
+                a if a.kind == "share" => format!("{server}/item/{}{}", a.space, asks(show)),
+                a if a.place.is_empty() => format!("{server}/files"),
+                a => format!("{server}/w/{}/files", a.space),
+            },
+            Some(id) => format!("{server}/item/{id}{}", asks(show)),
         })
+    }
+
+    /// For the menu of a file manager.
+    pub fn free(&self, path: &Path) -> Result<String, String> {
+        let path = os::real_path(path).map_err(text)?;
+        let folder = self.around(&path);
+        folder
+            .ok_or("This lies in no connected folder.")?
+            .free(&path)
+    }
+
+    pub fn show_page_of(&self, path: &Path, show: &str) -> Result<(), String> {
+        if !["open", "share", "versions"].contains(&show) {
+            return Err("There is no such page.".into());
+        }
+        self.open_page(&self.page_of(path, show)?)
+    }
+
+    /// Asks the servers now and then for what others did, and tells it.
+    pub fn listen(self: &Arc<Self>, every: Duration) {
+        news::listen(self, every);
+    }
+
+    /// Whether the line that this computer uses now costs money, as far as its system knows.
+    pub fn metered(&self, is: bool) {
+        self.metered.store(is, Ordering::SeqCst);
+        self.spare();
+    }
+
+    fn spare(&self) {
+        let wait = self.metered.load(Ordering::SeqCst) && self.settings.get().spare_metered;
+        if self.line.let_large_files_wait(wait) {
+            self.all().iter().for_each(|f| f.look());
+            self.desktop.changed();
+        }
     }
 
     fn folder(&self, id: &str) -> Result<Arc<Folder>, String> {
@@ -128,7 +285,9 @@ impl Core {
                 nothing
             }
             "cancel_sign_in" => {
-                self.cancel();
+                if !self.cancel() {
+                    return Err("The folder is being connected already.".into());
+                }
                 nothing
             }
             "connect" => self.connect(args),
@@ -137,11 +296,19 @@ impl Core {
                 #[derive(Deserialize)]
                 struct Choice {
                     id: String,
-                    out: Vec<String>,
+                    /// Left away: as it is.
+                    out: Option<Vec<String>>,
+                    #[serde(rename = "onDemand")]
+                    on_demand: Option<bool>,
                 }
                 let c: Choice = read(args)?;
                 let folder = self.folder(&c.id)?;
-                folder.choose(&c.out)?;
+                if let Some(on) = c.on_demand {
+                    folder.on_demand(on)?; // First: otherwise everything would be fetched already
+                }
+                if let Some(out) = c.out {
+                    folder.choose(&out)?;
+                }
                 self.settings.change(|s| {
                     s.folders
                         .iter_mut()
@@ -217,6 +384,30 @@ impl Core {
                 self.desktop.open(&path)?;
                 nothing
             }
+            "away" => {
+                #[derive(Deserialize)]
+                struct Away {
+                    id: String,
+                    paths: Vec<String>,
+                }
+                let a: Away = read(args)?;
+                Ok(self.folder(&a.id)?.away(&a.paths).into())
+            }
+            "free" => {
+                #[derive(Deserialize)]
+                struct Free {
+                    id: String,
+                    path: String,
+                }
+                let f: Free = read(args)?;
+                let folder = self.folder(&f.id)?;
+                let below = Path::new(&f.path);
+                let inside = |c| matches!(c, std::path::Component::Normal(_));
+                if !below.components().all(inside) {
+                    return Err("This lies outside of the folder.".into());
+                }
+                Ok(folder.free(&folder.root.join(below))?.into())
+            }
             "open_web" => {
                 #[derive(Deserialize)]
                 struct Web {
@@ -239,6 +430,26 @@ impl Core {
                 self.open_page(&page)?;
                 nothing
             }
+            "item_page" => {
+                #[derive(Deserialize)]
+                struct Page {
+                    id: String,
+                    item: String,
+                    /// `link`: only say the address.
+                    show: String,
+                }
+                let p: Page = read(args)?;
+                let harmless = |t: &str| t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+                if !harmless(&p.item) || !harmless(&p.show) {
+                    return Err("There is no such page.".into());
+                }
+                let page = format!("{}/item/{}", self.folder(&p.id)?.about().server, p.item);
+                if p.show == "link" {
+                    return Ok(page.into());
+                }
+                self.open_page(&(page + &asks(&p.show)))?;
+                nothing
+            }
             "sign_out" => self.sign_out(&read::<Which>(args)?.id),
             "set" => {
                 #[derive(Deserialize)]
@@ -246,16 +457,33 @@ impl Core {
                     theme: Option<String>,
                     #[serde(rename = "startsAlone")]
                     starts_alone: Option<bool>,
+                    /// KB in a second. 0: as fast as it goes.
+                    #[serde(rename = "uploadLimit")]
+                    upload_limit: Option<u64>,
+                    #[serde(rename = "spareMetered")]
+                    spare_metered: Option<bool>,
                 }
                 let s: Set = read(args)?;
                 if let Some(on) = s.starts_alone {
-                    settings::start_alone(on)?;
+                    start::start_alone(on)?;
                 }
                 if let Some(theme) = s.theme {
                     if !["system", "light", "dark"].contains(&theme.as_str()) {
                         return Err("There is no such theme.".into());
                     }
                     self.settings.change(|all| all.theme = theme)?;
+                }
+                if let Some(kb) = s.upload_limit {
+                    let limit = Some(kb).filter(|kb| *kb > 0);
+                    if limit.is_some_and(|kb| !(SLOWEST / 1000..=10_000_000).contains(&kb)) {
+                        return Err("This limit is too small or too large.".into());
+                    }
+                    self.settings.change(|all| all.upload_limit = limit)?;
+                    self.line.set_limit(limit.map(|kb| kb.saturating_mul(1000)));
+                }
+                if let Some(on) = s.spare_metered {
+                    self.settings.change(|all| all.spare_metered = on)?;
+                    self.spare();
                 }
                 self.desktop.changed();
                 nothing
@@ -303,9 +531,13 @@ impl Core {
             "folders": self.all().iter().map(|f| f.state()).collect::<Vec<_>>(),
             "signIn": sign_in,
             "theme": self.settings.get().theme,
-            "startsAlone": settings::starts_alone(),
+            "startsAlone": start::starts_alone(),
+            "uploadLimit": self.settings.get().upload_limit.unwrap_or(0),
+            "spareMetered": self.settings.get().spare_metered,
+            "metered": self.metered.load(Ordering::SeqCst),
             "version": env!("CARGO_PKG_VERSION"),
-            "home": std::env::var("HOME").unwrap_or_default(),
+            "system": std::env::consts::OS,
+            "home": os::home().unwrap_or_default().display().to_string(),
         })
     }
 
@@ -346,10 +578,14 @@ impl Core {
         } else {
             setup::check_address(&address, false)?;
         }
-        self.cancel();
+        if !self.cancel() {
+            return Err(
+                "A folder is being connected. Is your keyring asking for its password?".into(),
+            );
+        }
         let api = Api::new(&address, None);
         let (_, generation) = api.server().map_err(text)?;
-        let device = setup::computer_name();
+        let device = os::computer_name();
         let login = api.start_login(&device).map_err(text)?;
         let number = {
             let mut n = held(&self.count);
@@ -366,6 +602,7 @@ impl Core {
             login,
             device,
             done: None,
+            joining: false,
         });
         let core = self.clone();
         let again = s.again;
@@ -439,8 +676,15 @@ impl Core {
     }
 
     /// The device that was approved but is not used is signed out on the server.
-    fn cancel(&self) {
-        let old = held(&self.sign_in).take();
+    /// False: a folder is being connected with it at this moment.
+    fn cancel(&self) -> bool {
+        let old = {
+            let mut now = held(&self.sign_in);
+            if now.as_ref().is_some_and(|s| s.joining) {
+                return false;
+            }
+            now.take()
+        };
         if let Some(SignIn {
             address,
             done: Some(Ok(a)),
@@ -452,6 +696,7 @@ impl Core {
             });
         }
         self.desktop.changed();
+        true
     }
 
     fn connect(&self, args: Value) -> Result<Value, String> {
@@ -477,10 +722,14 @@ impl Core {
         if !root.is_absolute() {
             return Err("Choose a folder on this computer.".into());
         }
+        // A Flatpak sees other places only through a window of the desktop, where changes are not noticed
+        if lent(&root) {
+            return Err("As a Flatpak, this app can only use folders in your home. Choose one there, or allow another place: see the guide.".into());
+        }
         let made = !root.exists();
         fs::create_dir_all(&root).map_err(|e| format!("The folder cannot be used: {e}"))?;
-        let done = fs::canonicalize(&root).map_err(text).and_then(|root| {
-            if std::env::var_os("HOME").is_some_and(|h| Path::new(&h).starts_with(&root)) {
+        let done = os::real_path(&root).map_err(text).and_then(|root| {
+            if os::home().is_some_and(|h| os::real_path(&h).unwrap_or(h).starts_with(&root)) {
                 return Err("This folder holds your whole home. Choose one inside it.".into());
             }
             // One's own files need no name
@@ -494,21 +743,27 @@ impl Core {
     }
 
     fn join(&self, root: &Path, kind: &str, id: &str, name: &str) -> Result<Value, String> {
-        let now = held(&self.sign_in);
-        let Some(s) = now.as_ref() else {
-            return Err("Sign in first.".into());
-        };
-        let Some(Ok(a)) = &s.done else {
-            return Err("Sign in first.".into());
-        };
         let path = root.to_str().ok_or("The path is no valid text.")?;
+        let (a, address, generation, device) = {
+            let mut now = held(&self.sign_in);
+            let s = now
+                .as_mut()
+                .filter(|s| !s.joining)
+                .ok_or("Sign in first.")?;
+            let Some(Ok(a)) = &s.done else {
+                return Err("Sign in first.".into());
+            };
+            let a = a.clone();
+            s.joining = true;
+            (a, s.address.clone(), s.generation.clone(), s.device.clone())
+        };
         let files = Files {
-            address: &s.address,
+            address: &address,
             user: &a.user,
-            generation: &s.generation,
+            generation: &generation,
             place: kind,
             id,
-            device: &s.device,
+            device: &device,
             about: &[
                 ("user_name", &a.name),
                 ("place_name", name),
@@ -517,12 +772,23 @@ impl Core {
         };
         let mut remembered = true;
         let done = setup::connect(root, &files, || {
-            remembered = self.desktop.keep_key(path, &s.address, &a.key);
+            remembered = self.desktop.keep_key(path, &address, &a.key);
             Ok(())
-        })?;
-        let (address, key) = (s.address.clone(), a.key.clone());
-        drop(now);
-        *held(&self.sign_in) = None;
+        });
+        let done = {
+            let mut now = held(&self.sign_in);
+            match done {
+                Ok(done) => {
+                    *now = None;
+                    done
+                }
+                Err(why) => {
+                    now.iter_mut().for_each(|s| s.joining = false);
+                    return Err(why);
+                }
+            }
+        };
+        let key = a.key;
         self.settings.change(|all| {
             if !all.folders.iter().any(|f| f.path == root) {
                 all.folders.push(settings::Known {
@@ -533,7 +799,12 @@ impl Core {
         })?;
         let known = self.folder(path);
         let folder = known.unwrap_or_else(|_| {
-            let new = Folder::new(root, self.desktop.clone(), self.settings.clone());
+            let new = Folder::new(
+                root,
+                self.desktop.clone(),
+                self.settings.clone(),
+                self.line.clone(),
+            );
             held(&self.folders).push(new.clone());
             new
         });
@@ -558,10 +829,15 @@ impl Core {
             let a = f.about();
             self.join(&f.root, &a.kind, &a.space, &a.place)
         });
-        if let (Err(why), Some(s)) = (done, held(&self.sign_in).as_mut()) {
-            if matches!(s.done, Some(Ok(_))) {
-                s.done = Some(Err(why));
-            }
+        let Err(why) = done else { return };
+        let unused = held(&self.sign_in).as_mut().and_then(|s| {
+            let old = s.done.take();
+            s.done = Some(Err(why));
+            Some((s.address.clone(), old?.ok()?.key))
+        });
+        if let Some((address, key)) = unused {
+            // For example somebody else has signed in: no device stays behind on the server
+            let _ = Api::new(&address, Some(key)).sign_out();
         }
     }
 
@@ -588,5 +864,37 @@ impl Core {
         for f in self.all() {
             f.end();
         }
+    }
+}
+
+/// The item itself needs no words in its address.
+fn asks(show: &str) -> String {
+    match show {
+        "" | "open" => String::new(),
+        show => format!("?show={show}"),
+    }
+}
+
+/// The places where a desktop shows a program single folders of others: /run/user/1000/doc and /run/flatpak/doc.
+fn lent(folder: &Path) -> bool {
+    let mut parts = folder.components().skip(1).map(|c| c.as_os_str());
+    parts.next().is_some_and(|p| p == "run")
+        && match parts.next().and_then(|p| p.to_str()) {
+            Some("user") => parts.nth(1).is_some_and(|p| p == "doc"),
+            Some("flatpak") => parts.next().is_some_and(|p| p == "doc"),
+            _ => false,
+        }
+}
+
+#[test]
+fn folders_that_are_only_lent_are_known() {
+    for (folder, is) in [
+        ("/run/user/1000/doc/1a2b/Files", true),
+        ("/run/flatpak/doc/1a2b", true),
+        ("/run/media/tom/disk", false),
+        ("/run/user/1000/gvfs/x", false),
+        ("/home/tom/run/user/1/doc", false),
+    ] {
+        assert_eq!(lent(Path::new(folder)), is, "{folder}");
     }
 }

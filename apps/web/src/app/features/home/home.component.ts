@@ -49,6 +49,18 @@ import { folderLink, hasFolder, placeOf } from '../../core/places';
           <a routerLink="/admin/backup" class="btn btn-secondary btn-sm">Open backup</a>
         </div>
       }
+      @if (conflictsUnknown()) {
+        <div class="alert-banner" data-tone="error" role="status">
+          <span>Whether files have two versions could not be checked.</span>
+          <a routerLink="/files/conflicts" class="btn btn-secondary btn-sm">Look again</a>
+        </div>
+      }
+      @if (conflicts(); as n) {
+        <div class="alert-banner" data-tone="warning" role="status">
+          <span>{{ n === 1 ? '1 file was' : n + ' files were' }} changed in two places at once. Both versions are safe until you choose.</span>
+          <a routerLink="/files/conflicts" class="btn btn-secondary btn-sm">Compare</a>
+        </div>
+      }
       @if (nearlyFull()) {
         <div class="alert-banner" data-tone="warning" role="status">
           <span>Your storage is almost full. Emptying the trash frees space.</span>
@@ -162,6 +174,8 @@ export class HomeComponent {
   readonly oldNumbers = signal(false);
   readonly backupUnknown = signal(false);
   readonly unknownFiles = signal(0);
+  readonly conflicts = signal(0);
+  readonly conflictsUnknown = signal(false);
   readonly setupOpen = signal(false);
   readonly noBackup = signal(false);
   readonly backupProblem = signal<string | null>(null);
@@ -195,6 +209,7 @@ export class HomeComponent {
         () => this.backupUnknown.set(true)
       );
     }
+    void this.state.client.listConflicts().then(({ total }) => this.conflicts.set(total), () => this.conflictsUnknown.set(true));
     void this.load();
   }
 

@@ -6,6 +6,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
 const NAMES: Record<NoticeKind, { title: string; text: string }> = {
   share: { title: 'Files shared with me', text: 'By a person, or through a workspace' },
   workspace: { title: 'New workspaces', text: 'When somebody adds me' },
+  lock: { title: 'My locks', text: 'When an owner or manager ends a lock that I have on a file' },
   backup: { title: 'Backup problems', text: 'And trouble with the disk of the server. For administrators' }
 };
 

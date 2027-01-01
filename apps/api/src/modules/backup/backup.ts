@@ -16,8 +16,9 @@ import { restoreRows, snapshotLines, tablesInOrder } from '../../database/snapsh
 import { CLOSED_SETTING } from '../auth/sessions.service';
 import { BackupDiskError, DamagedBackupError, newRecoveryKey, UnreadableBackupError } from './format';
 import { BACKUP_LOCK, BACKUP_RUNNING } from './lock';
+import { DiskPlace, type Place, PlaceError } from './place';
 import { TESTED_SETTING } from './schedule';
-import { BackupFolder, highestKey, listBackups, newServerId, prepareFolder, readMarker, removeBackupFiles, type Report, takeOver } from './repository';
+import { BackupFolder, becomeWriter, highestKey, listBackups, newServerId, prepareFolder, readMarker, readWriter, removeBackupFiles, type Report, takeOver } from './repository';
 
 export const KEY_SETTING = 'backup_key';
 export const TARGET_SETTING = 'backup_target';
@@ -25,6 +26,8 @@ export const TARGET_SETTING = 'backup_target';
 export const RESTORE_BROWSER_SETTING = 'restore_browser';
 /** Under which name this server writes on backup disks. A restored server gets a new one. */
 export const OWNER_SETTING = 'backup_owner';
+/** Its mark on a storage where a folder stays when another server goes on with it. */
+export const WRITER_SETTING = 'backup_writer';
 /** The server that this one was restored from. */
 export const PREVIOUS_OWNER_SETTING = 'backup_previous_owner';
 /** Damaged content that could not be set aside. By its size it looks right, so it has to be remembered. */
@@ -77,6 +80,7 @@ class NoKeyError extends BackupError {}
 
 /** Backs up a running server, and brings it back onto an empty machine. */
 export class Backup {
+  private readonly place: Place;
   /** Where Linux says what is mounted. */
   mounts: string | undefined;
   /** Ends a running backup, check or restore at the next file. */
@@ -89,8 +93,11 @@ export class Backup {
   constructor(
     private readonly pool: Pool,
     private readonly dataDir: string,
-    private readonly folder: string
-  ) {}
+    place: Place | string
+  ) {
+    this.place = typeof place === 'string' ? new DiskPlace(place) : place;
+    this.place.tick = () => this.tick();
+  }
 
   private goOn(): void {
     if (this.stopping) throw new InterruptedError('Interrupted because the server stopped.');
@@ -125,14 +132,18 @@ export class Backup {
   }
 
   private async open(server: string, keyNumber: number, key: string, create: boolean): Promise<BackupFolder> {
-    const repo = await BackupFolder.open(this.folder, server, keyNumber, key, create);
+    const repo = await BackupFolder.open(this.place, server, keyNumber, key, create);
     repo.tick = () => this.tick();
     return repo;
   }
 
   private async diskIsThere(): Promise<boolean> {
     const wanted = (await this.target())?.id;
-    return Boolean(wanted) && (await readMarker(this.folder).catch(() => null)) === wanted;
+    const there = await readMarker(this.place).catch((err: unknown) => {
+      if (err instanceof BackupDiskError) throw err; // It knows more than that nothing is there
+      return null;
+    });
+    return Boolean(wanted) && there === wanted;
   }
 
   // ── Before the first backup ──
@@ -163,27 +174,56 @@ export class Backup {
 
   /** Remembers this disk. Later backups go only there. */
   async useTarget(allowSameDisk: boolean, continueOld = false): Promise<void> {
-    const target = await fs.stat(this.folder).catch(() => null);
-    if (!target?.isDirectory()) throw new BackupError(`There is no backup disk: the folder ${this.folder} does not exist. How to connect one: docs/INSTALL.md, Backup.`);
-    if (!allowSameDisk && target.dev === (await fs.stat(this.dataDir)).dev) {
-      throw new BackupError('This folder is on the same disk as your files. If that disk fails, both are lost. Is the backup disk connected?');
+    const client = await this.pool.connect();
+    client.on('error', () => undefined);
+    try {
+      await this.claim(client); // Nobody else may write there meanwhile
+      await this.choose(allowSameDisk, continueOld);
+    } finally {
+      client.release(true);
     }
-    const id = await prepareFolder(this.folder).catch((err: NodeJS.ErrnoException) => {
-      if (err.code === 'EACCES' || err.code === 'EROFS') throw new BackupError(`The server may not write into ${this.folder}.`);
+  }
+
+  private async choose(allowSameDisk: boolean, continueOld: boolean): Promise<void> {
+    await this.place.check(this.dataDir, allowSameDisk).catch((err: unknown) => {
+      throw err instanceof PlaceError ? new BackupError(err.message) : err;
+    });
+    const id = await prepareFolder(this.place).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'EACCES' || err.code === 'EROFS') throw new BackupError(`The server may not write into ${this.place.label}.`);
       throw err;
     });
     const previous = await this.setting(PREVIOUS_OWNER_SETTING);
     if (continueOld && previous) {
       const own = await this.owner();
-      if (await highestKey(this.folder, own)) {
+      if (await highestKey(this.place, own)) {
         throw new BackupError('This server has already made backups of its own on this disk, so it cannot go on with those of the old machine. They stay where they are, and their recovery key still opens them. Choose the disk without this option.');
       }
-      await takeOver(this.folder, previous, own);
+      if (this.place.renameFolders) await takeOver(this.place, previous, own);
+      else await this.write(previous, true);
       await this.pool.query('DELETE FROM settings WHERE key = $1', [PREVIOUS_OWNER_SETTING]);
+    } else if (!this.place.renameFolders) {
+      await this.write(await this.owner(), false);
     }
     // What was restored from another disk proves nothing about this one
     if ((await this.target())?.id !== id) await this.pool.query('DELETE FROM settings WHERE key = $1', [TESTED_SETTING]);
-    await this.save(TARGET_SETTING, JSON.stringify({ id, highestKey: await highestKey(this.folder, await this.owner()) } satisfies Target));
+    await this.save(TARGET_SETTING, JSON.stringify({ id, highestKey: await highestKey(this.place, await this.owner()) } satisfies Target));
+  }
+
+  /** From now on this server writes into this folder. If another one goes on with it, this one begins a new folder. */
+  private async write(server: string, takeIt: boolean): Promise<void> {
+    const [there, mine] = [await readWriter(this.place, server), await this.setting(WRITER_SETTING)];
+    if (there && there === mine) return;
+    const owner = there && !takeIt ? newServerId() : server;
+    const mark = crypto.randomUUID();
+    await becomeWriter(this.place, owner, mark);
+    await this.pool.query('INSERT INTO settings (key, value) VALUES ($1, $2), ($3, $4) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [OWNER_SETTING, owner, WRITER_SETTING, mark]);
+  }
+
+  /** Before anything is written or deleted, and before it counts. */
+  private async mustBeWriter(): Promise<void> {
+    if (this.place.renameFolders) return;
+    const [there, mine] = [await readWriter(this.place, await this.owner()), await this.setting(WRITER_SETTING)];
+    if (!mine || there !== mine) throw new BackupError('Another server goes on with the backups of this one. Choose the backup disk again, then this server begins new ones of its own.');
   }
 
   // ── Backup ──
@@ -194,10 +234,11 @@ export class Backup {
     if (!current) throw new BackupError('Make a recovery key and confirm that you have saved it.');
     if (!(await this.target())) throw new BackupError('Choose the backup disk first.');
     if (!(await this.diskIsThere())) {
-      throw new BackupError(`The backup disk is not there. ${this.folder} is empty or another disk.`);
+      throw new BackupError(`The backup disk is not there. ${this.place.label} is empty or another disk.`);
     }
     const key = await this.knownKey(current.number);
     if (!key) throw new BackupError('The recovery key cannot be read any more, because the server key was replaced. Make a new recovery key.');
+    await this.mustBeWriter();
     const repo = await this.open(await this.owner(), current.number, key, true);
     const secret = (await readServerKey(this.dataDir))!;
 
@@ -257,7 +298,7 @@ export class Backup {
         if (stuck || !(await repo.hasContent(c.hash, c.size))) {
           const source = path.join(this.dataDir, 'blobs', c.hash.slice(0, 2), c.hash.slice(2, 4), c.hash);
           try {
-            await repo.writeContent(c.hash, createReadStream(source));
+            await repo.writeContent(c.hash, createReadStream(source), c.size);
             report.copied += 1;
             if (stuck) await this.noteStuck(repo, c.hash, false);
           } catch (err) {
@@ -274,6 +315,7 @@ export class Backup {
         }
       }
       await this.checkEverythingIsThere(repo, name, report);
+      await this.mustBeWriter();
       report.seconds = Math.round((Date.now() - started) / 1000);
       await repo.finishBackup(name, report);
       return { name, report };
@@ -295,6 +337,7 @@ export class Backup {
 
   /** Reads the finished list back from the disk and looks for every content that it names. */
   private async checkEverythingIsThere(repo: BackupFolder, name: string, report: Report): Promise<void> {
+    repo.lookAgain();
     const { contents, rest } = await openBackup(repo, name, true);
     for (const c of contents) {
       this.goOn();
@@ -320,7 +363,7 @@ export class Backup {
         contents = await readWhole(repo, name);
       } catch (err) {
         if (!(await this.stillThere())) throw new BackupError('The backup disk went away during the check.');
-        if (err instanceof BackupError) throw err;
+        if (err instanceof BackupError || err instanceof BackupDiskError) throw err;
         if (!(err instanceof UnreadableBackupError)) return { files: 0, damaged: [], listDamaged: true };
         // That says something about the disk today, nothing about the backup
         if (attempt >= 3) throw new BackupDiskError('The backup disk could not read the list of this backup. It may be failing. No backup was removed.');
@@ -382,7 +425,7 @@ export class Backup {
 
   /** Any backup disk, also on a server that has not chosen one. */
   async stillThere(): Promise<boolean> {
-    return (await readMarker(this.folder).catch(() => null)) !== null;
+    return (await readMarker(this.place).catch(() => null)) !== null;
   }
 
   /**
@@ -393,15 +436,19 @@ export class Backup {
   async holes(names: string[]): Promise<Map<string, number>> {
     const result = new Map<string, number>();
     const there = new Map<string, boolean>();
+    const opened = new Map<string, BackupFolder>();
     this.stuckNames = null;
     const stuck = await this.stuck();
     for (const name of names) {
       this.goOn();
       this.tick();
       try {
-        const repo = await this.openFor(name);
+        const repo = await this.openFor(name, undefined, opened);
         // Those were never in it, and are counted there
-        const never = new Set((await repo.readReport(name).catch(() => null))?.unreadable);
+        const never = new Set((await repo.readReport(name).catch((err: unknown) => {
+          if (err instanceof BackupDiskError) throw err;
+          return null;
+        }))?.unreadable);
         let missing = 0;
         for (const c of await readWhole(repo, name)) {
           this.goOn();
@@ -421,13 +468,16 @@ export class Backup {
     return result;
   }
 
-  private async openFor(name: string, recoveryKey?: string): Promise<BackupFolder> {
-    const entry = (await listBackups(this.folder)).find((b) => b.name === name);
+  private async openFor(name: string, recoveryKey?: string, opened?: Map<string, BackupFolder>): Promise<BackupFolder> {
+    const entry = (await listBackups(this.place)).find((b) => b.name === name);
     if (!entry) throw new BackupError(`There is no backup "${name}".`);
     const mine = [await this.setting(OWNER_SETTING).catch(() => null), await this.setting(PREVIOUS_OWNER_SETTING).catch(() => null)].includes(entry.server);
     const key = recoveryKey ?? (mine ? await this.knownKey(entry.keyNumber) : null);
     if (!key) throw new NoKeyError(`This backup needs recovery key number ${entry.keyNumber}${mine ? '' : ' of the server that made it'}.`);
-    return this.open(entry.server, entry.keyNumber, key, false);
+    const id = `${entry.server} ${entry.keyNumber}`;
+    const repo = opened?.get(id) ?? (await this.open(entry.server, entry.keyNumber, key, false));
+    opened?.set(id, repo);
+    return repo;
   }
 
   /** Null also for a key that was sealed with a server key which is lost. */
@@ -458,20 +508,21 @@ export class Backup {
    */
   async remove(names: string[]): Promise<void> {
     if (!(await this.diskIsThere())) throw new BackupError('The backup disk is not there.');
+    await this.mustBeWriter();
     const owner = await this.owner();
     const client = await this.pool.connect();
     client.on('error', () => undefined);
     try {
       await this.claim(client);
-      const before = (await listBackups(this.folder)).filter((b) => b.server === owner);
+      const before = (await listBackups(this.place)).filter((b) => b.server === owner);
       const going = before.filter((b) => names.includes(b.name));
       if (names.length && going.length < names.length) throw new BackupError('Only backups of this server can be removed.');
       if (going.length && going.length === before.length) throw new BackupError('The last backup is not removed.');
-      for (const b of going) await removeBackupFiles(this.folder, b);
+      for (const b of going) await removeBackupFiles(this.place, b);
       const { current } = await this.keys();
       for (const number of new Set([...going.map((b) => b.keyNumber), ...(current ? [current.number] : [])])) {
         const key = await this.knownKey(number);
-        if (!key || number > (await highestKey(this.folder, owner))) continue;
+        if (!key || number > (await highestKey(this.place, owner))) continue;
         const repo = await this.open(owner, number, key, false);
         const needed = new Set<string>();
         try {
@@ -482,6 +533,7 @@ export class Backup {
         } catch {
           continue;
         }
+        await this.mustBeWriter();
         await repo.sweep(needed, () => this.goOn());
       }
     } finally {
@@ -529,7 +581,7 @@ export class Backup {
     try {
       return await this.restoreAll(repo, name, head, contents, blobs, say, options);
     } catch (err) {
-      const text = err instanceof BackupError || err instanceof DamagedBackupError ? err.message : 'Something unexpected went wrong. The log of the worker says more.';
+      const text = err instanceof BackupError || err instanceof BackupDiskError || err instanceof DamagedBackupError ? err.message : 'Something unexpected went wrong. The log of the worker says more.';
       await writeWhole(marker, JSON.stringify({ name, failed: text } satisfies RestoreMark)).catch(() => undefined);
       throw err;
     }
@@ -596,7 +648,7 @@ export class Backup {
         const shares = await client.query(`SELECT to_regclass('shares') IS NOT NULL AS there`);
         if ((shares.rows[0] as { there: boolean }).there) await client.query(`DELETE FROM shares WHERE kind = 'link'`);
         if (rowCount) await client.query('UPDATE versions SET replaced_at = NOW() WHERE replaced_at IS NOT NULL');
-        await client.query(`DELETE FROM settings WHERE key = ANY($1::text[])`, [[TARGET_SETTING, OWNER_SETTING]]);
+        await client.query(`DELETE FROM settings WHERE key = ANY($1::text[])`, [[TARGET_SETTING, OWNER_SETTING, WRITER_SETTING]]);
         for (const [key, value] of [
           [CLOSED_SETTING, head.createdAt],
           ['generation', crypto.randomUUID()],
@@ -673,7 +725,7 @@ async function readWhole(repo: BackupFolder, name: string): Promise<Array<{ hash
     if (!end) throw new DamagedBackupError('This backup is damaged. Try an older one.');
     return contents;
   } catch (err) {
-    if (err instanceof BackupError) throw err;
+    if (err instanceof BackupError || err instanceof BackupDiskError) throw err;
     if (err instanceof DamagedBackupError) throw new DamagedBackupError('The list of this backup is damaged. Try an older one.');
     throw new UnreadableBackupError('The list of this backup cannot be read. Try an older one.');
   }

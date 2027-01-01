@@ -1,42 +1,37 @@
 //! Compares again and again, until somebody says stop. Used by the program for the terminal and by the window.
 
 use crate::api::{self, Api};
+use crate::cloud;
 use crate::disk;
-use crate::engine::{journal_file, Engine, Options, Report, Round, Stop};
+use crate::engine::{journal_file, Engine, Freed, Options, Report, Round, Stop};
+use crate::line::Line;
+use crate::os::{Bell, Watch};
 use crate::scan::HIDDEN;
-use crate::setup::{lock, open_journal};
-use crate::watch::Watch;
-use rustix::event::{eventfd, EventfdFlags};
+use crate::setup::{self, lock, open_journal};
 use std::fs;
-use std::os::fd::OwnedFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Reaches a run from outside.
+#[derive(Default)]
 pub struct Control {
-    bell: Option<OwnedFd>,
-    /// The piece that is on its way still arrives, then the transfer rests. It goes on from there later.
+    bell: Bell,
+    /// What is on its way stops at once. It goes on later from the last piece that arrived.
     halt: Arc<AtomicBool>,
     wish: Mutex<Wish>,
+    frees: Mutex<Vec<Free>>,
 }
+
+/// What is to go from this computer, and who wants to hear how it went.
+type Free = (PathBuf, mpsc::Sender<Result<Freed, String>>);
 
 #[derive(Default)]
 struct Wish {
     end: bool,
     /// `Some(None)`: until somebody says go on.
     pause: Option<Option<Instant>>,
-}
-
-impl Default for Control {
-    fn default() -> Control {
-        Control {
-            bell: eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC).ok(),
-            halt: Arc::default(),
-            wish: Mutex::default(),
-        }
-    }
 }
 
 impl Control {
@@ -55,10 +50,18 @@ impl Control {
         self.ring();
     }
 
+    /// See `Engine::free`. It is done between two looks, and never while it is paused or the server is away.
+    pub fn free(&self, path: &Path) -> mpsc::Receiver<Result<Freed, String>> {
+        let (tell, hear) = mpsc::channel();
+        let mut all = self.frees.lock().unwrap_or_else(|e| e.into_inner());
+        all.push((path.into(), tell));
+        drop(all);
+        self.ring();
+        hear
+    }
+
     fn ring(&self) {
-        if let Some(bell) = &self.bell {
-            let _ = rustix::io::write(bell, &1u64.to_ne_bytes());
-        }
+        self.bell.ring();
     }
 
     pub fn end(&self) {
@@ -78,12 +81,10 @@ impl Control {
     /// Not longer than this, and only until something is wished.
     fn rest(&self, longest: Duration, watch: Option<&mut Watch>) {
         match watch {
-            Some(watch) => watch.wait(longest, self.bell.as_ref()),
-            None => Watch::none().wait(longest, self.bell.as_ref()),
+            Some(watch) => watch.wait(longest, &self.bell),
+            None => Watch::none().wait(longest, &self.bell),
         }
-        if let Some(bell) = &self.bell {
-            let _ = rustix::io::read(bell, &mut [0u8; 8][..]);
-        }
+        self.bell.still();
     }
 
     /// Stands still while a pause lasts. False: it is to end.
@@ -122,6 +123,7 @@ pub struct How {
     pub allow_deletes: bool,
     pub bring_back: bool,
     pub verbose: bool,
+    pub line: Arc<Line>,
 }
 
 impl Default for How {
@@ -133,6 +135,7 @@ impl Default for How {
             allow_deletes: false,
             bring_back: false,
             verbose: false,
+            line: Arc::default(),
         }
     }
 }
@@ -186,6 +189,8 @@ pub fn run(
     };
     let (server, user) = (note("server")?, note("user")?);
     let api = Api::new(&server, Some(key(&server)?));
+    // Files can be opened at once, also when nothing is kept in step yet
+    let serving = cloud::begin(root, &journal, &api);
     let nothing = Round::default();
     let state = |state: State, round: &Round| {
         write_status(root, state.words(), round);
@@ -218,7 +223,9 @@ pub fn run(
         verbose: how.verbose,
     };
     let mut engine = Engine::new(root, journal, api, options).map_err(text)?;
+    engine.serve_with(serving);
     engine.halt = control.halt.clone();
+    engine.line = how.line.clone();
     let tell = news.clone();
     engine.tell = Some(Box::new(move |r| tell(News::Report(r))));
     if how.bring_back {
@@ -226,7 +233,7 @@ pub fn run(
         line(format!("{n} files and folders are fetched again."));
     }
 
-    let mut watch = Watch::new();
+    let mut watch = Watch::new(root);
     let mut warned = false;
     let mut said: Option<String> = None;
     let mut away = 0u32;
@@ -234,6 +241,10 @@ pub fn run(
     loop {
         if !control.may_go_on(&mut || state(State::Paused, &nothing)) {
             return Ok(false);
+        }
+        let frees = std::mem::take(&mut *control.frees.lock().unwrap_or_else(|e| e.into_inner()));
+        for (path, tell) in frees {
+            let _ = tell.send(engine.free(&path).map_err(setup::said));
         }
         // What comes from now on may be too late for this look
         watch.forget();

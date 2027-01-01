@@ -1,12 +1,13 @@
 import { createInterface } from 'node:readline/promises';
 import { Pool } from 'pg';
 import { Backup } from './modules/backup/backup';
+import { inWords, placeFromEnv } from './modules/backup/place-from-env';
 import { listBackups } from './modules/backup/repository';
 
 const USAGE = `Usage: docker compose exec worker node apps/api/dist/backup.js <command>
 (docker compose run --rm worker … for "restore")
   use-disk [--same-disk] [--continue]
-                           Remember the disk under BACKUP_FOLDER as the place for backups.
+                           Remember the disk under BACKUP_FOLDER, or the S3 storage, as the place for backups.
                            --continue: the old machine is gone, go on with its backups
   new-key                  Make a recovery key. It is shown once
   confirm-key <last group> Prove that you have saved it
@@ -38,20 +39,20 @@ async function main(): Promise<void> {
   if (!connectionString && !process.env['PGHOST']) throw new Error('Set DATABASE_URL, or PGHOST and its companions.');
   const dataDir = process.env['DATA_DIR']?.trim();
   if (!dataDir) throw new Error('Set DATA_DIR.');
-  const folder = process.env['BACKUP_FOLDER']?.trim() || '/backup';
+  const place = placeFromEnv(process.env, (process.env['ALLOWED_PRIVATE_HOSTS'] ?? '').split(',').map((h) => h.trim()).filter(Boolean));
   const pool = new Pool({ ...(connectionString ? { connectionString } : {}), connectionTimeoutMillis: 4000 });
   pool.on('error', () => undefined);
-  const backup = new Backup(pool, dataDir, folder);
+  const backup = new Backup(pool, dataDir, place);
   const newest = async () => {
-    const [first] = await listBackups(folder);
-    if (!first) throw new Error(`There is no backup in ${folder}.`);
+    const [first] = await listBackups(place);
+    if (!first) throw new Error(`There is no backup in ${place.label}.`);
     return first.name;
   };
   try {
     switch (command) {
       case 'use-disk':
         await backup.useTarget(flags.includes('--same-disk'), flags.includes('--continue'));
-        console.log('Backups go to this disk from now on.');
+        console.log(`Backups go to ${place.label} from now on.`);
         break;
       case 'new-key': {
         const { number, key } = await backup.newKey();
@@ -75,7 +76,7 @@ async function main(): Promise<void> {
         break;
       }
       case 'list':
-        for (const b of await listBackups(folder)) console.log(`${b.name}   key ${b.keyNumber}   server ${b.server}`);
+        for (const b of await listBackups(place)) console.log(`${b.name}   key ${b.keyNumber}   server ${b.server}`);
         break;
       case 'remove':
         await backup.remove([argument ?? '']);
@@ -112,6 +113,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  console.error(err instanceof Error ? err.message : 'The command failed.');
+  console.error(err instanceof Error ? inWords(process.env['BACKUP_S3_BUCKET'] ? 's3' : 'disk', err.message) : 'The command failed.');
   process.exit(1);
 });

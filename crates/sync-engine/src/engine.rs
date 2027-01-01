@@ -14,22 +14,26 @@
 
 use crate::api::{self, Api, Kind, Place};
 use crate::choice::{self, below};
+use crate::cloud;
 use crate::disk::{self, point};
 use crate::journal::{Base, Journal, Remote, Stamp};
+use crate::line::Line;
+use crate::os::{self, look, look_at, open_file, HERE};
 use crate::scan::{self, is_scratch, Tree, What, HIDDEN, MOVING};
-use dainas_sync_contracts::{conflict_name, local_name, name_key, server_name, System};
+use dainas_sync_contracts::{
+    conflict_name, local_name, name_key, numbered_name, server_name, System,
+};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 /// Left free on the disk of this computer.
-const RESERVE: u64 = 200 * 1024 * 1024;
+pub(crate) const RESERVE: u64 = 200 * 1024 * 1024;
 const TRASH_DAYS: i64 = 30;
 /// So many items in a row for which the server only has an error: then it is the server.
 const MOST_FAILURES: u32 = 5;
@@ -77,7 +81,18 @@ pub struct Round {
     pub changed: usize,
     /// Something is still being written, or waits for a second look.
     pub waiting: usize,
+    /// Large files that wait until the line costs nothing: where they are, or will be.
+    pub later: Vec<String>,
     pub problems: Vec<Problem>,
+}
+
+/// See `Engine::free`.
+#[derive(Debug, Default)]
+pub struct Freed {
+    pub files: usize,
+    pub bytes: u64,
+    /// What stays here, and why.
+    pub kept: Vec<(PathBuf, String)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +170,8 @@ pub struct Engine {
     in_the_way: Vec<(usize, String)>,
     /// Left out on this computer, with everything inside: it stays on the server only.
     left_out: HashSet<String>,
+    /// Whose names could become one on this computer.
+    alike: HashSet<String>,
     /// To be left out soon. Nothing new is fetched for it.
     wished: HashSet<String>,
     /// Of these the ones that are made, because something that lies here has to go into them.
@@ -166,9 +183,17 @@ pub struct Engine {
     pub tell: Option<Box<dyn Fn(Report) + Send>>,
     /// Set from outside: rest as soon as possible. For this round it looks as if the line was cut.
     pub halt: Arc<AtomicBool>,
+    pub line: Arc<Line>,
     cleaned: Instant,
+    /// Files can be opened whose content is on the server only, as long as this is there.
+    cloud: Option<cloud::Connection>,
+    /// New files come only when somebody opens them.
+    on_demand: bool,
     out: Round,
 }
+
+/// Under this name the journal keeps the ID of the file that is just being replaced.
+const REPLACING: &str = "replacing";
 
 const MOVING_NOTE: &str = "(moving ";
 
@@ -183,7 +208,7 @@ pub fn journal_file(root: &Path) -> PathBuf {
 }
 
 impl Engine {
-    pub fn new(root: &Path, journal: Journal, mut api: Api, options: Options) -> Res<Engine> {
+    pub fn new(root: &Path, mut journal: Journal, mut api: Api, options: Options) -> Res<Engine> {
         let need = |key: &str| -> Res<String> {
             journal
                 .get(key)?
@@ -199,7 +224,15 @@ impl Engine {
         for dir in ["tmp", MOVING, "trash"] {
             fs::create_dir_all(hidden.join(dir))?;
         }
-        let journal_inode = fs::metadata(journal_file(root))?.ino();
+        if cfg!(windows) {
+            // Numbers begin again on each disk. On Linux the time of creation belongs to them, which tells files apart
+            let disk = look(root)?.device.to_string();
+            if journal.get("disk")?.as_ref() != Some(&disk) {
+                journal.forget_numbers()?;
+                journal.set("disk", &disk)?;
+            }
+        }
+        let journal_inode = look(&journal_file(root))?.stamp.inode;
         let engine = Engine {
             root: root.to_path_buf(),
             hidden,
@@ -221,13 +254,17 @@ impl Engine {
             idle: 0,
             in_the_way: Vec::new(),
             left_out: HashSet::new(),
+            alike: HashSet::new(),
             wished: HashSet::new(),
             way_in: HashSet::new(),
             deletes_ready: false,
             folders: Vec::new(),
             tell: None,
             halt: Arc::default(),
+            line: Arc::default(),
             cleaned: Instant::now(),
+            cloud: None,
+            on_demand: false,
             out: Round::default(),
         };
         engine.empty_old_trash();
@@ -249,6 +286,8 @@ impl Engine {
         self.pull()?;
         self.ask_rights()?;
         self.after_untie()?;
+        self.find_alike();
+        self.serve_files()?;
         let mut view = self.look()?;
         self.recall(&mut view)?;
         self.after_leaving(&mut view)?;
@@ -269,9 +308,124 @@ impl Engine {
             0
         };
         self.folders = view.tree.folders();
+        self.stop_serving(&view)?;
         self.out.problems.sort();
         self.out.problems.dedup();
         Ok(std::mem::take(&mut self.out))
+    }
+
+    /// Lets files be opened that are not here, if this folder may have such files.
+    fn serve_files(&mut self) -> Res<()> {
+        self.on_demand = false;
+        let state = self.journal.get(cloud::STATE)?.unwrap_or_default();
+        if state.is_empty() {
+            return Ok(());
+        }
+        let wished = self.journal.get(cloud::WISH)?.as_deref() == Some("1");
+        let cannot =
+            |e: io::Error| Stop::Needs(format!("Files cannot stay on the server only: {e}"));
+        if state == cloud::ENDS || !cloud::registered(&self.root) {
+            // Without it Windows drops the names of files that are not here. Nobody has deleted them. The note stays
+            // until all of this is done
+            self.cloud = None;
+            cloud::unregister(&self.root).map_err(cannot)?;
+            self.out.changed += self.bring_back()?;
+            if !wished {
+                return Ok(self.journal.set(cloud::STATE, "")?);
+            }
+            cloud::register(&self.root).map_err(cannot)?;
+            self.journal.set(cloud::STATE, cloud::ON)?;
+        }
+        if self.cloud.is_none() {
+            let give = cloud::from_server(self.api.twin(), self.hidden.join("tmp"));
+            self.cloud = Some(cloud::connect(&self.root, give).map_err(cannot)?);
+        }
+        self.on_demand = wished;
+        Ok(())
+    }
+
+    /// Takes the content of a file, or of all files in a folder, away from this computer. Only what the server has just
+    /// like this goes, so it is asked first.
+    pub fn free(&mut self, path: &Path) -> Res<Freed> {
+        self.still_here()?;
+        self.learn()?;
+        self.serve_files()?;
+        if !self.on_demand {
+            return Err(Stop::Needs("All files of this folder are to be on this computer. That can be changed under “Synced folders”.".into()));
+        }
+        let mut kids: HashMap<Option<&str>, Vec<&Base>> = HashMap::new();
+        for b in self.journal.base.values() {
+            kids.entry(b.parent.as_deref()).or_default().push(b);
+        }
+        let mut freed = Freed::default();
+        let mut open = vec![(None, self.root.clone())];
+        while let Some((id, folder)) = open.pop() {
+            for b in kids.get(&id).into_iter().flatten() {
+                let at = folder.join(&b.local_name);
+                if !at.starts_with(path) && !path.starts_with(&at) {
+                    continue;
+                }
+                if b.kind == Kind::Folder {
+                    open.push((Some(b.id.as_str()), at));
+                    continue;
+                }
+                let Ok(meta) = look(&at) else {
+                    continue; // It was moved or deleted a moment ago
+                };
+                if meta.away {
+                    continue;
+                }
+                let there = self.journal.remote.get(&b.id);
+                let Some((r, sha256)) = there
+                    .filter(|r| r.sha256 == b.sha256)
+                    .and_then(|r| Some((r, r.sha256.clone()?)))
+                else {
+                    freed
+                        .kept
+                        .push((at, "the server has something else, or nothing".into()));
+                    continue;
+                };
+                let about = cloud::Known {
+                    id: r.id.clone(),
+                    sha256,
+                    size: r.size,
+                };
+                match cloud::free(&at, &about) {
+                    Ok(()) => {
+                        freed.files += 1;
+                        freed.bytes += about.size;
+                    }
+                    Err(e) => freed.kept.push((at, disk::why(&e))),
+                }
+            }
+        }
+        Ok(freed)
+    }
+
+    /// From somebody who began with it before the server was reached.
+    pub fn serve_with(&mut self, cloud: Option<cloud::Connection>) {
+        self.cloud = cloud;
+    }
+
+    fn is_wish_new(&self) -> Res<bool> {
+        let state = self.journal.get(cloud::STATE)?.unwrap_or_default();
+        let wished = self.journal.get(cloud::WISH)?.as_deref() == Some("1");
+        Ok(!state.is_empty() && wished != self.on_demand)
+    }
+
+    /// Nobody wants it any more, and everything is here.
+    fn stop_serving(&mut self, v: &View) -> Res<()> {
+        if self.cloud.is_none() || self.on_demand {
+            return Ok(());
+        }
+        let known = |n: &usize| v.owner.contains_key(n);
+        let open = (0..v.tree.nodes.len())
+            .any(|n| v.tree.nodes[n].unknown || v.tree.nodes[n].away && known(&n));
+        if !open && self.out.changed == 0 {
+            self.journal.set(cloud::STATE, cloud::ENDS)?;
+            self.wait("stop_serving");
+        }
+        Ok(())
     }
 
     /// Only asks what there is, for a choice before anything is fetched.
@@ -284,6 +438,15 @@ impl Engine {
 
     /// What this program was taking away when it was ended. A person has not deleted it.
     fn after_leaving(&mut self, v: &mut View) -> Res<()> {
+        let replaced = self.journal.get(REPLACING)?.unwrap_or_default();
+        if !replaced.is_empty() && v.at.get(&replaced) != Some(&At::Unknown) {
+            // Ended when the old content was gone from its place and the new one was not there yet
+            if v.at.get(&replaced) == Some(&At::Missing) {
+                v.at.remove(&replaced);
+                self.journal.forget_base(&replaced)?;
+            }
+            self.journal.set(REPLACING, "")?;
+        }
         let leaving = self.journal.leaving()?;
         if leaving.is_empty() {
             return Ok(());
@@ -346,17 +509,68 @@ impl Engine {
         Ok(())
     }
 
+    /// Windows cannot write every name, so `a:b` and `a_b` would both be `a_b` there. Only few are concerned, if any.
+    fn find_alike(&mut self) {
+        self.alike.clear();
+        if HERE == System::Linux {
+            return;
+        }
+        let mut places: HashMap<(Option<&str>, String), &str> = HashMap::new();
+        for r in self.journal.remote.values() {
+            let mut names = vec![local_name(&r.name, HERE)];
+            if let Some(b) = self.journal.base.get(&r.id) {
+                names.push(b.local_name.clone());
+            }
+            for name in names {
+                let place = (r.parent.as_deref(), os::place_key(&name));
+                let first = places.entry(place).or_insert(&r.id);
+                if *first != r.id {
+                    self.alike.insert(first.to_string());
+                    self.alike.insert(r.id.clone());
+                }
+            }
+        }
+    }
+
+    /// The name on this disk. If another item of the same folder has it already, this one gets a number.
+    fn name_here(&self, r: &Remote) -> String {
+        let first = match self.journal.base.get(&r.id) {
+            Some(b) if b.name == r.name => b.local_name.clone(),
+            _ => local_name(&r.name, HERE),
+        };
+        if !self.alike.contains(&r.id) {
+            return first;
+        }
+        let taken = |name: &str| {
+            self.alike.iter().any(|id| {
+                let (Some(o), Some(b)) = (self.journal.remote.get(id), self.journal.base.get(id))
+                else {
+                    return false;
+                };
+                *id != r.id
+                    && o.parent == r.parent
+                    && (&b.parent, &b.name) == (&o.parent, &o.name)
+                    && os::same_place(&b.local_name, name)
+            })
+        };
+        let plain = local_name(&r.name, HERE);
+        std::iter::once(first)
+            .chain((2..).map(|n| numbered_name(&plain, n)))
+            .find(|name| !taken(name))
+            .expect("one of all numbers is free")
+    }
+
     /// Something at the place on the disk that this item has on the server.
     fn lies_at(&self, v: &mut View, id: &str) -> Option<usize> {
         let mut names = Vec::new();
         let mut at = Some(id);
         while let Some(r) = at.and_then(|id| self.journal.remote.get(id)) {
-            names.push(r.name.clone());
+            names.push(self.name_here(r));
             at = r.parent.as_deref();
         }
         let mut folder = 0;
         for name in names.iter().rev() {
-            folder = self.candidate_any(v, folder, &local_name(name, System::Linux))?;
+            folder = self.candidate_any(v, folder, name)?;
         }
         Some(folder)
     }
@@ -409,8 +623,8 @@ impl Engine {
 
     /// The disk may have been taken out. Then an empty folder is left, and it must not look as if all was deleted.
     fn still_here(&self) -> Res<()> {
-        match fs::metadata(journal_file(&self.root)) {
-            Ok(m) if m.ino() == self.journal_inode => Ok(()),
+        match look(&journal_file(&self.root)) {
+            Ok(m) if m.stamp.inode == self.journal_inode => Ok(()),
             _ => Err(Stop::Needs(
                 "The folder is not there any more. Is its disk connected?".into(),
             )),
@@ -436,6 +650,9 @@ impl Engine {
 
     /// Before each piece of a file. An error: it has to rest.
     fn passing(&self, path: &str, sending: bool, done: u64, total: u64) -> Result<(), Trouble> {
+        if self.line.has_to_wait(total) {
+            return Err(Trouble::Later);
+        }
         if self.halt.load(Ordering::SeqCst) {
             return Err(Trouble::Server(api::Error::Later("paused".into())));
         }
@@ -551,16 +768,27 @@ impl Engine {
                     self.api.expect_generation(None);
                     let generation = self.api.generation()?;
                     self.journal.forget_all(&generation)?;
+                    self.cloud = None; // It still asks as before
                     self.api.expect_generation(Some(generation));
                     news.clear();
                     cursor = None;
                     whole = true;
                 }
                 Err(api::Error::Refused { status: 404, .. }) => {
+                    let more = if self
+                        .journal
+                        .get(cloud::STATE)?
+                        .unwrap_or_default()
+                        .is_empty()
+                    {
+                        ""
+                    } else {
+                        " Files that are online only cannot be opened any more."
+                    };
                     return Err(Stop::Needs(match self.api.place {
                         Place::Space(_) => "You have no access to these files any more. The files on this computer stay as they are.",
                         Place::Share(_) => "This folder is not shared with you any more, or you have it in another way now, for example inside a larger one. The files on this computer stay as they are.",
-                    }.into()))
+                    }.to_string() + more));
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -746,12 +974,16 @@ impl Engine {
             return known.clone();
         }
         let path = v.tree.path(n);
-        let found = hash_file(&path, v.tree.nodes[n].stamp);
+        let found = if v.tree.nodes[n].away {
+            cloud::known(&path).map(|k| Some(k.sha256))
+        } else {
+            hash_file(&path, v.tree.nodes[n].stamp)
+        };
         let hash = match found {
             Ok(hash) => hash,
             Err(e) => {
                 let shown = v.tree.shown(n);
-                self.problem(shown, format!("It cannot be read: {e}"));
+                self.problem(shown, format!("It cannot be read: {}", disk::why(&e)));
                 v.refused.insert(n);
                 None
             }
@@ -841,12 +1073,20 @@ impl Engine {
     fn down(&mut self, v: &mut View) -> Res<()> {
         self.take_away(v, false)?;
         let downloads = self.arrange(v)?;
+        if !v.tree.moving.is_empty() {
+            // A folder that is gone may have given way to something that was in it. Empty by now, it finds no new place
+            self.take_away(v, false)?;
+        }
         self.settle_moving(v)?;
         self.take_away(v, true)?;
         let mut wishes = self.journal.choices(choice::WISH)?;
         let mut skipped = false;
         for id in downloads {
-            // Fetching can take hours, and somebody may leave something out meanwhile
+            // Fetching can take hours, and somebody may leave something out meanwhile, or want only the names
+            if cloud::POSSIBLE && self.is_wish_new()? {
+                self.wait("files on demand");
+                break;
+            }
             let now = self.journal.choices(choice::WISH)?;
             if now != wishes {
                 self.wished = below(&self.journal.remote, &now.iter().cloned().collect());
@@ -914,6 +1154,8 @@ impl Engine {
                         }
                         self.step("gone on the server", &id);
                     }
+                    // On its way, and changed here: first it finds its place again, as long as its name is known
+                    Some(false) if v.tree.nodes[n].parent.is_none() => continue,
                     Some(false) => {
                         self.step("gone on the server", &id);
                     }
@@ -1046,6 +1288,19 @@ impl Engine {
                 open.extend(kids.remove(&Some(id)).unwrap_or_default());
             }
         }
+        if !self.on_demand {
+            // Everything is wanted here again
+            for (&n, id) in &v.owner {
+                let node = &v.tree.nodes[n];
+                if node.away
+                    && node.parent.is_some()
+                    && self.is_wanted(id)
+                    && !downloads.contains(id)
+                {
+                    downloads.push(id.clone());
+                }
+            }
+        }
         Ok(downloads)
     }
 
@@ -1076,8 +1331,8 @@ impl Engine {
                 // Deleted here. That is sent later, from the place where it is now. Its folder may be deleted as well.
                 if b.parent != r.parent || b.name != r.name || b.version != r.version {
                     self.journal.save_base(Base {
+                        local_name: self.name_here(&r),
                         parent: r.parent,
-                        local_name: local_name(&r.name, System::Linux),
                         name: r.name,
                         version: r.version,
                         ..b
@@ -1147,6 +1402,9 @@ impl Engine {
                     b.sha256 = r.sha256.clone();
                     b.stamp = v.tree.nodes[n].stamp;
                     self.journal.save_base(b)?;
+                } else if self.line.has_to_wait(r.size) {
+                    // It keeps its name until the other one can come
+                    self.out.later.push(v.tree.shown(n));
                 } else {
                     // First forgotten, then renamed: after a power cut in between, it is found as two files with one name
                     self.journal.forget_base(&r.id)?;
@@ -1171,7 +1429,7 @@ impl Engine {
         folder: usize,
         downloads: &mut Vec<String>,
     ) -> Res<bool> {
-        let name = local_name(&r.name, System::Linux);
+        let name = self.name_here(r);
         if let Some(n) = self.candidate(v, folder, &name) {
             if let Some(owner) = v.owner.get(&n).cloned() {
                 if !self.aside_to_moving(v, n, &owner)? {
@@ -1197,11 +1455,19 @@ impl Engine {
                         if hash.is_some() && hash == r.sha256 {
                             return self.adopt_as(v, r, n, folder, &name);
                         }
+                        if self.line.has_to_wait(r.size) {
+                            self.out.later.push(v.tree.shown(n));
+                            return Ok(false);
+                        }
                         if !self.step_aside(v, n)? {
                             return Ok(false);
                         }
                     }
                     _ => {
+                        if r.kind == Kind::File && self.line.has_to_wait(r.size) {
+                            self.out.later.push(v.tree.shown(n));
+                            return Ok(false);
+                        }
                         if !self.step_aside(v, n)? {
                             return Ok(false);
                         }
@@ -1218,8 +1484,8 @@ impl Engine {
         }
         let path = v.tree.path(folder).join(&name);
         let made = fs::create_dir(&path)
-            .and_then(|()| disk::sync_folder(path.parent().unwrap_or(&self.root)))
-            .and_then(|()| fs::symlink_metadata(&path));
+            .and_then(|()| os::sync_folder(path.parent().unwrap_or(&self.root)))
+            .and_then(|()| look(&path));
         match made {
             Err(e) => {
                 let shown = self.shown(&path);
@@ -1232,7 +1498,8 @@ impl Engine {
                     name,
                     parent: Some(folder),
                     what: What::Folder,
-                    stamp: scan::stamp(&meta),
+                    stamp: meta.stamp,
+                    away: false,
                     unknown: false,
                     unreadable_names: 0,
                 });
@@ -1245,7 +1512,7 @@ impl Engine {
 
     /// What has this name here, or one that the server takes for the same.
     fn candidate(&self, v: &mut View, folder: usize, name: &str) -> Option<usize> {
-        v.tree.child(folder, name).or_else(|| {
+        v.tree.in_the_way(folder, name).or_else(|| {
             let key = name_key(&server_name(name).ok()?);
             let names = v.keys.entry(folder).or_insert_with(|| {
                 let mut names: HashMap<String, Vec<usize>> = HashMap::new();
@@ -1321,11 +1588,7 @@ impl Engine {
         ) else {
             return Ok(false);
         };
-        let name = if r.name == b.name {
-            b.local_name.clone()
-        } else {
-            local_name(&r.name, System::Linux)
-        };
+        let name = self.name_here(&r);
         let there = v.tree.nodes[n].parent == Some(folder) && v.tree.nodes[n].name == name;
         if !there {
             if v.tree.is_inside(folder, n) {
@@ -1345,7 +1608,7 @@ impl Engine {
                     return Ok(false);
                 }
             }
-            if let Some(other) = v.tree.child(folder, &name) {
+            if let Some(other) = v.tree.in_the_way(folder, &name).filter(|x| *x != n) {
                 let free = match v.owner.get(&other).cloned() {
                     Some(owner) => self.aside_to_moving(v, other, &owner)?,
                     None => self.step_aside(v, other)?,
@@ -1378,10 +1641,10 @@ impl Engine {
             Some(f) => v.tree.path(f).join(name),
             None => self.hidden.join(MOVING).join(name),
         };
-        match disk::move_to(&from, &to).and_then(|()| fs::symlink_metadata(&to)) {
+        match disk::move_to(&from, &to).and_then(|()| look(&to)) {
             Ok(meta) => {
                 v.tree.moved(n, folder, name);
-                v.tree.nodes[n].stamp = scan::stamp(&meta);
+                v.tree.nodes[n].stamp = meta.stamp;
                 Ok(true)
             }
             Err(e) => {
@@ -1389,7 +1652,7 @@ impl Engine {
                     self.wait("shift"); // Somebody was faster. The next look will tell.
                 } else {
                     let shown = self.shown(&from);
-                    self.problem(shown, format!("It cannot be moved: {e}"));
+                    self.problem(shown, format!("It cannot be moved: {}", disk::why(&e)));
                 }
                 Ok(false)
             }
@@ -1450,7 +1713,7 @@ impl Engine {
     }
 
     fn free_name(&self, v: &View, folder: usize, name: &str) -> String {
-        if v.tree.child(folder, name).is_none() {
+        if v.tree.in_the_way(folder, name).is_none() {
             return name.to_string();
         }
         self.conflict_name(v, folder, name)
@@ -1461,9 +1724,7 @@ impl Engine {
         let path = v.tree.path(folder);
         (1..)
             .map(|n| conflict_name(name, &self.device, &when, n))
-            .find(|c| {
-                v.tree.child(folder, c).is_none() && fs::symlink_metadata(path.join(c)).is_err()
-            })
+            .find(|c| v.tree.child(folder, c).is_none() && look(&path.join(c)).is_err())
             .expect("one of all numbers is free")
     }
 
@@ -1480,10 +1741,7 @@ impl Engine {
     }
 
     fn shown(&self, path: &Path) -> String {
-        path.strip_prefix(&self.root)
-            .unwrap_or(path)
-            .display()
-            .to_string()
+        os::shown(path.strip_prefix(&self.root).unwrap_or(path))
     }
 
     // ── The trash of this folder ──
@@ -1503,7 +1761,7 @@ impl Engine {
         for _ in 0..3 {
             let to = self.trash_folder()?.join(below);
             let ready = to.parent().map_or(Ok(()), fs::create_dir_all);
-            if ready.is_ok() && fs::symlink_metadata(&to).is_err() {
+            if ready.is_ok() && look(&to).is_err() {
                 return Ok(to);
             }
             self.trash = None; // Something with this name was thrown away a moment ago: another folder for this one
@@ -1516,7 +1774,7 @@ impl Engine {
         let seen = v.tree.nodes[n].stamp;
         let is_file = v.tree.nodes[n].what == What::File;
         let same = |at: &Path| -> io::Result<bool> {
-            let now = scan::stamp(&fs::symlink_metadata(at)?);
+            let now = look(at)?.stamp;
             Ok(!is_file || now.if_only_moved(seen) == now)
         };
         let done = same(&path).and_then(|unchanged| {
@@ -1526,6 +1784,7 @@ impl Engine {
             let to = self.place_in_trash(&path)?;
             disk::move_to(&path, &to)?;
             if same(&to)? {
+                drop_name(&to);
                 return Ok(true);
             }
             // Written to in this moment. The change wins.
@@ -1603,7 +1862,7 @@ impl Engine {
         };
         let name = match self.journal.base.get(id) {
             Some(b) => b.local_name.clone(),
-            None => local_name(&r.name, System::Linux),
+            None => self.name_here(&r),
         };
         // Where it lies now: somebody may have renamed it here, which is sent later
         let target = match v.at.get(id) {
@@ -1611,12 +1870,31 @@ impl Engine {
             _ => v.tree.path(folder).join(&name),
         };
         let shown = self.shown(&target);
+        // What is here stays here, also when there is a newer one
+        let only_name = self.on_demand
+            && match v.at.get(id) {
+                Some(At::Here(n)) if self.journal.base.contains_key(id) => v.tree.nodes[*n].away,
+                _ => true,
+            };
+        if !only_name && self.line.has_to_wait(r.size) {
+            self.out.later.push(shown);
+            return Ok(());
+        }
         let (Some(sha256), Some(version)) = (r.sha256.clone(), r.version.clone()) else {
             return Ok(());
         };
         let part = self.hidden.join("tmp").join(format!("{version}.part"));
-        match self.download(&r, &shown, &sha256, &part) {
+        let came = if only_name {
+            only_the_name(&r, &sha256, &part).map_err(Trouble::Disk)
+        } else {
+            self.download(&r, &shown, &sha256, &part)
+        };
+        match came {
             Ok(()) => {}
+            Err(Trouble::Later) => {
+                self.out.later.push(shown);
+                return Ok(());
+            }
             Err(Trouble::Disk(e)) => {
                 self.hold(id, shown, format!("It cannot be written: {e}"));
                 return Ok(());
@@ -1636,8 +1914,8 @@ impl Engine {
             Err(Trouble::Server(e)) => return Err(e.into()),
         }
         point("after-download");
-        let ready = match fs::symlink_metadata(&part) {
-            Ok(meta) => scan::stamp(&meta),
+        let ready = match look(&part) {
+            Ok(meta) => meta.stamp,
             Err(e) => {
                 self.hold(id, shown, format!("It cannot be written: {e}"));
                 return Ok(());
@@ -1645,17 +1923,22 @@ impl Engine {
         };
         let done = match v.at.get(id).copied() {
             Some(At::Here(n)) if self.journal.base.contains_key(id) => {
-                self.replace(v, n, &part, &target)
+                self.replace(v, id, n, &part, &target)
             }
             _ => disk::move_to(&part, &target).map(|()| true),
         };
-        match done.and_then(|done| fs::symlink_metadata(&target).map(|m| (done, m))) {
+        match done.and_then(|done| look(&target).map(|m| (done, m))) {
             Ok((false, _)) => self.wait("fetch"),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => self.wait("fetch"),
-            Err(e) => self.hold(id, shown, format!("It cannot be put in its place: {e}")),
+            Err(e) => self.hold(
+                id,
+                shown,
+                format!("It cannot be put in its place: {}", disk::why(&e)),
+            ),
             Ok((true, meta)) => {
                 point("after-place");
                 self.held.remove(id);
+                let noted = self.journal.get(REPLACING)?.is_some_and(|x| x == id);
                 self.journal.save_base(Base {
                     id: r.id,
                     parent: r.parent,
@@ -1665,9 +1948,12 @@ impl Engine {
                     version: Some(version),
                     sha256: Some(sha256),
                     // Somebody may have written to it already
-                    stamp: scan::stamp(&meta).if_only_moved(ready),
+                    stamp: meta.stamp.if_only_moved(ready),
                 })?;
-                self.step("fetched", id);
+                if noted {
+                    self.journal.set(REPLACING, "")?;
+                }
+                self.step(if only_name { "listed" } else { "fetched" }, id);
             }
         }
         Ok(())
@@ -1675,6 +1961,7 @@ impl Engine {
 
     /// In pieces, and on from where it stopped. At the end the whole file is compared with its checksum.
     fn download(&self, r: &Remote, shown: &str, sha256: &str, part: &Path) -> Result<(), Trouble> {
+        drop_name(part);
         let mut file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -1688,7 +1975,7 @@ impl Engine {
             file = OpenOptions::new().write(true).open(part)?;
             (sum, have) = (Sha256::new(), 0);
         }
-        if disk::free_space(&self.root)? < (r.size - have).saturating_add(RESERVE) {
+        if os::free_space(&self.root)? < (r.size - have).saturating_add(RESERVE) {
             return Err(Trouble::Disk(io::Error::new(
                 io::ErrorKind::StorageFull,
                 "there is not enough space on this computer",
@@ -1721,11 +2008,18 @@ impl Engine {
 
     /// Puts the new content in the place of the old one. The old one goes to the trash. False: somebody has
     /// written to the file in this moment, and both versions are there now.
-    fn replace(&mut self, v: &View, n: usize, part: &Path, target: &Path) -> io::Result<bool> {
+    fn replace(
+        &mut self,
+        v: &View,
+        id: &str,
+        n: usize,
+        part: &Path,
+        target: &Path,
+    ) -> io::Result<bool> {
         let seen = v.tree.nodes[n].stamp;
         let old = fs::symlink_metadata(target)?;
         let same = |s: Stamp| s.if_only_moved(seen) == s;
-        if !same(scan::stamp(&old)) {
+        if !same(look(target)?.stamp) {
             return Ok(false);
         }
         fs::set_permissions(part, old.permissions())?;
@@ -1736,17 +2030,26 @@ impl Engine {
             if linked {
                 fs::remove_file(&kept)?;
             }
+            // For a moment nothing is there. It must not look as if a person had deleted it
+            self.journal.set(REPLACING, id).map_err(io::Error::other)?;
             disk::move_to(target, &kept)?;
             point("during-replace");
-            disk::move_to(part, target)?;
-            if same(scan::stamp(&fs::symlink_metadata(&kept)?)) {
+            if let Err(e) = disk::move_to(part, target) {
+                // Back to how it was. If somebody has put something there, only what was written here comes beside it
+                if disk::move_to(&kept, target).is_err() && !same(look(&kept)?.stamp) {
+                    self.give_back(&kept, target)?;
+                }
+                return Err(e);
+            }
+            if same(look(&kept)?.stamp) {
+                drop_name(&kept);
                 return Ok(true);
             }
             self.give_back(&kept, target)?;
             return Ok(false);
         }
         point("during-replace");
-        if same(scan::stamp(&fs::symlink_metadata(part)?)) {
+        if same(look(part)?.stamp) {
             fs::remove_file(part)?;
             return Ok(true);
         }
@@ -2051,6 +2354,11 @@ impl Engine {
                     let there = self.journal.remote[other].name.clone();
                     if self.left_out.contains(other) {
                         self.problem(shown, format!("It stays on this computer, because “{there}” is on the server already and was left out here. Give it another name."));
+                        return None;
+                    }
+                    // The other one waits for a line that costs nothing. Then both are compared, and this was counted
+                    let r = &self.journal.remote[other];
+                    if r.kind == Kind::File && self.line.has_to_wait(r.size) {
                         return None;
                     }
                     self.problem(shown, format!("It stays on this computer, because “{there}” is there already and Windows takes both names for the same."));
@@ -2495,10 +2803,12 @@ impl Engine {
                 }
             }
             // The server has another version by now: first that one comes here
-            if self.journal.remote.get(id).map(|r| &r.version)
-                != Some(&self.journal.base[id].version)
-            {
-                self.wait("send_file");
+            let there = self.journal.remote.get(id);
+            if there.map(|r| &r.version) != Some(&self.journal.base[id].version) {
+                // If that one waits for another line, this is no matter of seconds, and it was counted already
+                if !there.is_some_and(|r| self.line.has_to_wait(r.size)) {
+                    self.wait("send_file");
+                }
                 return Ok(());
             }
         }
@@ -2522,6 +2832,16 @@ impl Engine {
         let shown = v.tree.shown(n);
         let place = own.clone().unwrap_or_else(|| format!("new {shown}"));
         if self.is_held(&place) {
+            return Ok(());
+        }
+        if v.tree.nodes[n].away {
+            // The server went back to a backup, or the program was ended in a bad moment. Nobody can open it
+            drop_name(&v.tree.path(n));
+            self.out.changed += 1;
+            return Ok(());
+        }
+        if self.line.has_to_wait(stamp.size) {
+            self.out.later.push(shown);
             return Ok(());
         }
         let mut about = self.api.place.describe(parent.as_deref(), own.is_some());
@@ -2568,7 +2888,11 @@ impl Engine {
                 Ok(())
             }
             Err(Trouble::Disk(e)) => {
-                self.problem(shown, format!("It cannot be read: {e}"));
+                self.problem(shown, format!("It cannot be read: {}", disk::why(&e)));
+                Ok(())
+            }
+            Err(Trouble::Later) => {
+                self.out.later.push(shown);
                 Ok(())
             }
             Err(Trouble::Server(e)) => self.refused(&place, shown, e),
@@ -2586,7 +2910,7 @@ impl Engine {
     ) -> Result<Option<(api::Item, String, bool)>, Trouble> {
         let shown = self.shown(path);
         let mut file = open_file(path)?;
-        if scan::stamp(&file.metadata()?) != stamp {
+        if look_at(&file)?.stamp != stamp {
             return Ok(None);
         }
         let note = format!("{about} {stamp:?}");
@@ -2621,7 +2945,7 @@ impl Engine {
         let piece = api::PIECE.min(state.max_chunk_bytes.max(1));
         let mut at = 0;
         while at < stamp.size {
-            let want = piece.min(stamp.size - at);
+            let want = self.line.piece(piece).min(stamp.size - at);
             // What the server has already is only counted into the checksum
             let want = if at < received {
                 want.min(received - at)
@@ -2636,7 +2960,7 @@ impl Engine {
             sum.update(&bytes);
             if at >= received {
                 self.passing(&shown, true, at, stamp.size)?;
-                match self.api.append(&id, at, &bytes) {
+                match self.api.append(&id, at, &bytes, &self.line, &self.halt) {
                     Ok(s) => received = s.received,
                     Err(e) => return Err(Trouble::Server(e)),
                 }
@@ -2644,8 +2968,8 @@ impl Engine {
             }
             at += want;
         }
-        let unchanged = scan::stamp(&file.metadata()?) == stamp
-            && fs::symlink_metadata(path).is_ok_and(|m| scan::stamp(&m) == stamp);
+        let unchanged =
+            look_at(&file)?.stamp == stamp && look(path).is_ok_and(|m| m.stamp == stamp);
         if !unchanged || at != stamp.size {
             let _ = self.api.cancel_upload(&id);
             self.journal.end_upload(place)?;
@@ -2711,6 +3035,8 @@ pub fn new_trash(root: &Path) -> io::Result<PathBuf> {
 }
 
 enum Trouble {
+    /// It is large, and the line costs money by now.
+    Later,
     Disk(io::Error),
     Server(api::Error),
 }
@@ -2725,16 +3051,29 @@ impl From<rusqlite::Error> for Trouble {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Never through a link.
-fn open_file(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-        .open(path)
+/// In the trash, a file whose content is on the server only would be nothing but a name.
+fn drop_name(path: &Path) {
+    if look(path).is_ok_and(|m| m.away) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn only_the_name(r: &Remote, sha256: &str, part: &Path) -> io::Result<()> {
+    match fs::remove_file(part) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let about = cloud::Known {
+        id: r.id.clone(),
+        sha256: sha256.into(),
+        size: r.size,
+    };
+    let time = disk::from_iso(&r.modified_at).filter(|t| *t >= 0);
+    cloud::create(part, time.unwrap_or_else(disk::now_millis), &about)
 }
 
 /// `None`: it is another file by now, or was changed while it was read.
@@ -2743,12 +3082,12 @@ fn hash_file(path: &Path, stamp: Stamp) -> io::Result<Option<String>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         other => other?,
     };
-    if scan::stamp(&file.metadata()?) != stamp {
+    if look_at(&file)?.stamp != stamp {
         return Ok(None);
     }
     let mut sum = Sha256::new();
     io::copy(&mut file, &mut sum)?;
-    if scan::stamp(&file.metadata()?) != stamp {
+    if look_at(&file)?.stamp != stamp {
         return Ok(None);
     }
     Ok(Some(hex(&sum.finalize())))

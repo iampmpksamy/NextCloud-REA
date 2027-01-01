@@ -55,6 +55,7 @@ export function summary(f: Folder): string {
     case 'attention':
       return needs === 1 ? '1 item needs you' : `${needs} items need you`;
     case 'inStep':
+      if (f.later) return `${f.later === 1 ? '1 large file waits' : `${f.later} large files wait`} for Wi-Fi or cable`;
       return f.lastChange ? `Up to date. Last change ${clock(f.lastChange)}` : 'Up to date';
   }
 }
@@ -64,6 +65,7 @@ const DONE: Record<string, string> = {
   'new folder sent': 'New folder uploaded',
   'was sent before': 'Uploaded',
   fetched: 'Downloaded',
+  listed: 'Comes when you open it',
   'new folder from the server': 'New folder from the server',
   'gone on the server': 'Moved to the trash of this computer',
   'left out': 'Stays on the server only',

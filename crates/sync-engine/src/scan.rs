@@ -1,12 +1,11 @@
 //! What lies on the disk. Whatever cannot be seen is marked as unknown, never as missing.
 
 use crate::journal::Stamp;
+use crate::os::{self, look};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 /// The folder of the sync program inside the synced one.
 pub const HIDDEN: &str = ".dainas-sync";
@@ -27,6 +26,8 @@ pub struct Node {
     pub parent: Option<usize>,
     pub what: What,
     pub stamp: Stamp,
+    /// See `os::Meta`.
+    pub away: bool,
     /// Its content could not be listed, so nothing can be said about what is inside.
     pub unknown: bool,
     /// Names that are no valid text. They stay on this device.
@@ -45,26 +46,11 @@ pub struct Tree {
     pub moving: HashMap<String, usize>,
 }
 
-pub fn stamp(meta: &fs::Metadata) -> Stamp {
-    let nanos = |s: i64, n: i64| s.saturating_mul(1_000_000_000).saturating_add(n);
-    Stamp {
-        inode: meta.ino(),
-        size: if meta.is_file() { meta.len() } else { 0 },
-        mtime: nanos(meta.mtime(), meta.mtime_nsec()),
-        ctime: nanos(meta.ctime(), meta.ctime_nsec()),
-        born: meta
-            .created()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_nanos() as i64),
-    }
-}
-
 impl Tree {
     /// Fails only if the synced folder itself cannot be read.
     pub fn read(root: &Path) -> io::Result<Tree> {
-        let meta = fs::symlink_metadata(root)?;
-        if !meta.is_dir() {
+        let meta = look(root)?;
+        if meta.what != What::Folder {
             return Err(io::Error::new(
                 io::ErrorKind::NotADirectory,
                 "this is no folder",
@@ -81,11 +67,12 @@ impl Tree {
             name: String::new(),
             parent: None,
             what: What::Folder,
-            stamp: stamp(&meta),
+            stamp: meta.stamp,
+            away: meta.away,
             unknown: false,
             unreadable_names: 0,
         });
-        tree.list(0, root, meta.dev(), true)?;
+        tree.list(0, root, meta.device, true)?;
         let moving = root.join(HIDDEN).join(MOVING);
         match fs::read_dir(&moving) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -96,18 +83,19 @@ impl Tree {
                     let Ok(id) = entry.file_name().into_string() else {
                         continue;
                     };
-                    let meta = fs::symlink_metadata(entry.path())?;
+                    let meta = look(&entry.path())?;
                     let at = tree.add(Node {
                         name: id.clone(),
                         parent: None,
-                        what: what(&meta),
-                        stamp: stamp(&meta),
+                        what: meta.what,
+                        stamp: meta.stamp,
+                        away: meta.away,
                         unknown: false,
                         unreadable_names: 0,
                     });
                     tree.moving.insert(id, at);
-                    if meta.is_dir() {
-                        tree.list(at, &entry.path(), meta.dev(), false)?;
+                    if meta.what == What::Folder {
+                        tree.list(at, &entry.path(), meta.device, false)?;
                     }
                 }
             }
@@ -134,11 +122,11 @@ impl Tree {
                 };
                 let Ok(name) = entry.file_name().into_string() else {
                     self.nodes[at].unreadable_names += 1;
-                    match fs::symlink_metadata(entry.path()) {
+                    match look(&entry.path()) {
                         Ok(meta) => {
-                            let s = stamp(&meta);
+                            let s = meta.stamp;
                             self.unreadable.insert((s.inode, s.born));
-                            if meta.is_dir() && !self.note_unreadable(&entry.path()) {
+                            if meta.what == What::Folder && !self.note_unreadable(&entry.path()) {
                                 self.nodes[at].unknown = true;
                             }
                         }
@@ -149,7 +137,7 @@ impl Tree {
                 if top && at == first && name == HIDDEN {
                     continue;
                 }
-                let meta = match fs::symlink_metadata(entry.path()) {
+                let meta = match look(&entry.path()) {
                     Ok(meta) => meta,
                     Err(_) => {
                         self.nodes[at].unknown = true;
@@ -158,9 +146,10 @@ impl Tree {
                 };
                 // A disk that is connected inside the folder may be away tomorrow. And a folder with a connection of
                 // its own would be sent twice, into each other, without end.
-                let own = meta.is_dir() && entry.path().join(HIDDEN).join("journal.db").exists();
-                let what = if meta.dev() == device && !own {
-                    what(&meta)
+                let own = meta.what == What::Folder
+                    && entry.path().join(HIDDEN).join("journal.db").exists();
+                let what = if meta.device == device && !own {
+                    meta.what
                 } else {
                     What::Other
                 };
@@ -168,7 +157,8 @@ impl Tree {
                     name,
                     parent: Some(at),
                     what,
-                    stamp: stamp(&meta),
+                    stamp: meta.stamp,
+                    away: meta.away,
                     unknown: false,
                     unreadable_names: 0,
                 });
@@ -192,13 +182,13 @@ impl Tree {
                 let Some((path, meta)) = entry
                     .ok()
                     .map(|e| e.path())
-                    .and_then(|p| fs::symlink_metadata(&p).ok().map(|m| (p, m)))
+                    .and_then(|p| look(&p).ok().map(|m| (p, m)))
                 else {
                     return false;
                 };
-                let s = stamp(&meta);
+                let s = meta.stamp;
                 self.unreadable.insert((s.inode, s.born));
-                if meta.is_dir() {
+                if meta.what == What::Folder {
                     open.push(path);
                 }
             }
@@ -218,6 +208,17 @@ impl Tree {
 
     pub fn child(&self, parent: usize, name: &str) -> Option<usize> {
         self.children[parent].get(name).copied()
+    }
+
+    /// What has to go before something else can have this name.
+    pub fn in_the_way(&self, folder: usize, name: &str) -> Option<usize> {
+        self.child(folder, name).or_else(|| {
+            let mut all = self.children[folder].iter();
+            cfg!(windows).then(|| {
+                all.find(|(n, _)| os::same_place(n, name))
+                    .map(|(_, at)| *at)
+            })?
+        })
     }
 
     /// Children in the order of their names.
@@ -245,10 +246,7 @@ impl Tree {
     /// For people: without the folder in front.
     pub fn shown(&self, at: usize) -> String {
         let path = self.path(at);
-        path.strip_prefix(&self.root)
-            .unwrap_or(&path)
-            .display()
-            .to_string()
+        os::shown(path.strip_prefix(&self.root).unwrap_or(&path))
     }
 
     pub fn is_there(&self, at: usize) -> bool {

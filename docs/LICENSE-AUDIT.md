@@ -6,8 +6,8 @@
 
 | Licence | Packages |
 |---|---:|
-| MIT | 139 |
-| ISC | 8 |
+| MIT | 140 |
+| ISC | 9 |
 | Apache-2.0 | 5 |
 | BSD-3-Clause | 3 |
 | 0BSD | 2 |
@@ -37,9 +37,15 @@ This is our reading and no legal advice.
 | nginx, separate container | BSD-2-Clause |
 | Node.js, in the API container | MIT |
 
-The sync program (`crates`, milestone 04, not delivered yet) uses SQLite (public domain, through `rusqlite`, MIT), `ureq`, `rustls`, `serde`, `sha2`, `rustix` and what these need. All of them are under MIT, Apache-2.0, ISC, BSD, Zlib, Unlicense, CC0 or Unicode-3.0, or offer one of these; the list of certificate authorities in `webpki-roots` is under CDLA-Permissive-2.0. Checked on 27 December 2026 with `cargo metadata`. Before a package is made, their texts have to be added to it.
+The sync program (`crates`, milestone 04, not delivered yet) uses SQLite (public domain, through `rusqlite`, MIT), `ureq`, `rustls`, `serde`, `sha2`, `rustix` and what these need. All of them are under MIT, Apache-2.0, ISC, BSD, Zlib, Unlicense, CC0 or Unicode-3.0, or offer one of these; the list of certificate authorities in `webpki-roots` is under CDLA-Permissive-2.0. Checked on 27 December 2026 with `cargo metadata`. Each package brings the texts of the libraries in it (`LIBRARIES.txt`, made by `infrastructure/linux/notices.py`).
 
-The desktop app (`apps/desktop/shell`, milestone 04, not delivered yet) adds Tauri 2 and what it needs, 380 Rust packages together with the above. Checked on 28 December 2026 with `cargo metadata` for Linux. All but five offer one of the permissive licences above. `cssparser`, `cssparser-macros`, `dtoa-short`, `selectors` and `option-ext` are under the **MPL-2.0**: used unchanged, their files stay under it, and it fits the AGPL-3.0. GTK 3, WebKitGTK and libayatana-appindicator come from the system of the person and are under the LGPL or, in parts, permissive licences; they are not in our program. Rule 3 below asks the owner to agree before this is delivered.
+The desktop app (`apps/desktop/shell`, milestone 04, not delivered yet) adds Tauri 2, `ksni` for the icon in the bar (Unlicense) and what they need, 376 Rust packages together with the above. Checked on 31 December 2026 with `cargo metadata` for Linux. All but five offer one of the permissive licences above. `cssparser`, `cssparser-macros`, `dtoa-short`, `selectors` and `option-ext` are under the **MPL-2.0**: used unchanged, their files stay under it, and it fits the AGPL-3.0. GTK 3 and WebKitGTK come from the system of the person, and for the Flatpak from the runtime of GNOME. They are under the LGPL or, in parts, permissive licences; they are not in our program. Rule 3 below asks the owner to agree before this is delivered.
+
+The **AppImage** contains GTK, WebKitGTK and what they need, about 75 packages of Ubuntu 22.04, most of them under the **LGPL**. The owner agreed to that on 31 December 2026. They stay files of their own, changed only in the paths where they look for each other, and anybody can replace them. Their licence texts and the list with versions are inside, and `scripts/get-appimage-sources.mjs` fetches the sources that have to lie beside it. Its first part is the runtime of the AppImage project (MIT, with `libfuse` under the LGPL-2.1).
+
+The package **for file managers** contains only our own code. Nautilus, `nautilus-python`, Dolphin, Qt and the KDE Frameworks (GPL-2.0 or later, GPL-3.0 or later, and LGPL) are on the computer of the person and load it; the AGPL-3.0 may be combined with them.
+
+For Windows, `windows-sys` 0.61 (MIT or Apache-2.0) takes the place of `rustix`, and `tauri-winrt-notification` 0.7 (MIT or Apache-2.0) shows messages. The app also asks the `windows` crate 0.61 (MIT or Apache-2.0), which that one brings along, what the line costs. The app for Windows has 282 Rust packages, checked on 31 December 2026 with `cargo metadata`; the five under the MPL-2.0 are the same as for Linux. The loader of WebView2 (Microsoft, BSD-3-Clause, `licenses/WEBVIEW2.txt`) and the runtime of C (Microsoft, may be passed on inside programs) are part of the program. WebView2 itself belongs to Windows and is not delivered. The installer is made with NSIS and packs with zlib (both zlib licence), not with the LZMA of NSIS, which is under the CPL-1.0 with an exception.
 
 `axe-core` (MPL-2.0) checks the pages in the tests. It is used unchanged and is not delivered. Until 0.3.0 was prepared, the image of the server contained all development tools by mistake. Looking into the finished image showed it; now they are removed while it is built.
 

@@ -59,7 +59,7 @@ it.concurrent.each(CASES)('three computers end up the same, whatever happens (se
   };
   const change = async (d: Device) => {
     const { files, folders } = await onDisk(d);
-    const [file, folder, to] = [some(files), some(folders.slice(1)), path.join(some(folders)!, some(NAMES)!)];
+    const [file, folder, to] = [some(files), some(folders.slice(1)), path.posix.join(some(folders)!, some(NAMES)!)];
     const what = roll(10);
     const act = async (name: string, work: () => Promise<unknown>) => {
       // As a person would see it: that name is taken, or it does not go there

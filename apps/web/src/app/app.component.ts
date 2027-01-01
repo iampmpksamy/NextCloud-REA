@@ -25,6 +25,7 @@ const SETTINGS_NAV: NavItem[] = [
   { icon: 'user', label: 'Account', link: '/settings/account' },
   { icon: 'sun', label: 'Appearance', link: '/settings/appearance' },
   { icon: 'shield', label: 'Security and devices', link: '/settings/devices' },
+  { icon: 'link', label: 'Other apps', link: '/settings/apps' },
   { icon: 'users', label: 'Workspaces', link: '/settings/workspaces' },
   { icon: 'bell', label: 'Notifications', link: '/settings/notifications' },
   { icon: 'activity', label: 'Connection check', link: '/diagnostics' },
@@ -212,6 +213,12 @@ const ADMIN_NAV: NavItem[] = [
             <div class="alert-banner" data-tone="error" role="alert">
               <span>This page could not be loaded. The server was updated, or it cannot be reached.</span>
               <button type="button" class="btn btn-secondary btn-sm" (click)="reload()">Load again</button>
+            </div>
+          }
+          @if (state.choiceLost()) {
+            <div class="alert-banner" data-tone="warning" role="alert">
+              <span>Your choice is shown here, but it could not be saved to your account.</span>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="state.savePreferences()">Save again</button>
             </div>
           }
           <router-outlet />

@@ -1,4 +1,5 @@
 import cases from '../../crates/sync-contracts/name-cases.json';
+import { splitConflictName } from '@dainas/shared-types';
 import { expect, it } from 'vitest';
 import { MIGRATIONS } from '../../apps/api/src/database/migrations';
 import { nameKey } from '../../apps/api/src/modules/files/files.service';
@@ -8,6 +9,12 @@ import { startServer } from '../helpers/test-server';
 it('knows which names are one name on Windows, by the same list as the sync program', () => {
   for (const [a, b] of cases.sameKey) expect(nameKey(a!), `${a} | ${b}`).toBe(nameKey(b!));
   for (const [a, b] of cases.otherKey) expect(nameKey(a!), `${a} | ${b}`).not.toBe(nameKey(b!));
+});
+
+it('knows the names of second versions by the same list as the sync program', () => {
+  for (const [name, parts] of cases.secondVersion as Array<[string, [string, string] | null]>) {
+    expect(splitConflictName(name), name).toEqual(parts && { name: parts[0], device: parts[1] });
+  }
 });
 
 it('does not let two of them lie side by side, and gives numbers to those from before', async () => {

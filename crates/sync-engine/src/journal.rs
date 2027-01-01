@@ -370,6 +370,15 @@ impl Journal {
         Ok(())
     }
 
+    /// The numbers of files mean nothing on another disk. After this, only places and contents count.
+    pub fn forget_numbers(&mut self) -> Result<()> {
+        self.db.execute("UPDATE base SET inode = 0, born = 0", [])?;
+        for b in self.base.values_mut() {
+            (b.stamp.inode, b.stamp.born) = (0, 0);
+        }
+        Ok(())
+    }
+
     pub fn forget_cursor(&self) -> Result<()> {
         self.db
             .execute("DELETE FROM meta WHERE key = 'cursor'", [])

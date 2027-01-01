@@ -105,6 +105,8 @@ export class DetailsComponent {
   readonly withVersions = input(true);
   /** Who can open it, as the list says it. */
   readonly access = input<string | null>(null);
+  /** The page that is shown first. */
+  readonly first = input<'details' | 'versions'>('details');
   readonly closed = output<void>();
   readonly changed = output<void>();
   readonly tagging = output<void>();
@@ -154,6 +156,7 @@ export class DetailsComponent {
           this.more.set(null);
           this.unknown.set(false);
           if (kind === 'folder' || !this.withVersions()) this.tab.set('details');
+          else if (this.first() === 'versions') this.tab.set('versions');
         }
         // Not for every new list: counting a large folder takes a moment
         const now = JSON.stringify([id, versionId, this.item().name, this.item().parentId]);

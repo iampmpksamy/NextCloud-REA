@@ -4,6 +4,7 @@ import type { Share, Sharee, SharePolicy, ShareRights, UpdateShare } from '@dain
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatWhen } from '../../core/format';
+import { AskComponent } from './ask.component';
 import { DialogComponent } from './dialog.component';
 
 const DAY = 86_400_000;
@@ -11,11 +12,16 @@ const DAY = 86_400_000;
 const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 /** To the end of the chosen day. */
 const endOf = (day: string) => new Date(`${day}T23:59:59`).toISOString();
+/** What happens when this ends. */
+export const stopping = (s: Share, name: string) =>
+  s.to
+    ? `${s.to.name} can no longer open “${name}”. Copies on their devices may remain.`
+    : `The public link to “${name}” stops working at once, for everybody who has it. It cannot be brought back.`;
 
 @Component({
   selector: 'app-share-dialog',
   standalone: true,
-  imports: [FormsModule, DainasIconComponent, DialogComponent],
+  imports: [FormsModule, DainasIconComponent, AskComponent, DialogComponent],
   template: `
     <app-dialog [heading]="'Share “' + item().name + '”'" (closed)="closed.emit()">
       <div class="stack">
@@ -55,7 +61,7 @@ const endOf = (day: string) => new Date(`${day}T23:59:59`).toISOString();
                   <option value="view">Can view</option>
                   <option value="edit">Can edit</option>
                 </select>
-                <button type="button" class="icon-button" [attr.aria-label]="'Stop sharing with ' + s.to!.name" [disabled]="busy()" (click)="end(s)"><dainas-icon name="close" [size]="18" /></button>
+                <button type="button" class="icon-button" [attr.aria-label]="'Stop sharing with ' + s.to!.name" [disabled]="busy()" (click)="asking.set(s)"><dainas-icon name="close" [size]="18" /></button>
               }
             </li>
           } @empty {
@@ -101,7 +107,7 @@ const endOf = (day: string) => new Date(`${day}T23:59:59`).toISOString();
                 @if (address()) {
                   <button type="button" class="btn btn-secondary" (click)="copy()"><dainas-icon name="copy" [size]="18" /> {{ copied() ? 'Copied' : 'Copy link' }}</button>
                 } @else if (link()) {
-                  <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="renew()">New link</button>
+                  <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="askRenew()">New link</button>
                 }
                 @if (link()?.hasPassword && !policy()?.passwordRequired) {
                   <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="change(link()!, { password: null })">Remove password</button>
@@ -118,6 +124,13 @@ const endOf = (day: string) => new Date(`${day}T23:59:59`).toISOString();
         <div class="dialog-actions"><button type="button" class="btn btn-primary" (click)="closed.emit()">Done</button></div>
       </div>
     </app-dialog>
+    @if (asking(); as a) {
+      @if (a === 'renew') {
+        <app-ask heading="Make a new link?" text="The old link stops working at once, for everybody who has it." action="New link" [work]="renew" (closed)="asking.set(null)" />
+      } @else {
+        <app-ask heading="Stop sharing?" [text]="stopping(a, item().name)" action="Stop sharing" [work]="ending" (closed)="asking.set(null)" />
+      }
+    }
   `,
   styles: [`
     .stack { display: flex; flex-direction: column; gap: 0.9rem; }
@@ -169,6 +182,9 @@ export class ShareDialogComponent {
   readonly tomorrow = dayOf(new Date(Date.now() + DAY));
   readonly lastDay = computed(() => (this.policy()?.maxDays ? dayOf(new Date(Date.now() + this.policy()!.maxDays! * DAY)) : null));
   readonly day = formatWhen;
+  /** What has to be confirmed. */
+  readonly asking = signal<Share | 'renew' | null>(null);
+  readonly stopping = stopping;
   private asked = 0;
   private dated = false;
 
@@ -258,36 +274,42 @@ export class ShareDialogComponent {
     return this.run(() => this.state.client.updateShare(s.id, change), 'Saved.');
   }
 
-  async end(s: Share): Promise<void> {
-    await this.run(() => this.state.client.endShare(s.id), s.to ? `No longer shared with ${s.to.name}.` : 'The link no longer works.');
-  }
+  readonly ending = async (): Promise<string | null> => {
+    const s = this.asking() as Share;
+    if (!(await this.run(() => this.state.client.endShare(s.id), s.to ? `No longer shared with ${s.to.name}.` : 'The link no longer works.'))) return this.error();
+    if (s.kind === 'link') {
+      this.address.set('');
+      this.password = '';
+    }
+    return null;
+  };
 
-  async toggleLink(event: Event): Promise<void> {
+  toggleLink(event: Event): void {
     const box = event.target as HTMLInputElement;
     const own = this.link();
     if (box.checked) this.making.set(true);
     else {
       this.making.set(false);
-      if (own) await this.end(own);
-      this.address.set('');
-      this.password = '';
+      if (own) this.asking.set(own);
+      else this.password = '';
     }
-    box.checked = this.link() !== null || this.making(); // Ending can fail
+    box.checked = this.link() !== null || this.making(); // It is on until it has ended
   }
 
   async saveLink(): Promise<void> {
     const own = this.link();
-    if (!own) return this.create();
+    if (!own) return void (await this.create());
     const expiresAt = this.until ? endOf(this.until) : null;
     await this.run(() => this.state.client.updateShare(own.id, { expiresAt, ...(this.password ? { password: this.password } : {}) }), 'Saved.');
     this.password = '';
   }
 
-  private async create(): Promise<void> {
-    await this.run(async () => {
+  private create(replace = false): Promise<boolean> {
+    return this.run(async () => {
       const made = await this.state.client.createShare({
         kind: 'link',
         itemId: this.item().id,
+        ...(replace ? { replace } : {}),
         ...(this.until ? { expiresAt: endOf(this.until) } : {}),
         ...(this.password ? { password: this.password } : {})
       });
@@ -295,17 +317,17 @@ export class ShareDialogComponent {
       this.copied.set(false);
       this.making.set(false);
       this.password = '';
-    }, 'The link is ready.');
+    }, replace ? 'The new link is ready. The old one no longer works.' : 'The link is ready.');
   }
 
-  /** The old one ends. Its password has to be typed again, because nobody can read it. */
-  async renew(): Promise<void> {
-    const own = this.link()!;
-    if (own.hasPassword && !this.password) return this.error.set('Type a password for the new link first.');
-    if (!(await this.run(() => this.state.client.endShare(own.id), 'The old link no longer works.'))) return;
-    this.making.set(true);
-    await this.create();
+  /** The password has to be typed again, because nobody can read it. */
+  askRenew(): void {
+    if (this.link()!.hasPassword && !this.password) this.error.set('Type a password for the new link first.');
+    else this.asking.set('renew');
   }
+
+  /** The old one ends only when the new one is made. */
+  readonly renew = async (): Promise<string | null> => ((await this.create(true)) ? null : this.error());
 
   mark(event: Event): void {
     (event.target as HTMLInputElement).select();

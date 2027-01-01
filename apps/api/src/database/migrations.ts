@@ -562,5 +562,63 @@ END $$;
 UPDATE nodes SET name_key = name_key || right(name, length(name) - length(rtrim(name, '. ')))
   WHERE name ~ '[. ]$' AND rtrim(name, '. ') <> '';
 `
+  },
+  {
+    id: 14,
+    name: 'other_apps_and_locks',
+    up: `
+-- One for each program that uses WebDAV. As with sessions, only the hash is kept: they are long and random.
+CREATE TABLE app_passwords (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_used_at TIMESTAMPTZ
+);
+CREATE INDEX app_passwords_user ON app_passwords (user_id);
+-- Who is changing a file. One for each file, and gone with the session or app password that holds it.
+CREATE TABLE locks (
+  node_id UUID PRIMARY KEY REFERENCES nodes ON DELETE CASCADE,
+  token UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  session_id UUID REFERENCES sessions ON DELETE CASCADE,
+  app_password_id UUID REFERENCES app_passwords ON DELETE CASCADE,
+  -- What a program wrote about itself. Given back to programs only.
+  owner TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL,
+  CHECK ((session_id IS NULL) <> (app_password_id IS NULL))
+);
+CREATE INDEX locks_user ON locks (user_id);
+CREATE INDEX locks_session ON locks (session_id);
+CREATE INDEX locks_app_password ON locks (app_password_id);
+-- "Somebody ended your lock", with the reason
+ALTER TABLE notifications DROP CONSTRAINT notifications_kind_check;
+ALTER TABLE notifications ADD COLUMN node_id UUID REFERENCES nodes ON DELETE CASCADE,
+  ADD CONSTRAINT notifications_kind_check CHECK (kind IN ('share', 'workspace', 'backup', 'lock')),
+  ADD CONSTRAINT notifications_lock_check CHECK ((kind = 'lock') = (node_id IS NOT NULL));
+CREATE INDEX notifications_node ON notifications (node_id);
+`,
+    down: `
+DELETE FROM notifications WHERE kind = 'lock';
+DELETE FROM notification_settings WHERE kind = 'lock';
+ALTER TABLE notifications DROP CONSTRAINT notifications_lock_check, DROP CONSTRAINT notifications_kind_check, DROP COLUMN node_id;
+ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check CHECK (kind IN ('share', 'workspace', 'backup'));
+DROP TABLE locks, app_passwords;
+`
+  },
+  {
+    id: 15,
+    name: 'both_versions_stay',
+    up: `
+-- Of the second version of a file: somebody has decided that both stay
+ALTER TABLE nodes ADD COLUMN both_stay BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX nodes_second_versions ON nodes (space_id) WHERE name LIKE '% (conflicted copy %' AND NOT both_stay AND trashed_at IS NULL AND purged_at IS NULL;
+`,
+    down: `
+DROP INDEX nodes_second_versions;
+ALTER TABLE nodes DROP COLUMN both_stay;
+`
   }
 ];

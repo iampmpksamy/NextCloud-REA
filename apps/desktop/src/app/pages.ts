@@ -1,6 +1,6 @@
-import { Component, computed, effect, ElementRef, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { Component, computed, effect, ElementRef, inject, input, type OnDestroy, output, signal, untracked, viewChild } from '@angular/core';
 import { DainasIconComponent, type IconName } from '@dainas/ui';
-import { ask, desktopInfo, quit, type DesktopInfo, type Folder, type Row, type Theme, type Tree, type TwoVersions } from './bridge';
+import { ask, copy, desktopInfo, quit, type DesktopInfo, type Folder, type Row, type Theme, type Tree, type TwoVersions } from './bridge';
 import { StateService } from './state.service';
 import { TreeComponent } from './tree.component';
 import { did, host, initials, message, size, when } from './words';
@@ -158,10 +158,11 @@ export class VersionsComponent {
     @if (rows().length) {
       <table>
         <thead>
-          <tr><th>Name</th><th>Status</th><th>Size</th><th>Changed</th></tr>
+          <tr><th>Name</th><th>Status</th><th>Size</th><th>Changed</th><th><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
-          @for (r of rows(); track r.id ?? r.name) {
+          @for (r of rows(); track r.id ?? r.name; let i = $index) {
+            @let last = i >= rows().length - 3;
             <tr>
               <td>
                 <span class="name">
@@ -180,10 +181,25 @@ export class VersionsComponent {
               </td>
               <td>{{ r.folder && !r.id ? '' : size(r.size) }}</td>
               <td>{{ when(r.changed) }}</td>
+              <td class="more" (keydown)="menu() === r.id && keys($event)">
+                @if (r.id) {
+                  <button type="button" class="link" [id]="'more-' + r.id" aria-haspopup="menu" [attr.aria-expanded]="menu() === r.id" [attr.aria-label]="'Actions for ' + r.name" (click)="toggle(r.id, $event)"><dainas-icon name="more" [size]="18" /></button>
+                  @if (menu() === r.id) {
+                    <div role="menu" [class.up]="last && rows().length > 5" [attr.aria-label]="'Actions for ' + r.name" (focusout)="left($event)">
+                      <button type="button" role="menuitem" (click)="page(r, 'share')">Share (in web)</button>
+                      <button type="button" role="menuitem" (click)="copyLink(r)">Copy link</button>
+                      @if (!r.folder) { <button type="button" role="menuitem" (click)="page(r, 'versions')">Versions (in web)</button> }
+                      <button type="button" role="menuitem" (click)="page(r, 'open')">Open on the web</button>
+                      @if (onDemand() && r.path && (r.folder || r.status === 'same')) { <button type="button" role="menuitem" (click)="free(r)">Free up space</button> }
+                    </div>
+                  }
+                }
+              </td>
             </tr>
           }
         </tbody>
       </table>
+      <p class="muted" role="status">{{ said() }}</p>
     } @else if (loaded()) {
       <p class="muted">This folder is empty. Whatever you put into it here or on another device appears in both places.</p>
     }
@@ -194,7 +210,7 @@ export class VersionsComponent {
       nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
       nav [aria-current] { color: var(--dainas-text-primary); }
       .search { width: 16rem; }
-      table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--dainas-border-subtle); border-radius: var(--dainas-radius-md); background: var(--dainas-bg-surface); overflow: hidden; }
+      table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--dainas-border-subtle); border-radius: var(--dainas-radius-md); background: var(--dainas-bg-surface); }
       th { padding: 0.6rem 1rem; background: var(--dainas-bg-subtle); color: var(--dainas-text-secondary); font-size: 0.8rem; text-align: left; }
       td { padding: 0.65rem 1rem; border-top: 1px solid var(--dainas-border-subtle); font-size: 0.9rem; }
       th:not(:first-child), td:not(:first-child) { white-space: nowrap; }
@@ -203,13 +219,20 @@ export class VersionsComponent {
       .status { gap: 0.4rem; color: var(--dainas-text-muted); }
       .warn { color: var(--dainas-warning); }
       .plain { color: inherit; font-weight: 400; }
+      td.more { position: relative; width: 1%; padding: 0.2rem 0.6rem; }
+      .more > button { display: grid; place-items: center; min-width: 32px; min-height: 32px; }
+      [role='menu'] { position: absolute; top: 100%; right: 0.6rem; z-index: 1; display: flex; flex-direction: column; min-width: 12rem; padding: 0.3rem; border: 1px solid var(--dainas-border-subtle); border-radius: var(--dainas-radius-md); background: var(--dainas-bg-surface); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); }
+      [role='menu'].up { top: auto; bottom: 100%; }
+      [role='menuitem'] { padding: 0.5rem 0.7rem; border: 0; border-radius: var(--dainas-radius-sm); background: none; color: var(--dainas-text-primary); font: inherit; text-align: left; cursor: pointer; }
+      [role='menuitem']:hover, [role='menuitem']:focus { background: var(--dainas-bg-subtle); }
     `
   ]
 })
-export class FilesComponent {
+export class FilesComponent implements OnDestroy {
   private readonly state = inject(StateService);
   protected readonly STATUS: Record<Row['status'], { text: string; icon: IconName }> = {
     same: { text: 'Synced', icon: 'check' },
+    away: { text: 'Online only', icon: 'server' },
     passing: { text: 'Syncing', icon: 'refresh' },
     waits: { text: 'Waiting', icon: 'refresh' },
     two: { text: 'Two versions', icon: 'copy' },
@@ -218,6 +241,7 @@ export class FilesComponent {
   };
   protected readonly when = when;
   protected readonly size = size;
+  protected readonly onDemand = computed(() => this.state.folder()?.onDemand === true);
   protected readonly rows = signal<Row[]>([]);
   protected readonly way = signal<Array<{ id: string; name: string }>>([]);
   protected readonly loaded = signal(false);
@@ -242,6 +266,23 @@ export class FilesComponent {
     });
   }
 
+  /** A file comes or goes here without any change of the folder, so nobody tells it. */
+  private readonly again = setInterval(() => {
+    const f = this.state.folder();
+    const rows = this.rows();
+    const shown = rows.filter((r) => r.path && !r.folder && (r.status === 'same' || r.status === 'away'));
+    if (!f || !this.onDemand() || document.hidden || !shown.length) return;
+    ask<boolean[]>('away', { id: f.id, paths: shown.map((r) => r.path) }).then((away) => {
+      if (this.rows() !== rows || shown.every((r, i) => (r.status === 'away') === away[i])) return;
+      const now = new Map(shown.map((r, i) => [r.id, away[i] ? 'away' as const : 'same' as const]));
+      this.rows.set(rows.map((r) => ({ ...r, status: now.get(r.id) ?? r.status })));
+    }, () => undefined);
+  }, 3000);
+
+  ngOnDestroy(): void {
+    clearInterval(this.again);
+  }
+
   private async load(id: string, folder: string | null): Promise<void> {
     try {
       const got = await ask<{ way: Array<{ id: string; name: string }>; rows: Row[] }>('files', { id, folder });
@@ -255,7 +296,65 @@ export class FilesComponent {
     }
   }
 
+  // ── The same actions as in the menus of file managers ──
+
+  protected readonly menu = signal<string | null>(null);
+  protected readonly said = signal('');
+
+  protected toggle(id: string, e: Event): void {
+    this.said.set('');
+    this.menu.update((now) => (now === id ? null : id));
+    const cell = (e.currentTarget as HTMLElement).parentElement!;
+    setTimeout(() => cell.querySelector<HTMLElement>('[role=menuitem]')?.focus());
+  }
+
+  private close(): void {
+    const id = this.menu();
+    this.menu.set(null);
+    document.getElementById(`more-${id}`)?.focus();
+  }
+
+  protected keys(e: KeyboardEvent): void {
+    const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=menuitem]')];
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1 + all.length, Home: 0, End: all.length - 1 }[e.key];
+    if (e.key === 'Escape') this.close();
+    else if (to === undefined || !all.length) return;
+    else all[to % all.length]!.focus();
+    e.preventDefault();
+  }
+
+  protected left(e: FocusEvent): void {
+    const to = e.relatedTarget as HTMLElement | null;
+    // The button itself closes it when it is pressed again
+    if (!(e.currentTarget as HTMLElement).contains(to) && to?.id !== `more-${this.menu()}`) this.menu.set(null);
+  }
+
+  protected page(r: Row, show: 'share' | 'versions' | 'open'): void {
+    this.close();
+    void this.state.do('item_page', { id: this.state.folder()!.id, item: r.id, show });
+  }
+
+  protected async copyLink(r: Row): Promise<void> {
+    this.close();
+    const link = await this.state.do<string>('item_page', { id: this.state.folder()!.id, item: r.id, show: 'link' });
+    if (!link) return;
+    await copy(link).then(
+      () => this.said.set(`The link to ${r.name} is copied.`),
+      (e: unknown) => this.state.error.set(message(e))
+    );
+  }
+
+  protected async free(r: Row): Promise<void> {
+    this.close();
+    const said = await this.state.do<string>('free', { id: this.state.folder()!.id, path: r.path });
+    if (!said) return;
+    this.said.set(said);
+    void this.load(this.state.folder()!.id, this.at());
+  }
+
   protected go(id: string | null): void {
+    this.menu.set(null);
     this.at.set(id);
   }
 
@@ -400,7 +499,7 @@ export class ActivityComponent {
     <h1>Synced folders</h1>
     <p class="muted">Kept in {{ folder().id }}</p>
     @if (tree(); as t) {
-      <app-tree [tree]="t" (changed)="out.set($event)" />
+      <app-tree [tree]="t" (changed)="out.set($event)" (demanded)="onDemand.set($event)" />
       @if (going().length) {
         <p class="notice" data-tone="warning">
           <dainas-icon name="info" />
@@ -409,8 +508,8 @@ export class ActivityComponent {
       }
       <p class="notice"><dainas-icon name="info" /><span class="words">Folders without a tick are simply not shown on this computer.</span></p>
       <div class="actions end">
-        <button type="button" class="btn btn-secondary" [disabled]="!out()" (click)="load()">Cancel</button>
-        <button type="button" class="btn btn-primary" [disabled]="!out()" (click)="apply()">Apply</button>
+        <button type="button" class="btn btn-secondary" [disabled]="!touched()" (click)="load()">Cancel</button>
+        <button type="button" class="btn btn-primary" [disabled]="!touched() && !fresh()" (click)="apply()">{{ fresh() ? 'Start syncing' : 'Apply' }}</button>
       </div>
       @if (applied()) {
         <p role="status">Saved. The folders are brought in line now.</p>
@@ -424,7 +523,11 @@ export class FoldersComponent {
   protected readonly folder = computed(() => this.state.folder()!);
   protected readonly tree = signal<Tree | null>(null);
   protected readonly out = signal<string[] | null>(null);
+  protected readonly onDemand = signal<boolean | null>(null);
+  protected readonly touched = computed(() => this.out() !== null || this.onDemand() !== null);
   protected readonly applied = signal(false);
+  /** Connected, and closed before anybody had chosen. Without a change everything is wanted. */
+  protected readonly fresh = computed(() => this.folder().state === 'new');
   /** Names of what is here now and is to go. */
   protected readonly going = computed(() => {
     const all = this.tree()?.folders ?? [];
@@ -441,12 +544,13 @@ export class FoldersComponent {
 
   protected async load(): Promise<void> {
     this.out.set(null);
+    this.onDemand.set(null);
     this.applied.set(false);
     this.tree.set((await this.state.do<Tree>('folders', { id: this.id() })) ?? null);
   }
 
   protected async apply(): Promise<void> {
-    await this.state.do('choose', { id: this.id(), out: this.out() });
+    await this.state.do('choose', { id: this.id(), out: this.out() ?? undefined, onDemand: this.onDemand() ?? undefined });
     if (this.state.error()) return;
     await this.load();
     this.applied.set(true);
@@ -469,7 +573,7 @@ export class FoldersComponent {
           <span class="words">
             <strong>{{ title(f) }}</strong>
             <span class="muted">{{ f.user }} at {{ host(f.server) }}, in {{ f.id }}</span>
-            <span class="muted">This computer is called {{ f.device }}{{ f.since ? ', connected ' + when(f.since) : '' }}. Its key lies {{ f.keyRemembered ? 'in the keyring of your desktop' : 'only in the memory: you sign in again after a restart' }}.</span>
+            <span class="muted">This computer is called {{ f.device }}{{ f.since ? ', connected ' + when(f.since) : '' }}. Its key lies {{ f.keyRemembered ? state.state()!.system === 'windows' ? 'in the Credential Manager of Windows' : 'in the keyring of your desktop' : 'only in the memory: you sign in again after a restart' }}.</span>
           </span>
           @if (f.state === 'signedOut') {
             <button type="button" class="btn btn-primary btn-sm" (click)="again(f)">Sign in again</button>
@@ -482,6 +586,9 @@ export class FoldersComponent {
     <dialog #box class="dialog" aria-labelledby="out-title">
       <h2 id="out-title">Sign out {{ leaving() ? title(leaving()!) : '' }}?</h2>
       <p>The files in {{ leaving()?.id }} stay as they are, but nothing is kept in step any more. What was not sent yet is then only on this computer.</p>
+      @if (leaving()?.onDemand) {
+        <p>Files that are online only are not shown in this folder any more. They stay on the server.</p>
+      }
       <div class="dialog-actions">
         <button type="button" class="btn btn-secondary" (click)="box.close()">Cancel</button>
         <button type="button" class="btn btn-danger" (click)="box.close(); signOut()">Sign out</button>
@@ -523,6 +630,21 @@ export class AccountsComponent {
         <input type="checkbox" role="switch" aria-labelledby="alone" [checked]="state.state()!.startsAlone" (change)="alone($event)" />
       </li>
       <li>
+        <span class="words">
+          <strong id="metered">Pause large files on metered networks</strong>
+          <span class="muted">Files over 10 MB wait for Wi-Fi or cable.{{ state.state()!.metered ? ' This network is metered now, as your system says.' : '' }}</span>
+        </span>
+        <input type="checkbox" role="switch" aria-labelledby="metered" [checked]="state.state()!.spareMetered" (change)="spare($event)" />
+      </li>
+      <li>
+        <span class="words"><label for="limit"><strong>Upload limit</strong></label><span class="muted">For all folders and accounts together.</span></span>
+        <select id="limit" class="form-input" (change)="limit($event)">
+          @for (kb of limits(); track kb) {
+            <option [value]="kb" [selected]="state.state()!.uploadLimit === kb">{{ kb ? size(kb * 1000) + ' in a second' : 'No limit' }}</option>
+          }
+        </select>
+      </li>
+      <li>
         <span class="words"><label for="theme"><strong>Theme</strong></label><span class="muted">Match system follows the colours of your desktop.</span></span>
         <select id="theme" class="form-input" [value]="state.state()!.theme" (change)="theme($event)">
           <option value="system" [selected]="state.state()!.theme === 'system'">Match system</option>
@@ -535,6 +657,7 @@ export class AccountsComponent {
           <strong>Version {{ state.state()!.version }}</strong>
           @if (info(); as i) {
             <span class="muted">{{ i.package }} on {{ i.display }}{{ i.name ? ', ' + i.name : '' }}. A test version: keep another copy of your files.</span>
+            @if (i.updated) { <span role="status">A newer version is installed. Quit, and open the app again to use it.</span> }
           }
         </span>
       </li>
@@ -552,6 +675,9 @@ export class AccountsComponent {
 export class SettingsComponent {
   protected readonly state = inject(StateService);
   protected readonly info = signal<DesktopInfo | null>(null);
+  protected readonly size = size;
+  /** Also one that was written into the file by hand. */
+  protected readonly limits = computed(() => [...new Set([0, 100, 250, 500, 1000, 2000, 5000, 10_000, this.state.state()!.uploadLimit])].sort((a, b) => a - b));
   protected readonly quit = quit;
 
   constructor() {
@@ -562,6 +688,16 @@ export class SettingsComponent {
     const box = e.target as HTMLInputElement;
     await this.state.do('set', { startsAlone: box.checked });
     if (this.state.error()) box.checked = !box.checked;
+  }
+
+  protected async spare(e: Event): Promise<void> {
+    const box = e.target as HTMLInputElement;
+    await this.state.do('set', { spareMetered: box.checked });
+    if (this.state.error()) box.checked = !box.checked;
+  }
+
+  protected limit(e: Event): void {
+    void this.state.do('set', { uploadLimit: Number((e.target as HTMLSelectElement).value) });
   }
 
   protected theme(e: Event): void {

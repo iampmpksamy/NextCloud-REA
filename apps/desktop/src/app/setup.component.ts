@@ -31,7 +31,7 @@ import { host, message } from './words';
               </p>
             }
             <p class="muted">You approve this computer in your browser. This app never sees your password.</p>
-            <p class="muted">Access is stored in the keyring of your desktop (GNOME Keyring or KWallet), never as plain text.</p>
+            <p class="muted">Access is stored in {{ windows() ? 'the Credential Manager of Windows' : 'the keyring of your desktop (GNOME Keyring or KWallet)' }}, never as plain text.</p>
             <div class="actions end">
               @if (state.adding()) {
                 <button type="button" class="btn btn-secondary" (click)="leave()">Cancel</button>
@@ -89,7 +89,7 @@ import { host, message } from './words';
           <h1>Choose what to keep on this computer</h1>
           <p class="muted">In {{ fresh()!.id }}. Folders without a tick stay on the server only. You can change this later.</p>
           @if (tree(); as t) {
-            <app-tree [tree]="t" (changed)="out.set($event)" />
+            <app-tree [tree]="t" (changed)="out.set($event)" (demanded)="onDemand.set($event)" />
             <div class="actions end"><button type="button" class="btn btn-primary" [disabled]="busy()" (click)="begin()">Start syncing</button></div>
           } @else if (!error()) {
             <p role="status">Asking the server for your folders</p>
@@ -129,6 +129,8 @@ export class SetupComponent {
   protected readonly place = signal<Place | null>(null);
   protected readonly folder = signal('');
   protected readonly tree = signal<Tree | null>(null);
+  /** Null: nobody has touched it. */
+  protected readonly onDemand = signal<boolean | null>(null);
   protected readonly out = signal<string[] | null>(null);
   protected readonly signIn = computed(() => this.state.state()?.signIn ?? null);
   /** Connected, but nobody has said yet what is wanted. */
@@ -153,6 +155,10 @@ export class SetupComponent {
     });
   }
 
+  protected windows(): boolean {
+    return this.state.state()!.system === 'windows';
+  }
+
   protected typed(e: Event): void {
     this.address.set((e.target as HTMLInputElement).value);
     this.plain.set(false);
@@ -166,7 +172,8 @@ export class SetupComponent {
 
   protected choosePlace(p: Place): void {
     // Only a suggestion that nobody has changed is replaced
-    const suggest = (x: Place) => `${this.state.state()!.home}/${x.own ? '6DAiNAS' : x.name.replace(/[/\0]/g, ' ')}`;
+    const name = (x: Place) => (this.windows() ? x.name.replace(/[<>:"/\\|?*\p{Cc}]/gu, ' ').replace(/[. ]+$/, '') || 'Shared' : x.name.replace(/[/\0]/g, ' '));
+    const suggest = (x: Place) => `${this.state.state()!.home}${this.windows() ? '\\' : '/'}${x.own ? '6DAiNAS' : name(x)}`;
     const before = this.place();
     if (!this.folder() || (before && this.folder() === suggest(before))) this.folder.set(suggest(p));
     this.place.set(p);
@@ -201,6 +208,7 @@ export class SetupComponent {
   protected loadTree(): Promise<void> {
     this.tree.set(null);
     this.out.set(null);
+    this.onDemand.set(null);
     return this.try(async () => this.tree.set(await ask<Tree>('folders', { id: this.fresh()!.id })));
   }
 
@@ -209,7 +217,7 @@ export class SetupComponent {
     return this.try(async () => {
       const all = this.tree()!.folders;
       const before = all.filter((f) => !f.here && (f.parent === null || all.find((x) => x.id === f.parent)?.here !== false)).map((f) => f.id);
-      await ask('choose', { id, out: this.out() ?? before });
+      await ask('choose', { id, out: this.out() ?? before, onDemand: this.onDemand() ?? undefined });
       this.state.chosen.set(id);
       this.state.adding.set(false);
       this.state.page.set('activity');

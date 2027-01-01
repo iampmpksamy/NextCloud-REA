@@ -45,6 +45,7 @@ async function resetWithin(tx: Queryable, username: string, hash: string): Promi
   await tx.query('UPDATE users SET password_hash = $2, password_given = TRUE, disabled_at = NULL, email = NULL WHERE id = $1', [user.id, hash]);
   await tx.query('DELETE FROM second_factors WHERE user_id = $1', [user.id]);
   await tx.query('DELETE FROM passkeys WHERE user_id = $1', [user.id]);
+  await tx.query('DELETE FROM app_passwords WHERE user_id = $1', [user.id]);
   await tx.query('DELETE FROM device_logins WHERE approved_by = $1', [user.id]);
   await tx.query('DELETE FROM tickets WHERE user_id = $1', [user.id]);
   await tx.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);

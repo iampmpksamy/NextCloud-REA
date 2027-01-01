@@ -1,12 +1,12 @@
 //! Connects a folder on this computer with files on a server. Used by the program for the terminal and by the window.
 
 use crate::api::Api;
-use crate::disk;
-use crate::engine::{journal_file, Engine, Options, Stop};
+use crate::cloud;
+use crate::engine::{journal_file, Engine, Freed, Options, Stop};
 use crate::journal::Journal;
+use crate::os;
 use crate::scan::HIDDEN;
 use std::fs::{self, File, TryLockError};
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -26,15 +26,6 @@ pub fn check_address(address: &str, plain_allowed: bool) -> Result<(), String> {
         None if address.starts_with("https://") => Ok(()),
         None => Err("Give the address as in the browser, for example https://cloud.example.com".into()),
     }
-}
-
-/// How this computer is called if nobody says otherwise.
-pub fn computer_name() -> String {
-    fs::read_to_string("/proc/sys/kernel/hostname")
-        .ok()
-        .map(|n| n.trim().to_string())
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "Linux".into())
 }
 
 /// One synced folder inside another would be sent into itself without end.
@@ -131,7 +122,7 @@ pub fn connect(
     not_nested(root)?;
     let io = |e: std::io::Error| format!("The folder cannot be prepared: {e}");
     fs::create_dir_all(&hidden).map_err(io)?;
-    fs::set_permissions(&hidden, fs::Permissions::from_mode(0o700)).map_err(io)?;
+    os::make_private(&hidden).map_err(io)?;
     // Under its name only when everything is in it
     let unfinished = hidden.join("journal.new");
     let _ = fs::remove_file(&unfinished);
@@ -157,7 +148,7 @@ pub fn connect(
         }
     }
     fs::rename(&unfinished, journal_file(root)).map_err(io)?;
-    disk::sync_folder(&hidden).map_err(io)?;
+    os::sync_folder(&hidden).map_err(io)?;
     if let Err(why) = keep() {
         fs::remove_file(journal_file(root)).map_err(io)?;
         return Err(why);
@@ -165,9 +156,9 @@ pub fn connect(
     Ok(Connected::New)
 }
 
-/// What there is on the server, so that somebody can choose before anything is fetched.
-pub fn learn(root: &Path, address: &str, token: &str) -> Result<(), String> {
-    let journal = open_journal(root)?;
+/// For one question, without keeping the folder in step.
+fn engine(root: &Path, address: &str, token: &str) -> Result<Engine, Stop> {
+    let journal = open_journal(root).map_err(Stop::Needs)?;
     let options = Options {
         settle: Duration::ZERO,
         allow_deletes: false,
@@ -179,9 +170,54 @@ pub fn learn(root: &Path, address: &str, token: &str) -> Result<(), String> {
         Api::new(address, Some(token.into())),
         options,
     )
-    .and_then(|mut e| e.learn())
-    .map_err(|s| match s {
+}
+
+pub(crate) fn said(s: Stop) -> String {
+    match s {
         Stop::Offline(t) | Stop::Needs(t) => t,
         Stop::Again => "the server changes at the moment".into(),
-    })
+    }
+}
+
+/// What there is on the server, so that somebody can choose before anything is fetched.
+pub fn learn(root: &Path, address: &str, token: &str) -> Result<(), String> {
+    engine(root, address, token)
+        .and_then(|mut e| e.learn())
+        .map_err(said)
+}
+
+/// See `Engine::free`. Only while nobody else keeps this folder in step.
+pub fn free(root: &Path, path: &Path, address: &str, token: &str) -> Result<Freed, String> {
+    let _held = lock(root)?;
+    engine(root, address, token)
+        .and_then(|mut e| e.free(path))
+        .map_err(said)
+}
+
+/// Whether new files come only when somebody opens them. What is here already stays. The program that runs reads it in
+/// its next round; when it is turned off, it fetches everything.
+pub fn on_demand(root: &Path, on: bool) -> Result<(), String> {
+    let journal = open_journal(root)?;
+    let db = |e: rusqlite::Error| format!("The notes about this folder cannot be used: {e}");
+    if on {
+        if !cloud::POSSIBLE {
+            return Err("Only Windows can fetch files when they are opened.".into());
+        }
+        let state = journal.get(cloud::STATE).map_err(db)?;
+        if state.unwrap_or_default().is_empty() {
+            cloud::register(root).map_err(|e| {
+                format!("In this folder files cannot stay on the server only. That needs a disk with NTFS, and no OneDrive or similar around it. Windows says: {e}")
+            })?;
+            journal.set(cloud::STATE, cloud::ON).map_err(db)?;
+        }
+    }
+    journal
+        .set(cloud::WISH, if on { "1" } else { "" })
+        .map_err(db)
+}
+
+pub fn is_on_demand(journal: &Journal) -> bool {
+    journal
+        .get(cloud::WISH)
+        .is_ok_and(|v| v.as_deref() == Some("1"))
 }

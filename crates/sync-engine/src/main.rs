@@ -1,12 +1,13 @@
 use dainas_sync_engine::api::{Api, Kind, Shared};
 use dainas_sync_engine::engine::journal_file;
 use dainas_sync_engine::journal::Journal;
+use dainas_sync_engine::line::Line;
 use dainas_sync_engine::runner::{self, Control, How, News};
 use dainas_sync_engine::scan::HIDDEN;
 use dainas_sync_engine::setup::{
     self, check_address, lock, not_nested, open_journal, Connected, Files, NO_KEYRING,
 };
-use dainas_sync_engine::{autostart, choice, disk, keyring, scan};
+use dainas_sync_engine::{autostart, choice, disk, keyring, os, scan};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,7 @@ const USAGE: &str = "Keeps a folder in step with a 6DAiNAS Cloud server. A test 
       --interval <seconds>  How often to look, 10 if nothing is said
       --allow-deletes       Many files are missing here on purpose: delete them on the server too
       --bring-back          Fetch again what is missing here
+      --upload-limit <KB>   Send no more than this in a second, 50 at least
       --verbose             Name every step
   dainas-sync status <folder>
   dainas-sync choose <folder>
@@ -35,6 +37,11 @@ const USAGE: &str = "Keeps a folder in step with a 6DAiNAS Cloud server. A test 
       --leave-out <path>    Keep this folder on the server only. The copy on this computer goes to its trash
       --take-in <path>      Fetch it again
       --yes                 Do not ask before
+  dainas-sync on-demand <folder>
+      --on                  Only on Windows: new files come when somebody opens them
+      --off                 All files are on this computer again
+  dainas-sync free <file or folder>
+                            Only on Windows: keep the names, and fetch the content again when it is opened
   dainas-sync autostart <folder>
       (nothing more)        Start with the sign-in to this computer, and now
       --off                 Not any more
@@ -81,9 +88,19 @@ fn main() -> ExitCode {
         "run" => run(args),
         "status" => status(args).map(|()| true),
         "choose" => choose(args).map(|()| true),
+        "on-demand" => on_demand(args).map(|()| true),
+        "free" => free(args),
         "autostart" => start_by_itself(args).map(|()| true),
-        _ => {
+        "--help" | "-h" | "help" => {
             println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        "--version" | "-V" => {
+            println!("dainas-sync {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        _ => {
+            eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     };
@@ -105,7 +122,7 @@ fn folder(args: &Args, at: usize) -> Result<PathBuf, String> {
             args.words[at + 1]
         ));
     }
-    fs::canonicalize(given).map_err(|e| format!("The folder {given} cannot be used: {e}"))
+    os::real_path(Path::new(given)).map_err(|e| format!("The folder {given} cannot be used: {e}"))
 }
 
 fn connect(mut args: Args) -> Result<(), String> {
@@ -138,7 +155,7 @@ fn connect(mut args: Args) -> Result<(), String> {
     }
     let device = name
         .filter(|n| !n.is_empty())
-        .unwrap_or_else(setup::computer_name);
+        .unwrap_or_else(os::computer_name);
 
     let mut api = Api::new(&address, None);
     let say = |e: dainas_sync_engine::api::Error| e.to_string();
@@ -282,7 +299,12 @@ fn run(mut args: Args) -> Result<bool, String> {
             v.parse().map_err(|_| format!("“{v}” is no number."))
         })
     };
+    let line = Line::default();
+    if let Some(limit) = args.value("--upload-limit")? {
+        line.set_limit(Some(number(Some(limit), 0)?.saturating_mul(1000)));
+    }
     let how = How {
+        line: Arc::new(line),
         once,
         interval: Duration::from_secs(number(args.value("--interval")?, 10)?.max(1)),
         settle: Duration::from_millis(number(args.value("--settle-ms")?, 2000)?),
@@ -303,6 +325,50 @@ fn run(mut args: Args) -> Result<bool, String> {
         }
     });
     runner::run(&root, &how, &Control::default(), key, news)
+}
+
+/// Whether files come only when somebody opens them.
+fn on_demand(mut args: Args) -> Result<(), String> {
+    let (on, off) = (args.flag("--on"), args.flag("--off"));
+    let root = folder(&args, 0)?;
+    if on && off {
+        return Err("Either --on or --off.".into());
+    }
+    if on || off {
+        setup::on_demand(&root, on)?;
+    }
+    println!(
+        "{}",
+        if setup::is_on_demand(&open_journal(&root)?) {
+            "New files come when somebody opens them. That works while dainas-sync runs."
+        } else {
+            "All files are kept on this computer."
+        }
+    );
+    Ok(())
+}
+
+fn free(mut args: Args) -> Result<bool, String> {
+    let from_input = args.flag("--token-stdin");
+    let path = folder(&args, 0)?;
+    let root = path
+        .ancestors()
+        .find(|p| journal_file(p).exists())
+        .ok_or("This lies in no connected folder.")?;
+    let db = |e: rusqlite::Error| format!("The notes about this folder cannot be used: {e}");
+    let server = open_journal(root)?.get("server").map_err(db)?;
+    let server = server.ok_or("This folder is not connected completely.")?;
+    let key = if from_input {
+        read_token()?
+    } else {
+        keyring::find(&root.display().to_string(), &server).ok_or("There is no key for this folder in the keyring. Connect it again with: dainas-sync connect")?
+    };
+    let freed = setup::free(root, &path, &server, &key)?;
+    println!("{} files are on the server only now.", freed.files);
+    for (path, why) in &freed.kept {
+        println!("Still here: {}: {why}", path.display());
+    }
+    Ok(freed.kept.is_empty())
 }
 
 /// Which folders are on this computer. The program that runs reads the choice within seconds.
@@ -416,13 +482,13 @@ fn never_sent(root: &Path, journal: &Journal, id: &str) -> usize {
     let mut open = vec![path];
     while let Some(dir) = open.pop() {
         for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let Ok(meta) = fs::symlink_metadata(entry.path()) else {
+            let Ok(meta) = os::look(&entry.path()) else {
                 continue;
             };
-            if meta.is_dir() {
+            if meta.what == scan::What::Folder {
                 open.push(entry.path());
             } else if scan::is_scratch(&entry.file_name().to_string_lossy())
-                && !known.contains(&scan::stamp(&meta).inode)
+                && !known.contains(&meta.stamp.inode)
             {
                 count += 1;
             }
@@ -444,7 +510,7 @@ fn asked(question: &str) -> Result<bool, String> {
 
 /// Without links and `..`, also if the last parts of it are not there any more.
 fn real_path(path: &Path) -> Option<PathBuf> {
-    fs::canonicalize(path)
+    os::real_path(path)
         .ok()
         .or_else(|| Some(real_path(path.parent()?)?.join(path.file_name()?)))
 }

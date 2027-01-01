@@ -20,6 +20,7 @@ This folder is in both container images: `/app/licenses` in the server, `/usr/sh
 - Libraries of the web app: `3rdpartylicenses.txt`, only in the image of the web server, written while it is built.
 - Codes for authenticator apps: `qrcode-generator`, [QRCODE-GENERATOR.txt](QRCODE-GENERATOR.txt).
 - Icons: Lucide, [LUCIDE.txt](LUCIDE.txt).
+- Only in the app for Windows: the loader of WebView2 from Microsoft, [WEBVIEW2.txt](WEBVIEW2.txt).
 
 ## The systems in the images
 

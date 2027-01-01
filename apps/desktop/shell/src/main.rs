@@ -1,53 +1,38 @@
 //! The window and the tray. What they show and do is decided in `dainas-desktop-core`.
+// On Windows a window for text would open beside it otherwise
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg_attr(unix, path = "linux.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod system;
 
 use dainas_desktop_core::{Core, Desktop};
 use dainas_sync_engine::keyring;
-use gtk::gio;
-use gtk::prelude::*;
 use serde_json::{json, Value};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 const NAME: &str = "6DAiNAS Cloud";
 const ID: &str = "com.sixdainas.cloud";
 
-struct Linux {
+struct Shell {
     app: OnceLock<AppHandle>,
     /// One redrawing of the tray at a time is enough.
     asked: AtomicBool,
 }
 
-impl Desktop for Linux {
+impl Desktop for Shell {
     fn open(&self, what: &str) -> Result<(), String> {
-        let child = Command::new("xdg-open")
-            .arg(what)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        let mut child = child.map_err(|e| format!("Nothing could be opened: {e}"))?;
-        std::thread::spawn(move || child.wait());
-        Ok(())
+        system::open(what)
     }
 
     fn notify(&self, title: &str, text: &str) {
-        let (title, text) = (title.to_string(), escaped(text));
+        let (title, text) = (title.to_string(), text.to_string());
         // A desktop that does not answer must not hold up the files
-        std::thread::spawn(move || {
-            let _ = notify_rust::Notification::new()
-                .appname(NAME)
-                .summary(&title)
-                .body(&text)
-                .icon(ID)
-                .hint(notify_rust::Hint::DesktopEntry(ID.into()))
-                .show();
-        });
+        std::thread::spawn(move || system::notify(&title, &text));
     }
 
     fn changed(&self) {
@@ -60,7 +45,8 @@ impl Desktop for Linux {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(200));
             let all = app.state::<All>();
-            all.linux.asked.store(false, Ordering::SeqCst);
+            all.shell.asked.store(false, Ordering::SeqCst);
+            system::offer_in_file_manager(&all.folders());
             let state = all.core().and_then(|c| c.call("state", Value::Null));
             if let Ok(state) = state {
                 draw_tray(&all, &state);
@@ -79,23 +65,39 @@ impl Desktop for Linux {
     }
 }
 
-/// Messages may contain marks like those of web pages, and names of files must not be taken for them.
-fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+/// What the icon in the bar says, and what its menu offers.
+#[derive(Clone)]
+struct Bar {
+    words: String,
+    connected: bool,
+    paused: bool,
 }
 
-struct Tray {
-    state: MenuItem<Wry>,
-    folder: MenuItem<Wry>,
-    pause: MenuItem<Wry>,
+impl Bar {
+    /// Key, words, and whether it can be chosen. An empty line in between: `None`.
+    fn menu(&self) -> [Option<(&'static str, &str, bool)>; 8] {
+        let pause = if self.paused {
+            "Go on"
+        } else {
+            "Pause for 1 hour"
+        };
+        [
+            Some(("", &self.words, false)),
+            None,
+            Some(("folder", "Open folder", self.connected)),
+            Some(("open", "Open 6DAiNAS Cloud", true)),
+            Some(("pause", pause, self.connected)),
+            Some(("settings", "Settings", true)),
+            None,
+            Some(("quit", "Quit", true)),
+        ]
+    }
 }
 
 struct All {
-    linux: Arc<Linux>,
+    shell: Arc<Shell>,
     core: OnceLock<Arc<Core>>,
-    tray: Mutex<Option<Tray>>,
+    tray: Mutex<Option<system::Tray>>,
     ends: AtomicBool,
 }
 
@@ -147,6 +149,8 @@ fn summary(state: &Value) -> (String, bool) {
         format!("{problems} items need you")
     } else if has("new") {
         "Choose your folders".into()
+    } else if folders.iter().any(|f| f["later"].as_u64().unwrap_or(0) > 0) {
+        "Large files wait for Wi-Fi or cable".into()
     } else {
         "Up to date".into()
     };
@@ -158,12 +162,11 @@ fn draw_tray(all: &All, state: &Value) {
     let connected = state["folders"].as_array().is_some_and(|f| !f.is_empty());
     let tray = all.tray.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(t) = tray.as_ref() {
-        let _ = t.state.set_text(words);
-        let _ = t.folder.set_enabled(connected);
-        let _ = t.pause.set_enabled(connected);
-        let _ = t
-            .pause
-            .set_text(if paused { "Go on" } else { "Pause for 1 hour" });
+        t.show(&Bar {
+            words,
+            connected,
+            paused,
+        });
     }
 }
 
@@ -191,49 +194,21 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
     picked.into_path().ok()?.to_str().map(str::to_string)
 }
 
+/// To the clipboard.
+#[tauri::command]
+fn copy(app: AppHandle, text: String) -> Result<(), String> {
+    system::copy(&app, text)
+}
+
 /// What kind of desktop this is, as far as it matters for people.
 #[tauri::command]
 fn desktop() -> Value {
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let package = if var("FLATPAK_ID").is_some() {
-        "Flatpak"
-    } else if var("APPIMAGE").is_some() {
-        "AppImage"
-    } else {
-        "Program"
-    };
-    json!({
-        "tray": has_tray(),
-        "display": if var("WAYLAND_DISPLAY").is_some() { "Wayland" } else { "X11" },
-        "name": var("XDG_CURRENT_DESKTOP"),
-        "package": package,
-    })
+    system::desktop()
 }
 
 #[tauri::command]
 fn quit(app: AppHandle) {
     end(&app);
-}
-
-/// GNOME shows no such icons without an extension. Then nobody has announced that it would.
-fn has_tray() -> bool {
-    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
-        return false;
-    };
-    bus.call_sync(
-        Some("org.freedesktop.DBus"),
-        "/org/freedesktop/DBus",
-        "org.freedesktop.DBus",
-        "NameHasOwner",
-        Some(&("org.kde.StatusNotifierWatcher",).to_variant()),
-        None,
-        gio::DBusCallFlags::NONE,
-        1000,
-        gio::Cancellable::NONE,
-    )
-    .ok()
-    .and_then(|v| v.get::<(bool,)>())
-    .is_some_and(|(there,)| there)
 }
 
 fn show(app: &AppHandle, page: Option<&str>) {
@@ -252,7 +227,7 @@ fn show(app: &AppHandle, page: Option<&str>) {
             match made {
                 Ok(w) => w,
                 Err(e) => {
-                    eprintln!("The window cannot be opened: {e}");
+                    system::no_window(&format!("The window cannot be opened: {e}"));
                     return;
                 }
             }
@@ -264,6 +239,16 @@ fn show(app: &AppHandle, page: Option<&str>) {
     if let Some(page) = page {
         let _ = app.emit("page", page);
     }
+}
+
+/// Windows belong to the first thread, and the icon may have one of its own. Never at once: a window that is made while
+/// another event is still being answered can hang on Windows.
+fn show_soon(app: &AppHandle, page: Option<&'static str>) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let inner = app.clone();
+        let _ = app.run_on_main_thread(move || show(&inner, page));
+    });
 }
 
 /// The piece of a file that is on its way may still arrive, but nobody waits long for it. A power cut would do no harm
@@ -298,8 +283,10 @@ fn chosen(app: &AppHandle, what: &str) {
         }
     };
     match what {
-        "open" => show(app, None),
-        "settings" => show(app, Some("settings")),
+        "open" | "settings" => {
+            let page = (what == "settings").then_some("settings");
+            show_soon(app, page);
+        }
         "folder" => {
             if let Some(f) = all.folders().first() {
                 act("open", json!({ "id": f["id"] }));
@@ -318,59 +305,75 @@ fn chosen(app: &AppHandle, what: &str) {
     }
 }
 
-fn make_tray(app: &AppHandle) -> tauri::Result<Tray> {
-    let item = |id: &str, text: &str, on: bool| MenuItem::with_id(app, id, text, on, None::<&str>);
-    let state = item("state", "Starting", false)?;
-    let folder = item("folder", "Open folder", false)?;
-    let pause = item("pause", "Pause for 1 hour", false)?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &state,
-            &PredefinedMenuItem::separator(app)?,
-            &folder,
-            &item("open", "Open 6DAiNAS Cloud", true)?,
-            &pause,
-            &item("settings", "Settings", true)?,
-            &PredefinedMenuItem::separator(app)?,
-            &item("quit", "Quit", true)?,
-        ],
-    )?;
-    TrayIconBuilder::with_id("main")
-        .icon(tauri::image::Image::from_bytes(include_bytes!(
-            "../icons/tray.png"
-        ))?)
-        .title(NAME)
-        .menu(&menu)
-        .on_menu_event(|app, event| chosen(app, event.id().as_ref()))
-        .build(app)?;
-    Ok(Tray {
-        state,
-        folder,
-        pause,
-    })
+/// `--item share C:\…\plan.txt`, as the menu of a file manager says it.
+fn item(args: &[String]) -> Option<(String, String)> {
+    let at = args.iter().skip(1).position(|a| a == "--item")? + 1;
+    Some((args.get(at + 1)?.clone(), args.get(at + 2)?.clone()))
+}
+
+/// Without the window. Whoever chose it sees the page in the browser, or why there is none.
+fn do_item(app: &AppHandle, (what, path): (String, String)) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let path = std::path::Path::new(&path);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let done = app.state::<All>().core().and_then(|core| {
+            if what == "free" {
+                system::notify(&name, &core.free(path)?);
+                return Ok(());
+            }
+            if what == "link" {
+                system::copy(&app, core.page_of(path, "")?)
+            } else {
+                core.show_page_of(path, &what)
+            }
+        });
+        match done {
+            Ok(()) if what == "link" => system::notify("The link is copied", &name),
+            Ok(()) => {}
+            Err(why) => system::notify(NAME, &format!("{name}: {why}")),
+        }
+    });
 }
 
 fn main() {
-    let hidden = std::env::args().any(|a| a == "--background");
-    let linux = Arc::new(Linux {
+    let args: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let asked = |what: &str| args.iter().any(|a| a == what);
+    let wanted = item(&args);
+    let ends = wanted.is_none() && asked("--quit");
+    let hidden = wanted.is_some() || asked("--background");
+    let shell = Arc::new(Shell {
         app: OnceLock::new(),
         asked: AtomicBool::new(false),
     });
+    system::begin();
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if !args.iter().any(|a| a == "--background") {
-                show(app, None);
+            let asked = |what: &str| args.iter().any(|a| a == what);
+            if let Some(wanted) = item(&args) {
+                do_item(app, wanted);
+            } else if asked("--quit") {
+                end(app); // The installer wants to replace the program
+            } else if !asked("--background") {
+                show_soon(app, None);
             }
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(All {
-            linux: linux.clone(),
+            shell: shell.clone(),
             core: OnceLock::new(),
             tray: Mutex::new(None),
             ends: AtomicBool::new(false),
         })
-        .invoke_handler(tauri::generate_handler![call, pick_folder, desktop, quit])
+        .invoke_handler(tauri::generate_handler![
+            call,
+            copy,
+            pick_folder,
+            desktop,
+            quit
+        ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
@@ -386,27 +389,41 @@ fn main() {
                     .and_then(|c| c.call("first_close", Value::Null))
                     .is_ok_and(|v| v == true);
                 if first {
-                    let how = if has_tray() {
-                        "Its icon is in the bar of your desktop. Quit from its menu."
-                    } else {
-                        "Open 6DAiNAS Cloud from your apps to see it. You can quit in its settings."
-                    };
-                    all.linux.notify("Still syncing in the background", how);
+                    all.shell
+                        .notify("Still syncing in the background", system::where_to_find());
                 }
             }
         })
         .setup(move |app| {
             let app = app.handle();
-            let _ = linux.app.set(app.clone());
+            if ends {
+                std::process::exit(0); // None is running that could be ended
+            }
+            let _ = shell.app.set(app.clone());
             let all = app.state::<All>();
-            match make_tray(app) {
+            let bar = Bar {
+                words: "Starting".into(),
+                connected: false,
+                paused: false,
+            };
+            match system::Tray::new(app, &bar) {
                 Ok(t) => *all.tray.lock().unwrap_or_else(|e| e.into_inner()) = Some(t),
                 Err(e) => eprintln!("There is no icon in the bar: {e}"),
             }
             let config = app.path().app_config_dir()?;
-            let core = Core::new(&config, linux.clone());
+            let core = Core::new(&config, shell.clone(), system::is_metered());
+            core.listen(Duration::from_secs(60));
+            let inner = core.clone();
+            system::watch_line(move |metered| inner.metered(metered));
+            #[cfg(unix)]
+            if let Err(e) = core.listen_beside(None) {
+                eprintln!("File managers cannot show how files stand: {e}");
+            }
             let _ = all.core.set(core);
-            linux.changed();
+            shell.changed();
+            if let Some(wanted) = wanted {
+                do_item(app, wanted);
+            }
             if !hidden {
                 show(app, None);
             }
@@ -416,7 +433,12 @@ fn main() {
     match built {
         Ok(app) => app.run(|_, _| {}),
         Err(e) => {
-            eprintln!("The program cannot start: {e}");
+            let why = format!("The program cannot start: {e}");
+            if ends {
+                eprintln!("{why}"); // Nobody waits for an answer, only the installer
+            } else {
+                system::complain(&why);
+            }
             std::process::exit(1);
         }
     }
@@ -425,6 +447,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_of_a_file_manager_names_one_item() {
+        let all = |words: &[&str]| item(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            all(&["app", "--item", "share", "/a b"]),
+            Some(("share".into(), "/a b".into()))
+        );
+        assert_eq!(all(&["app", "--item", "share"]), None);
+        assert_eq!(all(&["--item", "--background"]), None);
+    }
 
     #[test]
     fn the_tray_names_what_needs_a_person_first() {

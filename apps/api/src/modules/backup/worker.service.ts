@@ -9,6 +9,8 @@ import { ALIVE_SETTING, BackupsService, isComplete, toSummary } from './backups.
 import { Copies } from './copies';
 import { BackupDiskError, DamagedBackupError, WrongKeyError } from './format';
 import { JobsService } from './jobs.service';
+import type { Place } from './place';
+import { inWords, placeFromEnv } from './place-from-env';
 import { listBackups } from './repository';
 import type { Side } from './sides';
 import { CHECK_EVERY, DAY, isDue, isPast, type Kept, MANY_INTERRUPTIONS, passedAt, type RestoreTest, type Schedule, SCHEDULE_SETTING, TEST_EVERY, TESTED_SETTING, toRemove } from './schedule';
@@ -30,7 +32,7 @@ export class WorkerService {
   private readonly logger = new Logger('Worker');
   private readonly backup: Backup;
   private readonly copies: Copies;
-  private readonly folder = process.env['BACKUP_FOLDER']?.trim() || '/backup';
+  private readonly place: Place;
   private stopping = false;
   private keyId: string | null = null;
   /** When something moved last. A job that hangs on a dead disk must not look alive. */
@@ -44,7 +46,8 @@ export class WorkerService {
     @Inject(BackupsService) private readonly backups: BackupsService,
     @Inject(AuditService) private readonly audit: AuditService
   ) {
-    this.backup = new Backup(this.db.connections, config.dataDir, this.folder);
+    this.place = placeFromEnv(process.env, config.allowedPrivateHosts);
+    this.backup = new Backup(this.db.connections, config.dataDir, this.place);
     this.copies = new Copies(this.db.connections, config.dataDir, config.reservedDiskBytes);
     this.backup.tick = this.copies.tick = () => (this.moved = Date.now());
   }
@@ -124,6 +127,7 @@ export class WorkerService {
     if (id && id !== this.keyId) {
       await this.key.start(id, () => Promise.resolve());
       this.keyId = id;
+      await this.backups.notePlace({ kind: this.place.kind, label: this.place.kind === 's3' ? this.place.label : '' });
     }
   }
 
@@ -195,11 +199,11 @@ export class WorkerService {
       // After a restore this row is gone together with the old tables.
       await this.db.query(`UPDATE jobs SET state = 'done', result = $2, input = '{}', finished_at = NOW() WHERE id = $1 AND state = 'running'`, [id, result]);
     } catch (err) {
-      const text = known(err) ? (err as Error).message : 'Something unexpected went wrong. The log of the worker says more.';
+      const text = known(err) ? inWords(this.place.kind, (err as Error).message) : 'Something unexpected went wrong. The log of the worker says more.';
       this.logger.error(`${kind}: ${err instanceof Error ? err.message : 'unknown error'}`);
       await this.db.query(`UPDATE jobs SET state = 'failed', error = $2, input = '{}', finished_at = NOW() WHERE id = $1 AND state = 'running'`, [id, text]).catch(() => undefined);
       if ((kind === 'create' || kind === 'check' || kind === 'test_copy') && !(err instanceof InterruptedError)) {
-        await this.audit.record(by, kind === 'create' ? 'backup.failed' : kind === 'check' ? 'backup.check.failed' : 'restore.test.failed', text.slice(0, 300)).catch(() => undefined);
+        await this.audit.record(by, kind === 'create' ? 'backup.failed' : kind === 'check' ? 'backup.check.not_done' : 'restore.test.failed', text.slice(0, 300)).catch(() => undefined);
         await this.backups
           .tellAdministrators(kind, kind === 'create' ? 'Backup failed' : kind === 'check' ? 'The check of a backup failed' : 'The restore test failed', `${kind === 'create' ? 'The backup' : kind === 'check' ? 'The check of the backup' : 'Restoring the newest backup into a copy'} did not work:\n\n${text}`)
           .catch(() => undefined);
@@ -215,11 +219,13 @@ export class WorkerService {
         await this.audit.record(by, 'backup.disk_chosen');
         await this.readDisk();
         await this.countDamage();
-        return { backups: (await listBackups(this.folder)).length };
+        return { backups: (await listBackups(this.place)).length };
       }
       case 'list':
         return {
-          backups: await listBackups(this.folder).catch((err: NodeJS.ErrnoException) => {
+          backups: await listBackups(this.place).catch((trouble: unknown) => {
+            if (known(trouble)) throw trouble;
+            const err = trouble as NodeJS.ErrnoException;
             throw new BackupError(err.code === 'ENOENT' ? 'There is no backup disk. Name it in the file .env, see docs/INSTALL.md, Backup.' : `The backup disk cannot be read (${err.code}). Does its folder belong to user 1000?`);
           })
         };
@@ -278,6 +284,8 @@ export class WorkerService {
         await this.tellRepairs(by); // Of a worker that was killed
         const note = await this.copies.make(this.backup, name, kind === 'test_copy', say).catch(async (err: unknown) => {
           await this.tellRepairs(by).catch(() => undefined);
+          // That says nothing about the backup. What was copied stays, and tomorrow it goes on
+          if (kind === 'test_copy' && err instanceof BackupDiskError) throw new InterruptedError(`Interrupted because of the backup disk. ${err.message}`);
           if (kind === 'test_copy' && !(err instanceof InterruptedError)) await this.copies.remove('copy').catch(() => undefined);
           // A copy made by hand says something about the backup only if that is damaged
           if (err instanceof DamagedBackupError || (kind === 'test_copy' && !(err instanceof InterruptedError))) await this.noteTest(false, known(err) ? (err as Error).message : null);
@@ -340,8 +348,10 @@ export class WorkerService {
   /** Brings the table in line with the disk, which may have been used by another server before. */
   private async readDisk(): Promise<void> {
     const owner = await this.backup.owner();
-    const there = (await listBackups(this.folder)).filter((b) => b.server === owner);
+    const there = (await listBackups(this.place)).filter((b) => b.server === owner);
     await this.db.query('DELETE FROM backups WHERE NOT (name = ANY($1::text[]))', [there.map((b) => b.name)]);
+    // Those whose report could not be read then are read again
+    await this.db.query('DELETE FROM backups WHERE files IS NULL');
     const known = new Set((await this.db.query('SELECT name FROM backups')).map((r) => String(r['name'])));
     for (const b of there) {
       if (known.has(b.name)) continue;

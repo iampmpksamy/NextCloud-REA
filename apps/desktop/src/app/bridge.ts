@@ -17,9 +17,13 @@ export interface Folder {
   device: string;
   since: string;
   keyRemembered: boolean;
+  /** Files come only when somebody opens them. */
+  onDemand: boolean;
   state: 'new' | 'working' | 'inStep' | 'attention' | 'offline' | 'paused' | 'stopped' | 'signedOut';
   why: string | null;
   waiting: number;
+  /** Large files that wait until the line costs nothing. */
+  later: number;
   problems: Problem[];
   passing: { path: string; sending: boolean; done: number; total: number; speed: number } | null;
   recent: Array<{ what: string; path: string; at: string }>;
@@ -49,8 +53,15 @@ export interface State {
   signIn: SignIn | null;
   theme: Theme;
   startsAlone: boolean;
+  /** KB in a second. 0: as fast as it goes. */
+  uploadLimit: number;
+  spareMetered: boolean;
+  /** The line costs money now, as far as the system knows. */
+  metered: boolean;
   version: string;
   home: string;
+  /** As `linux` or `windows`. */
+  system: string;
 }
 export interface TreeFolder {
   id: string;
@@ -63,6 +74,8 @@ export interface TreeFolder {
 export interface Tree {
   folders: TreeFolder[];
   looseBytes: number;
+  /** Null: this system cannot do that. */
+  onDemand: boolean | null;
   free: number;
   mostWatched: number | null;
 }
@@ -72,7 +85,7 @@ export interface Row {
   folder: boolean;
   size: number;
   changed: string;
-  status: 'same' | 'passing' | 'two' | 'waits' | 'serverOnly' | 'hereOnly';
+  status: 'same' | 'away' | 'passing' | 'two' | 'waits' | 'serverOnly' | 'hereOnly';
   /** Null: not on this computer. */
   path: string | null;
 }
@@ -95,6 +108,8 @@ export interface DesktopInfo {
   display: string;
   name: string | null;
   package: string;
+  /** A newer version is installed, but this one is still running. */
+  updated: boolean;
 }
 
 interface Tauri {
@@ -110,5 +125,6 @@ declare global {
 export const ask = <T = void>(name: string, args: object = {}): Promise<T> => window.__TAURI__.core.invoke<T>('call', { name, args });
 export const pickFolder = (): Promise<string | null> => window.__TAURI__.core.invoke<string | null>('pick_folder');
 export const desktopInfo = (): Promise<DesktopInfo> => window.__TAURI__.core.invoke<DesktopInfo>('desktop');
+export const copy = (text: string): Promise<void> => window.__TAURI__.core.invoke('copy', { text });
 export const quit = (): Promise<void> => window.__TAURI__.core.invoke('quit');
 export const listen = <T>(name: string, heard: (what: T) => void): Promise<unknown> => window.__TAURI__.event.listen<T>(name, (e) => heard(e.payload));
