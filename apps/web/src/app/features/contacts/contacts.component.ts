@@ -151,6 +151,7 @@ const ADDRESS_PARTS = [['street', 'Street and number'], ['postcode', 'Postcode']
     .text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
     small { min-height: 1.1em; color: var(--dainas-text-muted); }
     .avatar { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 999px; background: var(--dainas-accent-tint); color: var(--dainas-accent); font-size: 0.78rem; font-weight: 600; }
+    [aria-current] .avatar { background: var(--dainas-bg-surface); }
     .avatar.big { width: 72px; height: 72px; font-size: 1.1rem; object-fit: cover; }
     .main { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
     .who { display: flex; align-items: center; gap: 1rem; min-width: 0; overflow-wrap: anywhere; }

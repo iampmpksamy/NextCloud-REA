@@ -100,7 +100,8 @@ export function expand(start: number, rule: Rule, from: number, to: number, budg
   for (let i = skipped; ; i += 1) {
     if ((budget.steps -= 1) < 0) return { times, cut: true };
     const n = i * rule.interval;
-    let [begin, found] = [0, [] as number[]];
+    let begin: number;
+    let found: number[] = [];
     if (rule.freq === 'YEARLY') {
       const year = first.getUTCFullYear() + n;
       if (year > 9999) break;

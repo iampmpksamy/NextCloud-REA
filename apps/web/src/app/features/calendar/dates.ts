@@ -42,7 +42,7 @@ export const minutesBetween = (from: string, to: string): number => (Date.parse(
 
 /** "Kolkata (GMT+5:30)" */
 export function zoneLabel(zone: string, at = new Date()): string {
-  let offset = '';
+  let offset: string;
   try {
     offset = new Intl.DateTimeFormat('en', { timeZone: zone, timeZoneName: 'shortOffset' }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? '';
   } catch {

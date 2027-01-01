@@ -25,7 +25,7 @@ const FILE_TABLES = ['blobs', 'node_tags', 'nodes', 'pictures', 'tags', 'texts',
 /** Never taken over by anybody: everyone signs in again, other apps get new passwords, begun uploads start again, and devices compare all files. */
 const SHORT_LIVED = ['app_passwords', 'departures', 'device_logins', 'locks', 'sessions', 'tickets', 'uploads'];
 /** Taken over from the running server with special care. All other tables are taken over whole. */
-const PEOPLE_TABLES = ['favourites', 'users', 'spaces', 'memberships', 'notifications', 'shares'];
+const PEOPLE_TABLES = ['collections', 'entries', 'favourites', 'gone_entries', 'users', 'spaces', 'memberships', 'notifications', 'shares'];
 
 export interface SideNote {
   /** 'making' and 'deleting' without a running job: it was interrupted. */
@@ -586,6 +586,13 @@ export class Copies {
     await tx.query(
       `INSERT INTO ${s}.favourites SELECT f.* FROM public.favourites f JOIN ${s}.nodes c ON c.id = f.node_id AND c.purged_at IS NULL ON CONFLICT DO NOTHING`
     );
+
+    // Calendars and address books as they are now. Those of the backup only for workspaces and people that come back with it.
+    await tx.query(`DELETE FROM ${s}.collections c WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = c.space_id)`);
+    for (const table of ['collections', 'entries', 'gone_entries']) {
+      const all = (await columns(table)).join(', ');
+      await tx.query(`INSERT INTO ${s}.${table} (${all}) SELECT ${all} FROM public.${table}`);
+    }
 
     // Settings, second factors, passkeys, the audit log and whatever else is not about files
     const others = live.filter((t) => t !== 'audit_events' && ![...FILE_TABLES, ...SHORT_LIVED, ...PEOPLE_TABLES].includes(t));

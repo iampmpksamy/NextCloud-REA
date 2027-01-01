@@ -331,7 +331,8 @@ export class WorkDavService {
   private async changes(res: Response, me: Me, place: Place & { kind: 'collection' }, body: Element, one: (e: Entry) => string): Promise<void> {
     const { of, collection } = place;
     const token = child(body, 'sync-token')?.text.trim() ?? '';
-    let [names, gone, revision] = [[] as string[], [] as string[], collection.revision];
+    let names: string[];
+    let [gone, revision] = [[] as string[], collection.revision];
     if (token) {
       const known = new RegExp(`^${TOKEN}([0-9a-f-]{36}):(\\d{1,18})$`).exec(token);
       const since = known?.[1] === me.generation ? await this.collections.since(me.id, of, collection.id, known[2]!) : null;

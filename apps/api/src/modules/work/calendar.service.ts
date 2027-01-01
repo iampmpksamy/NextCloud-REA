@@ -156,7 +156,7 @@ export class CalendarService {
     mustBe(old, input.version);
     const change = this.changeOf(input, me);
     const moving = old.collectionId !== input.calendarId;
-    let [before, after]: [Item, Occurrence | null] = [readItem(old.data), null];
+    let before = readItem(old.data);
     const guestsBefore = guestsOf(this.at(before, input.occurrence, input.viewZone).part);
     const entry = await this.collections.hold(userId, 'calendar', moving ? [old.collectionId, input.calendarId] : old.collectionId, async (tx, from, all) => {
       const item = readItem(old.data);
@@ -180,7 +180,7 @@ export class CalendarService {
     });
     // Which date it was, it may now have by another name
     const shown = input.scope === 'this' ? input.occurrence : null;
-    after = this.at(before, shown, input.viewZone);
+    const after = this.at(before, shown, input.viewZone);
     if (input.notify) this.tellGuests(me, entry, guestsBefore, after.part, zoneFor(input));
     return this.detailsOf(entry, shown, input.viewZone, me);
   }
