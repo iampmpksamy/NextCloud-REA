@@ -10,7 +10,7 @@ using System.Text;
 interface IShellFolder {
   void ParseDisplayName(); void EnumObjects(); void BindToObject(); void BindToStorage(); void CompareIDs();
   void CreateViewObject(); void GetAttributesOf();
-  [PreserveSig] int GetUIObjectOf(IntPtr owner, uint count, IntPtr[] items, ref Guid id, IntPtr none, out IntPtr found);
+  [PreserveSig] int GetUIObjectOf(IntPtr owner, uint count, ref IntPtr item, ref Guid id, IntPtr none, out IntPtr found);
 }
 [ComImport, Guid("000214f4-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IContextMenu2 {
@@ -39,7 +39,7 @@ public static class Explorer {
     SHBindToParent(item, ref shellFolder, out folder, out last);
     var menu2 = new Guid("000214f4-0000-0000-c000-000000000046");
     var from = (IShellFolder)Marshal.GetObjectForIUnknown(folder);
-    Marshal.ThrowExceptionForHR(from.GetUIObjectOf(IntPtr.Zero, 1, new[] { last }, ref menu2, IntPtr.Zero, out found));
+    Marshal.ThrowExceptionForHR(from.GetUIObjectOf(IntPtr.Zero, 1, ref last, ref menu2, IntPtr.Zero, out found));
     var asked = (IContextMenu2)Marshal.GetObjectForIUnknown(found);
     var menu = CreatePopupMenu();
     Marshal.ThrowExceptionForHR(asked.QueryContextMenu(menu, 0, 1, 0x7fff, 0) & unchecked((int)0x80000000));
