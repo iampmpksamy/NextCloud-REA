@@ -60,6 +60,7 @@ export const CASES = [
   ['a backup during an update of the server', 'apps/api/src/modules/backup/backup.ts', "if (Number(version[0]!.v) !== MIGRATIONS.length) throw new InterruptedError('Interrupted because the server is being updated.');", '', backup],
   ['nobody hears that a list is damaged', 'apps/api/src/modules/backup/worker.service.ts', 'const bad = listDamaged || damaged.length > 0;', 'const bad = damaged.length > 0;', worker],
   ['a worker that does not run goes unnoticed', 'apps/api/src/modules/backup/backups.service.ts', 'const trouble = workerDown', 'const trouble = false', worker],
+  ['a worker that is gone keeps its lock for hours', 'apps/api/src/database/database.service.ts', ', options: STILL_THERE }', ' }', worker],
   ['a backup from the future counts as good', 'apps/api/src/modules/backup/backups.service.ts', 'isComplete(b) && isPast(new Date(b.createdAt), now)', 'isComplete(b)', worker],
   ['another browser opens a restored server', 'apps/api/src/modules/backup/restore.controller.ts', '!safeEqual(hashToken(token), wanted)', 'false', worker],
   ['content of a copy is deleted by the clean-up', 'apps/api/src/modules/files/files.service.ts', 'if (rowCount && !(await neededElsewhere(tx, hash)))', 'if (rowCount)', copies],

@@ -77,6 +77,7 @@ Steps 16 and 17. New tables: `collections`, `entries`, `gone_entries`, `pictures
 | Contacts | `tests/server/contacts.test.ts` |
 | Notes, photos, media, activity on the server | `tests/server/library.test.ts` |
 | The pages, also with a keyboard and a narrow window | `tests/e2e/calendar`, `contacts`, `notes`, `library`, `accessibility` |
-| Ten protections switched off one by one, all noticed | `tests/protections.cases.mjs` |
+| Twelve protections switched off one by one, all noticed | `tests/protections.cases.mjs` |
+| A worker that is gone without a goodbye frees its lock | The settings: `tests/server/worker.test.ts`. That the lock is freed was tried by hand, with a container that lost its network |
 
 **Not tested:** real phones and calendar programs, Firefox and Safari, a real mail provider.

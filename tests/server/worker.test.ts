@@ -7,6 +7,7 @@ import type { Agent } from 'supertest';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../../apps/api/src/config';
+import { Database } from '../../apps/api/src/database/database.service';
 import { AuthService } from '../../apps/api/src/modules/auth/auth.controller';
 import { MailService } from '../../apps/api/src/modules/mail/mail.service';
 import { BackupsService } from '../../apps/api/src/modules/backup/backups.service';
@@ -37,6 +38,18 @@ const work = async (worker: WorkerService, now = new Date()) => {
   throw new Error('The worker does not come to rest.');
 };
 const newDisk = () => fs.mkdtemp(path.join(os.tmpdir(), 'dainas-disk-'));
+
+it('the database notices that a worker is gone without a goodbye, and frees its locks', async () => {
+  // Whether the answers stay away cannot be tried inside of one machine. Tried by hand with a container without its network.
+  const server = await startServer();
+  const disk = await newDisk();
+  const w = await workerFor(server, disk);
+  const asked = async (name: string) => Number((await w.app.get(Database).query(`SELECT current_setting($1) AS s`, [name]))[0]!['s']);
+  expect([await asked('tcp_keepalives_idle'), await asked('tcp_keepalives_interval'), await asked('tcp_keepalives_count')]).toEqual([10, 5, 3]);
+  await w.close();
+  await server.close();
+  await fs.rm(disk, { recursive: true, force: true });
+});
 
 describe('Backups in the browser and by the clock', () => {
   let server: TestServer;

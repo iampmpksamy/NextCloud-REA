@@ -12,6 +12,8 @@ Begun, see `docs/MILESTONE-06-PROGRESS.md`.
 ### Changed
 - Deleting a workspace also deletes its calendars and address books. Giving the files of a deleted account to somebody else does not give calendars and contacts.
 - Going back to an earlier state on the running server leaves calendars and contacts as they are now.
+### Fixed
+- If the worker was killed so suddenly that the database did not hear of it, no backup ran any more for up to two hours. The database now notices within half a minute.
 
 ## [Unreleased] - Milestone 04
 Begun, see `docs/MILESTONE-04-PROGRESS.md`. Only what other programs and people on the server notice is listed here so far.

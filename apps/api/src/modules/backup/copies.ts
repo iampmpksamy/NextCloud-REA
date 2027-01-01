@@ -7,7 +7,7 @@ import { Pool, type PoolClient } from 'pg';
 import type { CopyChange, CopyConsequences, CopyDetails } from '@dainas/shared-types';
 import { hashPassword, newToken } from '../../common/crypto.util';
 import { syncDirectory } from '../../common/sync-directory';
-import { SERVER_GATE } from '../../database/database.service';
+import { SERVER_GATE, STILL_THERE } from '../../database/database.service';
 import { migrateUp } from '../../database/migrator';
 import { restoreRows, tablesInOrder } from '../../database/snapshot';
 import { previewPath } from '../files/blob-store';
@@ -91,7 +91,7 @@ export class Copies {
   private async within<T>(side: Side, work: (pool: Pool) => Promise<T>): Promise<T> {
     const { options } = this.pool as unknown as { options: Record<string, unknown> };
     // The password is hidden from being copied with the rest
-    const pool = new Pool({ ...options, password: options['password'] as string | undefined, max: 2, options: `-c search_path=${SCHEMA[side]}` });
+    const pool = new Pool({ ...options, password: options['password'] as string | undefined, max: 2, options: `${STILL_THERE} -c search_path=${SCHEMA[side]}` });
     pool.on('error', () => undefined);
     try {
       return await work(pool);

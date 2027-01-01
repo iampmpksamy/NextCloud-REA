@@ -2,10 +2,12 @@ import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import { expect, it } from 'vitest';
 import { Lifecycle } from '../../apps/api/src/app.module';
-import { PASSWORD, startServer } from '../helpers/test-server';
+import { createStorage, PASSWORD, startServer } from '../helpers/test-server';
 
 it('stops quickly, but answers what is still running', async () => {
-  const server = await startServer({ people: ['admin'] });
+  // Removing the database takes long on a slow disk, and is no part of stopping
+  const storage = await createStorage();
+  const server = await startServer({ storage, people: ['admin'] });
   await server.app.listen(0, '127.0.0.1');
   const { port } = server.app.getHttpServer().address() as AddressInfo;
   const agent = new http.Agent({ keepAlive: true });
@@ -29,10 +31,13 @@ it('stops quickly, but answers what is still running', async () => {
   await closing;
   agent.destroy();
   expect((performance.now() - from) / 1000).toBeLessThan(3);
+  await storage.remove();
 }, 30_000);
 
 it('does not wait for somebody who stopped in the middle of a request', async () => {
-  const server = await startServer({ people: ['admin'] });
+  // Removing the database takes long on a slow disk, and is no part of stopping
+  const storage = await createStorage();
+  const server = await startServer({ storage, people: ['admin'] });
   await server.app.listen(0, '127.0.0.1');
   server.app.get(Lifecycle).finishWithinMs = 500;
   const { port } = server.app.getHttpServer().address() as AddressInfo;
@@ -47,4 +52,5 @@ it('does not wait for somebody who stopped in the middle of a request', async ()
   const seconds = (performance.now() - from) / 1000;
   expect(seconds).toBeGreaterThan(0.4); // It did get its time
   expect(seconds).toBeLessThan(3);
+  await storage.remove();
 }, 30_000);
