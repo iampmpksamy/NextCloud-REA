@@ -1,10 +1,11 @@
 name: Windows
 
-# The sync program on a real Windows: its own tests, and two and three computers with a real server
+# On a real Windows: the sync program with its own tests and with two and three computers, the window, and the installer.
+# Nothing is signed for real, and nothing is published
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["crates/**", "tests/sync/**", "tests/helpers/**", "apps/desktop/**", "infrastructure/windows/**", ".github/workflows/windows.yml"]
+    paths: ["crates/**", "tests/sync/**", "tests/helpers/**", "apps/desktop/**", "infrastructure/**", "tests/window/**", "tests/stack/windows-installer.mjs", "scripts/make-windows-installer.mjs", ".github/workflows/windows.yml"]
 
 permissions:
   contents: read
@@ -38,3 +39,54 @@ jobs:
           & "$env:PGBIN\psql" $env:TEST_DATABASE_URL -c "select version()"
       - name: Two and three computers
         run: npx vitest run --testTimeout 90000 tests/sync/two-devices.test.ts tests/sync/bad-moments.test.ts tests/sync/random.test.ts
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:root@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install dependencies (locked)
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+      - name: Pages of the app
+        run: npm run build:packages && npm run build:desktop
+      - name: Build the programs and the installer
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis --no-progress -y }
+            $env:MAKENSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          }
+          node scripts/make-windows-installer.mjs out/windows
+      - name: PostgreSQL of this machine
+        run: |
+          $service = Get-Service "postgresql-*"
+          Set-Service $service.Name -StartupType Manual
+          Start-Service $service.Name
+          & "$env:PGBIN\psql" $env:TEST_DATABASE_URL -c "select version()"
+      - name: Install, update and remove it
+        run: node tests/stack/windows-installer.mjs (Get-Item out/windows/*_setup.exe).FullName
+      - name: The window
+        env:
+          DAINAS_DESKTOP: build/windows/target/x86_64-pc-windows-msvc/release/6dainas-cloud.exe
+          E2E_SCREENSHOTS: ${{ github.workspace }}\pictures
+        run: |
+          New-Item -ItemType Directory -Force pictures | Out-Null
+          npx vitest run tests/window/windows.test.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-pictures
+          path: pictures
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-unsigned
+          path: out/windows
+          retention-days: 14

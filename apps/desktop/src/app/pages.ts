@@ -471,7 +471,7 @@ export class FoldersComponent {
           <span class="words">
             <strong>{{ title(f) }}</strong>
             <span class="muted">{{ f.user }} at {{ host(f.server) }}, in {{ f.id }}</span>
-            <span class="muted">This computer is called {{ f.device }}{{ f.since ? ', connected ' + when(f.since) : '' }}. Its key lies {{ f.keyRemembered ? 'in the keyring of your desktop' : 'only in the memory: you sign in again after a restart' }}.</span>
+            <span class="muted">This computer is called {{ f.device }}{{ f.since ? ', connected ' + when(f.since) : '' }}. Its key lies {{ f.keyRemembered ? state.state()!.system === 'windows' ? 'in the Credential Manager of Windows' : 'in the keyring of your desktop' : 'only in the memory: you sign in again after a restart' }}.</span>
           </span>
           @if (f.state === 'signedOut') {
             <button type="button" class="btn btn-primary btn-sm" (click)="again(f)">Sign in again</button>

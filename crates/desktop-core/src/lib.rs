@@ -314,6 +314,7 @@ impl Core {
             "theme": self.settings.get().theme,
             "startsAlone": start::starts_alone(),
             "version": env!("CARGO_PKG_VERSION"),
+            "system": std::env::consts::OS,
             "home": os::home().unwrap_or_default().display().to_string(),
         })
     }

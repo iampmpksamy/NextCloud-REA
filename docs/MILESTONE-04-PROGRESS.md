@@ -10,7 +10,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 4 | Choosing folders, noticing changes at once, starting with the sign-in | Built and reviewed, see below |
 | 5 | Folders that others have shared | Built and reviewed, see below |
 | 6 | Window and tray for Linux | Built and reviewed: [guide](DESKTOP.md), see below |
-| 7 | Windows | The sync program for the terminal is built and tried on a real Windows, see below. Window, icon and installer are open |
+| 7 | Windows | Sync program, window, icon and installer are built: [guide](WINDOWS.md), see below. Not signed: the certificate is up to the owner |
 | 8 | WebDAV, file locks (ADR-020, ADR-022) | Built and reviewed: [guide](WEBDAV.md), see below |
 | 9 | Packages, signed updates | `.deb`, `.rpm`, Flatpak, AppImage and the signed folder for updates built: [guide](LINUX-PACKAGES.md). Nothing published; the key and the address are up to the owner |
 | 10 | Two versions of one file: choosing in the browser | Built and reviewed, see below |
@@ -266,4 +266,17 @@ A reader who had not written them (another Claude, without changing files) looke
 
 The first three have tests that fail without the change. The changes were checked by tests, not by another reader.
 
-Not there: a window, an icon, starting with the sign-in, an installer. Not tried: FAT disks, network disks, OneDrive folders, a virus scanner that holds files for long.
+### The app and the installer
+
+The window, its pages and what stands behind them are the same as on Linux. `apps/desktop/shell/src/linux.rs` and `windows.rs` hold what differs: opening files, messages, the icon.
+
+| Topic | On Windows |
+|---|---|
+| Installing | For one person, without an administrator, into `%LOCALAPPDATA%\Programs`. Made with NSIS |
+| Updating while it runs | The installer starts the program with `--quit`, which asks the running one to end. It is never killed. If something still runs after 15 seconds, nothing is changed |
+| Removing | Only files that were installed, by name. Synced files, settings and the key stay |
+| Opening | A name without an ending is not given to Windows, because it would also try `Report.exe` for `Report` |
+
+`tests/stack/windows-installer.mjs` installs, updates and removes it, and `tests/window/windows.test.ts` uses the real window: signing in, the key in the Credential Manager, starting with the sign-in, closing, a second start, the background, signing out. Both run in `windows.yml`.
+
+Not tried by a test: the menu of the icon beside the clock, and the pages of the installer that people click through. Not tried: FAT disks, network disks, OneDrive folders, a virus scanner that holds files for long.

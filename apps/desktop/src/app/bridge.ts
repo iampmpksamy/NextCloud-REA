@@ -51,6 +51,8 @@ export interface State {
   startsAlone: boolean;
   version: string;
   home: string;
+  /** As `linux` or `windows`. */
+  system: string;
 }
 export interface TreeFolder {
   id: string;

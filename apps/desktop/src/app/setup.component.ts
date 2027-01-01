@@ -31,7 +31,7 @@ import { host, message } from './words';
               </p>
             }
             <p class="muted">You approve this computer in your browser. This app never sees your password.</p>
-            <p class="muted">Access is stored in the keyring of your desktop (GNOME Keyring or KWallet), never as plain text.</p>
+            <p class="muted">Access is stored in {{ windows() ? 'the Credential Manager of Windows' : 'the keyring of your desktop (GNOME Keyring or KWallet)' }}, never as plain text.</p>
             <div class="actions end">
               @if (state.adding()) {
                 <button type="button" class="btn btn-secondary" (click)="leave()">Cancel</button>
@@ -153,6 +153,10 @@ export class SetupComponent {
     });
   }
 
+  protected windows(): boolean {
+    return this.state.state()!.system === 'windows';
+  }
+
   protected typed(e: Event): void {
     this.address.set((e.target as HTMLInputElement).value);
     this.plain.set(false);
@@ -166,7 +170,8 @@ export class SetupComponent {
 
   protected choosePlace(p: Place): void {
     // Only a suggestion that nobody has changed is replaced
-    const suggest = (x: Place) => `${this.state.state()!.home}/${x.own ? '6DAiNAS' : x.name.replace(/[/\0]/g, ' ')}`;
+    const name = (x: Place) => (this.windows() ? x.name.replace(/[<>:"/\\|?*\0-\x1f]/g, ' ').replace(/[. ]+$/, '') || 'Shared' : x.name.replace(/[/\0]/g, ' '));
+    const suggest = (x: Place) => `${this.state.state()!.home}${this.windows() ? '\\' : '/'}${x.own ? '6DAiNAS' : name(x)}`;
     const before = this.place();
     if (!this.folder() || (before && this.folder() === suggest(before))) this.folder.set(suggest(p));
     this.place.set(p);

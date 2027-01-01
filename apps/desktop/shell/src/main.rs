@@ -1,13 +1,14 @@
 //! The window and the tray. What they show and do is decided in `dainas-desktop-core`.
+// On Windows a window for text would open beside it otherwise
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg_attr(unix, path = "linux.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod system;
 
 use dainas_desktop_core::{Core, Desktop};
-use dainas_sync_engine::{keyring, os::program};
-use gtk::prelude::*;
-use gtk::{gio, glib};
-use ksni::blocking::TrayMethods;
-use ksni::menu::StandardItem;
+use dainas_sync_engine::keyring;
 use serde_json::{json, Value};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -17,57 +18,21 @@ use tauri_plugin_dialog::DialogExt;
 const NAME: &str = "6DAiNAS Cloud";
 const ID: &str = "com.sixdainas.cloud";
 
-struct Linux {
+struct Shell {
     app: OnceLock<AppHandle>,
     /// One redrawing of the tray at a time is enough.
     asked: AtomicBool,
 }
 
-impl Desktop for Linux {
+impl Desktop for Shell {
     fn open(&self, what: &str) -> Result<(), String> {
-        let child = program("xdg-open")
-            .arg(what)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        let mut child = child.map_err(|e| format!("Nothing could be opened: {e}"))?;
-        std::thread::spawn(move || child.wait());
-        Ok(())
+        system::open(what)
     }
 
     fn notify(&self, title: &str, text: &str) {
-        let (title, text) = (title.to_string(), escaped(text));
+        let (title, text) = (title.to_string(), text.to_string());
         // A desktop that does not answer must not hold up the files
-        std::thread::spawn(move || {
-            let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
-                return;
-            };
-            let hints = glib::VariantDict::new(None);
-            hints.insert("desktop-entry", ID);
-            let nothing: [&str; 0] = [];
-            let message = glib::Variant::tuple_from_iter([
-                NAME.to_variant(),
-                0u32.to_variant(),
-                ID.to_variant(),
-                title.to_variant(),
-                text.to_variant(),
-                nothing.to_variant(),
-                hints.end(),
-                (-1i32).to_variant(),
-            ]);
-            let _ = bus.call_sync(
-                Some("org.freedesktop.Notifications"),
-                "/org/freedesktop/Notifications",
-                "org.freedesktop.Notifications",
-                "Notify",
-                Some(&message),
-                None,
-                gio::DBusCallFlags::NONE,
-                5000,
-                gio::Cancellable::NONE,
-            );
-        });
+        std::thread::spawn(move || system::notify(&title, &text));
     }
 
     fn changed(&self) {
@@ -80,7 +45,7 @@ impl Desktop for Linux {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(200));
             let all = app.state::<All>();
-            all.linux.asked.store(false, Ordering::SeqCst);
+            all.shell.asked.store(false, Ordering::SeqCst);
             let state = all.core().and_then(|c| c.call("state", Value::Null));
             if let Ok(state) = state {
                 draw_tray(&all, &state);
@@ -99,77 +64,39 @@ impl Desktop for Linux {
     }
 }
 
-/// Messages may contain marks like those of web pages, and names of files must not be taken for them.
-fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
-/// What the icon in the bar shows. How it looks is up to the desktop.
-struct Tray {
-    app: AppHandle,
-    icon: Vec<ksni::Icon>,
+/// What the icon in the bar says, and what its menu offers.
+#[derive(Clone)]
+struct Bar {
     words: String,
     connected: bool,
     paused: bool,
 }
 
-impl ksni::Tray for Tray {
-    fn id(&self) -> String {
-        ID.into()
-    }
-    fn title(&self) -> String {
-        NAME.into()
-    }
-    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        self.icon.clone()
-    }
-    fn tool_tip(&self) -> ksni::ToolTip {
-        ksni::ToolTip {
-            title: NAME.into(),
-            description: self.words.clone(),
-            ..Default::default()
-        }
-    }
-    fn activate(&mut self, _x: i32, _y: i32) {
-        chosen(&self.app, "open");
-    }
-    fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-        let item = |what: &'static str, text: &str, on: bool| {
-            ksni::MenuItem::from(StandardItem {
-                // An underscore would mark the letter for the keyboard
-                label: text.replace('_', "__"),
-                enabled: on,
-                activate: Box::new(move |t: &mut Self| chosen(&t.app, what)),
-                ..Default::default()
-            })
+impl Bar {
+    /// Key, words, and whether it can be chosen. An empty line in between: `None`.
+    fn menu(&self) -> [Option<(&'static str, &str, bool)>; 8] {
+        let pause = if self.paused {
+            "Go on"
+        } else {
+            "Pause for 1 hour"
         };
-        vec![
-            item("", &self.words, false),
-            ksni::MenuItem::Separator,
-            item("folder", "Open folder", self.connected),
-            item("open", "Open 6DAiNAS Cloud", true),
-            item(
-                "pause",
-                if self.paused {
-                    "Go on"
-                } else {
-                    "Pause for 1 hour"
-                },
-                self.connected,
-            ),
-            item("settings", "Settings", true),
-            ksni::MenuItem::Separator,
-            item("quit", "Quit", true),
+        [
+            Some(("", &self.words, false)),
+            None,
+            Some(("folder", "Open folder", self.connected)),
+            Some(("open", "Open 6DAiNAS Cloud", true)),
+            Some(("pause", pause, self.connected)),
+            Some(("settings", "Settings", true)),
+            None,
+            Some(("quit", "Quit", true)),
         ]
     }
 }
 
 struct All {
-    linux: Arc<Linux>,
+    shell: Arc<Shell>,
     core: OnceLock<Arc<Core>>,
-    tray: Mutex<Option<ksni::blocking::Handle<Tray>>>,
+    tray: Mutex<Option<system::Tray>>,
     ends: AtomicBool,
 }
 
@@ -232,10 +159,10 @@ fn draw_tray(all: &All, state: &Value) {
     let connected = state["folders"].as_array().is_some_and(|f| !f.is_empty());
     let tray = all.tray.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(t) = tray.as_ref() {
-        t.update(|t| {
-            t.words = words;
-            t.connected = connected;
-            t.paused = paused;
+        t.show(&Bar {
+            words,
+            connected,
+            paused,
         });
     }
 }
@@ -267,64 +194,12 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
 /// What kind of desktop this is, as far as it matters for people.
 #[tauri::command]
 fn desktop() -> Value {
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let package = if var("FLATPAK_ID").is_some() {
-        "Flatpak"
-    } else if dainas_sync_engine::os::appimage().is_some() {
-        "AppImage"
-    } else {
-        ""
-    };
-    // Each package says itself what it is
-    let program = std::env::current_exe().unwrap_or_default();
-    let named = std::fs::read_to_string("/usr/share/6dainas-cloud/package").ok();
-    let package = match named {
-        _ if !package.is_empty() => package.to_string(),
-        Some(name) if program.starts_with("/usr/bin") => name.trim().to_string(),
-        _ => "Program".into(),
-    };
-    json!({
-        "tray": has_tray(),
-        "display": if var("WAYLAND_DISPLAY").is_some() { "Wayland" } else { "X11" },
-        "name": var("XDG_CURRENT_DESKTOP"),
-        "package": package,
-        // The file that this program was started from is not there any more: a package put a newer one in its place
-        "updated": if package == "Flatpak" {
-            // Flatpak says it with a file of its own
-            std::path::Path::new("/app/.updated").exists()
-        } else {
-            program
-                .to_str()
-                .and_then(|p| p.strip_suffix(" (deleted)"))
-                .is_some_and(|p| std::path::Path::new(p).exists())
-        },
-    })
+    system::desktop()
 }
 
 #[tauri::command]
 fn quit(app: AppHandle) {
     end(&app);
-}
-
-/// GNOME shows no such icons without an extension. Then nobody has announced that it would.
-fn has_tray() -> bool {
-    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
-        return false;
-    };
-    bus.call_sync(
-        Some("org.freedesktop.DBus"),
-        "/org/freedesktop/DBus",
-        "org.freedesktop.DBus",
-        "NameHasOwner",
-        Some(&("org.kde.StatusNotifierWatcher",).to_variant()),
-        None,
-        gio::DBusCallFlags::NONE,
-        1000,
-        gio::Cancellable::NONE,
-    )
-    .ok()
-    .and_then(|v| v.get::<(bool,)>())
-    .is_some_and(|(there,)| there)
 }
 
 fn show(app: &AppHandle, page: Option<&str>) {
@@ -343,7 +218,7 @@ fn show(app: &AppHandle, page: Option<&str>) {
             match made {
                 Ok(w) => w,
                 Err(e) => {
-                    eprintln!("The window cannot be opened: {e}");
+                    system::complain(&format!("The window cannot be opened: {e}"));
                     return;
                 }
             }
@@ -413,50 +288,26 @@ fn chosen(app: &AppHandle, what: &str) {
     }
 }
 
-fn make_tray(app: &AppHandle) -> Result<ksni::blocking::Handle<Tray>, String> {
-    let picture = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
-        .map_err(|e| e.to_string())?;
-    let icon = ksni::Icon {
-        width: picture.width() as i32,
-        height: picture.height() as i32,
-        // From red, green, blue, alpha to alpha, red, green, blue
-        data: picture
-            .rgba()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .flat_map(|p| [p[3], p[0], p[1], p[2]])
-            .collect(),
-    };
-    Tray {
-        app: app.clone(),
-        icon: vec![icon],
-        words: "Starting".into(),
-        connected: false,
-        paused: false,
-    }
-    // The bar may start later than this program. In a sandbox no name can be taken, and none is needed
-    .assume_sni_available(true)
-    .disable_dbus_name(std::env::var_os("FLATPAK_ID").is_some())
-    .spawn()
-    .map_err(|e| e.to_string())
-}
-
 fn main() {
-    let hidden = std::env::args().any(|a| a == "--background");
-    let linux = Arc::new(Linux {
+    let asked = |what: &str| std::env::args().any(|a| a == what);
+    let (hidden, ends) = (asked("--background"), asked("--quit"));
+    let shell = Arc::new(Shell {
         app: OnceLock::new(),
         asked: AtomicBool::new(false),
     });
+    system::begin();
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if !args.iter().any(|a| a == "--background") {
+            let asked = |what: &str| args.iter().any(|a| a == what);
+            if asked("--quit") {
+                end(app); // The installer wants to replace the program
+            } else if !asked("--background") {
                 show(app, None);
             }
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(All {
-            linux: linux.clone(),
+            shell: shell.clone(),
             core: OnceLock::new(),
             tray: Mutex::new(None),
             ends: AtomicBool::new(false),
@@ -477,27 +328,31 @@ fn main() {
                     .and_then(|c| c.call("first_close", Value::Null))
                     .is_ok_and(|v| v == true);
                 if first {
-                    let how = if has_tray() {
-                        "Its icon is in the bar of your desktop. Quit from its menu."
-                    } else {
-                        "Open 6DAiNAS Cloud from your apps to see it. You can quit in its settings."
-                    };
-                    all.linux.notify("Still syncing in the background", how);
+                    all.shell
+                        .notify("Still syncing in the background", system::where_to_find());
                 }
             }
         })
         .setup(move |app| {
             let app = app.handle();
-            let _ = linux.app.set(app.clone());
+            if ends {
+                std::process::exit(0); // None is running that could be ended
+            }
+            let _ = shell.app.set(app.clone());
             let all = app.state::<All>();
-            match make_tray(app) {
+            let bar = Bar {
+                words: "Starting".into(),
+                connected: false,
+                paused: false,
+            };
+            match system::Tray::new(app, &bar) {
                 Ok(t) => *all.tray.lock().unwrap_or_else(|e| e.into_inner()) = Some(t),
                 Err(e) => eprintln!("There is no icon in the bar: {e}"),
             }
             let config = app.path().app_config_dir()?;
-            let core = Core::new(&config, linux.clone());
+            let core = Core::new(&config, shell.clone());
             let _ = all.core.set(core);
-            linux.changed();
+            shell.changed();
             if !hidden {
                 show(app, None);
             }
@@ -507,7 +362,7 @@ fn main() {
     match built {
         Ok(app) => app.run(|_, _| {}),
         Err(e) => {
-            eprintln!("The program cannot start: {e}");
+            system::complain(&format!("The program cannot start: {e}"));
             std::process::exit(1);
         }
     }

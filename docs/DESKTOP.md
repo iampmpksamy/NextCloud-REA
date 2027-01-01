@@ -1,6 +1,6 @@
 # The app for Linux
 
-A window and an icon in the bar for [the sync program](SYNC.md). A test version: keep another copy of your files. No packages are published yet; [LINUX-PACKAGES.md](LINUX-PACKAGES.md) says how to build them.
+A window and an icon in the bar for [the sync program](SYNC.md). A test version: keep another copy of your files. No packages are published yet; [LINUX-PACKAGES.md](LINUX-PACKAGES.md) says how to build them, and [WINDOWS.md](WINDOWS.md) what is different on Windows.
 
 ## Building it
 
