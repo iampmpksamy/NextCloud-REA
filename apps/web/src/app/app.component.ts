@@ -654,6 +654,7 @@ export class AppComponent {
     ];
     const work: NavItem[] = [
       { icon: 'calendar', label: 'Calendar', link: '/calendar' },
+      { icon: 'contact', label: 'Contacts', link: '/contacts' },
       { icon: 'tasks', label: 'Tasks', link: '/tasks' }
     ];
     return {

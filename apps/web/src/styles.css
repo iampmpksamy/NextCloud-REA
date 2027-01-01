@@ -390,6 +390,52 @@ a {
   box-shadow: var(--dainas-shadow-sm);
 }
 
+/* A list beside what is chosen in it */
+.two-panes {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.25rem;
+}
+
+.two-panes .side {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.side-list {
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--dainas-border-subtle);
+  border-radius: var(--dainas-radius-md);
+  background: var(--dainas-bg-surface);
+}
+
+.side-list li + li {
+  border-top: 1px solid var(--dainas-border-subtle);
+}
+
+@media (max-width: 860px) {
+  .two-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .two-panes .side {
+    position: static;
+  }
+
+  .two-panes.chosen .side {
+    display: none;
+  }
+}
+
 /* Of calendars. Dark enough to be read on their own tint. */
 [data-colour] {
   --tone: #075985;

@@ -56,7 +56,8 @@ import { SpacesService } from './modules/spaces/spaces.service';
 import { AuditService } from './modules/system/audit.service';
 import { SetupStepsController } from './modules/system/setup-steps.controller';
 import { SystemController } from './modules/system/system.controller';
-import { CalendarsController, EventsController, TasksController } from './modules/work/calendar.controller';
+import { AddressBooksController, CalendarsController, ContactsController, EventsController, TasksController } from './modules/work/work.controller';
+import { ContactsService } from './modules/work/contacts.service';
 import { CalendarService } from './modules/work/calendar.service';
 import { CollectionsService } from './modules/work/collections.service';
 import { WorkDavService } from './modules/work/work-dav.service';
@@ -202,6 +203,8 @@ export class AppModule {
         FavouritesController,
         RecentController,
         TagsController,
+        AddressBooksController,
+        ContactsController,
         CalendarsController,
         EventsController,
         TasksController,
@@ -239,6 +242,7 @@ export class AppModule {
         WorkDavService,
         CollectionsService,
         CalendarService,
+        ContactsService,
         BatchService,
         ArchiveService,
         PreviewsService,

@@ -82,6 +82,7 @@ export const routes: Routes = [
       { path: 'search', title: title('Search'), loadComponent: () => import('./features/files/search.component').then((m) => m.SearchComponent) },
       { path: 'trash', title: title('Trash'), loadComponent: () => import('./features/files/trash.component').then((m) => m.TrashComponent) },
       { path: 'calendar', title: title('Calendar'), loadComponent: () => import('./features/calendar/calendar.component').then((m) => m.CalendarComponent) },
+      { path: 'contacts', title: title('Contacts'), loadComponent: () => import('./features/contacts/contacts.component').then((m) => m.ContactsComponent) },
       { path: 'tasks', title: title('Tasks'), loadComponent: () => import('./features/calendar/tasks.component').then((m) => m.TasksComponent) },
       { path: 'w/:space/files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'w/:space/files/:folder', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },

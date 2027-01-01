@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { ChangeCollectionSchema, type Collection, type CollectionColour, CreateCollectionSchema, type SpaceKind } from '@dainas/shared-types';
+import { ChangeCollectionSchema, type Collection, type CollectionColour, type ContactEntry, CreateCollectionSchema, type SpaceKind } from '@dainas/shared-types';
 import { conflict, fail, notFound } from '../../common/errors';
 import { Database, type Queryable } from '../../database/database.service';
 import { rowsOf, SpacesService, UUID } from '../spaces/spaces.service';
@@ -13,6 +13,7 @@ type Row = Record<string, unknown>;
 export type CollectionKind = 'calendar' | 'contacts';
 const MOST_IN_SPACE = 50;
 const MOST_ENTRIES = 20_000;
+const MOST_CONTACTS = 10_000;
 export const MOST_ENTRY_BYTES = 1024 * 1024;
 const MOST_BYTES = 200 * 1024 * 1024;
 /** Programs that ask for changes less often get everything again. */
@@ -203,6 +204,19 @@ export class CollectionsService {
       [userId, doneSince]
     );
     return rows.map(toEntry);
+  }
+
+  async contacts(userId: string): Promise<{ items: ContactEntry[]; incomplete: boolean }> {
+    const rows = await this.db.query(
+      `SELECT e.id, e.collection_id, e.brief FROM entries e JOIN collections c ON c.id = e.collection_id JOIN memberships m ON m.space_id = c.space_id AND m.user_id = $1
+       WHERE c.kind = 'contacts' AND e.brief->'group' IS NULL ORDER BY LOWER(e.brief->>'name'), e.id LIMIT ${MOST_CONTACTS + 1}`,
+      [userId]
+    );
+    const items = rows.slice(0, MOST_CONTACTS).map((r) => {
+      const { name, company, job, emails, phones } = r['brief'] as Card['brief'];
+      return { id: String(r['id']), bookId: String(r['collection_id']), name, company, job, emails, phones };
+    });
+    return { items, incomplete: rows.length > MOST_CONTACTS };
   }
 
   /** Writes one entry. Whoever knows an older state than there is gets told, and nothing is replaced. */

@@ -146,3 +146,76 @@ export interface Task {
   doneAt: string | null;
   repeats: boolean;
 }
+
+export const WAY_KINDS = ['home', 'work', 'mobile', 'other'] as const;
+export type WayKind = (typeof WAY_KINDS)[number];
+/** `key`: one that is there already. It keeps everything that the pages do not show. */
+const Key = z.number().int().min(0).max(100_000).nullable().default(null);
+const Way = z.strictObject({ key: Key, kind: z.enum(WAY_KINDS).default('other'), value: oneLine(300).min(1, 'Something is empty. Fill it in, or take it away.') });
+const Address = z.strictObject({ key: Key, kind: z.enum(WAY_KINDS).default('other'), street: oneLine(300).default(''), city: oneLine(200).default(''), region: oneLine(200).default(''), postcode: oneLine(50).default(''), country: oneLine(100).default('') });
+const Birthday = z.string().regex(/^(\d{4}|-)-\d{2}-\d{2}$/, WRONG_DATE).refine((d) => realDate(d.startsWith('--') ? `2000-${d.slice(2)}` : d), WRONG_DATE);
+const ContactFields = {
+  bookId: Id,
+  given: oneLine(200).default(''),
+  family: oneLine(200).default(''),
+  company: oneLine(300).default(''),
+  job: oneLine(300).default(''),
+  emails: z.array(Way).max(30).default([]),
+  phones: z.array(Way).max(30).default([]),
+  addresses: z.array(Address).max(20).default([]),
+  /** With a year, or `--05-04` without one. */
+  birthday: Birthday.nullable().default(null),
+  website: oneLine(1000).default(''),
+  notes: longText.default('')
+};
+const isSomebody = (c: { given: string; family: string; company: string; emails: unknown[]; phones: unknown[] }) => Boolean(c.given || c.family || c.company || c.emails.length || c.phones.length);
+export const CreateContactSchema = z.strictObject(ContactFields).refine(isSomebody, 'Enter a name.');
+export type CreateContact = z.input<typeof CreateContactSchema>;
+export const ChangeContactSchema = z.strictObject({ ...ContactFields, version: Version }).refine(isSomebody, 'Enter a name.');
+export type ChangeContact = z.input<typeof ChangeContactSchema>;
+export const RemoveEntrySchema = z.strictObject({ version: Version });
+/** As lists show it. */
+export interface ContactEntry {
+  id: string;
+  bookId: string;
+  name: string;
+  company: string;
+  job: string;
+  emails: string[];
+  phones: string[];
+}
+export interface ContactWay {
+  key: number;
+  kind: WayKind;
+  /** A name that another app has given it. */
+  label: string | null;
+  value: string;
+}
+export interface ContactAddress {
+  key: number;
+  kind: WayKind;
+  label: string | null;
+  street: string;
+  city: string;
+  region: string;
+  postcode: string;
+  country: string;
+}
+export interface ContactDetails {
+  id: string;
+  bookId: string;
+  version: string;
+  name: string;
+  given: string;
+  family: string;
+  company: string;
+  job: string;
+  emails: ContactWay[];
+  phones: ContactWay[];
+  addresses: ContactAddress[];
+  birthday: string | null;
+  website: string;
+  notes: string;
+  /** A small picture as `data:` address. Those that lie on other servers are never loaded. */
+  photo: string | null;
+}

@@ -97,6 +97,10 @@ import type {
   Workspace,
   AppOpens,
   ChangeCollection,
+  ChangeContact,
+  ContactDetails,
+  ContactEntry,
+  CreateContact,
   ChangeEvent,
   ChangeTask,
   Collection,
@@ -573,6 +577,22 @@ export class DainasCloudClient {
   }
   removeTask(id: string, version: string): Promise<void> {
     return this.request(`/tasks/${encodeURIComponent(id)}`, 'DELETE', { version });
+  }
+
+  listContacts(): Promise<{ items: ContactEntry[]; incomplete: boolean }> {
+    return this.request('/contacts');
+  }
+  getContact(id: string): Promise<ContactDetails> {
+    return this.request(`/contacts/${encodeURIComponent(id)}`);
+  }
+  createContact(input: CreateContact): Promise<ContactDetails> {
+    return this.request('/contacts', 'POST', input);
+  }
+  changeContact(id: string, input: ChangeContact): Promise<ContactDetails> {
+    return this.request(`/contacts/${encodeURIComponent(id)}`, 'PUT', input);
+  }
+  removeContact(id: string, version: string): Promise<void> {
+    return this.request(`/contacts/${encodeURIComponent(id)}`, 'DELETE', { version });
   }
 
   async listFavourites(): Promise<SearchHit[]> {
