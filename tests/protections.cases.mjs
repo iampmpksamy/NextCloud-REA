@@ -54,7 +54,7 @@ export const CASES = [
   ['an upload in parts counts although the storage could not join them', 'apps/api/src/modules/backup/s3.ts', 'if (wanted && !text.includes(`<${wanted}`)) throw', 'if (false) throw', s3],
   ['two servers write into one folder of a storage', 'apps/api/src/modules/backup/backup.ts', 'if (!mine || there !== mine) throw', 'if (false) throw', s3],
   ['the rest of another file is taken for the rest of this one', 'apps/api/src/modules/backup/s3.ts', "...(etag ? { 'if-match': etag } : {})", '', s3],
-  ['a restored server writes into the folder of the original', 'apps/api/src/modules/backup/backup.ts', '[[TARGET_SETTING, OWNER_SETTING]]', '[[TARGET_SETTING]]', backup],
+  ['a restored server writes into the folder of the original', 'apps/api/src/modules/backup/backup.ts', '[[TARGET_SETTING, OWNER_SETTING, WRITER_SETTING]]', '[[TARGET_SETTING]]', backup],
   ['a newer backup is noticed only half way', 'apps/api/src/modules/backup/backup.ts', "if (version > MIGRATIONS.length) throw new BackupError('This backup was made by a newer version. Install that version first.');", '', backup],
   ['a damaged proof locks out good backups', 'apps/api/src/modules/backup/repository.ts', 'right = await this.opens(', 'right = false && await this.opens(', backup],
   ['a backup during an update of the server', 'apps/api/src/modules/backup/backup.ts', "if (Number(version[0]!.v) !== MIGRATIONS.length) throw new InterruptedError('Interrupted because the server is being updated.');", '', backup],
