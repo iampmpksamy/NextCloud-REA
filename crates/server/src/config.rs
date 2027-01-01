@@ -59,5 +59,9 @@ fn database() -> Result<tokio_postgres::Config, String> {
         None => needed("DATABASE_URL")?.parse().map_err(|_| "FATAL: DATABASE_URL is not valid.".to_owned())?,
     };
     config.connect_timeout(std::time::Duration::from_secs(4)).application_name("dainas-services");
+    // The same as `STILL_THERE` in apps/api/src/database/database.service.ts: the database notices when this program is gone
+    if config.get_options().is_none() {
+        config.options("-c tcp_keepalives_idle=10 -c tcp_keepalives_interval=5 -c tcp_keepalives_count=3");
+    }
     Ok(config)
 }
