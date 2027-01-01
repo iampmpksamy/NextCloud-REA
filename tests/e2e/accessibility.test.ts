@@ -150,6 +150,7 @@ describe('Every page follows the rules for accessibility that a program can chec
       ...(await visit('shared', '/shared?view=by-me')),
       ...(await visit('shared', '/shared?view=links')),
       ...(await visit('shared/:folder', `/shared/${ids['lent']}`)),
+      ...(await visit('item/:id', '/item/00000000-0000-4000-8000-000000000000')),
       ...(await visit('favourites')),
       ...(await visit('search', '/search?q=letter')),
       ...(await visit('trash')),
