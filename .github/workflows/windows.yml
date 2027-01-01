@@ -38,7 +38,7 @@ jobs:
           Start-Service $service.Name
           & "$env:PGBIN\psql" $env:TEST_DATABASE_URL -c "select version()"
       - name: Two and three computers
-        run: npx vitest run --testTimeout 90000 tests/sync/two-devices.test.ts tests/sync/bad-moments.test.ts tests/sync/random.test.ts
+        run: npx vitest run --testTimeout 90000 tests/sync/two-devices.test.ts tests/sync/bad-moments.test.ts tests/sync/random.test.ts tests/sync/on-demand.test.ts
   app:
     runs-on: windows-latest
     timeout-minutes: 60

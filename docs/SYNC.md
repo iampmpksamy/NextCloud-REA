@@ -72,6 +72,8 @@ Where both versions were kept, the browser shows "Compare" beside the file. Ther
 
 Deleted and replaced files lie in `.dainas-sync/trash` inside the folder for 30 days. On the server they lie in the trash for 30 days as well, and older versions for 90. `.dainas-sync` belongs to the program: do not change anything else in it.
 
+On Windows, files can also come only when you open them: see the [guide for Windows](WINDOWS.md#files-that-come-only-when-you-open-them).
+
 ## Folders that others have shared with you
 
 ```bash

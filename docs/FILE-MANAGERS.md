@@ -10,6 +10,7 @@ In your synced folders, files and folders carry a sign, and their menu has an en
 | Copy link | Copies the address of the item. It opens only for people who have access already. To let others in, share it |
 | Versions (in web) | Opens the web app with the older versions of this file |
 | Open on the web | Opens the item, or its folder, in the web app |
+| Free up space | Only on Windows, in folders whose files come [when they are opened](WINDOWS.md#files-that-come-only-when-you-open-them): takes the content from this computer, and leaves the name |
 
 The app window offers the same under **Files**, with the button at the end of each row.
 

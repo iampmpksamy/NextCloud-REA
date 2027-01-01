@@ -33,6 +33,8 @@ cargo build --release --manifest-path apps/desktop/shell/Cargo.toml
 
 **In your file manager:** Nautilus, Dolphin and the Windows Explorer can show a menu for synced files, and the first two also how each file stands. See [FILE-MANAGERS.md](FILE-MANAGERS.md). The button at the end of each row under Files offers the same.
 
+**Only on Windows:** files can come only when you open them, see [WINDOWS.md](WINDOWS.md#files-that-come-only-when-you-open-them). Linux has nothing for it that is good enough.
+
 **Two versions:** if a file was changed here and on the server at the same time, both are kept, and the app asks which one stays. The other one goes to the trash.
 
 **Much is missing:** if more than ten files, and more than half of all, are gone here, nothing is deleted on the server until you say so.
@@ -43,6 +45,6 @@ cargo build --release --manifest-path apps/desktop/shell/Cargo.toml
 
 **Messages:** once a minute the app asks for what the bell in the web app shows, such as new shares and workspaces, and tells it once. What is turned off there, under Settings, Notifications, is not told here either.
 
-**Signing out** leaves all files where they are. If you connect the folder again, everything is compared first and nothing is deleted.
+**Signing out** leaves all files where they are, except names of files that are online only. If you connect the folder again, everything is compared first and nothing is deleted.
 
 One folder can be kept in step by this app or by `dainas-sync` in the terminal, not by both at once. The key of this computer lies in the keyring of your desktop. Without a keyring the app keeps it in its memory, and you sign in again after each restart.

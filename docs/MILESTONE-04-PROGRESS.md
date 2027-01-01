@@ -14,6 +14,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun
 | 8 | WebDAV, file locks (ADR-020, ADR-022) | Built and reviewed: [guide](WEBDAV.md), see below |
 | 9 | Packages, signed updates | `.deb`, `.rpm`, Flatpak, AppImage and the signed folder for updates built: [guide](LINUX-PACKAGES.md). Nothing published; the key and the address are up to the owner |
 | 10 | Two versions of one file: choosing in the browser | Built and reviewed, see below |
+| 11 | Files that come only when they are opened (F-SYN-07), Windows | Built: [guide](WINDOWS.md#files-that-come-only-when-you-open-them), see below |
 
 ## How it works
 
@@ -153,7 +154,7 @@ The same day's test on a real Windows said that the entry in the Explorer was mi
 | In the design | Built | Why |
 |---|---|---|
 | Sharing from the menu of the Explorer, and a window of its own for it | Opens the share dialog in the web app, as on Linux | One dialog for all, with the same rules |
-| Signs in the Explorer | Not there | They come with the files that are fetched only when opened, or not at all |
+| Signs in the Explorer | Not there | Not built. Windows shows signs of its own for such files only after a further registration, which was not tried |
 | Everything rests on metered networks | Only files over 10 MB, as the words under the switch in the design say | Small changes cost little, and a note should arrive |
 | "Changed by" and a summary of the change in two versions | Time and size | The server does not tell the device who it was. Nobody can sum up every kind of file |
 | Own title bar for GNOME | The frame of the desktop | So the buttons are where the desktop has them, also in KDE |
@@ -307,6 +308,22 @@ Another reader who had not written it (another Claude, without changing files) l
 | P2 | If `dainas-sync` was running, an update ended the app, failed, and left it ended | `dainas-sync` is looked at first, and the app goes on after a failure |
 | P2 | Kinds of files that start something and were not known, such as `.searchconnector-ms` and Office files with macros | Added, and Windows is asked as well |
 | P3 | Codes of the remover, `/D=`, old licence texts, Windows 10 on ARM, words about WebView2 for every mistake, the licence of LZMA, missing paths in the workflow, gaps in the test of the installer | Changed |
+
+### Files that come only when they are opened
+
+The design allowed this only if a test build proves it. `crates/sync-engine/src/cloud.rs` uses the part of Windows that is made for it, the Cloud Files API. On a real Windows a file of 9 MB, opened by another program, arrived whole after one second; a line that broke and content that was wrong gave an error and left nothing half behind.
+
+| Rule | Why |
+|---|---|
+| The content goes to the program only in the end, when the checksum was compared. The last piece is held back until then | Nobody works with half a file |
+| The sync program never reads such a file itself. Its ID, checksum and size are noted with it, and count as its content | Otherwise comparing would fetch everything |
+| What is here stays here when the server has something newer | Who works with a file offline must not lose it |
+| "Free up space" opens the file so that nobody else can, compares its content with what the server has, and only then gives it away | A change in this moment cannot be lost |
+| In the trash, a file without content is removed | It would be a name that nothing can open. The server keeps the content |
+| If Windows forgets about the folder, it drops all files that are not here. The journal knows that the folder had such files, so they are shown again, and nothing is deleted on the server | It looks the same as if a person had deleted them |
+| Turned off: everything is fetched first, and then Windows is told | The same reason |
+
+`tests/sync/on-demand.test.ts` tries all of it with two computers, `tests/window/windows.test.ts` in the app. Both need a real Windows and run in `windows.yml`. Wine has no Cloud Files API.
 
 Files that the app fetches carry no mark that they come from the internet, so Office and Windows do not warn about them as they do after a download. Other sync programs do the same, as far as we know.
 
