@@ -8,6 +8,8 @@ Begun, see `docs/MILESTONE-06-PROGRESS.md`.
 - Notes: Markdown files in the folder "Notes", stored while you type.
 - Photos by the time at which they were taken, and a page for music and videos.
 - Activity: who added, changed or shared what.
+- Mail: connect mailboxes of any provider with IMAP and SMTP, read, search, answer and send in the browser, with 10 seconds to undo. See `docs/MAIL.md`. Microsoft is not possible.
+- A second part of the server, written in Rust, in a container of its own: `services`. Nothing has to be set up for it. Libraries `axum` 0.8, `tokio` 1, `tokio-postgres` 0.7, `deadpool-postgres` 0.15, `async-imap` 0.12, `lettre` 0.11, `reqwest` 0.12, `rustls` 0.23, `mail-parser` 0.11, `mail-builder` 0.4, `ammonia` 4 and smaller ones, all under MIT, Apache-2.0 or ISC. Two that `ammonia` needs are under the MPL-2.0, see `docs/LICENSE-AUDIT.md`.
 - App passwords open either files, or calendars, tasks and contacts. Those that exist open files, as before.
 ### Changed
 - Deleting a workspace also deletes its calendars and address books. Giving the files of a deleted account to somebody else does not give calendars and contacts.

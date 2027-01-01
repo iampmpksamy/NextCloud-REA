@@ -1,5 +1,6 @@
 // Switches one protection off at a time, in a copy, and expects a test to notice.
-// Usage: TEST_DATABASE_URL=… node tests/protections.mjs [name…]   Needs npm run build:packages before.
+// Run the tests themselves first: one that fails anyway makes every case of its file look noticed.
+// Usage: TEST_DATABASE_URL=… node tests/protections.mjs [name…]   Needs npm run build:packages and build:services before, and the mail server of tests/helpers/dovecot.sh.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,19 +21,36 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'dainas-protections-'));
 const run = promisify(execFile);
 // Generous: a small machine needs two minutes for the longest file. Running out of time says nothing about the test.
 const LIMIT = 600_000;
+/** The part in Rust is built again for each case, one after the other, and then copied beside the test. */
+let building = Promise.resolve();
 let missed = 0;
 let late = 0;
 
 async function check([name, file, from, to, test], i) {
   const dir = path.join(work, String(i));
   fs.mkdirSync(dir);
-  for (const entry of ['apps', 'packages', 'tests', 'infrastructure', 'package.json', 'tsconfig.base.json', 'vitest.config.ts']) {
+  for (const entry of ['apps', 'crates', 'packages', 'tests', 'infrastructure', 'package.json', 'tsconfig.base.json', 'vitest.config.ts']) {
     fs.cpSync(path.join(root, entry), path.join(dir, entry), { recursive: true, filter: (p) => !/[\\/](node_modules|dist|target|\.angular)$/.test(p) });
   }
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'));
   const target = path.join(dir, file);
   const code = fs.readFileSync(target, 'utf8');
   fs.writeFileSync(target, code.replace(from, () => to));
+  const program = path.join('crates/target/debug/dainas-server');
+  const rust = file.startsWith('crates/');
+  if (rust) {
+    building = building.then(async () => {
+      // Otherwise cargo takes it for the one that it has built for the case before
+      fs.utimesSync(target, new Date(), new Date());
+      await run('cargo', ['build', '--locked', '--manifest-path', path.join(dir, 'crates/Cargo.toml'), '-p', 'dainas-server'], { env: { ...process.env, CARGO_TARGET_DIR: path.join(root, 'crates/target/protections') }, maxBuffer: 64e6 });
+      fs.mkdirSync(path.dirname(path.join(dir, program)), { recursive: true });
+      fs.copyFileSync(path.join(root, 'crates/target/protections/debug/dainas-server'), path.join(dir, program));
+    });
+    await building;
+  } else if (fs.existsSync(path.join(root, program))) {
+    fs.mkdirSync(path.dirname(path.join(dir, program)), { recursive: true });
+    fs.symlinkSync(path.join(root, program), path.join(dir, program));
+  }
   let ended = true;
   // Without npx in between, so that the limit stops the tests themselves
   const vitest = path.join(root, 'node_modules', 'vitest', 'vitest.mjs');
