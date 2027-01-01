@@ -3,6 +3,8 @@
 pub mod api;
 pub mod autostart;
 pub mod choice;
+#[cfg(windows)]
+pub mod cloud;
 pub mod disk;
 pub mod engine;
 pub mod journal;

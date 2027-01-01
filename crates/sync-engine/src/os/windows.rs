@@ -31,7 +31,7 @@ use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED
 use windows_sys::Win32::UI::Shell::AssocIsDangerous;
 
 /// As the system wants it, and also for paths with more than 260 signs.
-fn wide(path: &Path) -> io::Result<Vec<u16>> {
+pub(crate) fn wide(path: &Path) -> io::Result<Vec<u16>> {
     let full = std::path::absolute(path)?;
     let text: Vec<u16> = full.as_os_str().encode_wide().collect();
     let starts = |with: &str| text.starts_with(&with.encode_utf16().collect::<Vec<_>>());
