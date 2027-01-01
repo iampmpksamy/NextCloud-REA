@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { type CanActivateFn, Router, type Routes } from '@angular/router';
 import { CloudStateService } from './core/cloud-state.service';
+import type { ContactsComponent } from './features/contacts/contacts.component';
 
 /** Sends people to the page that fits: set up, sign in, or where they wanted to go. */
 const signedIn: CanActivateFn = async (_route, target) => {
@@ -81,6 +82,14 @@ export const routes: Routes = [
       { path: 'favourites', title: title('Favourites and tags'), loadComponent: () => import('./features/files/favourites.component').then((m) => m.FavouritesComponent) },
       { path: 'search', title: title('Search'), loadComponent: () => import('./features/files/search.component').then((m) => m.SearchComponent) },
       { path: 'trash', title: title('Trash'), loadComponent: () => import('./features/files/trash.component').then((m) => m.TrashComponent) },
+      { path: 'activity', title: title('Activity'), loadComponent: () => import('./features/library/activity.component').then((m) => m.ActivityComponent) },
+      { path: 'photos', title: title('Photos'), loadComponent: () => import('./features/library/photos.component').then((m) => m.PhotosComponent) },
+      { path: 'media', title: title('Media'), loadComponent: () => import('./features/library/media.component').then((m) => m.MediaComponent) },
+      { path: 'media/:id', title: title('Player'), loadComponent: () => import('./features/library/player.component').then((m) => m.PlayerComponent) },
+      { path: 'calendar', title: title('Calendar'), loadComponent: () => import('./features/calendar/calendar.component').then((m) => m.CalendarComponent) },
+      { path: 'contacts', title: title('Contacts'), runGuardsAndResolvers: 'paramsOrQueryParamsChange', canDeactivate: [(page: ContactsComponent) => page.mayLeave()], loadComponent: () => import('./features/contacts/contacts.component').then((m) => m.ContactsComponent) },
+      { path: 'notes', title: title('Notes'), loadComponent: () => import('./features/notes/notes.component').then((m) => m.NotesComponent) },
+      { path: 'tasks', title: title('Tasks'), loadComponent: () => import('./features/calendar/tasks.component').then((m) => m.TasksComponent) },
       { path: 'w/:space/files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'w/:space/files/:folder', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'w/:space/trash', title: title('Trash'), loadComponent: () => import('./features/files/trash.component').then((m) => m.TrashComponent) },

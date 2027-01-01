@@ -127,7 +127,9 @@ describe('Files for other programs over WebDAV', () => {
       expect(s).toBe(400);
     }
     expect(await status('tom', 'PROPFIND', '/dav/files/', { Depth: 'infinity' })).toBe(403);
-    expect(await status('tom', 'PROPFIND', '/dav/calendars/', { Depth: '0' })).toBe(404);
+    // This password opens files, and no calendars
+    expect(await status('tom', 'PROPFIND', '/dav/calendars/', { Depth: '0' })).toBe(403);
+    expect(await status('tom', 'PROPFIND', '/dav/other/', { Depth: '0' })).toBe(404);
     expect(await status('tom', 'PATCH', '/dav/files/')).toBe(405);
   });
 

@@ -28,6 +28,7 @@ const TEXTS: Record<string, string> = {
   'second_factor.failed': 'Wrong code after a right password',
   'mail.changed': 'Changed the mail server',
   'mail.verified': 'Mail server works',
+  'calendar.mail': 'Invitations sent',
   'backup.created': 'Backup made',
   'backup.failed': 'Backup did not work',
   'backup.checked': 'Backup checked',

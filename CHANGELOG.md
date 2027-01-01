@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased] - Milestone 06
+Begun, see `docs/MILESTONE-06-PROGRESS.md`.
+
+### Added
+- Calendar, tasks and contacts in the browser, for oneself and for workspaces, with repeating events, time zones and invitations by mail. Other programs use them over CalDAV and CardDAV. See `docs/CALENDAR.md`.
+- Notes: Markdown files in the folder "Notes", stored while you type.
+- Photos by the time at which they were taken, and a page for music and videos.
+- Activity: who added, changed or shared what.
+- App passwords open either files, or calendars, tasks and contacts. Those that exist open files, as before.
+### Changed
+- Deleting a workspace also deletes its calendars and address books. Giving the files of a deleted account to somebody else does not give calendars and contacts.
+- Going back to an earlier state on the running server leaves calendars and contacts as they are now.
+### Fixed
+- If the worker was killed so suddenly that the database did not hear of it, no backup ran any more for up to two hours. The database now notices within half a minute.
+
 ## [Unreleased] - Milestone 04
 Begun, see `docs/MILESTONE-04-PROGRESS.md`. Only what other programs and people on the server notice is listed here so far.
 

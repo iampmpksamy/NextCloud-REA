@@ -94,7 +94,29 @@ import type {
   UploadState,
   UserPreferences,
   UserSummary,
-  Workspace
+  Workspace,
+  AppOpens,
+  ActivityList,
+  ActivityQuery,
+  NoteItem,
+  Timeline,
+  TimelineQuery,
+  ChangeCollection,
+  ChangeContact,
+  ContactDetails,
+  ContactEntry,
+  CreateContact,
+  ChangeEvent,
+  ChangeTask,
+  Collection,
+  CollectionKind,
+  CreateCollection,
+  CreateEvent,
+  CreateTask,
+  EventDetails,
+  EventList,
+  RemoveEvent,
+  Task
 } from '@dainas/shared-types';
 
 import { Sha256 } from './sha256';
@@ -414,8 +436,8 @@ export class DainasCloudClient {
     return (await this.request<{ items: AppPassword[] }>('/account/app-passwords')).items;
   }
   /** The password is in this answer only. */
-  createAppPassword(name: string): Promise<NewAppPassword> {
-    return this.request('/account/app-passwords', 'POST', { name });
+  createAppPassword(name: string, opens: AppOpens = 'files'): Promise<NewAppPassword> {
+    return this.request('/account/app-passwords', 'POST', { name, opens });
   }
   removeAppPassword(id: string): Promise<void> {
     return this.request(`/account/app-passwords/${encodeURIComponent(id)}`, 'DELETE');
@@ -517,6 +539,105 @@ export class DainasCloudClient {
   getDetails(id: string): Promise<ItemDetails> {
     return this.request(`/files/${encodeURIComponent(id)}/details`);
   }
+  // ── Calendars, tasks and contacts ──
+
+  async listCollections(kind: CollectionKind): Promise<Collection[]> {
+    return (await this.request<{ items: Collection[] }>(`/${kind}`)).items;
+  }
+  createCollection(kind: CollectionKind, input: CreateCollection): Promise<Collection> {
+    return this.request(`/${kind}`, 'POST', input);
+  }
+  changeCollection(kind: CollectionKind, id: string, input: ChangeCollection): Promise<Collection> {
+    return this.request(`/${kind}/${encodeURIComponent(id)}`, 'PATCH', input);
+  }
+  /** With everything that is inside. There is no trash for it. */
+  removeCollection(kind: CollectionKind, id: string): Promise<void> {
+    return this.request(`/${kind}/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  /** Every date of every event in this time, sorted. Moments in UTC; the zone says where a day begins. */
+  listEvents(from: string, to: string, zone: string): Promise<EventList> {
+    return this.request(`/events?${new URLSearchParams({ from, to, zone })}`);
+  }
+  getEvent(id: string, occurrence: string | null, zone: string): Promise<EventDetails> {
+    return this.request(`/events/${encodeURIComponent(id)}?${new URLSearchParams({ zone, ...(occurrence ? { occurrence } : {}) })}`);
+  }
+  createEvent(input: CreateEvent): Promise<EventDetails> {
+    return this.request('/events', 'POST', input);
+  }
+  changeEvent(id: string, input: ChangeEvent): Promise<EventDetails> {
+    return this.request(`/events/${encodeURIComponent(id)}`, 'PUT', input);
+  }
+  removeEvent(id: string, input: RemoveEvent): Promise<void> {
+    return this.request(`/events/${encodeURIComponent(id)}`, 'DELETE', input);
+  }
+  /** Everything that is open, and what was done in the last 30 days. */
+  listTasks(zone: string): Promise<{ items: Task[]; incomplete: boolean }> {
+    return this.request(`/tasks?${new URLSearchParams({ zone })}`);
+  }
+  createTask(input: CreateTask): Promise<Task> {
+    return this.request('/tasks', 'POST', input);
+  }
+  changeTask(id: string, input: ChangeTask): Promise<Task> {
+    return this.request(`/tasks/${encodeURIComponent(id)}`, 'PUT', input);
+  }
+  removeTask(id: string, version: string): Promise<void> {
+    return this.request(`/tasks/${encodeURIComponent(id)}`, 'DELETE', { version });
+  }
+
+  listContacts(): Promise<{ items: ContactEntry[]; incomplete: boolean }> {
+    return this.request('/contacts');
+  }
+  getContact(id: string): Promise<ContactDetails> {
+    return this.request(`/contacts/${encodeURIComponent(id)}`);
+  }
+  createContact(input: CreateContact): Promise<ContactDetails> {
+    return this.request('/contacts', 'POST', input);
+  }
+  changeContact(id: string, input: ChangeContact): Promise<ContactDetails> {
+    return this.request(`/contacts/${encodeURIComponent(id)}`, 'PUT', input);
+  }
+  removeContact(id: string, version: string): Promise<void> {
+    return this.request(`/contacts/${encodeURIComponent(id)}`, 'DELETE', { version });
+  }
+
+  // ── Other views of the files ──
+
+  listNotes(): Promise<{ items: NoteItem[]; incomplete: boolean }> {
+    return this.request('/notes');
+  }
+  /** Photos and videos, the newest first. `after` is `next` of the part before. */
+  photoTimeline(query: TimelineQuery): Promise<Timeline> {
+    return this.request(`/photos/timeline?${new URLSearchParams(query as Record<string, string>)}`);
+  }
+  listMedia(type: 'audio' | 'video', offset = 0): Promise<{ items: SearchHit[]; hasMore: boolean }> {
+    return this.request(`/media?${new URLSearchParams({ type, offset: String(offset) })}`);
+  }
+  listActivity(query: ActivityQuery): Promise<ActivityList> {
+    return this.request(`/activity?${new URLSearchParams(query as Record<string, string>)}`);
+  }
+  getItem(id: string): Promise<FileItem> {
+    return this.request(`/files/${encodeURIComponent(id)}`);
+  }
+  /** The text of a small file, with the state that it belongs to. Null: it is no text in UTF-8. */
+  async readText(id: string): Promise<{ item: FileItem; text: string | null }> {
+    for (let tries = 0; ; tries += 1) {
+      const item = await this.getItem(id);
+      const res = await fetch(this.downloadUrl(id), { credentials: 'same-origin', cache: 'no-cache', headers: this.accountId ? { 'X-Account': this.accountId } : {} });
+      if (!res.ok) throw new CloudApiError(res.status, 'NOT_READ', 'This file could not be loaded.');
+      const data = await res.arrayBuffer();
+      // Changed between the two requests: once more, or a later save would go over what nobody has seen
+      if (!res.headers.get('etag')?.includes(item.sha256!)) {
+        if (tries < 3) continue;
+        throw new CloudApiError(409, 'NOT_READ', 'This file is being changed at the moment. Try again.');
+      }
+      try {
+        return { item, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data) };
+      } catch {
+        return { item, text: null };
+      }
+    }
+  }
+
   async listFavourites(): Promise<SearchHit[]> {
     return (await this.request<{ items: SearchHit[] }>('/favourites')).items;
   }

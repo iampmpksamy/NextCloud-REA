@@ -5,7 +5,7 @@ Programs that know WebDAV can open, save and delete your files: file managers, b
 ## Setting it up
 
 1. In the browser: Settings, **Other apps**, "New app password". Give it the name of the app and the machine.
-2. Copy the password. It is shown only this once.
+2. Choose "Files", and copy the password. It is shown only this once. For calendars and contacts see [CALENDAR.md](CALENDAR.md).
 3. In the app: the address from the same page, such as `https://cloud.example.com/dav/files`, your username, and the app password.
 
 The password of your account does not work there. Each app gets an app password of its own, so that a lost machine can be shut out alone: "Remove" ends it at once.

@@ -1,5 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { type ItemDetails, type RecentItem, type SearchHit, type SearchResults, SearchSchema, type SearchType, type SpaceKind, splitConflictName, type TwoVersions } from '@dainas/shared-types';
+import {
+  type ActivityList, ActivitySchema, type ActivityType, type ItemDetails, MediaSchema, type NoteItem, NOTES_FOLDER, type RecentItem, type SearchHit, type SearchResults, SearchSchema, type SearchType, type SpaceKind, splitConflictName, type Timeline, TimelineSchema, type TwoVersions
+} from '@dainas/shared-types';
 import { fail, notFound } from '../../common/errors';
 import { Turns } from '../../common/turns';
 import { Database } from '../../database/database.service';
@@ -24,6 +26,11 @@ const [MOST_CONFLICTS, MOST_SECOND_NAMES] = [200, 10_000];
 /** Files of each place, by their last change of any kind: at first, and if too few of them can be opened. */
 const LOOKED_AT = [100, 1000, 5000];
 const LOOKED_AT_IN_ALL = 20_000;
+const [MOST_NOTES, PHOTOS, MEDIA, MOST_EVENTS] = [2000, 500, 500, 500];
+/** More files than this in one folder, by one person on one day, are one line. */
+const TOGETHER = 3;
+/** In millionths of a second from the year 1 to 1970, so that no place in the timeline is below zero. */
+const EARLY = '62135596800000000';
 /** Fixed parts of the query, never something that was sent. */
 const TYPES: Record<SearchType, string> = {
   folder: "n.kind = 'folder'",
@@ -203,6 +210,141 @@ export class SearchService {
       .map(({ r, last }) => ({ ...this.toHit(r, paths.get(String(r['id']))!, own, lent), last: { ...last, at: last.at.toISOString() } }));
   }
 
+  // ── Notes, photos, music, activity ──
+
+  private own(userId: string): Promise<Row[]> {
+    return this.db.query('SELECT s.id, s.kind, s.name FROM memberships m JOIN spaces s ON s.id = m.space_id WHERE m.user_id = $1', [userId]);
+  }
+
+  /** The Markdown files in the folders for notes, and those that were shared. The newest first. */
+  notes(userId: string): Promise<{ items: NoteItem[]; incomplete: boolean }> {
+    return this.turns.run(userId, async () => {
+      const [spaces, shared] = [await this.own(userId), await this.sharedWith(userId)];
+      const own = new Map(spaces.map((s) => [String(s['id']), s]));
+      const lent = new Map(shared.map((r) => [String(r['id']), String(r['by_name'])]));
+      const rows = await this.find(
+        `WITH RECURSIVE inside AS (
+           SELECT id FROM nodes WHERE space_id = ANY($1::uuid[]) AND parent_id IS NULL AND kind = 'folder' AND name_key = $2 AND trashed_at IS NULL AND purged_at IS NULL
+           UNION ALL SELECT c.id FROM nodes c JOIN inside ON c.parent_id = inside.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
+         )
+         SELECT ${ITEM_COLUMNS}, n.space_id, EXISTS (SELECT 1 FROM favourites f WHERE f.user_id = $4 AND f.node_id = n.id) AS favourite ${ITEM_FROM} WHERE n.id IN (SELECT id FROM inside UNION SELECT unnest($3::uuid[])) AND n.kind = 'file' AND v.mime_type = 'text/markdown'
+         ORDER BY n.modified_at DESC, n.id LIMIT ${MOST_NOTES + 1}`,
+        [[...own.keys()], nameKey(NOTES_FOLDER), [...lent.keys()], userId]
+      );
+      const mayWrite = new Map(shared.map((r) => [String(r['id']), r['rights'] === 'edit']));
+      const items = (await this.hitsOf(rows.slice(0, MOST_NOTES), own, lent)).map((h, i) => ({ ...h, favourite: Boolean(rows[i]!['favourite']), readOnly: !own.has(String(rows[i]!['space_id'])) && !mayWrite.get(h.id) }));
+      return { items, incomplete: rows.length > MOST_NOTES };
+    });
+  }
+
+  private async hitsOf(rows: Row[], own: Map<string, Row>, lent: Map<string, string>): Promise<SearchHit[]> {
+    const above = await this.above(rows.map((r) => String(r['id'])));
+    return rows.map((r) => this.toHit(r, above.get(String(r['id']))!, own, lent));
+  }
+
+  /** What is in one's own places and not in the trash. `$1` are the spaces. */
+  private readonly alive = `WITH RECURSIVE dead AS (
+      SELECT id FROM nodes WHERE space_id = ANY($1::uuid[]) AND trashed_at IS NOT NULL AND purged_at IS NULL
+      UNION SELECT c.id FROM nodes c JOIN dead ON c.parent_id = dead.id)`;
+
+  /** Photos and videos by the time at which they were taken. */
+  timeline(userId: string, query: unknown): Promise<Timeline> {
+    const { zone, where, after } = TimelineSchema.parse(query);
+    return this.turns.run(userId, async () => {
+      const spaces = (await this.own(userId)).filter((s) => !where || (where === 'mine' ? s['kind'] === 'personal' : s['id'] === where));
+      const [micros, id] = after?.split('_') ?? [null, null];
+      const rows = await this.find(
+        `${this.alive}, found AS MATERIALIZED (
+           SELECT n.id, COALESCE(p.taken_at AT TIME ZONE $2, n.modified_at) AS at FROM nodes n JOIN versions v ON v.id = n.version_id LEFT JOIN pictures p ON p.hash = v.blob_hash
+           WHERE n.space_id = ANY($1::uuid[]) AND n.trashed_at IS NULL AND n.purged_at IS NULL AND NOT EXISTS (SELECT 1 FROM dead WHERE dead.id = n.id)
+             AND (v.mime_type LIKE 'image/%' AND v.mime_type <> 'image/svg+xml' OR v.mime_type LIKE 'video/%'))
+         SELECT ${ITEM_COLUMNS}, n.space_id, f.at AS taken, (EXTRACT(EPOCH FROM f.at) * 1000000 + ${EARLY})::bigint::text AS place
+         FROM found f JOIN nodes n ON n.id = f.id JOIN versions v ON v.id = n.version_id
+         WHERE $3::bigint IS NULL OR ((EXTRACT(EPOCH FROM f.at) * 1000000 + ${EARLY})::bigint, f.id) < ($3::bigint, $4::uuid) ORDER BY f.at DESC, f.id DESC LIMIT ${PHOTOS + 1}`,
+        [spaces.map((s) => s['id']), zone, micros, id]
+      );
+      const page = rows.slice(0, PHOTOS);
+      const hits = await this.hitsOf(page, new Map(spaces.map((s) => [String(s['id']), s])), new Map());
+      const last = page.at(-1);
+      return { items: hits.map((h, i) => ({ ...h, at: (page[i]!['taken'] as Date).toISOString() })), next: rows.length > PHOTOS ? `${String(last!['place'])}_${String(last!['id'])}` : null };
+    });
+  }
+
+  /** Music or videos, by name. */
+  media(userId: string, query: unknown): Promise<{ items: SearchHit[]; hasMore: boolean }> {
+    const { type, offset } = MediaSchema.parse(query);
+    return this.turns.run(userId, async () => {
+      const spaces = await this.own(userId);
+      const rows = await this.find(
+        `${this.alive} SELECT ${ITEM_COLUMNS}, n.space_id ${ITEM_FROM} WHERE n.space_id = ANY($1::uuid[]) AND n.trashed_at IS NULL AND n.purged_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM dead WHERE dead.id = n.id) AND ${TYPES[type]} ORDER BY n.name_key, n.id LIMIT ${MEDIA + 1} OFFSET $2`,
+        [spaces.map((s) => s['id']), offset]
+      );
+      return { items: await this.hitsOf(rows.slice(0, MEDIA), new Map(spaces.map((s) => [String(s['id']), s])), new Map()), hasMore: rows.length > MEDIA };
+    });
+  }
+
+  /**
+   * What happened to everything that this person can open now. It is worked out from the versions and the shares, so
+   * it ends where old versions are deleted. Several changes by one person to one file on one day are one line, and so are
+   * many files in one folder.
+   */
+  activity(userId: string, query: unknown): Promise<ActivityList> {
+    const { zone, days, type, person } = ActivitySchema.parse(query);
+    return this.turns.run(userId, async () => {
+      const [spaces, shared] = [await this.own(userId), await this.sharedWith(userId)];
+      const own = new Map(spaces.map((s) => [String(s['id']), s]));
+      const lent = new Map(shared.map((r) => [String(r['id']), String(r['by_name'])]));
+      const rows = await this.find(
+        `${this.alive}, lent AS (
+           SELECT unnest($2::uuid[]) AS id
+           UNION SELECT c.id FROM nodes c JOIN lent ON c.parent_id = lent.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL
+         ), happened AS (
+           (SELECT DISTINCT ON (n.id, w.what, v.created_by, (v.created_at AT TIME ZONE $4)::date) n.id AS node, w.what, v.created_at AS at, v.created_by AS who, NULL::text AS to_kind, NULL::text AS to_name, FALSE AS to_me
+            FROM versions v JOIN nodes n ON n.id = v.node_id, LATERAL (SELECT CASE WHEN v.created_at = n.created_at THEN 'added' ELSE 'changed' END AS what) w
+            WHERE v.created_at > NOW() - make_interval(days => $5) AND (n.space_id = ANY($1::uuid[]) OR n.id IN (SELECT id FROM lent))
+            ORDER BY n.id, w.what, v.created_by, (v.created_at AT TIME ZONE $4)::date, v.created_at DESC)
+           UNION ALL
+           -- Only between those whom it concerns
+           SELECT h.node_id, 'shared', h.created_at, h.created_by, h.kind, COALESCE(u.display_name, s.name), h.created_by <> $3
+           FROM shares h LEFT JOIN users u ON u.id = h.user_id LEFT JOIN spaces s ON s.id = h.space_id
+           WHERE h.created_at > NOW() - make_interval(days => $5) AND (h.expires_at IS NULL OR h.expires_at > NOW()) AND (h.created_by = $3 OR h.user_id = $3 OR h.space_id = ANY($1::uuid[]))
+         )
+         , open AS (
+           SELECT e.*, k.id AS who_id, k.display_name AS who_name, ROW_NUMBER() OVER many AS place, COUNT(*) OVER (PARTITION BY e.what, k.id, (e.at AT TIME ZONE $4)::date, n.space_id, n.parent_id) AS files
+           FROM happened e JOIN nodes n ON n.id = e.node
+             -- What others do elsewhere is no business of a guest, except that they have shared it
+             LEFT JOIN users k ON k.id = e.who AND (n.space_id = ANY($1::uuid[]) OR e.who = $3 OR e.what = 'shared')
+           WHERE n.trashed_at IS NULL AND n.purged_at IS NULL AND NOT EXISTS (SELECT 1 FROM dead WHERE dead.id = n.id) AND (n.space_id = ANY($1::uuid[]) OR n.id IN (SELECT id FROM lent))
+             AND ($6::text IS NULL OR e.what = $6) AND ($7::uuid IS NULL OR k.id = $7)
+           WINDOW many AS (PARTITION BY e.what, k.id, (e.at AT TIME ZONE $4)::date, n.space_id, n.parent_id ORDER BY e.at DESC, n.id)
+         )
+         SELECT ${ITEM_COLUMNS}, n.space_id, o.what, o.at, o.to_kind, o.to_name, o.to_me, o.who_id, o.who_name, CASE WHEN o.what <> 'shared' AND o.files > ${TOGETHER} THEN o.files::int ELSE 1 END AS files
+         FROM open o JOIN nodes n ON n.id = o.node LEFT JOIN versions v ON v.id = n.version_id
+         WHERE o.what = 'shared' OR o.files <= ${TOGETHER} OR o.place = 1 ORDER BY o.at DESC, n.id LIMIT ${MOST_EVENTS + 1}`,
+        [[...own.keys()], [...lent.keys()], userId, zone, Number(days), type ?? null, person ?? null]
+      );
+      const page = rows.slice(0, MOST_EVENTS);
+      const hits = await this.hitsOf(page, own, lent);
+      const people = await this.db.query(
+        `SELECT DISTINCT u.id, u.display_name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.space_id = ANY($1::uuid[]) OR u.id = $2 ORDER BY u.display_name, u.id`,
+        [[...own.keys()], userId]
+      );
+      return {
+        items: page.map((r, i) => ({
+          what: r['what'] as ActivityType,
+          at: (r['at'] as Date).toISOString(),
+          who: r['who_id'] ? { id: String(r['who_id']), displayName: String(r['who_name']) } : null,
+          item: hits[i]!,
+          files: Number(r['files']),
+          ...(r['what'] === 'shared' ? { to: r['to_kind'] === 'person' && r['to_me'] ? null : { kind: r['to_kind'] as 'person' | 'space' | 'link', name: String(r['to_name'] ?? '') } } : {})
+        })),
+        incomplete: rows.length > MOST_EVENTS,
+        people: people.map((p) => ({ id: String(p['id']), displayName: String(p['display_name']) }))
+      };
+    });
+  }
+
   /** What the list does not say. */
   async details(userId: string, id: string): Promise<ItemDetails> {
     const access = await this.spaces.reach(this.db, userId, id);
@@ -284,7 +426,7 @@ export class SearchService {
   /** What others have shared with this person, as far as it can be reached. */
   private sharedWith(userId: string): Promise<Row[]> {
     return this.db.query(
-      `SELECT DISTINCT ON (n.id) n.id, n.space_id, u.id AS by_id, u.display_name AS by_name, h.created_at AS shared_at FROM shares h JOIN nodes n ON n.id = h.node_id JOIN users u ON u.id = h.created_by
+      `SELECT DISTINCT ON (n.id) n.id, n.space_id, u.id AS by_id, u.display_name AS by_name, h.created_at AS shared_at, h.rights FROM shares h JOIN nodes n ON n.id = h.node_id JOIN users u ON u.id = h.created_by
        WHERE h.kind <> 'link' AND (h.expires_at IS NULL OR h.expires_at > NOW())
          AND (h.user_id = $1 OR EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = h.space_id AND m.user_id = $1))
          AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.space_id = n.space_id AND m.user_id = $1)

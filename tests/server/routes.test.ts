@@ -87,12 +87,17 @@ describe('Every route of the server', () => {
     await lena.agent.post(`/api/v1/uploads/${locked}/complete`).set('X-CSRF-Token', lena.csrf).send({ sha256: crypto.createHash('sha256').digest('hex') }).expect(200);
     const { rows: [node] } = await server.storage.pool.query("SELECT id FROM nodes WHERE name = 'locked.txt'");
     await lena.agent.put(`/api/v1/files/${node.id}/lock`).set('X-CSRF-Token', lena.csrf).send({ minutes: 30 }).expect(200);
-    const ids = [app, String(node.id), String(told[0].id), label, shared, folder, trashed, upload, workspace, personal, device, String(rows[0].id), lena.id];
+    const collection = async (kind: string) => String((await lena.agent.get(`/api/v1/${kind}`).expect(200)).body.items[0].id);
+    const [calendar, book] = [await collection('calendars'), await collection('address-books')];
+    const event = await make('/events', { calendarId: calendar, title: 'private', start: '2027-01-04T10:00', end: '2027-01-04T11:00', allDay: false, timeZone: 'UTC' });
+    const task = await make('/tasks', { calendarId: calendar, title: 'private', timeZone: 'UTC' });
+    const contact = await make('/contacts', { bookId: book, given: 'private' });
+    const ids = [calendar, book, event, task, contact, app, String(node.id), String(told[0].id), label, shared, folder, trashed, upload, workspace, personal, device, String(rows[0].id), lena.id];
     const state = async () =>
       JSON.stringify(
         await Promise.all(
           [
-            ...['nodes', 'versions', 'uploads', 'spaces', 'memberships', 'passkeys', 'second_factors', 'users', 'shares', 'favourites', 'tags', 'node_tags', 'notifications', 'notification_settings', 'app_passwords', 'locks'].map((t) => `SELECT t::text AS row FROM ${t} t`),
+            ...['nodes', 'versions', 'uploads', 'spaces', 'memberships', 'passkeys', 'second_factors', 'users', 'shares', 'favourites', 'tags', 'node_tags', 'notifications', 'notification_settings', 'app_passwords', 'locks', 'collections', 'entries', 'gone_entries'].map((t) => `SELECT t::text AS row FROM ${t} t`),
             'SELECT id::text AS row FROM sessions'
           ].map(async (sql) => (await server.storage.pool.query(`${sql} ORDER BY 1`)).rows)
         )
@@ -128,6 +133,16 @@ describe('Every route of the server', () => {
       expect((await tom.agent.get(`/api/v1/search?tag=${id}`).expect(200)).body.items).toEqual([]);
       await tom.agent.post('/api/v1/notifications/read').set('X-CSRF-Token', tom.csrf).send({ ids: [id] }).expect(204);
       expect([400, 404]).toContain((await tom.agent.delete(`/api/v1/trash?space=${id}`).set('X-CSRF-Token', tom.csrf)).status);
+    }
+    // With bodies that are right in everything but the IDs
+    const times = { title: 'x', start: '2027-01-04T10:00', end: '2027-01-04T11:00', allDay: false, timeZone: 'UTC' };
+    const send = (method: 'post' | 'put', url: string, data: object) => tom.agent[method](`/api/v1${url}`).set('X-CSRF-Token', tom.csrf).send(data);
+    await send('post', '/events', { ...times, calendarId: calendar }).expect(404);
+    await send('post', '/tasks', { title: 'x', timeZone: 'UTC', calendarId: calendar }).expect(404);
+    await send('post', '/contacts', { given: 'x', bookId: book }).expect(404);
+    await send('post', '/calendars', { name: 'x', spaceId: workspace }).expect(404);
+    for (const url of [`/photos/timeline?zone=UTC&where=${workspace}`, `/photos/timeline?zone=UTC&where=${personal}`, `/activity?zone=UTC&person=${lena.id}`, '/notes', '/contacts']) {
+      expect((await tom.agent.get(`/api/v1${url}`).expect(200)).body.items, url).toEqual([]);
     }
     expect(await state()).toBe(before);
   });

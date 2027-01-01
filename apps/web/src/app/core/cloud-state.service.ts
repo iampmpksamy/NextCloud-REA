@@ -1,6 +1,7 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { CloudApiError, DainasCloudClient } from '@dainas/cloud-sdk';
 import type { DensityMode, FilesView, Region, SessionStatus, Space, ThemeMode, UserSummary } from '@dainas/shared-types';
+import { recall, remember } from './browser-store';
 import { setRegion } from './format';
 
 const THEME_STORAGE_KEY = 'dainas_theme';
@@ -177,13 +178,13 @@ export class CloudStateService {
   }
 
   private readStoredTheme(): ThemeMode {
-    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    const raw = recall(THEME_STORAGE_KEY);
     return raw === 'light' || raw === 'dark' ? raw : 'system';
   }
 
   private showTheme(theme: ThemeMode): void {
     this.theme.set(theme);
-    localStorage.setItem(THEME_STORAGE_KEY, theme); // So that the next start does not flash
+    remember(THEME_STORAGE_KEY, theme); // So that the next start does not flash
     this.applyTheme();
   }
 

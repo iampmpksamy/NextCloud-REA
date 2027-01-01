@@ -173,6 +173,9 @@ async function main() {
 
   const page = await fetch(`http://localhost:${port}/`);
   check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
+  // Programs for calendars begin here, and must not be sent to http or to a port inside
+  const known = await fetch(`http://localhost:${port}/.well-known/caldav`, { redirect: 'manual' });
+  check(known.status === 308 && known.headers.get('location') === '/dav/', 'programs for calendars find their address');
   check((await call('GET', '/docs')).status === 404, 'the API documentation is off');
   // The address of a public link is its key
   for (const url of [`http://localhost:${port}/s/link-${project}`, `${base}/public/link-${project}`, `http://localhost:${port}/seen-${project}`]) await fetch(url);
@@ -428,7 +431,7 @@ async function replacements(owner, pc) {
   };
   const finish = async (id) => {
     let job;
-    await until('the worker finishes', async () => !['queued', 'running'].includes((job = (await call('GET', `/admin/backups/jobs/${id}`, { as: me })).json).state), 60);
+    await until('the worker finishes', async () => ['done', 'failed'].includes((job = (await call('GET', `/admin/backups/jobs/${id}`, { as: me })).json).state), 60);
     return job;
   };
   const save = async (name) => {
@@ -437,7 +440,11 @@ async function replacements(owner, pc) {
     await send(pc, u.id, data);
     return (await complete(pc, u.id, data)).json;
   };
-  const state = async () => (await call('GET', '/files', { as: me })).json.items.map((i) => `${i.id} ${i.sha256}`).sort().join();
+  const state = async () => {
+    const { status, json } = await call('GET', '/files', { as: me });
+    if (status !== 200) throw new Error(`The list of files: ${status} ${JSON.stringify(json)}`);
+    return json.items.map((i) => `${i.id} ${i.sha256}`).sort().join();
+  };
 
   tool('use-disk', '--same-disk');
   tool('confirm-key', /^ {2}(([A-Z0-9]{4}-){5}[A-Z0-9]{4})$/m.exec(tool('new-key'))[1].slice(-4));
@@ -466,7 +473,7 @@ async function replacements(owner, pc) {
   check((await state()) === later, 'the server did not change');
 
   // A long history makes the decisive moment long enough to be hit
-  sql(`INSERT INTO audit_events (action, target) SELECT 'test.filled', repeat('x', 100) FROM generate_series(1, 150000)`);
+  sql(`INSERT INTO audit_events (action, target) SELECT 'test.filled', repeat('x', 100) FROM generate_series(1, 300000)`);
   const outcomes = [];
   let now = later;
   let side = 'copy';
@@ -476,7 +483,10 @@ async function replacements(owner, pc) {
     if (asked.status !== 202) return check(false, `asked for the replacement: ${asked.status} ${JSON.stringify(asked.json)}`);
     // Counted from the moment when the worker takes the job
     const running = `SELECT state FROM jobs WHERE id = '${asked.json.id}'`;
-    for (const end = Date.now() + 15_000; Date.now() < end && sql(running) === 'queued'; );
+    // A worker that was killed can leave its lock behind, until the database notices that nobody is there
+    let waiting = true;
+    for (const end = Date.now() + 60_000; waiting && Date.now() < end; ) waiting = sql(running) === 'queued';
+    if (waiting) return check(false, `after ${wait} ms: no worker took the job within a minute`);
     await sleep(wait);
     const victim = i % 3 === 2 ? 'worker' : 'postgres';
     await kill(victim);

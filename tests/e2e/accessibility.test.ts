@@ -13,6 +13,9 @@ const AXE = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe
 /** What can be checked by a program. Whether it is good to use with a screen reader, only a person can say. */
 const RULES = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
+/** One second of a WAV file. All bytes are below 128, so it can be a text. */
+const SOUND = `RIFF\x24\x20\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\0\x20\0\0${'\x7f'.repeat(0x2000)}`;
+
 /** Each page of the web app, and where it was looked at. */
 const seen = new Set<string>();
 const routes = [...fs.readFileSync(path.join(root, 'apps/web/src/app/app.routes.ts'), 'utf8').matchAll(/path: '([^']+)'(?!, pathMatch)/g)].map((m) => m[1]!).filter((p) => p !== '**');
@@ -93,6 +96,17 @@ describe('Every page follows the rules for accessibility that a program can chec
     await call(admin, 'post', '/tags/assign', { ids: [ids['box'], file.id], add: [tag] }).expect(204);
     for (const [p, more] of [[admin, {}], [admin, { spaceId: ids['team'] }]] as const) await call(p, 'delete', `/files/${(await put(p, 'thrown away.txt', 'x', more)).id}`).expect(204);
     ids['tom'] = tom.id;
+    const first = async (url: string) => String((await call(admin, 'get', url).expect(200)).body.items[0].id);
+    const [calendar, book] = [await first('/calendars'), await first('/address-books')];
+    const day = new Date().toISOString().slice(0, 10);
+    await call(admin, 'post', '/events', { calendarId: calendar, title: 'Site visit', start: `${day}T10:00`, end: `${day}T11:30`, allDay: false, timeZone: 'UTC' }).expect(201);
+    for (const more of [{ priority: 'high', due: day }, {}]) await call(admin, 'post', '/tasks', { calendarId: calendar, title: 'Call Lena', timeZone: 'UTC', ...more }).expect(201);
+    ids['contact'] = String((await call(admin, 'post', '/contacts', { bookId: book, given: 'Lena', family: 'Sato', job: 'Architect', emails: [{ key: null, kind: 'work', value: 'lena@example.org' }] }).expect(201)).body.id);
+    const notes = await folder(admin, 'Notes');
+    ids['note'] = (await put(admin, 'Kick-off.md', '# Decisions\n\nThe **survey** and `code`, [link](https://example.org)\n\n> said\n\n- [x] Done\n- [ ] Open\n\n```\ncode\n```', { parentId: notes })).id;
+    await put(admin, 'photo.jpg', 'no picture', { parentId: ids['box'] });
+    ids['song'] = (await put(admin, 'song.wav', SOUND, { parentId: ids['box'] })).id;
+    await put(admin, 'tour.webm', 'no video', { parentId: ids['box'] });
     await m.job(admin, 'post', '/admin/backups');
     await m.job(admin, 'post', '/admin/restores', { name: await newest(m) });
     page = await newPage();
@@ -154,6 +168,17 @@ describe('Every page follows the rules for accessibility that a program can chec
       ...(await visit('favourites')),
       ...(await visit('search', '/search?q=letter')),
       ...(await visit('trash')),
+      ...(await visit('activity')),
+      ...(await visit('photos')),
+      ...(await visit('media')),
+      ...(await visit('media/:id', `/media/${ids['song']}`)),
+      ...(await visit('calendar')),
+      ...(await visit('calendar', '/calendar?view=month')),
+      ...(await visit('contacts')),
+      ...(await visit('contacts', `/contacts?id=${ids['contact']}`)),
+      ...(await visit('notes')),
+      ...(await visit('notes', `/notes?id=${ids['note']}`)),
+      ...(await visit('tasks')),
       ...(await visit('w/:space/files', `/w/${ids['team']}/files`)),
       ...(await visit('w/:space/files/:folder', `/w/${ids['team']}/files/${ids['plans']}`)),
       ...(await visit('w/:space/trash', `/w/${ids['team']}/trash`)),
@@ -188,6 +213,14 @@ describe('Every page follows the rules for accessibility that a program can chec
       await back();
       if (back === escape) await expect.poll(() => page.locator('dialog[open]').count(), { message: `${what}: Escape closes it` }).toBe(0);
     };
+    await open('/calendar');
+    await step('new event', () => button('New event').click());
+    await open('/tasks');
+    await step('new task', () => button('Add task').click());
+    await open(`/contacts?id=${ids['contact']}`);
+    await step('edit contact', () => button('Edit').click(), () => button('Cancel').click());
+    await open(`/notes?id=${ids['note']}`);
+    await step('write a note', () => button('Write').click(), async () => undefined);
     await open(`/files/${ids['box']}`);
     await step('account menu', () => button(/^Account menu/).click());
     await step('notifications', () => button(/^Notifications/).click());

@@ -9,6 +9,7 @@ import { CloudStateService } from './core/cloud-state.service';
 import { formatBytes } from './core/format';
 import { SOURCE_URL } from './core/source';
 import { TransfersService } from './core/transfers.service';
+import { NotesService } from './features/notes/notes.service';
 import { DialogComponent } from './features/files/dialog.component';
 import { TransfersComponent } from './features/files/transfers.component';
 import { NotificationsComponent } from './features/notifications/notifications.component';
@@ -149,7 +150,7 @@ const ADMIN_NAV: NavItem[] = [
                       <dainas-icon name="server" /> Administration
                     </a>
                   }
-                  <button type="button" (click)="signOut()"><dainas-icon name="logout" /> Sign out of this browser</button>
+                  <button type="button" (click)="signOut()"><dainas-icon name="logout" /> {{ leavesNotes() ? 'Sign out anyway' : 'Sign out of this browser' }}</button>
                 </div>
               }
             </div>
@@ -176,18 +177,18 @@ const ADMIN_NAV: NavItem[] = [
                 </a>
                 <div class="nav-label">{{ section().label }}</div>
               }
-              @if (section().label === 'Workspace' && state.workspaceId() && state.space(); as s) {
-                <div class="nav-label space-name">{{ s.name }}</div>
-              }
-              @for (item of section().items; track item.link) {
-                <a
-                  [routerLink]="item.link"
-                  routerLinkActive="active"
-                  ariaCurrentWhenActive="page"
-                  (click)="closeMobileNav()"
-                >
-                  <dainas-icon [name]="item.icon" /> {{ item.label }}
-                </a>
+              @for (group of section().groups; track $index) {
+                @if (group.label) { <div class="nav-label space-name">{{ group.label }}</div> }
+                @for (item of group.items; track item.link) {
+                  <a
+                    [routerLink]="item.link"
+                    routerLinkActive="active"
+                    ariaCurrentWhenActive="page"
+                    (click)="closeMobileNav()"
+                  >
+                    <dainas-icon [name]="item.icon" /> {{ item.label }}
+                  </a>
+                }
               }
             </nav>
 
@@ -618,6 +619,8 @@ export class AppComponent {
   readonly state = inject(CloudStateService);
   private readonly router = inject(Router);
   private readonly transfers = inject(TransfersService);
+  private readonly notes = inject(NotesService);
+  readonly leavesNotes = signal(false);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly source = SOURCE_URL;
@@ -642,18 +645,28 @@ export class AppComponent {
     ),
     { initialValue: this.router.url }
   );
-  readonly section = computed(() => {
-    if (/^\/(settings|diagnostics)/.test(this.url())) return { label: 'Settings', items: SETTINGS_NAV };
-    if (this.url().startsWith('/admin')) return { label: 'Administration', items: ADMIN_NAV };
+  readonly section = computed((): { label: string; groups: Array<{ label?: string; items: NavItem[] }> } => {
+    if (/^\/(settings|diagnostics)/.test(this.url())) return { label: 'Settings', groups: [{ items: SETTINGS_NAV }] };
+    if (this.url().startsWith('/admin')) return { label: 'Administration', groups: [{ items: ADMIN_NAV }] };
     const id = this.state.workspaceId();
-    const items: NavItem[] = [
-      { icon: 'home', label: 'Home', link: '/home' },
+    const drive: NavItem[] = [
       { icon: 'files', label: 'Files', link: this.state.linkTo(id) },
       { icon: 'share', label: 'Shared', link: '/shared' },
       { icon: 'star', label: 'Favourites', link: '/favourites' },
+      { icon: 'image', label: 'Photos', link: '/photos' },
+      { icon: 'music', label: 'Media', link: '/media' },
       { icon: 'trash', label: 'Trash', link: this.state.linkTo(id, 'trash') }
     ];
-    return { label: 'Workspace', items };
+    const work: NavItem[] = [
+      { icon: 'calendar', label: 'Calendar', link: '/calendar' },
+      { icon: 'contact', label: 'Contacts', link: '/contacts' },
+      { icon: 'note', label: 'Notes', link: '/notes' },
+      { icon: 'tasks', label: 'Tasks', link: '/tasks' }
+    ];
+    return {
+      label: 'Workspace',
+      groups: [{ items: [{ icon: 'home', label: 'Home', link: '/home' }] }, { label: (id && this.state.space()?.name) || 'Drive', items: drive }, { label: 'Work', items: work }]
+    };
   });
 
   find(): void {
@@ -692,6 +705,7 @@ export class AppComponent {
   toggleAccountMenu(): void {
     this.accountMenuOpen.update((open) => !open);
     this.menuError.set(null);
+    this.leavesNotes.set(false);
     if (this.accountMenuOpen()) void this.state.client.listOtherAccounts().then((a) => this.others.set(a), () => undefined);
   }
 
@@ -708,7 +722,13 @@ export class AppComponent {
 
   async signOut(): Promise<void> {
     if (this.transfers.busy()) return this.menuError.set('Wait until your uploads are finished, or cancel them.');
+    const warned = this.leavesNotes();
     this.menuError.set(null);
+    if (!(await this.notes.settle()) && !warned) {
+      this.leavesNotes.set(true);
+      return this.menuError.set('A note is not stored on the server yet. If you sign out now, its text stays in this browser, where others who use it could read it. It is sent when you sign in here and open Notes.');
+    }
+    this.leavesNotes.set(false);
     try {
       await this.state.logout();
       this.accountMenuOpen.set(false);

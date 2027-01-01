@@ -35,13 +35,23 @@ describe('Going back to an earlier state on the running server', () => {
     const folder = (await call(tom!, 'post', '/files/folders', { parentId: null, name: 'folder' }).expect(201)).body.id;
     ids['folder'] = folder;
     ids['in'] = (await put(tom!, 'in.txt', 'in the folder', { parentId: folder })).id;
+    const hers = (await call(lena!, 'post', '/calendars', { name: 'Of the old one', spaceId: spaces['old'] }).expect(201)).body.id;
+    await event(lena!, hers, 'comes back with its workspace');
+    await event(tom!, await calendar(tom!), 'deleted since');
+    await event(given!, await calendar(given!), 'private to somebody removed');
     await m.job(m.admin, 'post', '/admin/backups');
   });
   afterAll(() => m.close());
+  const calendar = async (p: Person) => (await call(p, 'get', '/calendars').expect(200)).body.items[0].id as string;
+  const event = (p: Person, calendarId: string, title: string) => call(p, 'post', '/events', { calendarId, title, start: '2027-01-04T10:00', end: '2027-01-04T11:00', allDay: false, timeZone: 'UTC' }).expect(201);
+  const events = async (p: Person) => ((await call(p, 'get', '/events?from=2027-01-01T00:00:00Z&to=2027-01-10T00:00:00Z&zone=UTC').expect(200)).body.items as Array<{ id: string; title: string; version: string }>);
 
   it('begins with a copy that changes nothing, and repairs what is damaged on the server', async () => {
     const { tom, lena, gone } = people as Record<string, Person>;
     // What happens after the backup
+    const old = (await events(tom!)).find((e) => e.title === 'deleted since');
+    await call(tom!, 'delete', `/events/${old!.id}`, { version: (await call(tom!, 'get', `/events/${old!.id}?zone=UTC`).expect(200)).body.version, scope: 'all', viewZone: 'UTC' }).expect(204);
+    await event(tom!, await calendar(tom!), 'written since');
     await put(tom!, 'new.txt', 'written since');
     const { versionId } = (await call(tom!, 'get', `/files/${ids['a']}`).expect(200)).body;
     await put(tom!, 'a.txt', 'a, second', { replaces: versionId });
@@ -184,6 +194,10 @@ describe('Going back to an earlier state on the running server', () => {
     // The files of the removed person are there, and nobody can open them
     const { rows } = await pool.query(`SELECT m.user_id FROM nodes n JOIN memberships m ON m.space_id = n.space_id WHERE n.id = $1`, [ids['g']]);
     expect(rows).toEqual([{ user_id: former.id }]);
+
+    // Calendars stay as they are now. Only with a workspace that comes back its own do too.
+    expect((await events(tom)).map((e) => e.title)).toEqual(['written since']);
+    expect((await events(people['lena']!)).map((e) => e.title)).toEqual(['comes back with its workspace']);
 
     // The audit log goes on, backups too, and so does work on the files
     const audit = (await call(m.admin, 'get', '/admin/audit').expect(200)).body.items as Array<{ action: string }>;
@@ -372,7 +386,7 @@ describe('A restored copy', () => {
     // A new table is taken over from the running server. If it is about files, copies.ts has to know it.
     const { rows } = await m.server.storage.pool.query(`SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY 1`);
     expect(rows.map((r) => r.relname)).toEqual([
-      'app_passwords', 'audit_events', 'backups', 'blobs', 'deleted_workspaces', 'departures', 'device_logins', 'favourites', 'jobs', 'leftovers', 'locks', 'memberships', 'node_tags', 'nodes', 'notification_settings', 'notifications', 'passkeys', 'preferences', 'recovery_codes', 'schema_migrations',
+      'app_passwords', 'audit_events', 'backups', 'blobs', 'collections', 'deleted_workspaces', 'departures', 'device_logins', 'entries', 'favourites', 'gone_entries', 'jobs', 'leftovers', 'locks', 'memberships', 'node_tags', 'nodes', 'notification_settings', 'notifications', 'passkeys', 'pictures', 'preferences', 'recovery_codes', 'schema_migrations',
       'second_factors', 'sessions', 'settings', 'shares', 'spaces', 'tags', 'texts', 'tickets', 'uploads', 'users', 'versions'
     ]);
   });
