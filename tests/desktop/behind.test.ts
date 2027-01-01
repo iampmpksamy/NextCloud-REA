@@ -364,3 +364,84 @@ it('starts with the sign-in to the computer if somebody wants that', async () =>
   b.begin();
   expect((await b.state()).theme).toBe('dark');
 }, 30_000);
+
+it('lets large files wait while the line costs money, in both directions, and everything else goes on', async () => {
+  const tom = await someone();
+  const { b, id } = await connected(tom);
+  const large = 'x'.repeat(10_000_001);
+  await b.call('metered', { is: true });
+  expect(await b.state()).toMatchObject({ metered: true, spareMetered: true });
+  await fs.writeFile(b.path('Cloud', 'film.mp4'), large);
+  await fs.writeFile(b.path('Cloud', 'note.txt'), 'note');
+  await put(tom, 'music.zip', large);
+  await put(tom, 'small.txt', 'small');
+  await expect.poll(async () => Object.keys(await onServer(tom)).sort(), { timeout: 20_000 }).toEqual(['music.zip', 'note.txt', 'small.txt']);
+  await expect.poll(async () => Object.keys(await b.tree(id)).sort(), { timeout: 20_000 }).toEqual(['film.mp4', 'note.txt', 'small.txt']);
+  // It rests, and says what waits
+  expect((await b.until((s) => s.folders[0]!.state === 'inStep' && s.folders[0]!.later === 2)).folders[0]!.problems).toEqual([]);
+  await b.call('metered', { is: false });
+  await expect.poll(async () => [Object.keys(await onServer(tom)).length, Object.keys(await b.tree(id)).length], { timeout: 30_000 }).toEqual([4, 4]);
+  await b.until((s) => s.folders[0]!.state === 'inStep' && s.folders[0]!.later === 0);
+
+  // In the middle of a file, and only until somebody does not want it
+  await b.call('set', { uploadLimit: 1000 });
+  await fs.writeFile(b.path('Cloud', 'film.mp4'), `${large}${large}`);
+  await b.until((s) => (s.folders[0]!.passing?.done ?? 0) > 0, 30_000);
+  await b.call('metered', { is: true });
+  await b.until((s) => s.folders[0]!.later === 1, 30_000);
+  await b.call('set', { uploadLimit: 0 });
+  await new Promise((r) => setTimeout(r, 1500));
+  expect((await onServer(tom))['film.mp4']).toHaveLength(large.length);
+  await b.call('set', { spareMetered: false });
+  await expect.poll(async () => (await onServer(tom))['film.mp4']!.length, { timeout: 30_000 }).toBe(2 * large.length);
+}, 120_000);
+
+it('sends no faster than somebody wants, and a pause does not wait for the slow rest', async () => {
+  const tom = await someone();
+  const { b } = await connected(tom);
+  for (const bad of [1, 49, 1e12]) await expect(b.call('set', { uploadLimit: bad })).rejects.toThrow('limit');
+  await b.call('set', { uploadLimit: 1000 });
+  const from = Date.now();
+  await fs.writeFile(b.path('Cloud', 'a.bin'), 'x'.repeat(2_500_000));
+  await expect.poll(async () => Object.keys(await onServer(tom)), { timeout: 20_000 }).toEqual(['a.bin']);
+  expect(Date.now() - from).toBeGreaterThan(2400);
+  await b.stop();
+  b.begin();
+  await inStep(b);
+  expect(await b.state()).toMatchObject({ uploadLimit: 1000 });
+  await fs.writeFile(b.path('Cloud', 'b.bin'), 'y'.repeat(9_000_000));
+  await b.until((s) => s.folders[0]!.passing?.path === 'b.bin');
+  const before = Date.now();
+  await b.call('pause');
+  await b.until((s) => s.folders[0]!.state === 'paused');
+  expect(Date.now() - before).toBeLessThan(1500);
+  await b.call('set', { uploadLimit: 0 });
+  await b.call('go_on');
+  await expect.poll(async () => (await onServer(tom))['b.bin']?.length, { timeout: 20_000 }).toBe(9_000_000);
+}, 90_000);
+
+it('tells once what others did, and nothing from before', async () => {
+  const [tom, lena] = [await someone(), await someone()];
+  const share = async (name: string) => {
+    const item = await mkdir(lena, name);
+    await call(lena, 'post', '/shares', { kind: 'person', itemId: item, userId: tom.id, rights: 'view' }).expect(201);
+  };
+  await share('Old');
+  const { b } = await connected(tom, { ASK_EVERY_MS: '150' });
+  const known = async () => Object.values((JSON.parse(await fs.readFile(b.path('config', 'settings.json'), 'utf8')) as { seen: Record<string, string[]> }).seen)[0]?.length;
+  await expect.poll(known, { timeout: 10_000 }).toBe(1);
+  await share('New folder');
+  await expect.poll(() => b.told, { timeout: 10_000 }).toHaveLength(1);
+  expect(b.told[0]).toMatch(/^.+ shared “New folder” with you$/);
+  await b.stop();
+  await share('While away');
+  b.begin();
+  await expect.poll(() => b.told, { timeout: 15_000 }).toHaveLength(2);
+  expect(b.told[1]).toContain('While away');
+  const space = (await call(lena, 'post', '/workspaces', { name: 'Choir', kind: 'business' }).expect(201)).body.id as string;
+  await call(lena, 'post', `/workspaces/${space}/members`, { username: PEOPLE[next - 2], role: 'member' }).expect(201);
+  await expect.poll(() => b.told, { timeout: 10_000 }).toHaveLength(3);
+  expect(b.told[2]).toContain('added you to Choir');
+  await new Promise((r) => setTimeout(r, 800));
+  expect(b.told).toHaveLength(3);
+}, 90_000);

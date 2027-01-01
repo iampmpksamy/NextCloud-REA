@@ -5,6 +5,7 @@ use crate::{held, text, Desktop};
 use dainas_sync_engine::api::{Api, Kind};
 use dainas_sync_engine::engine::{journal_file, Report, Round};
 use dainas_sync_engine::journal::Journal;
+use dainas_sync_engine::line::Line;
 use dainas_sync_engine::runner::{self, Control, How, News, State};
 use dainas_sync_engine::scan::HIDDEN;
 use dainas_sync_engine::setup::open_journal;
@@ -25,6 +26,7 @@ const RECENT: usize = 30;
 pub struct About {
     pub server: String,
     pub user: String,
+    pub user_id: String,
     pub kind: String,
     pub space: String,
     pub place: String,
@@ -49,6 +51,7 @@ struct Live {
     ended: Option<String>,
     problems: Vec<(String, String)>,
     waiting: usize,
+    later: usize,
     passing: Option<Passing>,
     recent: VecDeque<Value>,
     last_change: Option<String>,
@@ -65,6 +68,7 @@ pub struct Folder {
     pub root: PathBuf,
     pub(crate) settings: Arc<Settings>,
     desktop: Arc<dyn Desktop>,
+    line: Arc<Line>,
     about: Mutex<About>,
     /// Only on a computer without a keyring.
     key: Mutex<Option<String>>,
@@ -75,8 +79,14 @@ pub struct Folder {
 }
 
 impl Folder {
-    pub fn new(root: &Path, desktop: Arc<dyn Desktop>, settings: Arc<Settings>) -> Arc<Folder> {
+    pub fn new(
+        root: &Path,
+        desktop: Arc<dyn Desktop>,
+        settings: Arc<Settings>,
+        line: Arc<Line>,
+    ) -> Arc<Folder> {
         Arc::new(Folder {
+            line,
             root: root.into(),
             settings,
             desktop,
@@ -101,6 +111,7 @@ impl Folder {
                 *about = About {
                     server: note("server"),
                     user: note("user_name"),
+                    user_id: note("user"),
                     kind: note("place"),
                     space: note("space"),
                     place: note("place_name"),
@@ -154,6 +165,7 @@ impl Folder {
             let mut how = How {
                 allow_deletes: missing == Some(true),
                 bring_back: missing == Some(false),
+                line: folder.line.clone(),
                 ..How::default()
             };
             let mut control = own;
@@ -182,7 +194,10 @@ impl Folder {
                 }));
                 if settled.load(std::sync::atomic::Ordering::SeqCst) && folder.goes_on(&mut control)
                 {
-                    how = How::default();
+                    how = How {
+                        line: folder.line.clone(),
+                        ..How::default()
+                    };
                     continue;
                 }
                 let why = match done {
@@ -232,6 +247,14 @@ impl Folder {
                 time.map(|t| disk::iso(disk::now_millis() + t.as_millis() as i64));
             r.control.pause(time);
         }
+    }
+
+    /// It has reached the server, and nobody has signed it out.
+    pub fn is_connected(&self) -> bool {
+        matches!(
+            held(&self.live).state,
+            Some(State::Working | State::InStep | State::NeedsAttention)
+        )
     }
 
     /// After a pause, or to look at once.
@@ -325,12 +348,13 @@ impl Folder {
         let settled = !matches!(state, State::Working);
         let different = {
             let mut live = held(&self.live);
-            let before = (live.state, live.waiting);
-            let different = before != (Some(state), round.waiting)
+            let before = (live.state, live.waiting, live.later);
+            let different = before != (Some(state), round.waiting, round.later)
                 || live.problems != problems
                 || round.changed > 0;
             live.state = Some(state);
             live.waiting = round.waiting;
+            live.later = round.later;
             // While it cannot look, the last known problems are still there
             if !matches!(state, State::Waiting | State::Paused) {
                 live.problems = problems;
@@ -405,6 +429,7 @@ impl Folder {
             "state": state,
             "why": why,
             "waiting": live.waiting,
+            "later": live.later,
             "problems": live.problems.iter().map(|(path, words)| {
                 // Words for the terminal, which the page says with buttons
                 let missing = words.contains("--allow-deletes");

@@ -305,6 +305,11 @@ it('signs out and in, adds a second folder, and keeps the settings', async () =>
   await expect.poll(() => page.locator('html').getAttribute('data-theme')).toBe('dark');
   await page.getByRole('switch', { name: 'Start when I sign in' }).check();
   await expect.poll(async () => (await b.state()).startsAlone).toBe(true);
+  await b.call('metered', { is: true });
+  await page.getByText('This network is metered now').waitFor();
+  await page.getByRole('switch', { name: 'Pause large files on metered networks' }).uncheck();
+  await page.getByLabel('Upload limit').selectOption('2 MB in a second');
+  await expect.poll(() => b.state()).toMatchObject({ spareMetered: false, uploadLimit: 2000 });
   await checked('settings');
   await button('Quit 6DAiNAS Cloud').click();
   await expect.poll(() => quits).toBe(1);

@@ -10,6 +10,7 @@ export interface FolderState {
   id: string;
   state: 'new' | 'working' | 'inStep' | 'attention' | 'offline' | 'paused' | 'stopped' | 'signedOut';
   why: string | null;
+  later: number;
   user: string;
   place: string;
   keyRemembered: boolean;
@@ -23,6 +24,9 @@ export interface WindowState {
   signIn: { step: string; code: string; why?: string; name?: string; places?: Array<{ kind: string; id: string; name: string; own: boolean; by?: string }> } | null;
   theme: string;
   startsAlone: boolean;
+  uploadLimit: number;
+  spareMetered: boolean;
+  metered: boolean;
 }
 
 /** Everything behind the window of the desktop app, without the window. */

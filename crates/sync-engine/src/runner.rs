@@ -3,6 +3,7 @@
 use crate::api::{self, Api};
 use crate::disk;
 use crate::engine::{journal_file, Engine, Options, Report, Round, Stop};
+use crate::line::Line;
 use crate::os::{Bell, Watch};
 use crate::scan::HIDDEN;
 use crate::setup::{lock, open_journal};
@@ -107,6 +108,7 @@ pub struct How {
     pub allow_deletes: bool,
     pub bring_back: bool,
     pub verbose: bool,
+    pub line: Arc<Line>,
 }
 
 impl Default for How {
@@ -118,6 +120,7 @@ impl Default for How {
             allow_deletes: false,
             bring_back: false,
             verbose: false,
+            line: Arc::default(),
         }
     }
 }
@@ -204,6 +207,7 @@ pub fn run(
     };
     let mut engine = Engine::new(root, journal, api, options).map_err(text)?;
     engine.halt = control.halt.clone();
+    engine.line = how.line.clone();
     let tell = news.clone();
     engine.tell = Some(Box::new(move |r| tell(News::Report(r))));
     if how.bring_back {

@@ -4,10 +4,12 @@ use crate::{chosen, Bar, ID, NAME};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Wry};
 use tauri_winrt_notification::Toast;
+use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
 use windows_sys::Win32::System::Com::{
     CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
@@ -103,6 +105,27 @@ pub fn open(what: &str) -> Result<(), String> {
 
 pub fn notify(title: &str, text: &str) {
     let _ = Toast::new(ID).title(title).text1(text).show();
+}
+
+/// Says at once, and whenever it changes, whether the line costs money, as it is set in Windows.
+pub fn watch_line(tell: impl Fn(bool) + Send + 'static) {
+    std::thread::spawn(move || {
+        let mut before = None;
+        loop {
+            // Without a line there is nothing to spare
+            let is = metered().unwrap_or(false);
+            if before.replace(is) != Some(is) {
+                tell(is);
+            }
+            std::thread::sleep(Duration::from_secs(20));
+        }
+    });
+}
+
+fn metered() -> windows::core::Result<bool> {
+    let cost = NetworkInformation::GetInternetConnectionProfile()?.GetConnectionCost()?;
+    let kind = cost.NetworkCostType()?;
+    Ok(kind == NetworkCostType::Fixed || kind == NetworkCostType::Variable || cost.Roaming()?)
 }
 
 pub fn where_to_find() -> &'static str {

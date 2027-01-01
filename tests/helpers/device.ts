@@ -70,6 +70,8 @@ export async function startLine(server: TestServer): Promise<Line> {
       });
       req.on('end', () => onward.end());
     } else req.pipe(onward);
+    // The device has gone in the middle: what stands between tells the server
+    req.on('close', () => req.complete || onward.destroy());
   });
   await new Promise<void>((done) => web.listen(0, '127.0.0.1', done));
   line.url = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;

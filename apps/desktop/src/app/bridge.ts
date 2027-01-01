@@ -20,6 +20,8 @@ export interface Folder {
   state: 'new' | 'working' | 'inStep' | 'attention' | 'offline' | 'paused' | 'stopped' | 'signedOut';
   why: string | null;
   waiting: number;
+  /** Large files that wait until the line costs nothing. */
+  later: number;
   problems: Problem[];
   passing: { path: string; sending: boolean; done: number; total: number; speed: number } | null;
   recent: Array<{ what: string; path: string; at: string }>;
@@ -49,6 +51,11 @@ export interface State {
   signIn: SignIn | null;
   theme: Theme;
   startsAlone: boolean;
+  /** KB in a second. 0: as fast as it goes. */
+  uploadLimit: number;
+  spareMetered: boolean;
+  /** The line costs money now, as far as the system knows. */
+  metered: boolean;
   version: string;
   home: string;
   /** As `linux` or `windows`. */

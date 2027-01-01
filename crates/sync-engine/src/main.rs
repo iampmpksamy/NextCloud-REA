@@ -1,6 +1,7 @@
 use dainas_sync_engine::api::{Api, Kind, Shared};
 use dainas_sync_engine::engine::journal_file;
 use dainas_sync_engine::journal::Journal;
+use dainas_sync_engine::line::Line;
 use dainas_sync_engine::runner::{self, Control, How, News};
 use dainas_sync_engine::scan::HIDDEN;
 use dainas_sync_engine::setup::{
@@ -28,6 +29,7 @@ const USAGE: &str = "Keeps a folder in step with a 6DAiNAS Cloud server. A test 
       --interval <seconds>  How often to look, 10 if nothing is said
       --allow-deletes       Many files are missing here on purpose: delete them on the server too
       --bring-back          Fetch again what is missing here
+      --upload-limit <KB>   Send no more than this in a second, 50 at least
       --verbose             Name every step
   dainas-sync status <folder>
   dainas-sync choose <folder>
@@ -290,7 +292,12 @@ fn run(mut args: Args) -> Result<bool, String> {
             v.parse().map_err(|_| format!("“{v}” is no number."))
         })
     };
+    let line = Line::default();
+    if let Some(limit) = args.value("--upload-limit")? {
+        line.set_limit(Some(number(Some(limit), 0)?.saturating_mul(1000)));
+    }
     let how = How {
+        line: Arc::new(line),
         once,
         interval: Duration::from_secs(number(args.value("--interval")?, 10)?.max(1)),
         settle: Duration::from_millis(number(args.value("--settle-ms")?, 2000)?),

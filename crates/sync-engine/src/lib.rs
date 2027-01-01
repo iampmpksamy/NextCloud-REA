@@ -7,6 +7,7 @@ pub mod disk;
 pub mod engine;
 pub mod journal;
 pub mod keyring;
+pub mod line;
 pub mod os;
 pub mod runner;
 pub mod scan;

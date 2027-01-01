@@ -148,6 +148,8 @@ fn summary(state: &Value) -> (String, bool) {
         format!("{problems} items need you")
     } else if has("new") {
         "Choose your folders".into()
+    } else if folders.iter().any(|f| f["later"].as_u64().unwrap_or(0) > 0) {
+        "Large files wait for Wi-Fi or cable".into()
     } else {
         "Up to date".into()
     };
@@ -359,6 +361,9 @@ fn main() {
             }
             let config = app.path().app_config_dir()?;
             let core = Core::new(&config, shell.clone());
+            core.listen(Duration::from_secs(60));
+            let inner = core.clone();
+            system::watch_line(move |metered| inner.metered(metered));
             let _ = all.core.set(core);
             shell.changed();
             if !hidden {

@@ -2,6 +2,7 @@
 //! calls of the pages. Nothing here knows about windows, so all of it can be tested without one.
 
 mod folder;
+mod news;
 mod settings;
 #[cfg_attr(windows, path = "start_windows.rs")]
 #[cfg_attr(unix, path = "start_linux.rs")]
@@ -10,6 +11,7 @@ mod versions;
 
 use dainas_sync_engine::api::{self, Api, Kind, Login};
 use dainas_sync_engine::disk;
+use dainas_sync_engine::line::{Line, SLOWEST};
 use dainas_sync_engine::os;
 use dainas_sync_engine::setup::{self, Connected, Files, NO_KEYRING};
 use folder::Folder;
@@ -19,6 +21,7 @@ use serde_json::{json, Value};
 use settings::Settings;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -69,6 +72,8 @@ pub struct Core {
     folders: Mutex<Vec<Arc<Folder>>>,
     sign_in: Mutex<Option<SignIn>>,
     count: Mutex<u64>,
+    line: Arc<Line>,
+    metered: AtomicBool,
 }
 
 fn read<T: DeserializeOwned>(args: Value) -> Result<T, String> {
@@ -84,11 +89,13 @@ impl Core {
     /// `config`: the folder for the settings of this program. Starts what was running before.
     pub fn new(config: &Path, desktop: Arc<dyn Desktop>) -> Arc<Core> {
         let settings = Arc::new(Settings::read(config));
+        let line = Arc::new(Line::default());
+        line.set_limit(settings.get().upload_limit.map(|kb| kb * 1000));
         let folders = settings
             .get()
             .folders
             .iter()
-            .map(|f| Folder::new(&f.path, desktop.clone(), settings.clone()))
+            .map(|f| Folder::new(&f.path, desktop.clone(), settings.clone(), line.clone()))
             .collect::<Vec<_>>();
         for (folder, known) in folders.iter().zip(settings.get().folders) {
             if known.chosen {
@@ -101,7 +108,28 @@ impl Core {
             folders: Mutex::new(folders),
             sign_in: Mutex::new(None),
             count: Mutex::new(0),
+            line,
+            metered: AtomicBool::new(false),
         })
+    }
+
+    /// Asks the servers now and then for what others did, and tells it.
+    pub fn listen(self: &Arc<Self>, every: Duration) {
+        news::listen(self, every);
+    }
+
+    /// Whether the line that this computer uses now costs money, as far as its system knows.
+    pub fn metered(&self, is: bool) {
+        self.metered.store(is, Ordering::SeqCst);
+        self.spare();
+    }
+
+    fn spare(&self) {
+        let wait = self.metered.load(Ordering::SeqCst) && self.settings.get().spare_metered;
+        if self.line.let_large_files_wait(wait) {
+            self.all().iter().for_each(|f| f.look());
+            self.desktop.changed();
+        }
     }
 
     fn folder(&self, id: &str) -> Result<Arc<Folder>, String> {
@@ -255,6 +283,11 @@ impl Core {
                     theme: Option<String>,
                     #[serde(rename = "startsAlone")]
                     starts_alone: Option<bool>,
+                    /// KB in a second. 0: as fast as it goes.
+                    #[serde(rename = "uploadLimit")]
+                    upload_limit: Option<u64>,
+                    #[serde(rename = "spareMetered")]
+                    spare_metered: Option<bool>,
                 }
                 let s: Set = read(args)?;
                 if let Some(on) = s.starts_alone {
@@ -265,6 +298,18 @@ impl Core {
                         return Err("There is no such theme.".into());
                     }
                     self.settings.change(|all| all.theme = theme)?;
+                }
+                if let Some(kb) = s.upload_limit {
+                    let limit = Some(kb).filter(|kb| *kb > 0);
+                    if limit.is_some_and(|kb| !(SLOWEST / 1000..=10_000_000).contains(&kb)) {
+                        return Err("This limit is too small or too large.".into());
+                    }
+                    self.settings.change(|all| all.upload_limit = limit)?;
+                    self.line.set_limit(limit.map(|kb| kb * 1000));
+                }
+                if let Some(on) = s.spare_metered {
+                    self.settings.change(|all| all.spare_metered = on)?;
+                    self.spare();
                 }
                 self.desktop.changed();
                 nothing
@@ -313,6 +358,9 @@ impl Core {
             "signIn": sign_in,
             "theme": self.settings.get().theme,
             "startsAlone": start::starts_alone(),
+            "uploadLimit": self.settings.get().upload_limit.unwrap_or(0),
+            "spareMetered": self.settings.get().spare_metered,
+            "metered": self.metered.load(Ordering::SeqCst),
             "version": env!("CARGO_PKG_VERSION"),
             "system": std::env::consts::OS,
             "home": os::home().unwrap_or_default().display().to_string(),
@@ -577,7 +625,12 @@ impl Core {
         })?;
         let known = self.folder(path);
         let folder = known.unwrap_or_else(|_| {
-            let new = Folder::new(root, self.desktop.clone(), self.settings.clone());
+            let new = Folder::new(
+                root,
+                self.desktop.clone(),
+                self.settings.clone(),
+                self.line.clone(),
+            );
             held(&self.folders).push(new.clone());
             new
         });

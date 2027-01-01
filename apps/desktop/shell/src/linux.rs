@@ -63,6 +63,16 @@ pub fn notify(title: &str, text: &str) {
     );
 }
 
+/// Says at once, and whenever it changes, whether the line costs money. NetworkManager knows it, for a Flatpak the portal.
+/// Call it on the first thread.
+pub fn watch_line(tell: impl Fn(bool) + 'static) {
+    let line = gio::NetworkMonitor::default();
+    tell(line.is_network_metered());
+    line.connect_network_metered_notify(move |l| tell(l.is_network_metered()));
+    // It lives as long as the program
+    std::mem::forget(line);
+}
+
 pub fn where_to_find() -> &'static str {
     if has_tray() {
         "Its icon is in the bar of your desktop. Quit from its menu."

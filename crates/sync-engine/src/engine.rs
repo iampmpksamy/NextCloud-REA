@@ -16,6 +16,7 @@ use crate::api::{self, Api, Kind, Place};
 use crate::choice::{self, below};
 use crate::disk::{self, point};
 use crate::journal::{Base, Journal, Remote, Stamp};
+use crate::line::Line;
 use crate::os::{self, look, look_at, open_file, HERE};
 use crate::scan::{self, is_scratch, Tree, What, HIDDEN, MOVING};
 use dainas_sync_contracts::{
@@ -79,6 +80,8 @@ pub struct Round {
     pub changed: usize,
     /// Something is still being written, or waits for a second look.
     pub waiting: usize,
+    /// Large files that wait until the line costs nothing.
+    pub later: usize,
     pub problems: Vec<Problem>,
 }
 
@@ -170,6 +173,7 @@ pub struct Engine {
     pub tell: Option<Box<dyn Fn(Report) + Send>>,
     /// Set from outside: rest as soon as possible. For this round it looks as if the line was cut.
     pub halt: Arc<AtomicBool>,
+    pub line: Arc<Line>,
     cleaned: Instant,
     out: Round,
 }
@@ -243,6 +247,7 @@ impl Engine {
             folders: Vec::new(),
             tell: None,
             halt: Arc::default(),
+            line: Arc::default(),
             cleaned: Instant::now(),
             out: Round::default(),
         };
@@ -513,6 +518,9 @@ impl Engine {
 
     /// Before each piece of a file. An error: it has to rest.
     fn passing(&self, path: &str, sending: bool, done: u64, total: u64) -> Result<(), Trouble> {
+        if self.line.has_to_wait(total) {
+            return Err(Trouble::Later);
+        }
         if self.halt.load(Ordering::SeqCst) {
             return Err(Trouble::Server(api::Error::Later("paused".into())));
         }
@@ -1684,6 +1692,10 @@ impl Engine {
             Some(At::Here(n)) if self.journal.base.contains_key(id) => v.tree.path(*n),
             _ => v.tree.path(folder).join(&name),
         };
+        if self.line.has_to_wait(r.size) {
+            self.out.later += 1;
+            return Ok(());
+        }
         let shown = self.shown(&target);
         let (Some(sha256), Some(version)) = (r.sha256.clone(), r.version.clone()) else {
             return Ok(());
@@ -1691,6 +1703,10 @@ impl Engine {
         let part = self.hidden.join("tmp").join(format!("{version}.part"));
         match self.download(&r, &shown, &sha256, &part) {
             Ok(()) => {}
+            Err(Trouble::Later) => {
+                self.out.later += 1;
+                return Ok(());
+            }
             Err(Trouble::Disk(e)) => {
                 self.hold(id, shown, format!("It cannot be written: {e}"));
                 return Ok(());
@@ -2621,6 +2637,10 @@ impl Engine {
         if self.is_held(&place) {
             return Ok(());
         }
+        if self.line.has_to_wait(stamp.size) {
+            self.out.later += 1;
+            return Ok(());
+        }
         let mut about = self.api.place.describe(parent.as_deref(), own.is_some());
         about["name"] = name.into();
         about["size"] = stamp.size.into();
@@ -2666,6 +2686,10 @@ impl Engine {
             }
             Err(Trouble::Disk(e)) => {
                 self.problem(shown, format!("It cannot be read: {}", disk::why(&e)));
+                Ok(())
+            }
+            Err(Trouble::Later) => {
+                self.out.later += 1;
                 Ok(())
             }
             Err(Trouble::Server(e)) => self.refused(&place, shown, e),
@@ -2718,7 +2742,7 @@ impl Engine {
         let piece = api::PIECE.min(state.max_chunk_bytes.max(1));
         let mut at = 0;
         while at < stamp.size {
-            let want = piece.min(stamp.size - at);
+            let want = self.line.piece(piece).min(stamp.size - at);
             // What the server has already is only counted into the checksum
             let want = if at < received {
                 want.min(received - at)
@@ -2733,7 +2757,7 @@ impl Engine {
             sum.update(&bytes);
             if at >= received {
                 self.passing(&shown, true, at, stamp.size)?;
-                match self.api.append(&id, at, &bytes) {
+                match self.api.append(&id, at, &bytes, &self.line, &self.halt) {
                     Ok(s) => received = s.received,
                     Err(e) => return Err(Trouble::Server(e)),
                 }
@@ -2808,6 +2832,8 @@ pub fn new_trash(root: &Path) -> io::Result<PathBuf> {
 }
 
 enum Trouble {
+    /// It is large, and the line costs money by now.
+    Later,
     Disk(io::Error),
     Server(api::Error),
 }

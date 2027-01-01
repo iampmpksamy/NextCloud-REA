@@ -134,15 +134,14 @@ Tests: `npm run test:desktop`, 16 situations behind the window and 5 long ways t
 
 | In the design | Built | Why |
 |---|---|---|
-| Pause on metered networks, upload limit | Not there | Open. Not shown, rather than a switch without effect |
+| Everything rests on metered networks | Only files over 10 MB, as the words under the switch in the design say | Small changes cost little, and a note should arrive |
 | "Changed by" and a summary of the change in two versions | Time and size | The server does not tell the device who it was. Nobody can sum up every kind of file |
 | Own title bar for GNOME | The frame of the desktop | So the buttons are where the desktop has them, also in KDE |
 | Buttons in messages ("Compare", "Quit instead") | Text only | Not every desktop shows them; the design asks that text alone is enough |
-| Messages about new shares | Not there | Open |
 | "Rename" for names that differ only in capitals | "Show" opens the folder | Open |
 | "Disconnect and clean up", updates | Signing out in Accounts, files stay | Belongs to the packages |
 
-Not tried: a real GNOME or KDE desktop, Wayland, a real keyring, a screen reader, large folders (the list of files reads all notes of the folder each time).
+Not tried: a network that is really metered, a real GNOME or KDE desktop, Wayland, a real keyring, a screen reader, large folders (the list of files reads all notes of the folder each time).
 
 ### Independent review of the window
 

@@ -9,6 +9,7 @@ Begun, see `docs/MILESTONE-04-PROGRESS.md`. Only what other programs and people 
 - Library `saxes` 6.0.0 (ISC) with `xmlchars` 2.2.0 (MIT) for reading the XML of WebDAV requests.
 - Two versions of one file, after a change in two places at once, can be compared and settled in the browser. The version that is not kept stays as an older version.
 - An app for Windows 10 and 11, with a window, an icon beside the clock and an installer, and the sync program for the terminal. See `docs/WINDOWS.md`. Nothing is signed or published yet. Libraries `windows-sys` 0.61 and `tauri-winrt-notification` 0.7 (both MIT or Apache-2.0).
+- The app can limit its uploads, lets files over 10 MB wait on metered networks, and tells about new shares and workspaces. `dainas-sync run --upload-limit`.
 - Packages for Linux (`.deb`, `.rpm`, Flatpak, AppImage) and a signed folder for their updates can be built. See `docs/LINUX-PACKAGES.md`. None are published yet.
 ### Changed
 - A file that takes the name of the deleted folder it came out of no longer leaves an empty folder behind.

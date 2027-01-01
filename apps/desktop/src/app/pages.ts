@@ -525,6 +525,21 @@ export class AccountsComponent {
         <input type="checkbox" role="switch" aria-labelledby="alone" [checked]="state.state()!.startsAlone" (change)="alone($event)" />
       </li>
       <li>
+        <span class="words">
+          <strong id="metered">Pause large files on metered networks</strong>
+          <span class="muted">Files over 10 MB wait for Wi-Fi or cable.{{ state.state()!.metered ? ' This network is metered now, as your system says.' : '' }}</span>
+        </span>
+        <input type="checkbox" role="switch" aria-labelledby="metered" [checked]="state.state()!.spareMetered" (change)="spare($event)" />
+      </li>
+      <li>
+        <span class="words"><label for="limit"><strong>Upload limit</strong></label><span class="muted">For all folders and accounts together.</span></span>
+        <select id="limit" class="form-input" (change)="limit($event)">
+          @for (kb of limits(); track kb) {
+            <option [value]="kb" [selected]="state.state()!.uploadLimit === kb">{{ kb ? size(kb * 1000) + ' in a second' : 'No limit' }}</option>
+          }
+        </select>
+      </li>
+      <li>
         <span class="words"><label for="theme"><strong>Theme</strong></label><span class="muted">Match system follows the colours of your desktop.</span></span>
         <select id="theme" class="form-input" [value]="state.state()!.theme" (change)="theme($event)">
           <option value="system" [selected]="state.state()!.theme === 'system'">Match system</option>
@@ -555,6 +570,9 @@ export class AccountsComponent {
 export class SettingsComponent {
   protected readonly state = inject(StateService);
   protected readonly info = signal<DesktopInfo | null>(null);
+  protected readonly size = size;
+  /** Also one that was written into the file by hand. */
+  protected readonly limits = computed(() => [...new Set([0, 100, 250, 500, 1000, 2000, 5000, 10_000, this.state.state()!.uploadLimit])].sort((a, b) => a - b));
   protected readonly quit = quit;
 
   constructor() {
@@ -565,6 +583,16 @@ export class SettingsComponent {
     const box = e.target as HTMLInputElement;
     await this.state.do('set', { startsAlone: box.checked });
     if (this.state.error()) box.checked = !box.checked;
+  }
+
+  protected async spare(e: Event): Promise<void> {
+    const box = e.target as HTMLInputElement;
+    await this.state.do('set', { spareMetered: box.checked });
+    if (this.state.error()) box.checked = !box.checked;
+  }
+
+  protected limit(e: Event): void {
+    void this.state.do('set', { uploadLimit: Number((e.target as HTMLSelectElement).value) });
   }
 
   protected theme(e: Event): void {

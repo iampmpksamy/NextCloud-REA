@@ -23,6 +23,11 @@ pub struct All {
     pub both_stay: Vec<String>,
     /// People know that closing the window does not end the program.
     pub told_background: bool,
+    /// KB in a second. `None`: as fast as it goes.
+    pub upload_limit: Option<u64>,
+    /// Large files wait while the line costs money.
+    pub spare_metered: bool,
+    pub seen: crate::news::Seen,
 }
 
 impl Default for All {
@@ -32,6 +37,9 @@ impl Default for All {
             theme: "system".into(),
             both_stay: Vec::new(),
             told_background: false,
+            upload_limit: None,
+            spare_metered: true,
+            seen: Default::default(),
         }
     }
 }

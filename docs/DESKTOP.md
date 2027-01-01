@@ -27,13 +27,19 @@ cargo build --release --manifest-path apps/desktop/shell/Cargo.toml
 | Sync activity | What needs you, what happens now, pause |
 | Synced folders | Which folders are on this computer |
 | Accounts | More folders and accounts, signing out |
-| Settings | Start with the sign-in to the computer, colours, quit |
+| Settings | Start with the sign-in to the computer, large files on metered networks, upload limit, colours, quit |
 
 **Closing the window does not end the app.** It goes on in the background. End it with "Quit" in the menu of its icon or in Settings. GNOME shows no such icons without an extension; there you open the window again by starting the app.
 
 **Two versions:** if a file was changed here and on the server at the same time, both are kept, and the app asks which one stays. The other one goes to the trash.
 
 **Much is missing:** if more than ten files, and more than half of all, are gone here, nothing is deleted on the server until you say so.
+
+**Metered networks:** if your system says that the line costs money, for example the hotspot of a phone, files over 10 MB wait in both directions until you are back on Wi-Fi or cable. Everything else goes on, and the app says how many files wait. NetworkManager or Windows decides what is metered; you can set it there for each network. Turn the waiting off in Settings.
+
+**Upload limit:** for all folders and accounts together. Downloads have no limit.
+
+**Messages:** once a minute the app asks for what the bell in the web app shows, such as new shares and workspaces, and tells it once. What is turned off there, under Settings, Notifications, is not told here either.
 
 **Signing out** leaves all files where they are. If you connect the folder again, everything is compared first and nothing is deleted.
 
