@@ -5,6 +5,7 @@ import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
 import { iconOf, viewOf } from '../../core/kinds';
+import { OfficeService } from '../../core/office.service';
 import { folderLink, hasFolder, placeOf } from '../../core/places';
 
 @Component({
@@ -86,6 +87,8 @@ import { folderLink, hasFolder, placeOf } from '../../core/places';
                       <a [routerLink]="folderLink(item, item.id)">{{ item.name }}</a>
                     } @else if (viewOf(item) && hasFolder(item)) {
                       <a [routerLink]="folderLink(item, item.parentId)" [queryParams]="{ open: item.id }">{{ item.name }}</a>
+                    } @else if (office.opens(item.name)) {
+                      <a [routerLink]="['/office', item.id]">{{ item.name }}</a>
                     } @else {
                       <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
                     }
@@ -186,6 +189,7 @@ export class HomeComponent {
   readonly bytes = formatBytes;
   readonly iconOf = iconOf;
   readonly viewOf = viewOf;
+  readonly office = inject(OfficeService);
   readonly folderLink = folderLink;
   readonly hasFolder = hasFolder;
   readonly place = placeOf;

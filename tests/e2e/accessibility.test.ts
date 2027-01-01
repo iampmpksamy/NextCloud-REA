@@ -179,6 +179,8 @@ describe('Every page follows the rules for accessibility that a program can chec
       ...(await visit('files/:folder', `/files/${ids['box']}`)),
       ...(await visit('files/conflicts')),
       ...(await visit('files/conflicts/:id', `/files/conflicts/${ids['two']}`)),
+      // Without an office server, so what it says then; an open document is looked at in office.test.ts
+      ...(await visit('office/:id', `/office/${ids['file']}`)),
       ...(await visit('shared')),
       ...(await visit('shared', '/shared?view=by-me')),
       ...(await visit('shared', '/shared?view=links')),

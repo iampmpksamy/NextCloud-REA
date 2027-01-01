@@ -1,8 +1,10 @@
 import { Component, ElementRef, afterNextRender, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { DomSanitizer } from '@angular/platform-browser';
+import { RouterLink } from '@angular/router';
 import { DainasIconComponent } from '@dainas/ui';
 import { formatBytes } from '../../core/format';
 import { viewOf } from '../../core/kinds';
+import { OfficeService } from '../../core/office.service';
 
 export interface Viewable {
   id: string;
@@ -16,13 +18,14 @@ const MOST_TEXT = 512 * 1024;
 @Component({
   selector: 'app-viewer',
   standalone: true,
-  imports: [DainasIconComponent],
+  imports: [RouterLink, DainasIconComponent],
   template: `
     <dialog #box [attr.aria-label]="'File ' + file().name" (close)="closed.emit()" (keydown)="onKey($event)">
       <header>
         <button type="button" class="icon-button" aria-label="Close" title="Close" (click)="box.close()"><dainas-icon name="arrowl" /></button>
         <h2 aria-live="polite">{{ file().name }}</h2>
         @if (files().length > 1) { <span class="count">{{ index() + 1 }} of {{ files().length }}</span> }
+        @if (office.opens(file().name) === 'edit') { <a class="btn btn-secondary" [routerLink]="['/office', file().id]"><dainas-icon name="edit" [size]="18" /> Edit</a> }
         <a class="btn btn-primary" [href]="address()(file().id)" [attr.download]="file().name"><dainas-icon name="download" [size]="18" /> Download</a>
       </header>
       <div class="stage">
@@ -94,6 +97,7 @@ export class ViewerComponent {
   readonly moved = output<string>();
 
   private readonly box = viewChild.required<ElementRef<HTMLDialogElement>>('box');
+  readonly office = inject(OfficeService);
   private readonly sanitizer = inject(DomSanitizer);
   readonly index = computed(() => Math.max(0, this.files().findIndex((f) => f.id === this.current())));
   readonly file = computed(() => this.files()[this.index()]!);

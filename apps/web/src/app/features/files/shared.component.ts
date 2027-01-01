@@ -6,6 +6,7 @@ import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
 import { viewOf } from '../../core/kinds';
+import { OfficeService } from '../../core/office.service';
 import { TransfersService } from '../../core/transfers.service';
 import { AskComponent } from './ask.component';
 import { ShareDialogComponent, stopping } from './share-dialog.component';
@@ -43,6 +44,8 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
                 <a [routerLink]="view() === 'with-me' ? ['/shared', s.item.id] : ['/files', s.item.id]"><strong>{{ s.item.name }}</strong></a>
               } @else if (viewOf(s.item)) {
                 <button type="button" class="as-link" (click)="viewing.set(s.item)"><strong>{{ s.item.name }}</strong></button>
+              } @else if (office.opens(s.item.name)) {
+                <a [routerLink]="['/office', s.item.id]"><strong>{{ s.item.name }}</strong></a>
               } @else {
                 <a [href]="state.client.downloadUrl(s.item.id)" [attr.download]="s.item.name"><strong>{{ s.item.name }}</strong></a>
               }
@@ -113,6 +116,7 @@ export class SharedComponent {
   readonly notice = signal<string | null>(null);
   readonly viewing = signal<Viewable | null>(null);
   readonly viewOf = viewOf;
+  readonly office = inject(OfficeService);
   readonly contentOf = (id: string) => this.state.client.downloadUrl(id);
   readonly pdfOf = (id: string) => this.state.client.pdfUrl(id);
   /** Whose end has to be confirmed. */
