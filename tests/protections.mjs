@@ -21,7 +21,7 @@ async function check([name, file, from, to, test], i) {
   const dir = path.join(work, String(i));
   fs.mkdirSync(dir);
   for (const entry of ['apps', 'packages', 'tests', 'infrastructure', 'package.json', 'tsconfig.base.json', 'vitest.config.ts']) {
-    fs.cpSync(path.join(root, entry), path.join(dir, entry), { recursive: true, filter: (p) => !/[\\/](node_modules|dist|\.angular)$/.test(p) });
+    fs.cpSync(path.join(root, entry), path.join(dir, entry), { recursive: true, filter: (p) => !/[\\/](node_modules|dist|target|\.angular)$/.test(p) });
   }
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'));
   const target = path.join(dir, file);

@@ -12,6 +12,7 @@ import { closedServer, openServer } from '../../apps/api/src/maintenance/rescue'
 import { Backup, LIST_LOST } from '../../apps/api/src/modules/backup/backup';
 import { decrypt, encrypt, encryptedSize, newRecoveryKey, PIECE, readRecoveryKey } from '../../apps/api/src/modules/backup/format';
 import { BACKUP_LOCK, BACKUP_RUNNING } from '../../apps/api/src/modules/backup/lock';
+import { DiskPlace } from '../../apps/api/src/modules/backup/place';
 import { listBackups } from '../../apps/api/src/modules/backup/repository';
 import { createStorage, PASSWORD, type Person, startServer, type TestServer, type TestStorage } from '../helpers/test-server';
 
@@ -154,7 +155,7 @@ describe('Backup and restore', () => {
     expect(one.report).toMatchObject({ people: 3, files: 5, copied: 5, unreadable: [] });
     const again = await backup.create();
     expect(again.report).toMatchObject({ files: 5, copied: 0 });
-    expect(await listBackups(disk)).toHaveLength(2);
+    expect(await listBackups(new DiskPlace(disk))).toHaveLength(2);
     expect(await backup.check(first)).toEqual({ files: 5, damaged: [], listDamaged: false });
     const hashes = (await server.storage.pool.query('SELECT hash FROM blobs')).rows.map((r) => String(r.hash));
     for (const file of await everyFile(disk)) {
@@ -256,14 +257,14 @@ describe('Backup and restore', () => {
       // Its own next backup needs a disk to be named again. It keeps apart from the original, which may still be alive.
       const clone = new Backup(storage.pool, storage.dataDir, disk);
       await expect(clone.create()).rejects.toThrow('disk first');
-      const before = (await listBackups(disk)).map((b) => b.name);
+      const before = (await listBackups(new DiskPlace(disk))).map((b) => b.name);
       await clone.useTarget(true);
       await expect(clone.remove([before[0]!])).rejects.toThrow('Only backups of this server');
       const own = await clone.create();
       expect(own.report.copied).toBe(own.report.files); // Everything anew in its own folder
       await clone.remove([]);
       expect((await backup.check(before[0]!)).damaged).toEqual([]);
-      expect(new Set((await listBackups(disk)).map((b) => b.server)).size).toBe(2);
+      expect(new Set((await listBackups(new DiskPlace(disk))).map((b) => b.server)).size).toBe(2);
       // The old machine is gone for good: its folder goes over, and the original would simply start a new one
       const third = await empty();
       const heir = new Backup(third.pool, third.dataDir, disk);
@@ -282,7 +283,7 @@ describe('Backup and restore', () => {
   });
 
   it('goes on after an interruption, and names what is damaged', async () => {
-    const [newest] = await listBackups(disk);
+    const [newest] = await listBackups(new DiskPlace(disk));
     const content = (await everyFile(path.join(await ownFolder(disk), 'content'))).sort();
     const victim = content[0]!;
     const good = await fs.readFile(victim);
@@ -308,7 +309,7 @@ describe('Backup and restore', () => {
     await fs.writeFile(victim, bad);
     expect((await backup.check(newest!.name)).damaged).toHaveLength(1);
     expect((await backup.create()).report.copied).toBeGreaterThanOrEqual(1);
-    expect((await backup.check((await listBackups(disk))[0]!.name)).damaged).toEqual([]);
+    expect((await backup.check((await listBackups(new DiskPlace(disk)))[0]!.name)).damaged).toEqual([]);
   });
 
   it('says which files of the server were unreadable, and restores the others on request', async () => {
@@ -331,7 +332,7 @@ describe('Backup and restore', () => {
     await expect(machine.restore(name, other.key)).rejects.toThrow('--without-damaged');
     expect((await machine.restore(name, other.key, undefined, { withoutDamaged: true })).missing).toEqual([hash]);
     // Key number 2 opens nothing of key number 1, and the other way round
-    expect((await listBackups(target))[0]!.keyNumber).toBe(2);
+    expect((await listBackups(new DiskPlace(target)))[0]!.keyNumber).toBe(2);
     const old = new Backup(server.storage.pool, server.storage.dataDir, disk);
     expect((await old.check(first)).damaged).toEqual([]); // The server still knows its earlier key
     await expect(old.check(first, other.key)).rejects.toThrow('not recovery key number 1');
@@ -416,7 +417,7 @@ describe('Backup and restore', () => {
   });
 
   it('can be restored again after a crash at any point', async () => {
-    const [newest] = await listBackups(disk);
+    const [newest] = await listBackups(new DiskPlace(disk));
     for (const where of ['before the rows', 'after the rows'] as const) {
       const storage = await empty();
       const machine = new Backup(storage.pool, storage.dataDir, disk);

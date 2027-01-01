@@ -96,17 +96,36 @@ The backup is encrypted, runs while people work, and copies only what is new.
 2. In `.env`, set `COMPOSE_FILE` and `BACKUP_DISK` as described there. Then `docker compose up -d`.
 3. In the browser: Administration, Backup, "Disk and recovery key". Choose the disk, make the recovery key, set the time.
 
+**S3 storage instead of a disk.** At a provider, or on another machine that speaks S3.
+
+1. There, make a bucket, and a key that may list, read, write and delete in this bucket only.
+2. In `.env`, set the lines that begin with `BACKUP_S3_`. Leave `BACKUP_DISK` out. Then `docker compose up -d`.
+3. Go on with step 3 above. The server first writes, reads and deletes a small file there.
+
+| | |
+|---|---|
+| Address | Only the service, for example `https://s3.eu-central-1.amazonaws.com`. The bucket has its own line |
+| A machine in your own network | Name its host in `ALLOWED_PRIVATE_HOSTS`. Only then plain `http://` is allowed too |
+| What the provider sees | How many files there are, how large, and when they came. No names, no content, no people: everything is encrypted before it is sent |
+| Who has the key of the storage | It lies in `.env` on this server. Somebody who takes over the server can delete the backups with it. If your provider offers it, turn on versions or a lock for the bucket, and tidy old versions up there |
+| Cost | Once a week the newest backup is read completely, and once a month again for the restore test. Some providers charge for this |
+| Time | The first backup of very many small files takes long: each is sent by itself |
+| If the line breaks | The server tries again for about half a minute, then this backup fails and the next one goes on. Nothing is removed or called damaged because the storage does not answer |
+| From a disk to S3, or back | Change `.env`, then choose the new place on the page. Backups start anew there. The old ones stay where they are |
+
+One place at a time: a disk or S3, not both.
+
 **Write the recovery key down and keep it away from the server.** It is shown once. Without it nobody can read the backups, and nobody can help you.
 
 From then on a backup runs every day. The newest of the last 7 days, 4 weeks and 12 months stay. Once a week every file of the newest one is read again and compared. If a backup fails, or none succeeded for two days, administrators see it on the home page and get a mail, if mail is set up.
 
 Once a month the newest backup is restored completely into a copy and deleted again, to prove that it works. This also reads every file on the server; damaged ones are repaired from the backup.
 
-**More than 5 GB.** The server takes more only while people can rely on the backup: it is turned on for every day, one was finished in the last 72 hours, and one on this backup disk was restored completely as a test. The first test runs by itself after the first backup with files. If none succeeds for 72 hours, the server refuses new files and new versions until one does. Everything that is there can still be opened, renamed and deleted. Up to 10 files that the server itself cannot read do not count against a backup; the audit log and the mail name them, and uploading the same file again repairs it. After a restore onto a new machine, set up the backup there first. The backup disk needs at least as much room as your files, better twice as much. A folder on the same disk does not protect you if that disk fails.
+**More than 5 GB.** The server takes more only while people can rely on the backup: it is turned on for every day, one was finished in the last 72 hours, and one from this backup disk or storage was restored completely as a test. The first test runs by itself after the first backup with files. If none succeeds for 72 hours, the server refuses new files and new versions until one does. Everything that is there can still be opened, renamed and deleted. Up to 10 files that the server itself cannot read do not count against a backup; the audit log and the mail name them, and uploading the same file again repairs it. After a restore onto a new machine, set up the backup there first. The backup disk needs at least as much room as your files, better twice as much. A folder on the same disk does not protect you if that disk fails.
 
 **Going back to an earlier state.** For example after many files were deleted or overwritten by mistake. In Administration, Backup, press "Restore" beside a backup. It is restored into a separate copy while everybody goes on working. You then see what would be gone and what comes back. Tell the people concerned. Only when you type the name of the server does the copy replace it. People, passwords and rights stay as they are now; only files go back, and everybody signs in again. The state before is kept until you delete it, and can be put back. It needs space until then.
 
-**This machine is lost.** On another one: install as above, connect the backup disk and name it in `.env`, start the server. On its first page choose "Restore from a backup instead". You need the setup code of the new machine and the recovery key. Until you have looked at who may still have access and opened the server, nobody can sign in: somebody whose rights were taken away after the backup would otherwise be back. All devices have to be connected again.
+**This machine is lost.** On another one: install as above, connect the backup disk and name it in `.env`, or name the S3 storage there as before, start the server. On its first page choose "Restore from a backup instead". You need the setup code of the new machine and the recovery key. Until you have looked at who may still have access and opened the server, nobody can sign in: somebody whose rights were taken away after the backup would otherwise be back. All devices have to be connected again.
 
 Then choose the backup disk on the new machine as well. Tick "The old machine is gone for good" only if that is true. **Try the whole way once on a spare machine before you need it:** without that tick, the original and the copy do not disturb each other.
 

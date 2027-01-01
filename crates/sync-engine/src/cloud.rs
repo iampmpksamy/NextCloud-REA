@@ -863,21 +863,16 @@ mod tests {
         create(&at("bin.txt"), time, &tiny).unwrap();
         let out = std::env::temp_dir().join(format!("dainas-out-{}.txt", std::process::id()));
         let before = asked.load(Ordering::SeqCst);
-        println!(
-            "move out: {}",
-            run(&format!(
-                "Move-Item '{}' '{}'",
-                at("out.txt").display(),
-                out.display()
-            ))
-        );
-        println!(
-            "moved out: {:?}, asked {}",
-            read(&out),
-            asked.load(Ordering::SeqCst) - before
-        );
-        println!("bin: {}", run(&format!("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('{}','OnlyErrorDialogs','SendToRecycleBin'); $b=(New-Object -ComObject Shell.Application).NameSpace(10).Items(); $b | ForEach-Object {{ $_.Name; $_.Path; (Get-Item -Force $_.Path).Attributes; Get-Content -Raw $_.Path }}", at("bin.txt").display())));
-        println!("asked {}", asked.load(Ordering::SeqCst) - before);
+        run(&format!(
+            "Move-Item '{}' '{}'",
+            at("out.txt").display(),
+            out.display()
+        ));
+        assert_eq!(read(&out), Ok(small.clone()));
+        assert_eq!(asked.load(Ordering::SeqCst) - before, 1);
+        let bin = run(&format!("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('{}','OnlyErrorDialogs','SendToRecycleBin'); $b=(New-Object -ComObject Shell.Application).NameSpace(10).Items(); $b | ForEach-Object {{ $_.Name; $_.Path; (Get-Item -Force $_.Path).Attributes; Get-Content -Raw $_.Path }}", at("bin.txt").display()));
+        assert!(bin.contains("small content"), "{bin}");
+        assert_eq!(asked.load(Ordering::SeqCst) - before, 2);
 
         // Another program's folder is never touched
         std::fs::create_dir_all(at("inner")).unwrap();

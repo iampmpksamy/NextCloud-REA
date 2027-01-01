@@ -16,7 +16,7 @@ import { whileRunning } from '../../core/jobs';
       <div class="page-header">
         <h1>Backup and restore</h1>
         <div class="buttons">
-          <a routerLink="/admin/backup/settings" class="btn btn-secondary">Disk and recovery key</a>
+          <a routerLink="/admin/backup/settings" class="btn btn-secondary">{{ state()?.place?.kind === 's3' ? 'Storage' : 'Disk' }} and recovery key</a>
           <button type="button" class="btn btn-primary" [disabled]="!ready() || running() || busy()" (click)="backUp()">Back up now</button>
         </div>
       </div>
@@ -68,7 +68,7 @@ import { whileRunning } from '../../core/jobs';
                 }
               </li>
             } @empty {
-              <li class="none">No backups on this disk yet.</li>
+              <li class="none">No backups here yet.</li>
             }
           </ul>
           <p class="page-subtitle">The newest of the last 7 days, 4 weeks and 12 months stay. Older ones are removed.</p>
@@ -83,7 +83,7 @@ import { whileRunning } from '../../core/jobs';
         }
         <section class="surface-card stack">
           <h2>If this machine is lost</h2>
-          <p>Install 6DAiNAS Cloud on another one, connect the backup disk, and choose "Restore from a backup" on its first page. You need the recovery key.</p>
+          <p>Install 6DAiNAS Cloud on another one, connect the backup disk or name the S3 storage there, and choose "Restore from a backup" on its first page. You need the recovery key.</p>
         </section>
       }
     </div>
@@ -104,7 +104,7 @@ export class BackupComponent implements OnDestroy {
   readonly busy = signal(false);
   readonly ready = computed(() => Boolean(this.state()?.disk && this.state()?.key?.confirmed));
   readonly running = computed(() => Boolean(this.state()?.running));
-  readonly what: Record<string, string> = { create: 'Backing up', check: 'Reading a backup again', use_disk: 'Looking at the disk', copy: 'Restoring into a copy', test_copy: 'Testing the restore', delete_copy: 'Deleting a copy', replace: 'Replacing the server' };
+  readonly what: Record<string, string> = { create: 'Backing up', check: 'Reading a backup again', use_disk: 'Looking at the place for backups', copy: 'Restoring into a copy', test_copy: 'Testing the restore', delete_copy: 'Deleting a copy', replace: 'Replacing the server' };
   readonly when = formatFull;
   readonly bytes = formatBytes;
   private left = false;

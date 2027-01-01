@@ -17,7 +17,7 @@ Installation and update from 0.2.0: [INSTALL.md](INSTALL.md). All changes: [CHAN
 
 | Missing | Planned for |
 |---|---|
-| Backup to S3 storage | Not scheduled yet |
+| Backup to S3 storage | With 0.4.0 |
 | Apps for Windows and Linux, WebDAV for other apps | M04, partly built, not released. Until then: the web page in the browser |
 | Apps for Android and iOS | M05. Until then: the web page in the browser of the phone |
 | Calendar, contacts, mail, documents, Talk | M06, M07 |

@@ -293,6 +293,8 @@ export interface BackupOverview {
   timeZone: string | null;
   next: string | null;
   disk: boolean;
+  /** Where backups go, or would go. The label names S3 storage. Null: the worker has never run. */
+  place: { kind: 'disk' | 's3'; label: string } | null;
   key: { number: number; confirmed: boolean } | null;
   lastGood: string | null;
   lastError: string | null;

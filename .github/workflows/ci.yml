@@ -65,6 +65,20 @@ jobs:
       - name: Server tests on PostgreSQL 17
         run: npm run test:server
 
+      # Somebody else's S3, not only the small one of the tests
+      - name: Backup to S3 storage
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          TEST_S3_URL: http://127.0.0.1:8333
+          TEST_S3_BUCKET: backups-real
+          TEST_S3_KEY_ID: realkey
+          TEST_S3_SECRET: realsecret
+        run: |
+          echo '{"identities":[{"name":"t","credentials":[{"accessKey":"realkey","secretKey":"realsecret"}],"actions":["Admin","Read","Write","List"]}]}' > "$RUNNER_TEMP/s3.json"
+          docker run -d --name s3 -p 127.0.0.1:8333:8333 -v "$RUNNER_TEMP/s3.json:/s3.json:ro" chrislusf/seaweedfs:4.60 server -s3 -s3.config=/s3.json -ip.bind=0.0.0.0 -volume.max=20 -master.volumeSizeLimitMB=100
+          for i in $(seq 30); do docker exec s3 sh -c 'echo "s3.bucket.create -name backups-real" | weed shell' | grep -q "created bucket" && break; sleep 2; done
+          npx vitest run tests/server/backup-s3.test.ts -t "makes, checks"
+
       - name: Sync program, two and three computers
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: npm run test:sync

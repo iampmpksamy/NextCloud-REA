@@ -8,7 +8,7 @@ import { Device, type Line, onServer, startLine } from '../helpers/device';
 import { type Person, startServer, type TestServer } from '../helpers/test-server';
 
 /** Files that come when somebody opens them. Only a real Windows has what this needs; Wine has not. */
-const PEOPLE = Array.from({ length: 8 }, (_, i) => `p${i}`);
+const PEOPLE = Array.from({ length: 9 }, (_, i) => `p${i}`);
 let server: TestServer;
 let line: Line;
 let next = 0;

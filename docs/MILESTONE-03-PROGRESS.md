@@ -8,7 +8,7 @@ Own drive, sharing and backup, after the approved design M01-R2. Branch `milesto
 | 2 | Worker with schedule (daily), how long backups are kept, weekly check, warning after 48 hours | Done. Every file on the server is read again by the monthly restore test |
 | 3 | Pages: backup, disk and recovery key, restore onto a new server, who may still have access | Done |
 | 4 | Restore to a copy on the running server, check it, then replace; rights withdrawn since stay withdrawn; monthly restore test | Done, reviewed |
-| 5 | Backup to S3 storage | Open |
+| 5 | Backup to S3 storage | Done on 1 January 2027, see below |
 | 6 | Lift the 5 GB limit where a daily backup works | Done, see below |
 | 7 | Older versions of files | Done, see below |
 | 8 | Sharing with people and workspaces, public links | Done, see below |
@@ -355,6 +355,21 @@ An independent reviewer tried to break this. No P0 or P1, and no way to see or c
 
 These fixes were checked by tests and by us, not by the reviewer again.
 
+## Backup to S3 storage
+
+| Topic | Behaviour |
+|---|---|
+| Where it is set | In `.env`, like the disk. So an empty machine finds its backups in the same way, and the key of the storage is neither in the database nor in a backup, nor on any page |
+| The same engine | `place.ts` is what the engine needs from a place: list, read, write, rename, remove. A disk and S3 do it each in their way. Format and encryption are the same |
+| No new library | The signature and the few requests are our own code, `s3.ts`. All calls go through `packages/safe-http` with its rules for addresses. New there: a client for large and many requests. It keeps connections, and ends a request when nothing moves, not when it is long |
+| Large files | In parts of 16 MiB, all the same size, because some services insist on it. What interrupted uploads left is removed with the next clean-up |
+| Sure that it arrived | The checksum of every part is in the signature, so the service compares it. At the end of a backup the list of the storage is read anew |
+| Is it there already? | The list of all content is read once for each backup, not one question for each file |
+| No answer | Six tries in half a minute. Then it is trouble with the storage, never "missing" or "damaged": nothing is set aside or removed |
+| Taking over the backups of the old machine | S3 cannot rename. All is copied inside the storage, the lists last, then the old is deleted. Interrupted, it goes on |
+
+Tested with a small S3 server of our own in the tests, which checks every signature by itself, breaks lines, gives errors and half answers, and against SeaweedFS in a container. The signature is compared with the examples of Amazon. Not tried with a real provider.
+
 ## Review of backup and restore
 
 An independent reviewer looked for ways to lose data. No P0 for one server with one disk. 7 P1, 10 P2, 10 smaller points; all are changed.
@@ -376,7 +391,7 @@ Different from the design: daily only, no hourly backup; what stays is fixed; th
 
 Without a test of their own: the third interruption in a row, a job that hangs on a dead disk.
 
-Known limits: only one disk, no S3.
+Known limits: only one place, a disk or S3.
 
 ## Compared with the approved design
 
@@ -410,7 +425,7 @@ These fixes were checked by tests and by us, not by the reviewer again.
 
 Known limits: a network folder is recognised by its kind, as Linux names it. One that hides behind a general name (`fuse`) or a virtual machine is not noticed. Windows folders under WSL are refused too. Not tried with a real NFS or SMB server.
 
-Later: S3, and small additions such as "Undo". For sync apps (M04): protection against the same request sent twice.
+Later: small additions such as "Undo". For sync apps (M04): protection against the same request sent twice.
 
 ## Notifications
 

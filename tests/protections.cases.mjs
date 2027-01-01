@@ -1,5 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
+const s3 = 'tests/server/backup-s3.test.ts';
 const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags, leftovers, files, notifications, recent] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags', 'leftovers', 'files', 'notifications', 'recent'].map((t) => `tests/server/${t}.test.ts`);
 
 /** name, file, what is replaced, by what, which tests have to notice */
@@ -18,7 +19,7 @@ export const CASES = [
   ['a link by mail ends the lock of the codes', `${auth}/account.service.ts`, '      await this.sessions.endOthers(tx, userId, null);\n', '      await this.sessions.endOthers(tx, userId, null);\n      await this.sessions.unlockCodes(tx, userId);\n', 'tests/server/access-ways.test.ts'],
   ['somebody disabled finishes a waiting change', 'apps/api/src/modules/spaces/spaces.service.ts', ' JOIN users me ON me.id = m.user_id AND me.disabled_at IS NULL', '', 'tests/server/access-ways.test.ts'],
   ['one damaged file costs the history of backups', 'apps/api/src/modules/backup/schedule.ts', 'newest.filter((b) => b.complete || b.damaged)', 'complete', 'tests/server/backup-history.test.ts'],
-  ['a disk that cannot be read looks like lost files', 'apps/api/src/modules/backup/repository.ts', "if (err.code === 'ENOENT') return false;\n        throw", 'if (err.code) return false;\n        throw', 'tests/server/backup-history.test.ts'],
+  ['a disk that cannot be read looks like lost files', 'apps/api/src/modules/backup/place.ts', "if (err.code === 'ENOENT') return value;\n    throw", 'if (err.code) return value;\n    throw', 'tests/server/backup-history.test.ts'],
   ['damage that could not be set aside is forgotten', 'apps/api/src/modules/backup/backup.ts', '!(await repo.setAside(hash))', '(await repo.setAside(hash), false)', 'tests/server/backup-history.test.ts'],
   ['a key that nobody can open stops every backup', 'apps/api/src/modules/backup/backup.ts', 'if (err instanceof NoKeyError) continue;', '', 'tests/server/backup-history.test.ts'],
   ['a code works twice', `${auth}/security.service.ts`, 'found !== undefined && found > step', 'found !== undefined', security],
@@ -48,7 +49,10 @@ export const CASES = [
   ['damaged files restored without a word', 'apps/api/src/modules/backup/backup.ts', 'if (damaged.length && !options.withoutDamaged)', 'if (false)', backup],
   ['checksums readable on the backup disk', 'apps/api/src/modules/backup/repository.ts', "const name = crypto.createHmac('sha256', this.nameKey).update(hash).digest('hex');", 'const name = hash;', backup],
   ['sign-in before a restored server is opened', 'apps/api/src/modules/auth/sessions.service.ts', "const { rowCount } = await tx.query('SELECT 1 FROM settings WHERE key = $1', [CLOSED_SETTING]);", 'const rowCount = 0;', backup],
-  ['a server removes backups of another one', 'apps/api/src/modules/backup/backup.ts', '(await listBackups(this.folder)).filter((b) => b.server === owner);', 'await listBackups(this.folder);', backup],
+  ['a server removes backups of another one', 'apps/api/src/modules/backup/backup.ts', '(await listBackups(this.place)).filter((b) => b.server === owner);', 'await listBackups(this.place);', backup],
+  ['a backup storage that does not answer looks like a damaged list', 'apps/api/src/modules/backup/backup.ts', 'if (err instanceof BackupError || err instanceof BackupDiskError) throw err;\n        if (!(', 'if (err instanceof BackupError) throw err;\n        if (!(', s3],
+  ['an upload in parts counts although the storage could not join them', 'apps/api/src/modules/backup/s3.ts', 'if (/<Error>/.test(text))', 'if (false)', s3],
+  ['the rest of another file is taken for the rest of this one', 'apps/api/src/modules/backup/s3.ts', "...(etag ? { 'if-match': etag } : {})", '', s3],
   ['a restored server writes into the folder of the original', 'apps/api/src/modules/backup/backup.ts', '[[TARGET_SETTING, OWNER_SETTING]]', '[[TARGET_SETTING]]', backup],
   ['a newer backup is noticed only half way', 'apps/api/src/modules/backup/backup.ts', "if (version > MIGRATIONS.length) throw new BackupError('This backup was made by a newer version. Install that version first.');", '', backup],
   ['a damaged proof locks out good backups', 'apps/api/src/modules/backup/repository.ts', 'right = await this.opens(', 'right = false && await this.opens(', backup],

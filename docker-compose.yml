@@ -59,7 +59,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # Slow work, for now backups. Only this part reaches the backup disk.
+  # Slow work, for now backups. Only this part reaches the backup disk or storage.
   worker:
     build:
       context: .
@@ -70,7 +70,15 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    environment: *settings
+    environment:
+      <<: *settings
+      # Backups to S3 storage instead of a disk. Only this part gets the key.
+      BACKUP_S3_URL: ${BACKUP_S3_URL:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_FOLDER: ${BACKUP_S3_FOLDER:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+      BACKUP_S3_KEY_ID: ${BACKUP_S3_KEY_ID:-}
+      BACKUP_S3_SECRET: ${BACKUP_S3_SECRET:-}
     volumes:
       - dainas_files:/data
     networks: [dainas]

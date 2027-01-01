@@ -23,8 +23,6 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       - run: cargo test --locked -p dainas-sync-engine --lib cloud -- --nocapture
         working-directory: crates
-        env:
-          SLOWLY: "1"
       - run: npm run build:packages && npm run build:sync
       - run: |
           $service = Get-Service "postgresql-*"
