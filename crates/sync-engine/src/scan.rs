@@ -26,6 +26,8 @@ pub struct Node {
     pub parent: Option<usize>,
     pub what: What,
     pub stamp: Stamp,
+    /// See `os::Meta`.
+    pub away: bool,
     /// Its content could not be listed, so nothing can be said about what is inside.
     pub unknown: bool,
     /// Names that are no valid text. They stay on this device.
@@ -66,6 +68,7 @@ impl Tree {
             parent: None,
             what: What::Folder,
             stamp: meta.stamp,
+            away: meta.away,
             unknown: false,
             unreadable_names: 0,
         });
@@ -86,6 +89,7 @@ impl Tree {
                         parent: None,
                         what: meta.what,
                         stamp: meta.stamp,
+                        away: meta.away,
                         unknown: false,
                         unreadable_names: 0,
                     });
@@ -154,6 +158,7 @@ impl Tree {
                     parent: Some(at),
                     what,
                     stamp: meta.stamp,
+                    away: meta.away,
                     unknown: false,
                     unreadable_names: 0,
                 });

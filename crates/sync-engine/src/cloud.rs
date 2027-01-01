@@ -2,22 +2,29 @@
 //! since Windows 10 1709). Windows shows such a file with its name, size and time. When a program reads it, Windows asks
 //! here for the content and lets the program wait.
 
+use crate::api::{self, Api};
+pub use crate::known::*;
 use crate::os::wide;
+use crate::scan::What;
+use sha2::{Digest, Sha256};
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use windows_sys::core::HRESULT;
 use windows_sys::Win32::Foundation::{STATUS_CLOUD_FILE_UNSUCCESSFUL, STATUS_SUCCESS};
 use windows_sys::Win32::Storage::CloudFilters::*;
 use windows_sys::Win32::Storage::FileSystem::{
     FileAttributeTagInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_ARCHIVE,
     FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
 };
+
+pub const POSSIBLE: bool = true;
 
 /// Windows takes pieces of this size, and multiples of it. Only the last one may be shorter.
 const PIECE: usize = 4096;
@@ -68,6 +75,22 @@ pub fn register(root: &Path) -> io::Result<()> {
     let flags = CF_REGISTER_FLAG_UPDATE | CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT;
     // SAFETY: the texts end with a zero, the sizes are those of the structures, and all live until the call is over
     done(unsafe { CfRegisterSyncRoot(root.as_ptr(), &about, &rules, flags) })
+}
+
+pub fn registered(root: &Path) -> bool {
+    let Ok(root) = wide(root) else { return false };
+    let (mut about, mut size) = (CF_SYNC_ROOT_BASIC_INFO::default(), 0);
+    // SAFETY: the text ends with a zero, and the size is that of the structure
+    done(unsafe {
+        CfGetSyncRootInfoByPath(
+            root.as_ptr(),
+            CF_SYNC_ROOT_INFO_BASIC,
+            (&raw mut about).cast(),
+            size_of::<CF_SYNC_ROOT_BASIC_INFO>() as u32,
+            &mut size,
+        )
+    })
+    .is_ok()
 }
 
 /// Files that were not fetched are gone with this, so they have to be fetched or forgotten first.
@@ -221,16 +244,15 @@ fn words(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
-/// A file that is not here, with everything that can be seen from outside. `identity` comes back when somebody opens it.
-pub fn create(
-    folder: &Path,
-    name: &str,
-    size: u64,
-    modified_millis: i64,
-    identity: &[u8],
-) -> io::Result<()> {
-    let (folder, name) = (wide(folder)?, words(name));
-    let time = modified_millis * 10_000 + 116_444_736_000_000_000;
+/// At this place, which has to be free, a file that is not here, with everything that can be seen from outside.
+pub fn create(at: &Path, modified_millis: i64, about: &Known) -> io::Result<()> {
+    let bad = || io::Error::from(io::ErrorKind::InvalidInput);
+    let name = at.file_name().and_then(|n| n.to_str()).ok_or_else(bad)?;
+    let (folder, name) = (wide(at.parent().ok_or_else(bad)?)?, words(name));
+    let (time, identity) = (
+        modified_millis * 10_000 + 116_444_736_000_000_000,
+        about.text(),
+    );
     let mut one = CF_PLACEHOLDER_CREATE_INFO {
         RelativeFileName: name.as_ptr(),
         FsMetadata: CF_FS_METADATA {
@@ -241,7 +263,7 @@ pub fn create(
                 ChangeTime: time,
                 FileAttributes: FILE_ATTRIBUTE_ARCHIVE,
             },
-            FileSize: size as i64,
+            FileSize: about.size as i64,
         },
         FileIdentity: identity.as_ptr().cast::<c_void>(),
         FileIdentityLength: identity.len() as u32,
@@ -262,77 +284,179 @@ pub fn create(
     done(one.Result)
 }
 
-/// How much of a file is here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct State {
-    /// Windows knows it as a file of this program.
-    pub ours: bool,
-    /// Reading it would fetch something.
-    pub away: bool,
-    pub in_sync: bool,
-}
-
-pub fn state(path: &Path) -> io::Result<State> {
-    let file = open(path, FILE_READ_ATTRIBUTES)?;
+fn state(file: &File) -> io::Result<CF_PLACEHOLDER_STATE> {
     let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
     // SAFETY: the handle is open and the size is that of the structure
-    let (ok, state) = unsafe {
-        let ok = GetFileInformationByHandleEx(
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
             file.as_raw_handle(),
             FileAttributeTagInfo,
             (&raw mut tag).cast(),
             size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
-        );
-        let state = CfGetPlaceholderStateFromAttributeTag(tag.FileAttributes, tag.ReparseTag);
-        (ok, state)
+        )
     };
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    let has = |flag| state != CF_PLACEHOLDER_STATE_INVALID && state & flag != 0;
-    Ok(State {
-        ours: has(CF_PLACEHOLDER_STATE_PLACEHOLDER),
-        away: has(CF_PLACEHOLDER_STATE_PARTIAL),
-        in_sync: has(CF_PLACEHOLDER_STATE_IN_SYNC),
+    // SAFETY: two numbers
+    let state =
+        unsafe { CfGetPlaceholderStateFromAttributeTag(tag.FileAttributes, tag.ReparseTag) };
+    Ok(if state == CF_PLACEHOLDER_STATE_INVALID {
+        CF_PLACEHOLDER_STATE_NO_STATES
+    } else {
+        state
     })
 }
 
-fn open(path: &Path, rights: u32) -> io::Result<File> {
-    OpenOptions::new()
-        .access_mode(rights)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)
+/// Of something that is marked like a link: whether it belongs to this part of Windows, also as the folder around such
+/// files, and whether it is a file of this program whose content is not here.
+pub fn kind(file: &File) -> io::Result<(bool, bool)> {
+    let state = state(file)?;
+    let has = |flag| state & flag != 0;
+    Ok((
+        has(CF_PLACEHOLDER_STATE_PLACEHOLDER | CF_PLACEHOLDER_STATE_SYNC_ROOT),
+        has(CF_PLACEHOLDER_STATE_PARTIAL) && identity(file).is_ok(),
+    ))
 }
 
-/// An ordinary file, with the same content as on the server, becomes one that Windows knows as in step.
-pub fn adopt(path: &Path, identity: &[u8]) -> io::Result<()> {
-    let file = open(path, FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES)?;
-    // SAFETY: the handle is open, and the identity lives until the call is over
+fn identity(file: &File) -> io::Result<Known> {
+    // Numbers of eight bytes, so that the structure may begin there
+    let mut room = [0u64; 128];
+    let mut size = 0;
+    // SAFETY: the handle is open, and no more is written than there is room
     done(unsafe {
-        CfConvertToPlaceholder(
+        CfGetPlaceholderInfo(
             file.as_raw_handle(),
-            identity.as_ptr().cast(),
-            identity.len() as u32,
-            CF_CONVERT_FLAG_MARK_IN_SYNC,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
+            CF_PLACEHOLDER_INFO_BASIC,
+            room.as_mut_ptr().cast(),
+            size_of_val(&room) as u32,
+            &mut size,
         )
-    })
+    })?;
+    let from = std::mem::offset_of!(CF_PLACEHOLDER_BASIC_INFO, FileIdentity);
+    // SAFETY: it begins with this structure, and behind it are bytes as many as it says, if they had room
+    let bytes = unsafe {
+        let info = &*room.as_ptr().cast::<CF_PLACEHOLDER_BASIC_INFO>();
+        let long = (info.FileIdentityLength as usize).min(size_of_val(&room) - from);
+        std::slice::from_raw_parts(room.as_ptr().cast::<u8>().add(from), long)
+    };
+    Known::read(bytes).ok_or_else(|| io::Error::other("it belongs to another program"))
 }
 
-/// Takes the content away from this computer. Windows refuses if somebody has written to the file since it was in step.
-pub fn free(path: &Path) -> io::Result<()> {
-    let file = open(path, FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES)?;
-    // SAFETY: the handle is open. A length of -1 means to the end
-    done(unsafe {
-        CfDehydratePlaceholder(
-            file.as_raw_handle(),
+/// What was noted when the file was made, or freed.
+pub fn known(path: &Path) -> io::Result<Known> {
+    let file = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    identity(&file)
+}
+
+/// Takes the content away from this computer, if it is the same as on the server. Meanwhile nobody else can open it.
+pub fn free(path: &Path, about: &Known) -> io::Result<()> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let meta = crate::os::look_at(&file)?;
+    if meta.away {
+        return Ok(());
+    }
+    let mut sum = Sha256::new();
+    if meta.what != What::File
+        || io::copy(&mut file, &mut sum)? != about.size
+        || crate::engine::hex(&sum.finalize()) != about.sha256
+    {
+        return Err(io::Error::other(
+            "it has changes that are not on the server",
+        ));
+    }
+    let identity = about.text();
+    let (bytes, long) = (identity.as_ptr().cast(), identity.len() as u32);
+    let none = std::ptr::null_mut;
+    // SAFETY: the handle is open, and the identity lives until the calls are over. A length of -1 means to the end
+    unsafe {
+        let handle = file.as_raw_handle();
+        done(if state(&file)? & CF_PLACEHOLDER_STATE_PLACEHOLDER != 0 {
+            CfUpdatePlaceholder(
+                handle,
+                std::ptr::null(),
+                bytes,
+                long,
+                std::ptr::null(),
+                0,
+                CF_UPDATE_FLAG_MARK_IN_SYNC,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        } else {
+            CfConvertToPlaceholder(
+                handle,
+                bytes,
+                long,
+                CF_CONVERT_FLAG_MARK_IN_SYNC,
+                std::ptr::null_mut(),
+                none(),
+            )
+        })?;
+        done(CfDehydratePlaceholder(
+            handle,
             0,
             -1,
             CF_DEHYDRATE_FLAG_NONE,
-            std::ptr::null_mut(),
-        )
-    })
+            none(),
+        ))
+    }
+}
+
+/// So long Windows waits for the next piece is a minute. So pieces are small at first, for slow lines.
+const FIRST: u64 = 1 << 20;
+
+/// Gives what the server has. Each that reads waits for itself, so several can come at once.
+pub fn from_server(api: Api) -> Arc<Give> {
+    // Lines to the server that are open already are used again
+    let free = Mutex::new(vec![api.twin()]);
+    let spare = Mutex::new(api);
+    Arc::new(
+        move |identity: &[u8], to: &mut dyn FnMut(&[u8]) -> io::Result<()>| {
+            let about = Known::read(identity).ok_or(io::ErrorKind::InvalidData)?;
+            let api = free.lock().unwrap_or_else(|e| e.into_inner()).pop();
+            let api = api.unwrap_or_else(|| spare.lock().unwrap_or_else(|e| e.into_inner()).twin());
+            let given = fetch(&api, &about, to);
+            free.lock().unwrap_or_else(|e| e.into_inner()).push(api);
+            given
+        },
+    )
+}
+
+fn fetch(api: &Api, about: &Known, to: &mut dyn FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
+    let (mut have, mut most, mut tries) = (0, FIRST, 0);
+    let mut sum = Sha256::new();
+    while have < about.size {
+        let began = Instant::now();
+        let bytes = match api.part(&about.id, &about.sha256, have, about.size, most) {
+            Ok(bytes) => bytes,
+            // A line that breaks for a moment
+            Err(api::Error::Later(why)) if tries < 3 && !why.contains("just changed") => {
+                tries += 1;
+                (most, _) = (FIRST, std::thread::sleep(Duration::from_secs(tries)));
+                continue;
+            }
+            Err(e) => return Err(io::Error::other(e.to_string())),
+        };
+        (tries, have) = (0, have + bytes.len() as u64);
+        sum.update(&bytes);
+        to(&bytes)?;
+        if began.elapsed() < Duration::from_secs(1) {
+            most = (most * 2).min(api::PIECE);
+        }
+    }
+    if crate::engine::hex(&sum.finalize()) != about.sha256 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -396,16 +520,18 @@ mod tests {
             Arc::new(
                 move |id: &[u8], to: &mut dyn FnMut(&[u8]) -> io::Result<()>| {
                     asked.fetch_add(1, Ordering::SeqCst);
+                    let about = Known::read(id).unwrap();
+                    let id = about.id.as_str();
                     let all: &[u8] = match id {
-                        b"large" | b"broken" => &large,
-                        b"empty" => b"",
+                        "large" | "broken" => &large,
+                        "empty" => b"",
                         _ => b"small content",
                     };
                     for (i, piece) in all.chunks(700_001).enumerate() {
-                        if !line.load(Ordering::SeqCst) || (id == b"broken" && i == 9) {
+                        if !line.load(Ordering::SeqCst) || (id == "broken" && i == 9) {
                             return Err(io::ErrorKind::NotConnected.into());
                         }
-                        if id == b"large" {
+                        if id == "large" {
                             std::thread::sleep(Duration::from_millis(50));
                         }
                         to(piece)?;
@@ -417,18 +543,28 @@ mod tests {
         register(&root).unwrap();
         let connection = connect(&root, give.clone()).unwrap();
         let time = 1_700_000_000_000;
-        create(&root, "large.bin", large.len() as u64, time, b"large").unwrap();
-        create(&root, "broken.bin", large.len() as u64, time, b"broken").unwrap();
-        create(&root, "empty.txt", 0, time, b"empty").unwrap();
+        let about = |id: &str, bytes: &[u8]| Known {
+            id: id.into(),
+            sha256: sum(bytes).split(' ').nth(1).unwrap().into(),
+            size: bytes.len() as u64,
+        };
+        let tiny = about("small", b"small content");
+        create(&root.join("large.bin"), time, &about("large", &large)).unwrap();
+        create(&root.join("broken.bin"), time, &about("broken", &large)).unwrap();
+        create(&root.join("empty.txt"), time, &about("empty", b"")).unwrap();
         for name in ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"] {
-            create(&root.join("sub"), name, 13, time, b"small").unwrap();
+            create(&root.join("sub").join(name), time, &tiny).unwrap();
         }
         let at = |name: &str| root.join(name);
         let small = sum(b"small content");
+        let away = |name: &str| crate::os::look(&at(name)).unwrap().away;
 
         // Seen from outside it is an ordinary file, and looking costs nothing
         let meta = crate::os::look(&at("large.bin")).unwrap();
-        println!("look: {meta:?}, state: {:?}", state(&at("large.bin")));
+        println!(
+            "look: {meta:?}, state: {:?}",
+            crate::os::look(&at("large.bin"))
+        );
         println!(
             "{}",
             run(&format!(
@@ -437,7 +573,7 @@ mod tests {
             ))
         );
         assert_eq!(asked.load(Ordering::SeqCst), 0);
-        assert!(state(&at("large.bin")).unwrap().away);
+        assert!(away("large.bin"));
 
         let began = Instant::now();
         assert_eq!(read(&at("large.bin")), Ok(sum(&large)));
@@ -445,10 +581,10 @@ mod tests {
             "large after {:?}, asked {} times, {:?}",
             began.elapsed(),
             asked.load(Ordering::SeqCst),
-            state(&at("large.bin"))
+            crate::os::look(&at("large.bin"))
         );
         println!("after: {:?}", crate::os::look(&at("large.bin")));
-        assert!(!state(&at("large.bin")).unwrap().away);
+        assert!(!away("large.bin"));
         let before = asked.load(Ordering::SeqCst);
         assert_eq!(read(&at("large.bin")), Ok(sum(&large)));
         assert_eq!(asked.load(Ordering::SeqCst), before);
@@ -461,10 +597,10 @@ mod tests {
         println!(
             "broken after {:?}: {wrong:?}, {:?}",
             began.elapsed(),
-            state(&at("broken.bin"))
+            crate::os::look(&at("broken.bin"))
         );
         assert!(wrong.is_err());
-        assert!(state(&at("broken.bin")).unwrap().away);
+        assert!(away("broken.bin"));
         line.store(false, Ordering::SeqCst);
         assert!(read(&at("sub\\b.txt")).is_err());
         line.store(true, Ordering::SeqCst);
@@ -491,29 +627,24 @@ mod tests {
                 at("sub\\d.txt").display()
             ))
         );
-        println!("written: {:?}", state(&at("sub\\d.txt")));
+        println!("written: {:?}", crate::os::look(&at("sub\\d.txt")));
         assert_eq!(read(&at("sub\\d.txt")), Ok(sum(b"small content!")));
-        assert!(!state(&at("sub\\d.txt")).unwrap().in_sync);
-        println!("freeing a changed file: {:?}", free(&at("sub\\d.txt")));
+        println!(
+            "freeing a changed file: {:?}",
+            free(&at("sub\\d.txt"), &tiny)
+        );
         assert_eq!(read(&at("sub\\d.txt")), Ok(sum(b"small content!")));
 
         // The content of a file that is in step can go and come back
         let stamp = crate::os::look(&at("large.bin")).unwrap();
-        free(&at("large.bin")).unwrap();
+        free(&at("large.bin"), &about("large", &large)).unwrap();
         println!("freed: {stamp:?} {:?}", crate::os::look(&at("large.bin")));
-        assert!(state(&at("large.bin")).unwrap().away);
+        assert!(away("large.bin"));
         assert_eq!(read(&at("large.bin")), Ok(sum(&large)));
 
         // An ordinary file becomes one
         std::fs::write(at("mine.txt"), "small content").unwrap();
-        let stamp = crate::os::look(&at("mine.txt")).unwrap();
-        adopt(&at("mine.txt"), b"small").unwrap();
-        println!(
-            "adopted: {stamp:?} {:?} {:?}",
-            crate::os::look(&at("mine.txt")),
-            state(&at("mine.txt"))
-        );
-        free(&at("mine.txt")).unwrap();
+        free(&at("mine.txt"), &tiny).unwrap();
         assert_eq!(read(&at("mine.txt")), Ok(small.clone()));
 
         // Without this program: an error at once, no waiting. What is here can be read

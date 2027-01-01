@@ -490,8 +490,24 @@ impl Api {
     }
 
     /// One piece of a file, and only if the file is still the one with this checksum.
+    /// Another one for the same server and device, for another thread.
+    pub fn twin(&self) -> Api {
+        Api {
+            agent: self.agent.clone(),
+            base: self.base.clone(),
+            token: self.token.clone(),
+            generation: self.generation.clone(),
+            place: self.place.clone(),
+        }
+    }
+
     pub fn content(&self, id: &str, sha256: &str, from: u64, size: u64) -> Result<Vec<u8>> {
-        let last = (from + PIECE).min(size) - 1;
+        self.part(id, sha256, from, size, PIECE)
+    }
+
+    /// Not more than `most` bytes of it.
+    pub fn part(&self, id: &str, sha256: &str, from: u64, size: u64, most: u64) -> Result<Vec<u8>> {
+        let last = (from + most).min(size) - 1;
         let answer = self.send(
             "GET",
             &format!("/files/{id}/content"),

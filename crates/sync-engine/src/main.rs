@@ -37,6 +37,11 @@ const USAGE: &str = "Keeps a folder in step with a 6DAiNAS Cloud server. A test 
       --leave-out <path>    Keep this folder on the server only. The copy on this computer goes to its trash
       --take-in <path>      Fetch it again
       --yes                 Do not ask before
+  dainas-sync on-demand <folder>
+      --on                  Only on Windows: new files come when somebody opens them
+      --off                 All files are on this computer again
+  dainas-sync free <file or folder>
+                            Only on Windows: keep the names, and fetch the content again when it is opened
   dainas-sync autostart <folder>
       (nothing more)        Start with the sign-in to this computer, and now
       --off                 Not any more
@@ -83,6 +88,8 @@ fn main() -> ExitCode {
         "run" => run(args),
         "status" => status(args).map(|()| true),
         "choose" => choose(args).map(|()| true),
+        "on-demand" => on_demand(args).map(|()| true),
+        "free" => free(args),
         "autostart" => start_by_itself(args).map(|()| true),
         "--help" | "-h" | "help" => {
             println!("{USAGE}");
@@ -318,6 +325,41 @@ fn run(mut args: Args) -> Result<bool, String> {
         }
     });
     runner::run(&root, &how, &Control::default(), key, news)
+}
+
+/// Whether files come only when somebody opens them.
+fn on_demand(mut args: Args) -> Result<(), String> {
+    let (on, off) = (args.flag("--on"), args.flag("--off"));
+    let root = folder(&args, 0)?;
+    if on && off {
+        return Err("Either --on or --off.".into());
+    }
+    if on || off {
+        setup::on_demand(&root, on)?;
+    }
+    println!(
+        "{}",
+        if setup::is_on_demand(&open_journal(&root)?) {
+            "New files come when somebody opens them. That works while dainas-sync runs."
+        } else {
+            "All files are kept on this computer."
+        }
+    );
+    Ok(())
+}
+
+fn free(args: Args) -> Result<bool, String> {
+    let path = folder(&args, 0)?;
+    let root = path
+        .ancestors()
+        .find(|p| journal_file(p).exists())
+        .ok_or("This lies in no connected folder.")?;
+    let freed = setup::free(root, &path)?;
+    println!("{} files are on the server only now.", freed.files);
+    for (path, why) in &freed.kept {
+        println!("Still here: {}: {why}", path.display());
+    }
+    Ok(freed.kept.is_empty())
 }
 
 /// Which folders are on this computer. The program that runs reads the choice within seconds.

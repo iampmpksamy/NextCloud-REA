@@ -33,6 +33,8 @@ pub struct Meta {
     pub stamp: Stamp,
     /// The disk that it lies on.
     pub device: u64,
+    /// Only its name is here: the content comes from the server when somebody opens it. Only on Windows, see `cloud`.
+    pub away: bool,
 }
 
 /// For people, and for the pages: with the same strokes on every system.

@@ -36,6 +36,7 @@ fn meta(meta: &fs::Metadata) -> Meta {
                 .map_or(0, |d| d.as_nanos() as i64),
         },
         device: meta.dev(),
+        away: false,
     }
 }
 

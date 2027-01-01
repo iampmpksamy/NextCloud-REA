@@ -1,4 +1,5 @@
 use super::Meta;
+use crate::cloud;
 use crate::journal::Stamp;
 use crate::scan::{What, HIDDEN};
 use std::ffi::{c_void, OsString};
@@ -149,7 +150,13 @@ pub fn look_at(file: &File) -> io::Result<Meta> {
         ))?;
     }
     let both = |high: u32, low: u32| (u64::from(high) << 32) | u64::from(low);
-    let what = if a.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+    // A file that can come when it is opened is marked like a link, but it is a file
+    let (cloud, away) = if a.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        cloud::kind(file)?
+    } else {
+        (false, false)
+    };
+    let what = if a.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && !cloud {
         What::Other
     } else if a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
         What::Folder
@@ -176,6 +183,7 @@ pub fn look_at(file: &File) -> io::Result<Meta> {
             },
         },
         device: u64::from(a.dwVolumeSerialNumber),
+        away,
     })
 }
 

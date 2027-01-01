@@ -14,6 +14,7 @@
 
 use crate::api::{self, Api, Kind, Place};
 use crate::choice::{self, below};
+use crate::cloud;
 use crate::disk::{self, point};
 use crate::journal::{Base, Journal, Remote, Stamp};
 use crate::line::Line;
@@ -175,6 +176,10 @@ pub struct Engine {
     pub halt: Arc<AtomicBool>,
     pub line: Arc<Line>,
     cleaned: Instant,
+    /// Files can be opened whose content is on the server only, as long as this is there.
+    cloud: Option<cloud::Connection>,
+    /// New files come only when somebody opens them.
+    on_demand: bool,
     out: Round,
 }
 
@@ -249,6 +254,8 @@ impl Engine {
             halt: Arc::default(),
             line: Arc::default(),
             cleaned: Instant::now(),
+            cloud: None,
+            on_demand: false,
             out: Round::default(),
         };
         engine.empty_old_trash();
@@ -271,6 +278,7 @@ impl Engine {
         self.ask_rights()?;
         self.after_untie()?;
         self.find_alike();
+        self.serve_files()?;
         let mut view = self.look()?;
         self.recall(&mut view)?;
         self.after_leaving(&mut view)?;
@@ -291,9 +299,58 @@ impl Engine {
             0
         };
         self.folders = view.tree.folders();
+        self.stop_serving(&view)?;
         self.out.problems.sort();
         self.out.problems.dedup();
         Ok(std::mem::take(&mut self.out))
+    }
+
+    /// Lets files be opened that are not here, if this folder may have such files.
+    fn serve_files(&mut self) -> Res<()> {
+        self.on_demand = self.journal.get(cloud::WISH)?.as_deref() == Some("1");
+        let state = self.journal.get(cloud::STATE)?.unwrap_or_default();
+        if state.is_empty() {
+            return Ok(());
+        }
+        let cannot =
+            |e: io::Error| Stop::Needs(format!("Files cannot stay on the server only: {e}"));
+        if state == cloud::ENDS || !cloud::registered(&self.root) {
+            // Without it Windows drops the names of files that are not here. Nobody has deleted them
+            self.cloud = None;
+            if cloud::registered(&self.root) {
+                cloud::unregister(&self.root).map_err(cannot)?;
+            }
+            let back = self.bring_back()?;
+            if back > 0 {
+                self.out.changed += back;
+            }
+            self.journal.set(cloud::STATE, "")?;
+            if !self.on_demand {
+                return Ok(());
+            }
+            cloud::register(&self.root).map_err(cannot)?;
+            self.journal.set(cloud::STATE, cloud::ON)?;
+        }
+        if self.cloud.is_none() {
+            let give = cloud::from_server(self.api.twin());
+            self.cloud = Some(cloud::connect(&self.root, give).map_err(cannot)?);
+        }
+        Ok(())
+    }
+
+    /// Nobody wants it any more, and everything is here.
+    fn stop_serving(&mut self, v: &View) -> Res<()> {
+        if self.cloud.is_none() || self.on_demand {
+            return Ok(());
+        }
+        let known = |n: &usize| v.owner.contains_key(n);
+        let open = (0..v.tree.nodes.len())
+            .any(|n| v.tree.nodes[n].unknown || v.tree.nodes[n].away && known(&n));
+        if !open && self.out.changed == 0 {
+            self.journal.set(cloud::STATE, cloud::ENDS)?;
+            self.wait("stop_serving");
+        }
+        Ok(())
     }
 
     /// Only asks what there is, for a choice before anything is fetched.
@@ -636,6 +693,7 @@ impl Engine {
                     self.api.expect_generation(None);
                     let generation = self.api.generation()?;
                     self.journal.forget_all(&generation)?;
+                    self.cloud = None; // It still asks as before
                     self.api.expect_generation(Some(generation));
                     news.clear();
                     cursor = None;
@@ -831,7 +889,11 @@ impl Engine {
             return known.clone();
         }
         let path = v.tree.path(n);
-        let found = hash_file(&path, v.tree.nodes[n].stamp);
+        let found = if v.tree.nodes[n].away {
+            cloud::known(&path).map(|k| Some(k.sha256))
+        } else {
+            hash_file(&path, v.tree.nodes[n].stamp)
+        };
         let hash = match found {
             Ok(hash) => hash,
             Err(e) => {
@@ -1137,6 +1199,19 @@ impl Engine {
                 open.extend(kids.remove(&Some(id)).unwrap_or_default());
             }
         }
+        if !self.on_demand {
+            // Everything is wanted here again
+            for (&n, id) in &v.owner {
+                let node = &v.tree.nodes[n];
+                if node.away
+                    && node.parent.is_some()
+                    && self.is_wanted(id)
+                    && !downloads.contains(id)
+                {
+                    downloads.push(id.clone());
+                }
+            }
+        }
         Ok(downloads)
     }
 
@@ -1335,6 +1410,7 @@ impl Engine {
                     parent: Some(folder),
                     what: What::Folder,
                     stamp: meta.stamp,
+                    away: false,
                     unknown: false,
                     unreadable_names: 0,
                 });
@@ -1619,6 +1695,7 @@ impl Engine {
             let to = self.place_in_trash(&path)?;
             disk::move_to(&path, &to)?;
             if same(&to)? {
+                drop_name(&to);
                 return Ok(true);
             }
             // Written to in this moment. The change wins.
@@ -1704,7 +1781,13 @@ impl Engine {
             _ => v.tree.path(folder).join(&name),
         };
         let shown = self.shown(&target);
-        if self.line.has_to_wait(r.size) {
+        // What is here stays here, also when there is a newer one
+        let only_name = self.on_demand
+            && match v.at.get(id) {
+                Some(At::Here(n)) if self.journal.base.contains_key(id) => v.tree.nodes[*n].away,
+                _ => true,
+            };
+        if !only_name && self.line.has_to_wait(r.size) {
             self.out.later.push(shown);
             return Ok(());
         }
@@ -1712,7 +1795,12 @@ impl Engine {
             return Ok(());
         };
         let part = self.hidden.join("tmp").join(format!("{version}.part"));
-        match self.download(&r, &shown, &sha256, &part) {
+        let came = if only_name {
+            only_the_name(&r, &sha256, &part).map_err(Trouble::Disk)
+        } else {
+            self.download(&r, &shown, &sha256, &part)
+        };
+        match came {
             Ok(()) => {}
             Err(Trouble::Later) => {
                 self.out.later.push(shown);
@@ -1784,6 +1872,7 @@ impl Engine {
 
     /// In pieces, and on from where it stopped. At the end the whole file is compared with its checksum.
     fn download(&self, r: &Remote, shown: &str, sha256: &str, part: &Path) -> Result<(), Trouble> {
+        drop_name(part);
         let mut file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -1864,6 +1953,7 @@ impl Engine {
                 return Err(e);
             }
             if same(look(&kept)?.stamp) {
+                drop_name(&kept);
                 return Ok(true);
             }
             self.give_back(&kept, target)?;
@@ -2655,6 +2745,10 @@ impl Engine {
         if self.is_held(&place) {
             return Ok(());
         }
+        if v.tree.nodes[n].away {
+            self.problem(shown, "Its content was never on this computer, and the server does not have this file any more. Nothing can be sent.");
+            return Ok(());
+        }
         if self.line.has_to_wait(stamp.size) {
             self.out.later.push(shown);
             return Ok(());
@@ -2866,8 +2960,29 @@ impl From<rusqlite::Error> for Trouble {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// In the trash, a file whose content is on the server only would be nothing but a name.
+fn drop_name(path: &Path) {
+    if look(path).is_ok_and(|m| m.away) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn only_the_name(r: &Remote, sha256: &str, part: &Path) -> io::Result<()> {
+    match fs::remove_file(part) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let about = cloud::Known {
+        id: r.id.clone(),
+        sha256: sha256.into(),
+        size: r.size,
+    };
+    let time = disk::from_iso(&r.modified_at).filter(|t| *t >= 0);
+    cloud::create(part, time.unwrap_or_else(disk::now_millis), &about)
 }
 
 /// `None`: it is another file by now, or was changed while it was read.
