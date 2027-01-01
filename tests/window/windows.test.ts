@@ -65,9 +65,16 @@ const start = (args: string[] = [], env = {}) => {
   return c;
 };
 /** Starts it so that its pages can be used from here, which only this variable of WebView2 allows. */
-const open = async (): Promise<{ program: ChildProcess; page: Page }> => {
+const open = async (behind = false): Promise<{ program: ChildProcess; page: Page }> => {
   const port = await freePort();
-  const program = start([], { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` });
+  const program = start(behind ? ['--background'] : [], { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` });
+  if (behind) {
+    // Its first window is then made because somebody starts it again, as after the sign-in to Windows
+    await new Promise((r) => setTimeout(r, 4000));
+    expect(await windows()).toEqual([]);
+    const second = start();
+    await expect.poll(() => second.exitCode, { timeout: 15_000 }).toBe(0);
+  }
   await expect.poll(windows, { timeout: 30_000 }).toEqual(['6DAiNAS Cloud']);
   await expect.poll(() => fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.ok, () => false), { timeout: 30_000 }).toBe(true);
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
@@ -147,7 +154,7 @@ it.runIf(FITS)('connects, goes on in the background, starts with Windows, and fo
   expect(await windows()).toEqual([]);
   await quit(behind);
 
-  ({ program, page } = await open());
+  ({ program, page } = await open(true));
   await menu('Accounts');
   await page.getByText('in the Credential Manager of Windows').waitFor();
   await button('Sign out My files').click();

@@ -44,7 +44,6 @@ for (const [manifest, crate, name] of [['apps/desktop/shell/Cargo.toml', 'dainas
   fs.writeFileSync(path.join(files, 'licenses', name), execFileSync(python, ['-I', at('infrastructure/linux/notices.py'), manifest, crate, target], { cwd: root, maxBuffer: 1 << 28 }));
 const rust = execFileSync('rustc', ['--print', 'sysroot'], { encoding: 'utf8' }).trim();
 fs.copyFileSync(path.join(rust, 'share/doc/rust/COPYRIGHT-library.html'), path.join(files, 'licenses/RUST.html'));
-fs.writeFileSync(path.join(work, 'remove.nsh'), fs.readdirSync(path.join(files, 'licenses')).map((f) => `Delete "$INSTDIR\\licenses\\${f}"\r\n`).join(''));
 
 const size = fs.readdirSync(files, { recursive: true }).reduce((sum, f) => sum + fs.statSync(path.join(files, f)).size, 0);
 const installer = path.resolve(out, `6dainas-cloud_${version}_x86_64_setup.exe`);

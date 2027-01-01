@@ -273,10 +273,22 @@ The window, its pages and what stands behind them are the same as on Linux. `app
 | Topic | On Windows |
 |---|---|
 | Installing | For one person, without an administrator, into `%LOCALAPPDATA%\Programs`. Made with NSIS |
-| Updating while it runs | The installer starts the program with `--quit`, which asks the running one to end. It is never killed. If something still runs after 15 seconds, nothing is changed |
+| Updating while it runs | The installer starts the program with `--quit`, which asks the running one to end. It is never killed. The new files are unpacked beside the old ones first. If something still runs after 15 seconds, or the disk is full, the old version stays and goes on |
 | Removing | Only files that were installed, by name. Synced files, settings and the key stay |
 | Opening | A name without an ending is not given to Windows, because it would also try `Report.exe` for `Report` |
 
 `tests/stack/windows-installer.mjs` installs, updates and removes it, and `tests/window/windows.test.ts` uses the real window: signing in, the key in the Credential Manager, starting with the sign-in, closing, a second start, the background, signing out. Both run in `windows.yml`.
+
+Another reader who had not written it (another Claude, without changing files) looked at it on 1 January 2027. No P0. One point that could be a P1, 3 P2, 9 P3; all are changed.
+
+| | Found | Now |
+|---|---|---|
+| P1? | Started in the background, and then opened by a second start: the window was made while Windows was still waiting for an answer, which can hang | It is made afterwards. The window test does exactly this |
+| P2 | A full disk during an update left half a program | Unpacked beside the old one, and exchanged only when all is there |
+| P2 | If `dainas-sync` was running, an update ended the app, failed, and left it ended | `dainas-sync` is looked at first, and the app goes on after a failure |
+| P2 | Kinds of files that start something and were not known, such as `.searchconnector-ms` and Office files with macros | Added, and Windows is asked as well |
+| P3 | Codes of the remover, `/D=`, old licence texts, Windows 10 on ARM, words about WebView2 for every mistake, the licence of LZMA, missing paths in the workflow, gaps in the test of the installer | Changed |
+
+Files that the app fetches carry no mark that they come from the internet, so Office and Windows do not warn about them as they do after a download. Other sync programs do the same, as far as we know.
 
 Not tried by a test: the menu of the icon beside the clock, and the pages of the installer that people click through. Not tried: FAT disks, network disks, OneDrive folders, a virus scanner that holds files for long.

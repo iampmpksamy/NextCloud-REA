@@ -28,6 +28,7 @@ use windows_sys::Win32::System::Threading::{
     CreateEventW, ResetEvent, SetEvent, WaitForMultipleObjects,
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+use windows_sys::Win32::UI::Shell::AssocIsDangerous;
 
 /// As the system wants it, and also for paths with more than 260 signs.
 fn wide(path: &Path) -> io::Result<Vec<u16>> {
@@ -241,6 +242,24 @@ pub fn is_program(path: &Path) -> io::Result<bool> {
     // What Windows starts by itself, and what the programs that come with it start
     const STARTS: &[&str] = &[
         "appinstaller",
+        "accdb",
+        "deskthemepack",
+        "dotm",
+        "mdb",
+        "msu",
+        "ppam",
+        "ppkg",
+        "ppsm",
+        "pptm",
+        "pyz",
+        "pyzw",
+        "searchconnector-ms",
+        "theme",
+        "themepack",
+        "wsb",
+        "xlam",
+        "xlsb",
+        "xltm",
         "docm",
         "img",
         "iso",
@@ -306,7 +325,15 @@ pub fn is_program(path: &Path) -> io::Result<bool> {
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     // Windows leaves out dots and spaces at the end
-    Ok(fs::metadata(path)?.is_file() && STARTS.contains(&ending.trim_end_matches(['.', ' '])))
+    let ending = ending.trim_end_matches(['.', ' ']);
+    Ok(fs::metadata(path)?.is_file() && (STARTS.contains(&ending) || is_dangerous(ending)))
+}
+
+/// What Windows itself holds for dangerous, which can be changed by an administrator.
+fn is_dangerous(ending: &str) -> bool {
+    let ending: Vec<u16> = format!(".{ending}").encode_utf16().chain([0]).collect();
+    // SAFETY: the text ends with a zero
+    unsafe { AssocIsDangerous(ending.as_ptr()) != 0 }
 }
 
 /// How this computer is called if nobody says otherwise.

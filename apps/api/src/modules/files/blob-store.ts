@@ -227,7 +227,7 @@ export class BlobStore {
     }
     const dir = path.dirname(target);
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-    await fs.rename(this.partPath(uploadId), target);
+    await replace(this.partPath(uploadId), target);
     await fs.rm(previewPath(this.config.dataDir, hash), { force: true }); // Perhaps of damaged content
     await syncDirectory(dir);
     await syncDirectory(path.dirname(dir));
@@ -339,5 +339,17 @@ export class BlobStore {
   /** Parts whose upload no longer exists. */
   async listParts(): Promise<string[]> {
     return fs.readdir(this.uploads);
+  }
+}
+
+/** Windows, where only tests run this server, replaces no file that somebody reads at this moment. */
+async function replace(from: string, to: string): Promise<void> {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await fs.rename(from, to);
+    } catch (err) {
+      if (process.platform !== 'win32' || (err as NodeJS.ErrnoException).code !== 'EPERM' || tries === 40) throw err;
+      await new Promise((r) => setTimeout(r, 50));
+    }
   }
 }

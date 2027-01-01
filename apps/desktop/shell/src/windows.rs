@@ -41,11 +41,16 @@ pub fn begin() {
     }
 }
 
+/// The most likely reason is said as well.
+pub fn no_window(text: &str) {
+    complain(&format!(
+        "{text}\n\nThe window needs WebView2 from Microsoft. It is part of Windows 11, and can be fetched for Windows 10."
+    ));
+}
+
 /// There is no window for text where it could be read.
 pub fn complain(text: &str) {
-    let text = wide(&format!(
-        "{text}\n\n6DAiNAS Cloud needs WebView2 from Microsoft. It is part of Windows 11, and can be fetched for Windows 10."
-    ));
+    let text = wide(text);
     // SAFETY: the texts end with a zero
     unsafe {
         MessageBoxW(

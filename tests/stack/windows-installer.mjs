@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -42,7 +43,7 @@ for (const name of ['6dainas-cloud.exe', 'dainas-sync.exe', 'LICENSE.txt', 'unin
 assert.ok(fs.existsSync(link));
 assert.equal(reg('query', UNINSTALL, '/v', 'UninstallString').status, 0);
 assert.match(run(path.join(place, 'dainas-sync.exe'), ['--help']).stdout, /connect/);
-step('installs quietly, without the rights of an administrator');
+step('installs quietly');
 
 assert.equal(run(cloud, ['--quit']).status, 0);
 assert.equal(count(), 0);
@@ -61,6 +62,41 @@ await until(() => count() === 1, 'the new one runs');
 await wait(3000);
 step('updates while it runs, and starts it again');
 
+// Waits for a server that never answers
+const silent = net.createServer().listen(0, '127.0.0.1');
+await new Promise((r) => silent.once('listening', r));
+const lines = [];
+silent.on('connection', (c) => lines.push(c.on('error', () => undefined)));
+const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'nothing-'));
+const sync = spawn(wine ?? path.join(place, 'dainas-sync.exe'), [...(wine ? [path.join(place, 'dainas-sync.exe')] : []), 'connect', `http://127.0.0.1:${silent.address().port}`, empty], { stdio: 'ignore' });
+await wait(3000);
+assert.equal(sync.exitCode, null, 'dainas-sync has to run for this');
+fs.writeFileSync(path.join(place, 'LICENSE.txt'), 'old');
+assert.equal(run(installer, ['/S']).status, 3);
+assert.equal(count(), 1, 'the app goes on');
+assert.equal(fs.readFileSync(path.join(place, 'LICENSE.txt'), 'utf8'), 'old');
+assert.equal(fs.existsSync(path.join(place, 'new')), false);
+silent.close();
+for (const c of lines) c.destroy();
+await until(() => sync.exitCode !== null, 'dainas-sync has ended');
+fs.rmSync(empty, { recursive: true });
+step('replaces nothing while dainas-sync runs, and the app goes on');
+
+fs.writeFileSync(path.join(place, 'new'), 'in the way');
+assert.equal(run(installer, ['/S']).status, 5);
+assert.equal(count(), 1, 'the app goes on');
+assert.equal(fs.readFileSync(path.join(place, 'LICENSE.txt'), 'utf8'), 'old');
+fs.rmSync(path.join(place, 'new'));
+step('replaces nothing if not everything can be written');
+
+fs.writeFileSync(path.join(place, 'licenses/OF-AN-OLD-VERSION.txt'), 'x');
+assert.equal(run(installer, ['/S', '/D=C:\\somewhere else']).status, 0);
+assert.equal(fs.existsSync(path.join(place, 'licenses/OF-AN-OLD-VERSION.txt')), false);
+assert.match(fs.readFileSync(path.join(place, 'LICENSE.txt'), 'utf8'), /AFFERO/);
+await until(() => count() === 1, 'the new one runs');
+await wait(3000);
+step('an update goes to the same place');
+
 reg('add', RUN, '/v', '6DAiNAS Cloud', '/d', 'x', '/f');
 reg('add', RUN, '/v', 'Of somebody else', '/d', 'x', '/f');
 run(path.join(place, 'uninstall.exe'), ['/S']); // Goes on by itself
@@ -73,4 +109,9 @@ assert.equal(reg('query', RUN, '/v', 'Of somebody else').status, 0);
 reg('delete', RUN, '/v', 'Of somebody else', '/f');
 fs.rmSync(place, { recursive: true });
 step('removes itself while it runs, and only itself');
+
+assert.equal(run(installer, ['/S']).status, 0);
+run(path.join(place, 'uninstall.exe'), ['/S']);
+await until(() => !fs.existsSync(place), 'the folder is gone', 60);
+step('leaves no empty folder');
 fs.rmSync(said);

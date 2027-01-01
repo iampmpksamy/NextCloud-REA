@@ -1,5 +1,6 @@
 ; The installer for Windows, for one person and without the rights of an administrator.
 ; Made by scripts/make-windows-installer.mjs, which gives FILES (a folder), OUT, VERSION and NUMBERS.
+; Ends with 0, 3 (something still runs), 4 (not this Windows) or 5 (could not be written).
 ; Quietly: 6dainas-cloud_…_setup.exe /S      Remove quietly: uninstall.exe /S
 Unicode true
 !include MUI2.nsh
@@ -18,7 +19,7 @@ Name "${APP}"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\${APP}"
 RequestExecutionLevel user
-SetCompressor /SOLID lzma
+SetCompressor /SOLID zlib
 ManifestDPIAware true
 ManifestSupportedOS Win10
 BrandingText "${APP} ${VERSION}"
@@ -35,8 +36,8 @@ VIAddVersionKey LegalCopyright "2026 6DAiNAS. AGPL-3.0-only"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\6dainas-cloud.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open ${APP}"
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_LICENSE "${FILES}\LICENSE.txt"
 !define MUI_LICENSEPAGE_BUTTON "Next"
+!insertmacro MUI_PAGE_LICENSE "${FILES}\LICENSE.txt"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "The program goes. Your synced files, your settings and the access to your server stay. To take back the access as well, sign out in the app first."
@@ -44,87 +45,155 @@ VIAddVersionKey LegalCopyright "2026 6DAiNAS. AGPL-3.0-only"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
-Var again
+Var again ; 1: the app ran before
+Var free
 
-; A program that runs cannot be overwritten. $0: 1 if this one is free
+; A program that runs cannot be overwritten
 !macro IsFree file
-  StrCpy $0 1
+  StrCpy $free 1
   ${If} ${FileExists} "${file}"
     ClearErrors
     FileOpen $1 "${file}" a
     ${If} ${Errors}
-      StrCpy $0 0
+      StrCpy $free 0
     ${Else}
       FileClose $1
     ${EndIf}
   ${EndIf}
 !macroend
 
-; Asks the running program to end, and waits for it. It is never killed: a file may be on its way
+; Up to 15 seconds, and then as long as somebody presses "Retry"
+!macro WaitFor file who mark
+  StrCpy $2 0
+  wait${mark}:
+    !insertmacro IsFree "${file}"
+    ${If} $free = 0
+      IntOp $2 $2 + 1
+      ${If} $2 < 60
+        Sleep 250
+        Goto wait${mark}
+      ${EndIf}
+      StrCpy $2 0
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${who} Then try again." /SD IDCANCEL IDRETRY wait${mark}
+      SetErrorLevel 3
+      Goto runs
+    ${EndIf}
+!macroend
+
+; Asks the running app to end, and waits for it. It is never killed: a file may be on its way
 !macro EndRunning un
 Function ${un}EndRunning
   StrCpy $again 0
+  ; First the one that cannot be asked. Until it has ended, the app goes on
+  !insertmacro WaitFor "$INSTDIR\dainas-sync.exe" "dainas-sync is still running. End it." Sync
   !insertmacro IsFree "$INSTDIR\6dainas-cloud.exe"
-  ${If} $0 = 0
+  ${If} $free = 0
     StrCpy $again 1
-    DetailPrint "Asking the running program to end"
+    DetailPrint "Asking the running app to end"
     ExecWait '"$INSTDIR\6dainas-cloud.exe" --quit'
   ${EndIf}
-  StrCpy $2 0
-  wait:
-    !insertmacro IsFree "$INSTDIR\6dainas-cloud.exe"
-    StrCpy $3 $0
-    !insertmacro IsFree "$INSTDIR\dainas-sync.exe"
-    ${If} $3 = 1
-    ${AndIf} $0 = 1
-      Return
-    ${EndIf}
-    IntOp $2 $2 + 1
-    ${If} $2 < 60
-      Sleep 250
-      Goto wait
-    ${EndIf}
-    StrCpy $2 0
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${APP} is still running. Quit it from its icon beside the clock, and end dainas-sync if it runs. Then try again." /SD IDCANCEL IDRETRY wait
-  SetErrorLevel 3
-  Abort "${APP} is still running. Nothing was changed."
+  !insertmacro WaitFor "$INSTDIR\6dainas-cloud.exe" "${APP} is still running. Quit it from its icon beside the clock." App
+  Return
+  runs:
+  Call ${un}GoOn
+  Abort "Something is still running. Nothing was replaced or removed."
+FunctionEnd
+
+; The app ran before, and nobody clicks on a last page that opens it
+Function ${un}GoOn
+  ${If} $again = 1
+    Exec '"$INSTDIR\6dainas-cloud.exe" --background'
+  ${EndIf}
 FunctionEnd
 !macroend
 !insertmacro EndRunning ""
 !insertmacro EndRunning "un."
 
 Function .onInit
-  ${IfNot} ${RunningX64}
-  ${OrIfNot} ${AtLeastWin10}
-    MessageBox MB_OK|MB_ICONSTOP "${APP} needs Windows 10 or 11 with 64 bits." /SD IDOK
-    SetErrorLevel 4
-    Abort
+  ; The program is for x64. Windows 11 can run it on ARM as well, Windows 10 cannot
+  ${If} ${AtLeastWin10}
+    ${If} ${IsNativeAMD64}
+      Goto fits
+    ${ElseIf} ${IsNativeARM64}
+    ${AndIf} ${AtLeastBuild} 22000
+      Goto fits
+    ${EndIf}
   ${EndIf}
+  MessageBox MB_OK|MB_ICONSTOP "${APP} needs Windows 10 or 11 with 64 bits." /SD IDOK
+  SetErrorLevel 4
+  Quit
+  fits:
   SetRegView 64
+  ; Always the same place, whatever /D= says: an update has to find what it replaces
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${APP}"
 FunctionEnd
 
 Function un.onInit
   SetRegView 64
 FunctionEnd
 
+; What was unpacked and is not in its place
+Function .onInstFailed
+  SetOutPath "$TEMP" ; A folder that is in use cannot go
+  RMDir /r "$INSTDIR\new"
+FunctionEnd
+
+; Takes one file out of "new". The old one goes only when the new one is there
+!macro Place file
+  Delete "$INSTDIR\${file}.old"
+  ClearErrors
+  ${If} ${FileExists} "$INSTDIR\${file}"
+    Rename "$INSTDIR\${file}" "$INSTDIR\${file}.old"
+  ${EndIf}
+  ${IfNot} ${Errors}
+    Rename "$INSTDIR\new\${file}" "$INSTDIR\${file}"
+    ${If} ${Errors}
+      Rename "$INSTDIR\${file}.old" "$INSTDIR\${file}"
+      SetErrors
+    ${EndIf}
+  ${EndIf}
+  ${If} ${Errors}
+    Goto failed
+  ${EndIf}
+  Delete "$INSTDIR\${file}.old"
+!macroend
+
 Section
   SetShellVarContext current
-  Call EndRunning
-  SetOutPath "$INSTDIR"
-  SetOverwrite on
+  ; For everything that ends this section too early, such as a full disk
+  SetErrorLevel 5
+  ; Unpacked beside the old one, which still runs
+  RMDir /r "$INSTDIR\new"
   ClearErrors
+  SetOutPath "$INSTDIR\new"
   File "${FILES}\6dainas-cloud.exe"
   File "${FILES}\dainas-sync.exe"
   File "${FILES}\LICENSE.txt"
-  SetOutPath "$INSTDIR\licenses"
+  WriteUninstaller "$INSTDIR\new\uninstall.exe"
+  SetOutPath "$INSTDIR\new\licenses"
   File "${FILES}\licenses\*.*"
   SetOutPath "$INSTDIR"
-  WriteUninstaller "$INSTDIR\uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\6dainas-cloud.exe"
   ${If} ${Errors}
-    SetErrorLevel 5
-    Abort "Not everything could be written. Is the disk full?"
+    Abort "Not everything could be written. Is the disk full? Nothing was replaced."
   ${EndIf}
+
+  Call EndRunning
+  SetErrorLevel 5
+  !insertmacro Place "dainas-sync.exe"
+  !insertmacro Place "LICENSE.txt"
+  !insertmacro Place "uninstall.exe"
+  ; The texts of an older version may have other names
+  Delete "$INSTDIR\licenses\*.txt"
+  Delete "$INSTDIR\licenses\*.html"
+  CreateDirectory "$INSTDIR\licenses"
+  ClearErrors
+  CopyFiles /SILENT "$INSTDIR\new\licenses\*.*" "$INSTDIR\licenses"
+  ${If} ${Errors}
+    Goto failed
+  ${EndIf}
+  !insertmacro Place "6dainas-cloud.exe"
+  RMDir /r "$INSTDIR\new"
+  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\6dainas-cloud.exe"
   WriteRegStr HKCU "${UNINSTALL}" DisplayName "${APP}"
   WriteRegStr HKCU "${UNINSTALL}" DisplayVersion "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL}" DisplayIcon "$INSTDIR\6dainas-cloud.exe"
@@ -150,11 +219,14 @@ Section
     without:
   ${EndIf}
 
-  ; It ran before the update, and nobody clicks on the last page: go on
-  ${If} $again = 1
-  ${AndIf} ${Silent}
-    Exec '"$INSTDIR\6dainas-cloud.exe" --background'
+  ${If} ${Silent}
+    Call GoOn
   ${EndIf}
+  SetErrorLevel 0
+  Return
+  failed:
+  Call GoOn
+  Abort "Not everything could be replaced. Is the disk full? Try again."
 SectionEnd
 
 Section "Uninstall"
@@ -164,7 +236,8 @@ Section "Uninstall"
   Delete "$INSTDIR\6dainas-cloud.exe"
   Delete "$INSTDIR\dainas-sync.exe"
   Delete "$INSTDIR\LICENSE.txt"
-  !include "${FILES}\..\remove.nsh"
+  Delete "$INSTDIR\licenses\*.txt"
+  Delete "$INSTDIR\licenses\*.html"
   RMDir "$INSTDIR\licenses"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

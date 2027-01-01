@@ -170,7 +170,7 @@ export class SetupComponent {
 
   protected choosePlace(p: Place): void {
     // Only a suggestion that nobody has changed is replaced
-    const name = (x: Place) => (this.windows() ? x.name.replace(/[<>:"/\\|?*\0-\x1f]/g, ' ').replace(/[. ]+$/, '') || 'Shared' : x.name.replace(/[/\0]/g, ' '));
+    const name = (x: Place) => (this.windows() ? x.name.replace(/[<>:"/\\|?*\p{Cc}]/gu, ' ').replace(/[. ]+$/, '') || 'Shared' : x.name.replace(/[/\0]/g, ' '));
     const suggest = (x: Place) => `${this.state.state()!.home}${this.windows() ? '\\' : '/'}${x.own ? '6DAiNAS' : name(x)}`;
     const before = this.place();
     if (!this.folder() || (before && this.folder() === suggest(before))) this.folder.set(suggest(p));

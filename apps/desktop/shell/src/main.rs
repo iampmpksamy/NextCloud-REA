@@ -218,7 +218,7 @@ fn show(app: &AppHandle, page: Option<&str>) {
             match made {
                 Ok(w) => w,
                 Err(e) => {
-                    system::complain(&format!("The window cannot be opened: {e}"));
+                    system::no_window(&format!("The window cannot be opened: {e}"));
                     return;
                 }
             }
@@ -230,6 +230,16 @@ fn show(app: &AppHandle, page: Option<&str>) {
     if let Some(page) = page {
         let _ = app.emit("page", page);
     }
+}
+
+/// Windows belong to the first thread, and the icon may have one of its own. Never at once: a window that is made while
+/// another event is still being answered can hang on Windows.
+fn show_soon(app: &AppHandle, page: Option<&'static str>) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let inner = app.clone();
+        let _ = app.run_on_main_thread(move || show(&inner, page));
+    });
 }
 
 /// The piece of a file that is on its way may still arrive, but nobody waits long for it. A power cut would do no harm
@@ -266,9 +276,7 @@ fn chosen(app: &AppHandle, what: &str) {
     match what {
         "open" | "settings" => {
             let page = (what == "settings").then_some("settings");
-            let inner = app.clone();
-            // Windows belong to the first thread, and the icon has one of its own
-            let _ = app.run_on_main_thread(move || show(&inner, page));
+            show_soon(app, page);
         }
         "folder" => {
             if let Some(f) = all.folders().first() {
@@ -302,7 +310,7 @@ fn main() {
             if asked("--quit") {
                 end(app); // The installer wants to replace the program
             } else if !asked("--background") {
-                show(app, None);
+                show_soon(app, None);
             }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -362,7 +370,12 @@ fn main() {
     match built {
         Ok(app) => app.run(|_, _| {}),
         Err(e) => {
-            system::complain(&format!("The program cannot start: {e}"));
+            let why = format!("The program cannot start: {e}");
+            if ends {
+                eprintln!("{why}"); // Nobody waits for an answer, only the installer
+            } else {
+                system::complain(&why);
+            }
             std::process::exit(1);
         }
     }

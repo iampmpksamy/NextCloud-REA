@@ -16,6 +16,10 @@ pub fn complain(text: &str) {
     eprintln!("{text}");
 }
 
+pub fn no_window(text: &str) {
+    complain(text);
+}
+
 pub fn open(what: &str) -> Result<(), String> {
     let child = program("xdg-open")
         .arg(what)

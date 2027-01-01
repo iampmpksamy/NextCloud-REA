@@ -5,7 +5,7 @@ name: Windows
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["crates/**", "tests/sync/**", "tests/helpers/**", "apps/desktop/**", "infrastructure/**", "tests/window/**", "tests/stack/windows-installer.mjs", "scripts/make-windows-installer.mjs", ".github/workflows/windows.yml"]
+    paths: ["crates/**", "tests/sync/**", "tests/helpers/**", "apps/desktop/**", "apps/api/**", "packages/**", "package-lock.json", "LICENSE", "licenses/**", "infrastructure/**", "tests/window/**", "tests/stack/windows-installer.mjs", "scripts/make-windows-installer.mjs", ".github/workflows/windows.yml"]
 
 permissions:
   contents: read

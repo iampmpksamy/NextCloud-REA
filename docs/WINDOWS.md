@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Needs | Windows 10 or 11 with 64 bits (x86), and WebView2 from Microsoft. Windows 11 has it. If it is missing, the installer offers its download |
+| Needs | Windows 10 or 11 with 64 bits (x86), or Windows 11 on ARM (not tried), and WebView2 from Microsoft. Windows 11 has it. If it is missing, the installer offers its download |
 | Installs into | `%LOCALAPPDATA%\Programs\6DAiNAS Cloud`, only for you, without an administrator |
 | Settings | `%APPDATA%\com.sixdainas.cloud` |
 | The key of this computer | In the Credential Manager of Windows, below "Windows Credentials" |
@@ -22,12 +22,16 @@ Get-FileHash .\6dainas-cloud_0.4.0-dev_x86_64_setup.exe
 | Install or update | `6dainas-cloud_…_setup.exe /S` |
 | Remove | `"%LOCALAPPDATA%\Programs\6DAiNAS Cloud\uninstall.exe" /S` |
 
+The installer, not the remover, says how it went:
+
 | Ends with | Means |
 |---|---|
 | 0 | Done |
-| 3 | The app or `dainas-sync` still runs. Nothing was changed |
+| 3 | The app or `dainas-sync` still runs. Nothing was replaced. End it and try again |
 | 4 | This Windows does not fit |
-| 5 | Not everything could be written |
+| 5 | Not everything could be written, for example because the disk is full. The old version is still there. Try again |
+
+The remover goes on by itself after it has answered. It is done when the folder is gone. It removes nothing while `dainas-sync` runs.
 
 An update is the same as installing again. A running app is asked to end first; after a quiet update it is started again. The app does not look for updates by itself.
 
@@ -58,4 +62,4 @@ node scripts/make-windows-installer.mjs out
 
 - A signature. A certificate for programs costs money every year and is bound to a person or company, so the owner decides
 - A sign beside the files in the Explorer, and files that are fetched only when they are opened
-- Computers with ARM processors
+- A program made for ARM processors
