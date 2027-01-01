@@ -27,6 +27,8 @@ export async function createConfiguredApp(overrides: Partial<AppConfig> = {}): P
   app.use((req: Request, _res: Response, next: NextFunction) => clientAddress.run(req.ip, () => holder.run({}, next)));
   // Before anything reads the body: there a JSON file is a file. Its answers are not those of the API either.
   app.use('/dav', (req: Request, res: Response) => void app.get(DavService).handle(req, res));
+  // Where programs look first when they only know the name of the server (RFC 6764)
+  app.use(/^\/\.well-known\/(caldav|carddav)\/?$/, (_req: Request, res: Response) => void res.redirect(308, '/dav/'));
   // A whole file in one request can take hours. nginx in front ends connections on which nothing moves.
   app.getHttpServer().requestTimeout = 0;
   app.use((req: Request, _res: Response, next: NextFunction) => {

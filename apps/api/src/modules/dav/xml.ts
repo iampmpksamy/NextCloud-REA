@@ -12,6 +12,7 @@ export interface Element {
   name: string;
   children: Element[];
   text: string;
+  attributes?: Record<string, string>;
 }
 
 const bad = (): never => fail(HttpStatus.BAD_REQUEST, 'BAD_XML', 'This is not well-formed XML.');
@@ -28,6 +29,8 @@ export function parseXml(source: string): Element | null {
   parser.on('opentag', (tag) => {
     if ((count += 1) > MOST_ELEMENTS || open.length > 50) bad();
     const element: Element = { ns: tag.uri, name: tag.local, children: [], text: '' };
+    const given = Object.values(tag.attributes as Record<string, { local: string; prefix: string; value: string }>).filter((a) => a.prefix !== 'xmlns' && a.local !== 'xmlns');
+    if (given.length) element.attributes = Object.fromEntries(given.map((a) => [a.local, a.value]));
     if (open.length) open.at(-1)!.children.push(element);
     else root = element;
     open.push(element);

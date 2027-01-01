@@ -56,6 +56,10 @@ import { SpacesService } from './modules/spaces/spaces.service';
 import { AuditService } from './modules/system/audit.service';
 import { SetupStepsController } from './modules/system/setup-steps.controller';
 import { SystemController } from './modules/system/system.controller';
+import { CalendarsController, EventsController, TasksController } from './modules/work/calendar.controller';
+import { CalendarService } from './modules/work/calendar.service';
+import { CollectionsService } from './modules/work/collections.service';
+import { WorkDavService } from './modules/work/work-dav.service';
 import { AccountController, AdminController } from './modules/users/users.controller';
 import { UsersService } from './modules/users/users.service';
 
@@ -85,7 +89,8 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
     @Inject(MailService) private readonly mail: MailService,
     @Inject(RestoreService) private readonly restore: RestoreService,
     @Inject(BackupsService) private readonly backups: BackupsService,
-    @Inject(NotificationsService) private readonly notifications: NotificationsService
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(CollectionsService) private readonly collections: CollectionsService
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -150,6 +155,7 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
         await this.audit.cleanUp();
         await this.notifications.cleanUp();
         await this.locks.cleanUp();
+        await this.collections.cleanUp();
         await this.files.cleanUp();
         await this.backups.warn();
       } catch (err) {
@@ -196,6 +202,9 @@ export class AppModule {
         FavouritesController,
         RecentController,
         TagsController,
+        CalendarsController,
+        EventsController,
+        TasksController,
         SpacesController,
         AdminSpacesController,
         SharesController,
@@ -227,6 +236,9 @@ export class AppModule {
         LocksService,
         FilesService,
         DavService,
+        WorkDavService,
+        CollectionsService,
+        CalendarService,
         BatchService,
         ArchiveService,
         PreviewsService,

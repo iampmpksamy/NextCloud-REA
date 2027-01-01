@@ -24,6 +24,13 @@ interface Stored {
   verified: boolean;
 }
 
+/** An invitation: the calendar of the receiver reads it. */
+export interface EventMail {
+  method: 'REQUEST' | 'CANCEL';
+  content: string;
+  replyTo: { name: string; address: string };
+}
+
 const SETTING = 'mail';
 const cleanCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const versionOf = (s: Stored) => crypto.createHash('sha256').update(JSON.stringify({ ...s, verified: false })).digest('hex');
@@ -152,11 +159,11 @@ export class MailService {
   }
 
   /** Throws when mail is not ready or the message could not be handed over. */
-  async send(to: string, subject: string, text: string): Promise<void> {
+  async send(to: string, subject: string, text: string, event?: EventMail): Promise<void> {
     const settings = await this.load();
     if (!settings?.verified) conflict('NO_MAIL', 'This server cannot send mail yet. An administrator can set it up.');
     try {
-      await this.deliver(settings, to, subject, text);
+      await this.deliver(settings, to, subject, text, event);
     } catch (err) {
       this.logger.warn(`A message was not sent: ${explain(err)}`);
       fail(HttpStatus.BAD_GATEWAY, 'MAIL_FAILED', 'The message could not be sent. Try again later.');
@@ -202,7 +209,7 @@ export class MailService {
     return (found.find((r) => r.family === 4) ?? found[0]!).address;
   }
 
-  private async deliver(s: Stored, to: string, subject: string, text: string): Promise<void> {
+  private async deliver(s: Stored, to: string, subject: string, text: string, event?: EventMail): Promise<void> {
     // Connects to the address that was checked. A second lookup could lead somewhere else.
     const address = await this.checkHost(s.host);
     const transport = nodemailer.createTransport({
@@ -223,7 +230,8 @@ export class MailService {
       const message = transport.sendMail({
         from: { name: '6DAiNAS Cloud', address: s.sender },
         to: { name: '', address: to },
-        subject: `6DAiNAS Cloud: ${subject}`,
+        subject: event ? subject : `6DAiNAS Cloud: ${subject}`,
+        ...(event ? { replyTo: event.replyTo, icalEvent: { method: event.method, filename: 'event.ics', content: event.content } } : {}),
         text: `${text}\n`,
         headers: { 'Auto-Submitted': 'auto-generated' }
       });

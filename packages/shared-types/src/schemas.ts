@@ -852,10 +852,14 @@ export const TakeLockSchema = z.strictObject({ minutes: z.number().int().min(1).
 export const EndLockSchema = z.strictObject({ reason: line(300).optional() });
 
 /** For programs that use an open standard. Each works for one app, opens only the files, and is shown once. */
-export const CreateAppPasswordSchema = z.strictObject({ name: line(100) });
+/** `files`: everything in the drive. `work`: calendars, tasks and contacts. */
+export const AppOpensSchema = z.enum(['files', 'work']);
+export type AppOpens = z.infer<typeof AppOpensSchema>;
+export const CreateAppPasswordSchema = z.strictObject({ name: line(100), opens: AppOpensSchema.default('files') });
 export interface AppPassword {
   id: string;
   name: string;
+  opens: AppOpens;
   createdAt: string;
   lastUsedAt: string | null;
 }

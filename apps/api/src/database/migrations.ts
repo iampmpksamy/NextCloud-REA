@@ -620,5 +620,65 @@ CREATE INDEX nodes_second_versions ON nodes (space_id) WHERE name LIKE '% (confl
 DROP INDEX nodes_second_versions;
 ALTER TABLE nodes DROP COLUMN both_stay;
 `
+  },
+  {
+    id: 16,
+    name: 'calendars_and_contacts',
+    up: `
+-- What an app password opens. Those from before were given for files, so they open nothing more.
+ALTER TABLE app_passwords ADD COLUMN opens TEXT NOT NULL DEFAULT 'files' CHECK (opens IN ('files', 'work'));
+-- A calendar or an address book. Whoever is a member of its space sees it.
+CREATE TABLE collections (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  space_id UUID NOT NULL REFERENCES spaces ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('calendar', 'contacts')),
+  name TEXT NOT NULL,
+  colour TEXT NOT NULL DEFAULT 'blue',
+  -- Counts every change, so that programs can ask for what is new
+  revision BIGINT NOT NULL DEFAULT 1,
+  -- Traces of deleted entries are complete from here on
+  traces_from BIGINT NOT NULL DEFAULT 0,
+  bytes BIGINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX collections_space ON collections (space_id);
+-- One event, task or contact, as the text that programs exchange. The other columns are read from it, to find it.
+CREATE TABLE entries (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  collection_id UUID NOT NULL REFERENCES collections ON DELETE CASCADE,
+  -- The last part of its address for programs
+  name TEXT NOT NULL,
+  uid TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('event', 'task', 'contact')),
+  data TEXT NOT NULL,
+  version TEXT NOT NULL,
+  revision BIGINT NOT NULL,
+  -- From the first date to the last, a little too wide. No end: it goes on for ever.
+  starts_at TIMESTAMPTZ,
+  ends_at TIMESTAMPTZ,
+  done_at TIMESTAMPTZ,
+  brief JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (collection_id, name)
+);
+CREATE UNIQUE INDEX entries_uid ON entries (collection_id, md5(uid));
+CREATE INDEX entries_revision ON entries (collection_id, revision);
+CREATE INDEX entries_time ON entries (collection_id, kind, starts_at);
+CREATE TABLE gone_entries (
+  collection_id UUID NOT NULL REFERENCES collections ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  revision BIGINT NOT NULL,
+  deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (collection_id, name)
+);
+-- Everybody begins with one of each
+INSERT INTO collections (space_id, kind, name) SELECT s.id, k.kind, k.name FROM spaces s, (VALUES ('calendar', 'Personal'), ('contacts', 'Contacts')) AS k(kind, name) WHERE s.kind = 'personal';
+`,
+    down: `
+DROP TABLE gone_entries, entries, collections;
+DELETE FROM app_passwords WHERE opens <> 'files';
+ALTER TABLE app_passwords DROP COLUMN opens;
+`
   }
 ];

@@ -4,7 +4,7 @@ import { pipeline } from 'node:stream/promises';
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ZodError } from 'zod';
-import { type FileItem, MOST_LOCK_MINUTES, redactString, type Space } from '@dainas/shared-types';
+import { type AppOpens, type FileItem, MOST_LOCK_MINUTES, redactString, type Space } from '@dainas/shared-types';
 import { fail, notFound } from '../../common/errors';
 import { holder } from '../../common/holder';
 import { Turns } from '../../common/turns';
@@ -15,6 +15,7 @@ import { FilesService, nameKey } from '../files/files.service';
 import { type HeldLock, LocksService } from '../files/locks.service';
 import { SharesService } from '../shares/shares.service';
 import { SpacesService } from '../spaces/spaces.service';
+import { WORK_AREAS, WORK_CLASSES, WORK_METHODS, WorkDavService } from '../work/work-dav.service';
 import { parseIf, parseTimeout } from './conditions';
 import { child, DAV, type Element, escapeXml, readXml, tag } from './xml';
 
@@ -76,7 +77,8 @@ export class DavService {
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(LocksService) private readonly locks: LocksService,
     @Inject(SharesService) private readonly shares: SharesService,
-    @Inject(SpacesService) private readonly spaces: SpacesService
+    @Inject(SpacesService) private readonly spaces: SpacesService,
+    @Inject(WorkDavService) private readonly work: WorkDavService
   ) {}
 
   async handle(req: Request, res: Response): Promise<void> {
@@ -122,20 +124,28 @@ export class DavService {
     }
     if (req.method === 'OPTIONS') {
       // Also without a password: Windows asks this first
-      res.setHeader('DAV', '1, 2');
+      const files = /^\/dav\/files(\/|$)/.test(req.originalUrl);
+      res.setHeader('DAV', files ? '1, 2' : WORK_CLASSES);
       res.setHeader('MS-Author-Via', 'DAV');
-      res.setHeader('Allow', METHODS);
+      res.setHeader('Allow', files ? METHODS : WORK_METHODS);
       return void res.status(200).setHeader('Content-Length', '0').end();
     }
-    const userId = await this.signIn(req);
-    if (!userId) {
+    const who = await this.signIn(req);
+    if (!who) {
       res.setHeader('WWW-Authenticate', 'Basic realm="6DAiNAS Cloud", charset="UTF-8"');
       fail(HttpStatus.UNAUTHORIZED, 'APP_PASSWORD_REQUIRED', 'Use your username and an app password. You make one in Settings, Other apps. The password of your account does not work here.');
     }
+    const { userId, opens } = who;
+    const names = this.namesOf(req.originalUrl);
+    const isWork = WORK_AREAS.includes(names[0] ?? '');
+    if (opens === 'work' ? names[0] === BASE[1] : isWork) {
+      fail(HttpStatus.FORBIDDEN, 'OTHER_APP_PASSWORD', opens === 'work' ? 'This app password opens calendars and contacts, not files.' : 'This app password opens files. Make another one for calendars and contacts, in Settings, Other apps.');
+    }
+    if (opens === 'work') return this.work.answer(req, res, userId, names);
     const lists = req.headers.if ? parseIf(String(req.headers.if)) : [];
     // The one of this request, so that locks know who comes
     holder.getStore()!.tokens = new Set(lists.flatMap((l) => l.conditions).flatMap((c) => (!c.not && c.token?.startsWith(TOKEN) ? [c.token.slice(TOKEN.length)] : [])));
-    const place = await this.find(userId, this.namesOf(req.originalUrl));
+    const place = await this.find(userId, names);
     if (lists.length) await this.mustHold(userId, place, lists);
     this.mustMatch(req, place);
     switch (req.method) {
@@ -173,7 +183,7 @@ export class DavService {
     return origin === this.config.webOrigin || (URL.canParse(origin) && new URL(origin).host === headers.host);
   }
 
-  private async signIn(req: Request): Promise<string | null> {
+  private async signIn(req: Request): Promise<{ userId: string; opens: AppOpens } | null> {
     const given = /^Basic ([A-Za-z0-9+/=]+)$/i.exec(req.headers.authorization ?? '')?.[1];
     if (!given) return null;
     const text = Buffer.from(given, 'base64').toString('utf8');
@@ -183,7 +193,7 @@ export class DavService {
     const found = await this.passwords.signIn(text.slice(0, colon).replace(/^.*\\/, ''), text.slice(colon + 1));
     if (!found) return null;
     holder.getStore()!.app = found.id;
-    return found.userId;
+    return found;
   }
 
   // ── Addresses ──
