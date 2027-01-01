@@ -715,6 +715,8 @@ export interface ItemDetails {
   changedBy: { id: string; displayName: string } | null;
   /** Of a folder: what lies inside, without older versions. */
   contents: { files: number; folders: number; bytes: number } | null;
+  /** False: shared for viewing only. */
+  mayEdit: boolean;
 }
 export interface SearchResults {
   /** First those whose name fits. */

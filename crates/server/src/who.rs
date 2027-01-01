@@ -16,6 +16,7 @@ const SHOWN: [&str; 12] =
 pub struct Person {
     pub user_id: Uuid,
     pub kind: String,
+    pub session_id: Uuid,
     /// For the audit log
     pub address: Option<String>,
 }
@@ -84,7 +85,13 @@ impl Api {
 
     /// Reads from the API with the rights of the person, never with more.
     pub async fn get(&self, path: &str, headers: &HeaderMap) -> Result<reqwest::Response> {
-        let response = self.client.get(format!("{}{path}", self.base)).headers(headers.clone()).send().await.map_err(|err| Self::unreachable(&err))?;
+        self.ask(Method::GET, path, headers, |r| r).await
+    }
+
+    /// Any other request, also with those rights.
+    pub async fn ask(&self, method: Method, path: &str, headers: &HeaderMap, with: impl FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder) -> Result<reqwest::Response> {
+        let request = with(self.client.request(method, format!("{}{path}", self.base)).headers(headers.clone()));
+        let response = request.send().await.map_err(|err| Self::unreachable(&err))?;
         if !response.status().is_success() {
             return Err(Self::refused(response).await);
         }

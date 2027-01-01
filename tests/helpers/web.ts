@@ -31,8 +31,8 @@ export interface TestWeb {
   close(): Promise<void>;
 }
 
-/** Serves the built pages with the headers of nginx, and passes /api on. Mail goes to the part in Rust, as in nginx. */
-export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, mailPort = 0): Promise<TestWeb> {
+/** Serves the built pages with the headers of nginx, and passes /api on. Mail and documents go to the part in Rust, as in nginx. */
+export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, servicesPort = 0, office = ''): Promise<TestWeb> {
   const opens: Array<() => void> = [];
   const holds: Array<{ url: RegExp; gate: Promise<void> }> = [];
   const fails = new Map<RegExp, number>();
@@ -61,7 +61,7 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, mailPort
         res.writeHead(status, { 'Content-Type': 'application/json' }).end('{"code":"INTERNAL","message":"Something went wrong."}');
         return;
       }
-      const api = http.request({ port: mailPort && url.pathname.startsWith('/api/v1/mail/') ? mailPort : apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
+      const api = http.request({ port: servicesPort && /^\/api\/v1\/(mail|office)(\/|$)/.test(url.pathname) ? servicesPort : apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
         if ([...losses].some((l) => l.test(url.pathname))) return void answer.resume().on('end', () => res.destroy());
         res.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(res);
@@ -75,7 +75,7 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, mailPort
     }
     let file = path.join(dist, path.normalize(url.pathname));
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dist, 'index.html');
-    for (const [name, value] of PAGE_HEADERS) res.setHeader(name, value);
+    for (const [name, value] of PAGE_HEADERS) res.setHeader(name, value.replaceAll(' $office', office && ` ${office}`));
     res.setHeader('Content-Type', TYPES[path.extname(file)] ?? 'application/octet-stream');
     fs.createReadStream(file).pipe(res);
   });
@@ -115,4 +115,43 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, mailPort
       })
     )
   );
+}
+
+/** The rules of nginx for what may reach the office server, in their order */
+const RULES = [...NGINX.slice(NGINX.indexOf('map $request_uri $editor {')).split('\n}')[0]!.matchAll(/^ {2}"?~(\*?)(\S+?)"? ([01]);$/gm)].map((m) => ({ address: new RegExp(m[2]!, m[1] ? 'i' : ''), open: m[3] === '1' }));
+export const mayReachOffice = (address: string) => RULES.find((r) => r.address.test(address))?.open ?? false;
+
+/** Stands in front of the office server like nginx: the line of the editor goes to the part in Rust. */
+export async function startOfficeFront(office: string, servicesPort: number): Promise<{ url: string; close(): Promise<void> }> {
+  const front = http.createServer((req, res) => {
+    if (!mayReachOffice(req.url ?? '')) return void res.writeHead(404).end();
+    const to = http.request(`${office}${req.url}`, { method: req.method, headers: { ...req.headers, cookie: '' } }, (answer) => {
+      res.writeHead(answer.statusCode ?? 502, answer.headers);
+      answer.pipe(res);
+    });
+    to.on('error', () => res.destroy());
+    req.pipe(to);
+  });
+  front.on('upgrade', (req, socket, head) => {
+    const to = http.request({ port: servicesPort, path: (req.url ?? '').replace('/cool/ws', '/office-line'), headers: req.headers });
+    to.on('response', (answer) => socket.end(`HTTP/1.1 ${answer.statusCode} No\r\nConnection: close\r\n\r\n`));
+    to.on('error', () => socket.destroy());
+    to.on('upgrade', (answer, line, first) => {
+      const headers = Object.entries(answer.headers).map(([name, value]) => `${name}: ${String(value)}\r\n`).join('');
+      socket.write(`HTTP/1.1 101 Switching Protocols\r\n${headers}\r\n`);
+      socket.write(first);
+      line.write(head);
+      socket.pipe(line).pipe(socket);
+      for (const [one, other] of [[socket, line], [line, socket]] as const) one.on('close', () => other.destroy()).on('error', () => other.destroy());
+    });
+    to.end();
+  });
+  await new Promise<void>((done) => front.listen(0, '127.0.0.1', done));
+  return {
+    url: `http://127.0.0.1:${(front.address() as AddressInfo).port}`,
+    close: () => new Promise((done) => {
+      front.close(() => done());
+      front.closeAllConnections();
+    })
+  };
 }

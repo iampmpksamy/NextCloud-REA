@@ -15,7 +15,7 @@ export interface HeldLock extends FileLock {
 }
 type Row = Record<string, unknown>;
 
-const LOCK = `l.node_id, l.token, l.user_id, l.session_id, l.app_password_id, l.owner, l.created_at, l.expires_at, u.display_name, COALESCE(s.name, a.name) AS with_name, n.name AS item_name
+const LOCK = `l.node_id, l.token, l.user_id, l.session_id, l.app_password_id, l.office, l.owner, l.created_at, l.expires_at, u.display_name, COALESCE(s.name, a.name, 'Office') AS with_name, n.name AS item_name
   FROM locks l JOIN nodes n ON n.id = l.node_id JOIN users u ON u.id = l.user_id AND u.disabled_at IS NULL LEFT JOIN sessions s ON s.id = l.session_id LEFT JOIN app_passwords a ON a.id = l.app_password_id
   WHERE l.expires_at > NOW() AND (s.id IS NULL OR s.expires_at > NOW())`;
 
@@ -29,7 +29,7 @@ const toLock = (r: Row): HeldLock => {
     with: String(r['with_name']),
     since: (r['created_at'] as Date).toISOString(),
     until: (r['expires_at'] as Date).toISOString(),
-    mine: Boolean(now && (r['session_id'] ? r['session_id'] === now.session : r['app_password_id'] === now.app))
+    mine: Boolean(now && (r['office'] ? r['office'] === now.office : r['session_id'] ? r['session_id'] === now.session : r['app_password_id'] === now.app))
   };
 };
 export const shownLock = ({ by, with: name, since, until, mine }: HeldLock): FileLock => ({ by, with: name, since, until, mine });
@@ -101,6 +101,7 @@ export class LocksService {
   /** Takes the lock, or renews one's own. */
   async take(userId: string, id: string, body: unknown): Promise<FileLock> {
     const { minutes } = TakeLockSchema.parse(body ?? {});
+    // The office server holds it for everybody who edits the document, so it does not end with one session
     return shownLock(await this.lock(userId, id, minutes * 60));
   }
 
@@ -124,12 +125,14 @@ export class LocksService {
       if (program && 'renew' in program) {
         if (!there?.mine || there.token !== program.renew) fail(HttpStatus.PRECONDITION_FAILED, 'LOCK_GONE', 'This lock has ended.');
       } else if (there && (program || !there.mine)) this.refuse(there, String(node['name']));
-      if (there) await tx.query("UPDATE locks SET expires_at = NOW() + make_interval(secs => $2) WHERE node_id = $1", [id, lasts]);
+      // One's own from the browser becomes the one of the document
+      const same = there && (!now.office || r['office']);
+      if (same) await tx.query("UPDATE locks SET expires_at = NOW() + make_interval(secs => $2) WHERE node_id = $1", [id, lasts]);
       else {
         await tx.query('DELETE FROM locks WHERE node_id = $1', [id]); // One that has ended
         await tx.query(
-          'INSERT INTO locks (node_id, user_id, session_id, app_password_id, owner, expires_at) VALUES ($1, $2, $3, $4, $5, NOW() + make_interval(secs => $6))',
-          [id, userId, now.session ?? null, now.session ? null : now.app, program && 'owner' in program ? program.owner : null, lasts]
+          'INSERT INTO locks (node_id, user_id, session_id, app_password_id, office, owner, expires_at) VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(secs => $7))',
+          [id, userId, now.office ? null : (now.session ?? null), now.session ? null : now.app, now.office ?? null, program && 'owner' in program ? program.owner : null, lasts]
         );
       }
       const [after] = await rowsOf(tx, `SELECT ${LOCK} AND l.node_id = $1`, [id]);
@@ -144,7 +147,10 @@ export class LocksService {
       const access = await this.hold(tx, userId, id);
       const [r] = await rowsOf(tx, `SELECT ${LOCK} AND l.node_id = $1`, [id]);
       if (!r) return undefined; // It has ended already
-      const other = r['user_id'] !== userId;
+      const office = holder.getStore()?.office;
+      // The office server ends only its own, for whoever was the last to edit
+      if (office && r['office'] !== office) fail(HttpStatus.PRECONDITION_FAILED, 'LOCK_GONE', 'This lock has ended.');
+      const other = r['user_id'] !== userId && !office;
       if (other) {
         if (access.share || access.role === 'member') fail(HttpStatus.FORBIDDEN, 'NOT_YOUR_LOCK', 'Only whoever holds the lock, or an owner or manager, can end it.');
         if (!reason) conflict('REASON_NEEDED', 'Say why. Whoever holds the lock will read it.');

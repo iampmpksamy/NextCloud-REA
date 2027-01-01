@@ -6,6 +6,7 @@ use crate::who::Person;
 use axum::http::StatusCode;
 use deadpool_postgres::Pool;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use tokio_postgres::Row;
 use uuid::Uuid;
 
@@ -125,7 +126,7 @@ pub fn not_found() -> Failure {
 
 pub struct Accounts {
     pub db: Pool,
-    pub key: ServerKey,
+    pub key: Arc<ServerKey>,
 }
 
 impl Accounts {

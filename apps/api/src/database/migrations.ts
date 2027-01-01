@@ -729,5 +729,21 @@ CREATE UNIQUE INDEX mailboxes_address ON mailboxes (user_id, LOWER(address));
     down: `
 DROP TABLE mailboxes;
 `
+  },
+  {
+    id: 19,
+    name: 'office',
+    up: `
+-- The lock of a document that is open in the office server. Everybody who edits it there shares it, so it belongs to no session.
+ALTER TABLE locks ADD COLUMN office TEXT;
+ALTER TABLE locks DROP CONSTRAINT locks_check;
+ALTER TABLE locks ADD CONSTRAINT locks_check CHECK (num_nonnulls(session_id, app_password_id, office) = 1);
+`,
+    down: `
+DELETE FROM locks WHERE office IS NOT NULL;
+ALTER TABLE locks DROP CONSTRAINT locks_check;
+ALTER TABLE locks ADD CONSTRAINT locks_check CHECK ((session_id IS NULL) <> (app_password_id IS NULL));
+ALTER TABLE locks DROP COLUMN office;
+`
   }
 ];

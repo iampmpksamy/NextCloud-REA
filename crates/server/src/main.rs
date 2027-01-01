@@ -7,6 +7,7 @@ mod error;
 mod guard;
 mod key;
 mod mail;
+mod office;
 mod time;
 mod turns;
 mod who;
@@ -78,7 +79,9 @@ async fn run() -> Result<(), String> {
         .map_err(|err| format!("FATAL: {err}"))?;
     let api = Arc::new(who::Api::new(&config.api)?);
     let dialer = Arc::new(connect::Dialer::new(guard::Guard::new(&config.allowed_private_hosts))?);
-    let mail = mail::Mail::new(db.clone(), key::ServerKey::new(&config.data_dir), api, dialer, guard::Guard::new(&config.picture_hosts));
+    let key = Arc::new(key::ServerKey::new(&config.data_dir));
+    let office = office::Offices::new(config.office, db.clone(), key.clone(), api.clone())?;
+    let mail = mail::Mail::new(db.clone(), key, api, dialer, guard::Guard::new(&config.picture_hosts));
 
     let tidy = mail.clone();
     tokio::spawn(async move {
@@ -91,6 +94,11 @@ async fn run() -> Result<(), String> {
     let app = Router::new()
         .route("/health", get(health).with_state(db))
         .nest("/api/v1/mail", mail::routes(mail.clone()))
+        .nest("/api/v1/office", office::routes(office.clone()))
+        // For the office server alone. nginx does not pass these addresses on.
+        .nest("/wopi", office::wopi::routes(office.clone()))
+        // From nginx, which passes on only this one
+        .route("/office-line", get(office::socket::open).with_state(office))
         .fallback(|| async { error::fail(StatusCode::NOT_FOUND, "NOT_FOUND", "This address does not exist.") })
         .layer(map_response(headers));
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await.map_err(|err| format!("FATAL: Port {}: {err}", config.port))?;

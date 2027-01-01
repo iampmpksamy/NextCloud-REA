@@ -379,7 +379,8 @@ export class SearchService {
       space: access.share ? null : { id: access.spaceId, kind: access.kind, name: access.name },
       owner: person(access.share ? 'giver' : 'owner'),
       changedBy: access.share && changedBy?.id !== userId ? null : changedBy,
-      contents
+      contents,
+      mayEdit: access.share?.rights !== 'view'
     };
   }
 

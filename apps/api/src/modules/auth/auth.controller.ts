@@ -43,6 +43,7 @@ import { TicketsService } from './tickets.service';
 interface SessionCheck {
   userId: string;
   kind: DeviceKind;
+  sessionId: string;
   /** For the audit log */
   address: string | null;
 }
@@ -542,8 +543,8 @@ export class AuthController {
   @Get('auth/check')
   @UseGuards(SessionGuard)
   check(@Req() req: AuthenticatedRequest): SessionCheck {
-    const { userId, kind } = req.auth!;
-    return { userId, kind, address: req.ip ?? null };
+    const { userId, kind, sessionId } = req.auth!;
+    return { userId, kind, sessionId, address: req.ip ?? null };
   }
 
   @Post('auth/check')
