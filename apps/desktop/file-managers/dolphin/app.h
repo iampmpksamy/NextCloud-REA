@@ -20,8 +20,8 @@ public:
     explicit App(QObject *parent = nullptr);
     ~App() override;
     bool isOurs(const QString &path) const;
-    /// Never waits. The answer comes later, or not at all if the app ends.
-    void ask(QJsonObject question, Answer answer);
+    /// Never waits. The answer comes later, or not at all if the app ends. False: it is not there.
+    bool ask(QJsonObject question, Answer answer);
     /// Waits for a moment until the app has said which folders it has. For a menu, which is made at once.
     void waitForRoots();
 
@@ -37,6 +37,7 @@ private:
     QLocalSocket m_line;
     QTimer m_again;
     QStringList m_roots;
+    bool m_told = false; // Perhaps that there are none
     QHash<int, Answer> m_answers;
     int m_count = 0;
 };

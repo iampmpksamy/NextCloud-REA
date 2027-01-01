@@ -63,16 +63,11 @@ const MENU: &str = r"Software\Classes\AllFileSystemObjects\shell\6DAiNASCloud";
 pub fn offer_in_file_manager(folders: &[Value]) {
     static NOW: Mutex<Option<String>> = Mutex::new(None);
     let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
-    // Paths cannot contain quotation marks here
+    // Paths cannot contain quotation marks here. Not the path for people: a Windows in another language translates it
     let inside: Vec<String> = folders
         .iter()
         .filter_map(|f| f["id"].as_str())
-        .map(|f| {
-            format!(
-                "System.ItemPathDisplay:~<\"{}\\\"",
-                f.trim_end_matches('\\')
-            )
-        })
+        .map(|f| format!("System.ParsingPath:~<\"{}\\\"", f.trim_end_matches('\\')))
         .collect();
     let inside = inside.join(" OR ");
     if now.as_ref() == Some(&inside) {
@@ -218,14 +213,17 @@ pub fn watch_line(tell: impl Fn(bool) + Send + 'static) {
     std::thread::spawn(move || {
         let mut before = None;
         loop {
-            // Without a line there is nothing to spare
-            let is = metered().unwrap_or(false);
+            let is = is_metered();
             if before.replace(is) != Some(is) {
                 tell(is);
             }
             std::thread::sleep(Duration::from_secs(20));
         }
     });
+}
+
+pub fn is_metered() -> bool {
+    metered().unwrap_or(false) // Without a line there is nothing to spare
 }
 
 fn metered() -> windows::core::Result<bool> {

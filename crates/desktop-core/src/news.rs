@@ -2,6 +2,7 @@
 
 use crate::Core;
 use dainas_sync_engine::api::{Api, Error, Notice};
+use dainas_sync_engine::disk::from_iso;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
@@ -9,6 +10,9 @@ use std::time::Duration;
 
 /// What was there when this program asked last, for each account. So nothing is told twice, also after a restart.
 pub type Seen = BTreeMap<String, Vec<String>>;
+
+const MINUTE: i64 = 60_000;
+const DAY: i64 = 24 * 60 * MINUTE;
 
 /// Asks now and then, as long as the program runs.
 pub fn listen(core: &Arc<Core>, every: Duration) {
@@ -57,8 +61,16 @@ fn ask(core: &Core, lines: &mut HashMap<String, Api>) {
 fn tell(core: &Core, account: &str, all: &[Notice]) {
     // Somebody who is added once more has a new notice with the old ID
     let mark = |n: &Notice| format!("{} {}", n.id, n.created_at);
-    let marks: Vec<String> = all.iter().map(mark).collect();
+    let time = |mark: &str| mark.split(' ').nth(1).and_then(from_iso);
     let before = core.settings.get().seen.get(account).cloned();
+    let newest = before.iter().flatten().filter_map(|m| time(m)).max();
+    let mut marks: Vec<String> = all.iter().map(mark).collect();
+    // One that goes away and comes back, for example with a file from the trash, is not new
+    for old in before.iter().flatten() {
+        if !marks.contains(old) && time(old) >= newest.map(|t| t - DAY) {
+            marks.push(old.clone());
+        }
+    }
     if before.as_ref() == Some(&marks) {
         return;
     }
@@ -69,12 +81,12 @@ fn tell(core: &Core, account: &str, all: &[Notice]) {
     let (Some(before), Ok(())) = (before, saved) else {
         return;
     };
-    // The server names the newest hundred. If one of them goes, an old one comes back at the end
-    let oldest = before.iter().filter_map(|m| m.split(' ').nth(1)).min();
+    // The server names only the newest. If one of them goes, an old one comes back at the end. And two that were made
+    // in the same moment may arrive one after the other
     let new: Vec<(String, String)> = all
         .iter()
         .filter(|n| !n.read && !before.contains(&mark(n)))
-        .filter(|n| oldest.is_none_or(|o| n.created_at.as_str() >= o))
+        .filter(|n| newest.is_none_or(|t| from_iso(&n.created_at).is_none_or(|c| c > t - MINUTE)))
         .filter_map(words)
         .collect();
     match &new[..] {

@@ -4,10 +4,14 @@ use crate::settings::Settings;
 use crate::{held, text, Desktop};
 use dainas_sync_engine::api::{Api, Kind};
 use dainas_sync_engine::engine::{journal_file, Report, Round};
+#[cfg(unix)]
+use dainas_sync_engine::journal::Stamp;
 use dainas_sync_engine::journal::{Base, Journal, Remote};
 use dainas_sync_engine::line::Line;
 use dainas_sync_engine::runner::{self, Control, How, News, State};
 use dainas_sync_engine::scan::HIDDEN;
+#[cfg(unix)]
+use dainas_sync_engine::scan::{is_scratch, What};
 use dainas_sync_engine::setup::open_journal;
 use dainas_sync_engine::{choice, disk, os};
 use serde_json::{json, Value};
@@ -51,7 +55,8 @@ struct Live {
     ended: Option<String>,
     problems: Vec<(String, String)>,
     waiting: usize,
-    later: usize,
+    /// Large files that wait for another line.
+    later: Vec<String>,
     passing: Option<Passing>,
     recent: VecDeque<Value>,
     last_change: Option<String>,
@@ -76,6 +81,8 @@ pub struct Folder {
     live: Mutex<Live>,
     /// Second versions that people were told about.
     told: Mutex<Option<HashSet<String>>>,
+    #[cfg(unix)]
+    index: Mutex<Option<Arc<Index>>>,
 }
 
 impl Folder {
@@ -95,6 +102,8 @@ impl Folder {
             running: Mutex::new(None),
             live: Mutex::default(),
             told: Mutex::new(None),
+            #[cfg(unix)]
+            index: Mutex::new(None),
         })
     }
 
@@ -348,13 +357,14 @@ impl Folder {
         let settled = !matches!(state, State::Working);
         let different = {
             let mut live = held(&self.live);
-            let before = (live.state, live.waiting, live.later);
-            let different = before != (Some(state), round.waiting, round.later)
+            let before = (live.state, live.waiting);
+            let different = before != (Some(state), round.waiting)
+                || live.later != round.later
                 || live.problems != problems
                 || round.changed > 0;
             live.state = Some(state);
             live.waiting = round.waiting;
-            live.later = round.later;
+            live.later = round.later.clone();
             // While it cannot look, the last known problems are still there
             if !matches!(state, State::Waiting | State::Paused) {
                 live.problems = problems;
@@ -429,7 +439,7 @@ impl Folder {
             "state": state,
             "why": why,
             "waiting": live.waiting,
-            "later": live.later,
+            "later": live.later.len(),
             "problems": live.problems.iter().map(|(path, words)| {
                 // Words for the terminal, which the page says with buttons
                 let missing = words.contains("--allow-deletes");
@@ -668,38 +678,30 @@ impl Folder {
         if paths.is_empty() || !self.chosen() {
             return vec![None; paths.len()];
         }
-        let Ok(j) = open_journal(&self.root) else {
-            return vec![None; paths.len()];
-        };
-        let places = Places::of(&j);
-        let two: HashSet<String> = self
-            .versions_in(&j)
-            .iter()
-            .map(|v| v.original_id.clone())
-            .collect();
-        let (calm, busy, problems) = {
+        let (calm, working, busy, open) = {
             let live = held(&self.live);
+            let problems = live.problems.iter().map(|(p, _)| p);
             (
                 live.ended.is_none()
                     && matches!(live.state, Some(State::InStep | State::NeedsAttention)),
+                live.state == Some(State::Working),
                 live.passing.as_ref().map(|p| PathBuf::from(&p.path)),
-                live.problems
-                    .iter()
-                    .map(|(p, _)| PathBuf::from(p))
+                problems
+                    .chain(&live.later)
+                    .map(PathBuf::from)
                     .collect::<Vec<_>>(),
             )
         };
-        // Folders in which something has not arrived yet, or has to go
-        let mut open: HashSet<&str> = HashSet::new();
-        let out = choice::below(&j.remote, &left_out(&j).unwrap_or_default());
-        for r in j.remote.values().filter(|r| !out.contains(&r.id)) {
-            if !j.base.get(&r.id).is_some_and(|b| agreed(b, r)) {
-                let mut up = r.parent.as_deref();
-                while let Some(p) = up.filter(|p| open.insert(p)) {
-                    up = j.remote.get(p).and_then(|x| x.parent.as_deref());
-                }
-            }
-        }
+        let Some(index) = self.index(working) else {
+            return vec![None; paths.len()];
+        };
+        // Something about the folder as a whole, for example that much is missing: then no folder in it is called synced
+        let calm = calm && !open.iter().any(|p| p.as_os_str().is_empty());
+        // What is never synced, such as links, is no reason to say that its folder waits
+        let open: Vec<PathBuf> = open
+            .into_iter()
+            .filter(|p| !os::look(&self.root.join(p)).is_ok_and(|m| m.what == What::Other))
+            .collect();
         let one = |path: &&Path| {
             let below = path.strip_prefix(&self.root).ok()?;
             let first = below.components().next()?;
@@ -711,27 +713,103 @@ impl Folder {
             if busy.as_ref().is_some_and(inside) {
                 return Some("passing");
             }
-            let Some(b) = places.at(below) else {
-                return Some("waits");
+            let Some(known) = index.at(below) else {
+                return (!index.view_only && self.may_be_sent(below, &m, index.device))
+                    .then_some("waits");
             };
-            if two.contains(&b.id) {
+            if index.two.contains(&known.id) {
                 return Some("two");
             }
-            let Some(r) = j.remote.get(&b.id).filter(|r| agreed(b, r)) else {
-                return Some("waits");
-            };
-            if problems.iter().any(inside) {
+            if !known.agreed || open.iter().any(inside) {
                 return Some("waits");
             }
-            match r.kind {
-                Kind::Folder if open.contains(r.id.as_str()) => Some("waits"),
+            match known.kind {
+                Kind::Folder if index.open.contains(&known.id) => Some("waits"),
                 // What was changed inside is only known after the next look at everything
                 Kind::Folder => calm.then_some("same"),
-                _ if m.stamp == b.stamp => Some("same"),
+                _ if m.stamp == known.stamp => Some("same"),
                 _ => Some("waits"),
             }
         };
         paths.iter().map(one).collect()
+    }
+
+    /// Something that the server does not know: will it ever go there?
+    #[cfg(unix)]
+    fn may_be_sent(&self, below: &Path, m: &os::Meta, device: u64) -> bool {
+        let scratch = m.what == What::File
+            && below
+                .file_name()
+                .is_some_and(|n| is_scratch(&n.to_string_lossy()));
+        let up = below.ancestors().skip(1);
+        m.what != What::Other
+            && m.device == device
+            && !scratch
+            && up
+                .filter(|p| !p.as_os_str().is_empty())
+                .all(|p| os::look(&self.root.join(p)).is_ok_and(|m| m.what == What::Folder))
+    }
+
+    /// Reading all notes takes a while with many files, and file managers ask often. So it is read again only when
+    /// something was written. While much is written, what was read a moment ago is good enough: at the end the file
+    /// managers hear of it once more.
+    #[cfg(unix)]
+    fn index(&self, working: bool) -> Option<Arc<Index>> {
+        let mut kept = held(&self.index);
+        let kept_both = self.settings.get().both_stay;
+        let written = written(&self.root);
+        if let Some(i) = kept.as_ref() {
+            let same = i.written == written && i.both_stay == kept_both;
+            let young = i.read_at.elapsed() < (i.took * 10).max(Duration::from_secs(1));
+            if (same && i.settled) || (working && young) {
+                return Some(i.clone());
+            }
+        }
+        let began = Instant::now();
+        // The time of a file changes only every few milliseconds: what was written just now may be written again with
+        // the same time
+        let settled = written.iter().all(|(time, _)| {
+            time.is_none_or(|t| t.elapsed().is_ok_and(|e| e > Duration::from_millis(100)))
+        });
+        let j = open_journal(&self.root).ok()?;
+        let mut open: HashSet<String> = HashSet::new();
+        let out = choice::below(&j.remote, &left_out(&j).unwrap_or_default());
+        for r in j.remote.values().filter(|r| !out.contains(&r.id)) {
+            if !j.base.get(&r.id).is_some_and(|b| agreed(b, r)) {
+                let mut up = r.parent.as_deref();
+                while let Some(p) = up.filter(|p| open.insert(p.to_string())) {
+                    up = j.remote.get(p).and_then(|x| x.parent.as_deref());
+                }
+            }
+        }
+        let known = j.base.values().map(|b| {
+            let place = (
+                b.parent.clone().unwrap_or_default(),
+                os::place_key(&b.local_name),
+            );
+            let known = Known {
+                id: b.id.clone(),
+                kind: b.kind,
+                stamp: b.stamp,
+                agreed: j.remote.get(&b.id).is_some_and(|r| agreed(b, r)),
+            };
+            (place, known)
+        });
+        let two = self.versions_in(&j).into_iter().map(|v| v.original_id);
+        let index = Arc::new(Index {
+            known: known.collect(),
+            two: two.collect(),
+            open,
+            view_only: j.get("rights").ok().flatten().as_deref() == Some("view"),
+            device: os::look(&self.root).ok()?.device,
+            written,
+            both_stay: kept_both,
+            settled,
+            read_at: Instant::now(),
+            took: began.elapsed(),
+        });
+        *kept = Some(index.clone());
+        Some(index)
     }
 
     /// A path below this folder, for the programs of the desktop.
@@ -802,4 +880,58 @@ impl<'a> Places<'a> {
         }
         found
     }
+}
+
+/// What file managers ask for, from the notes of one moment.
+#[cfg(unix)]
+struct Index {
+    /// By the folder (empty: the top) and the name here.
+    known: HashMap<(String, String), Known>,
+    /// Files that have a second version.
+    two: HashSet<String>,
+    /// Folders in which something has not arrived yet, or has to go.
+    open: HashSet<String>,
+    view_only: bool,
+    device: u64,
+    written: Written,
+    both_stay: Vec<String>,
+    /// Nothing else can have been written with the same time.
+    settled: bool,
+    read_at: Instant,
+    took: Duration,
+}
+
+#[cfg(unix)]
+struct Known {
+    id: String,
+    kind: Kind,
+    stamp: Stamp,
+    /// What this computer last had is what the server has now.
+    agreed: bool,
+}
+
+#[cfg(unix)]
+impl Index {
+    fn at(&self, below: &Path) -> Option<&Known> {
+        let mut found: Option<&Known> = None;
+        for part in below.components() {
+            let name = os::place_key(part.as_os_str().to_str()?);
+            let up = found.map_or(String::new(), |f| f.id.clone());
+            found = Some(self.known.get(&(up, name))?);
+        }
+        found
+    }
+}
+
+/// When the notes were written the last time, and how long they are.
+#[cfg(unix)]
+type Written = [(Option<std::time::SystemTime>, u64); 2];
+
+#[cfg(unix)]
+fn written(root: &Path) -> Written {
+    ["journal.db", "journal.db-wal"].map(|name| {
+        let meta = fs::metadata(root.join(HIDDEN).join(name)).ok();
+        let time = meta.as_ref().and_then(|m| m.modified().ok());
+        (time, meta.map_or(0, |m| m.len()))
+    })
 }

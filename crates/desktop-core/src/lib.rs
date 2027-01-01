@@ -89,12 +89,23 @@ struct Which {
     id: String,
 }
 
+/// Of a folder with more files the others are asked for one by one.
+#[cfg(unix)]
+const MOST_IN_ONE: usize = 5000;
+
 impl Core {
     /// `config`: the folder for the settings of this program. Starts what was running before.
-    pub fn new(config: &Path, desktop: Arc<dyn Desktop>) -> Arc<Core> {
+    /// `metered`: whether the line costs money now. Known before anything starts, or large files would begin.
+    pub fn new(config: &Path, desktop: Arc<dyn Desktop>, metered: bool) -> Arc<Core> {
         let settings = Arc::new(Settings::read(config));
         let line = Arc::new(Line::default());
-        line.set_limit(settings.get().upload_limit.map(|kb| kb * 1000));
+        line.set_limit(
+            settings
+                .get()
+                .upload_limit
+                .map(|kb| kb.saturating_mul(1000)),
+        );
+        line.let_large_files_wait(metered && settings.get().spare_metered);
         #[cfg(unix)]
         let beside = Arc::new(beside::Listeners::default());
         let core = Arc::new_cyclic(|_me| {
@@ -117,7 +128,7 @@ impl Core {
                 sign_in: Mutex::new(None),
                 count: Mutex::new(0),
                 line,
-                metered: AtomicBool::new(false),
+                metered: AtomicBool::new(metered),
                 #[cfg(unix)]
                 beside,
             }
@@ -160,6 +171,29 @@ impl Core {
             }
         }
         out
+    }
+
+    /// What lies in a folder, by its names. So a file manager that asks for one file after the other asks once.
+    #[cfg(unix)]
+    fn states_in(&self, folder: &Path) -> serde_json::Map<String, Value> {
+        if self.around(folder).is_none() {
+            return Default::default();
+        }
+        let names: Vec<String> = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .take(MOST_IN_ONE)
+            .collect();
+        let paths: Vec<String> = names
+            .iter()
+            .map(|n| folder.join(n).to_string_lossy().into_owned())
+            .collect();
+        let states = self.states(&paths);
+        names
+            .into_iter()
+            .zip(states.iter().map(|s| json!(s)))
+            .collect()
     }
 
     /// The address of a file or folder on the web. `show`: `share`, `versions`, or nothing for the item itself.
@@ -404,7 +438,7 @@ impl Core {
                         return Err("This limit is too small or too large.".into());
                     }
                     self.settings.change(|all| all.upload_limit = limit)?;
-                    self.line.set_limit(limit.map(|kb| kb * 1000));
+                    self.line.set_limit(limit.map(|kb| kb.saturating_mul(1000)));
                 }
                 if let Some(on) = s.spare_metered {
                     self.settings.change(|all| all.spare_metered = on)?;

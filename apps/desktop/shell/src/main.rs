@@ -407,7 +407,7 @@ fn main() {
                 Err(e) => eprintln!("There is no icon in the bar: {e}"),
             }
             let config = app.path().app_config_dir()?;
-            let core = Core::new(&config, shell.clone());
+            let core = Core::new(&config, shell.clone(), system::is_metered());
             core.listen(Duration::from_secs(60));
             let inner = core.clone();
             system::watch_line(move |metered| inner.metered(metered));

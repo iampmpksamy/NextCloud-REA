@@ -74,7 +74,11 @@ fn main() {
         keys: keys.then(|| config.join("keys.json")),
     };
     std::fs::create_dir_all(&config).unwrap();
-    let core = Core::new(&config, Arc::new(test));
+    let core = Core::new(
+        &config,
+        Arc::new(test),
+        std::env::var_os("METERED").is_some(),
+    );
     let every = std::env::var("ASK_EVERY_MS")
         .ok()
         .and_then(|t| t.parse().ok());

@@ -37,7 +37,7 @@ cargo build --release --manifest-path apps/desktop/shell/Cargo.toml
 
 **Much is missing:** if more than ten files, and more than half of all, are gone here, nothing is deleted on the server until you say so.
 
-**Metered networks:** if your system says that the line costs money, for example the hotspot of a phone, files over 10 MB wait in both directions until you are back on Wi-Fi or cable. Everything else goes on, and the app says how many files wait. NetworkManager or Windows decides what is metered; you can set it there for each network. Turn the waiting off in Settings.
+**Metered networks:** if your system says that the line costs money, for example the hotspot of a phone, files over 10 MB wait in both directions until you are back on Wi-Fi or cable. Everything else goes on, and the app says how many files wait. If such a file was changed here and on the server, yours keeps its name until the other one can come; then you get both. NetworkManager or Windows decides what is metered; you can set it there for each network. Turn the waiting off in Settings.
 
 **Upload limit:** for all folders and accounts together. Downloads have no limit.
 

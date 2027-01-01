@@ -145,5 +145,5 @@ it.skipIf(!PLUGINS)('shows signs and a menu in Dolphin', async () => {
     await fs.mkdir(b.path('plugins', to), { recursive: true });
     await fs.copyFile(path.join(PLUGINS!, `dainas-${name}.so`), b.path('plugins', to, `dainas-${name}.so`));
   }
-  await works(`dolphin${KDE}`, process.env['DOLPHIN'] ?? 'dolphin', ['--select', path.join(folder, 'plan.txt')], [330, 80], [...Array<string>(KDE === '5' ? 4 : 3).fill('Up'), 'Right']);
+  await works(`dolphin${KDE}`, process.env['DOLPHIN'] ?? 'dolphin', ['--select', path.join(folder, 'plan.txt')], [330, 80], ['6']);
 }, 120_000);

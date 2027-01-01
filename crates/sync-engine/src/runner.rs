@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub struct Control {
     bell: Bell,
-    /// The piece that is on its way still arrives, then the transfer rests. It goes on from there later.
+    /// What is on its way stops at once. It goes on later from the last piece that arrived.
     halt: Arc<AtomicBool>,
     wish: Mutex<Wish>,
 }

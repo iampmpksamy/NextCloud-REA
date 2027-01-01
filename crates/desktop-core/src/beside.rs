@@ -5,10 +5,11 @@ use crate::{held, text, Core, Desktop};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 /// More windows than anybody has open.
@@ -21,6 +22,9 @@ const PAUSE: Duration = Duration::from_secs(1);
 pub struct Listeners {
     lines: Mutex<Vec<Arc<Mutex<UnixStream>>>>,
     asked: AtomicBool,
+    /// Only one tells. Otherwise they would pile up behind somebody who does not read.
+    telling: Mutex<()>,
+    home: OnceLock<Option<(PathBuf, PathBuf)>>,
 }
 
 #[derive(Deserialize)]
@@ -28,6 +32,8 @@ struct Question {
     n: Value,
     #[serde(default)]
     look: Vec<String>,
+    /// Everything that lies in there.
+    folder: Option<String>,
     /// `share`, `versions`, `open`: the page in the browser. `link`: only its address.
     #[serde(rename = "do")]
     act: Option<String>,
@@ -38,11 +44,39 @@ fn say(line: &Mutex<UnixStream>, what: &Value) -> io::Result<()> {
     held(line).write_all(format!("{what}\n").as_bytes())
 }
 
+/// On some systems `/home` is a link to `/var/home`. Folders are known by their real place, and file managers show the
+/// one that the person came from.
 fn roots(core: &Core) -> Value {
-    json!({ "roots": core.all().iter().map(|f| f.id().to_string()).collect::<Vec<_>>() })
+    let mut all = Vec::new();
+    for folder in core.all() {
+        all.push(folder.id().to_string());
+        let other = core.beside.home().as_ref().and_then(|(said, real)| {
+            let below = folder.root.strip_prefix(real).ok()?;
+            said.join(below).to_str().map(str::to_string)
+        });
+        all.extend(other);
+    }
+    json!({ "roots": all })
 }
 
 impl Listeners {
+    /// What the person's folder is called, and where it really is, if that is different.
+    fn home(&self) -> &Option<(PathBuf, PathBuf)> {
+        self.home.get_or_init(|| {
+            let said = dainas_sync_engine::os::home()?;
+            let real = said.canonicalize().ok()?;
+            (said != real).then_some((said, real))
+        })
+    }
+
+    fn real(&self, path: String) -> String {
+        let real = self.home().as_ref().and_then(|(said, real)| {
+            let below = Path::new(&path).strip_prefix(said).ok()?;
+            real.join(below).to_str().map(str::to_string)
+        });
+        real.unwrap_or(path)
+    }
+
     /// Something is different. They ask again for what they show.
     pub fn tell(self: &Arc<Self>, core: &Weak<Core>) {
         if held(&self.lines).is_empty() || self.asked.swap(true, Ordering::SeqCst) {
@@ -51,11 +85,17 @@ impl Listeners {
         let (all, core) = (self.clone(), core.clone());
         std::thread::spawn(move || {
             std::thread::sleep(PAUSE);
+            let _one = held(&all.telling);
             all.asked.store(false, Ordering::SeqCst);
             let Some(core) = core.upgrade() else { return };
             let what = roots(&core);
             let lines = held(&all.lines).clone();
-            lines.iter().for_each(|l| drop(say(l, &what)));
+            for line in lines {
+                if say(&line, &what).is_err() {
+                    // Half a message may have arrived. Its thread ends with this, and takes it from the list
+                    let _ = held(&line).shutdown(Shutdown::Both);
+                }
+            }
         });
     }
 }
@@ -129,8 +169,12 @@ fn serve(
         if size == 0 || asked.last() != Some(&b'\n') {
             return Ok(());
         }
-        let Ok(q) = serde_json::from_slice::<Question>(&asked) else {
-            return Ok(());
+        let q = match serde_json::from_slice::<Question>(&asked) {
+            Ok(q) => q,
+            Err(why) => {
+                say(line, &json!({ "error": why.to_string() }))?;
+                continue;
+            }
         };
         let Some(core) = core.upgrade() else {
             return Ok(());
@@ -146,7 +190,14 @@ fn serve(
                     json!({ "error": why })
                 }
             },
-            _ => json!({ "states": core.states(&q.look) }),
+            _ => match q.folder {
+                Some(f) => json!({ "states": core.states_in(Path::new(&core.beside.real(f))) }),
+                None => {
+                    let paths: Vec<String> =
+                        q.look.into_iter().map(|p| core.beside.real(p)).collect();
+                    json!({ "states": core.states(&paths) })
+                }
+            },
         };
         a["n"] = q.n;
         say(line, &a)?;

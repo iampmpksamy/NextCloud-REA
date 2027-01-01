@@ -76,6 +76,10 @@ pub fn notify(title: &str, text: &str) {
 
 /// Says at once, and whenever it changes, whether the line costs money. NetworkManager knows it, for a Flatpak the portal.
 /// Call it on the first thread.
+pub fn is_metered() -> bool {
+    gio::NetworkMonitor::default().is_network_metered()
+}
+
 pub fn watch_line(tell: impl Fn(bool) + 'static) {
     let line = gio::NetworkMonitor::default();
     tell(line.is_network_metered());

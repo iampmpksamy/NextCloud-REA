@@ -50,7 +50,7 @@ public:
             add("versions", QStringLiteral("Versions (in web)"));
         }
         add("open", QStringLiteral("Open on the web"));
-        auto *top = new QAction(QIcon::fromTheme(QStringLiteral("com.sixdainas.cloud")), QStringLiteral("6DAiNAS Cloud"), parent);
+        auto *top = new QAction(QIcon::fromTheme(QStringLiteral("com.sixdainas.cloud")), QStringLiteral("&6DAiNAS Cloud"), parent);
         top->setMenu(menu);
         return {top};
     }

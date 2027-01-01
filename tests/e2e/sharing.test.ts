@@ -300,6 +300,15 @@ describe('Versions and sharing in the browser', () => {
     await lena.goto(`${web.url}/item/${id('plan.txt')}?show=versions`);
     await lena.getByRole('alert').waitFor();
     expect(await lena.getByText('plan.txt').count()).toBe(0);
+    // Only the file itself is shared, so there is no folder that could be opened
+    await tom.goto(`${web.url}/item/${id('plan.txt')}?show=share`);
+    const single = tom.getByRole('dialog', { name: 'Share “plan.txt”' });
+    await single.getByLabel('Name or workspace').fill('lena');
+    await single.getByRole('button', { name: /lena/ }).click();
+    await single.getByText('Shared with lena.').waitFor();
+    await lena.goto(`${web.url}/item/${id('plan.txt')}?show=share`);
+    await lena.getByText('can only be shared by them').waitFor();
+    await lena.getByRole('list', { name: 'Shared items' }).getByText('plan.txt').waitFor();
     await lena.context().close();
   });
 

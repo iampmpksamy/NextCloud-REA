@@ -48,7 +48,7 @@ export class ItemComponent {
       if (contents && show === 'open') return void this.router.navigate(folderLink({ space }, id), { replaceUrl: true });
       // A single file that somebody shared lies in no folder that could be opened
       const alone = !space && !parent;
-      await this.router.navigate(folderLink({ space }, parent), { replaceUrl: true, queryParams: alone ? {} : { show, item: id } });
+      await this.router.navigate(folderLink({ space }, parent), { replaceUrl: true, queryParams: alone ? { show } : { show, item: id } });
     } catch (err) {
       if (id === this.id()) this.error.set(this.state.errorText(err));
     }

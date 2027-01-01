@@ -15,10 +15,10 @@ The app window offers the same under **Files**, with the button at the end of ea
 
 | Sign | Means |
 |---|---|
-| Green, a tick | Synced: the server has the same |
+| Green, a tick | Synced: at the last contact the server had the same |
 | Blue, arrows | On its way, or waiting |
 | Brown, an exclamation mark | There are two versions of this file. Open the app to choose |
-| None | The app does not run, or it cannot say. A folder has no tick while the server cannot be reached |
+| None | The app does not run, it cannot say, or this is never synced: links, other disks, files that programs make for themselves. A folder has no tick while the server cannot be reached, or while the app asks whether many deletions were on purpose. A file keeps the tick of the last contact |
 
 ## Where it works
 
@@ -52,9 +52,12 @@ The app listens on `$XDG_RUNTIME_DIR/app/com.sixdainas.cloud/files.sock`, which 
 | App | `{"roots": ["/home/tom/6DAiNAS"]}` | The synced folders. Comes first, and again at most once a second when something changed: ask again for what you show |
 | File manager | `{"n": 1, "look": ["/home/tom/6DAiNAS/a.txt"]}` | How do these stand? |
 | App | `{"n": 1, "states": ["same"]}` | `same`, `passing`, `waits`, `two`, or `null` |
+| File manager | `{"n": 1, "folder": "/home/tom/6DAiNAS"}` | The same for everything in this folder, at most 5,000 names. The states come by name: `{"a.txt": "same"}` |
 | File manager | `{"n": 2, "do": "share", "path": "…"}` | `share`, `versions`, `open`: the app opens the page. `link`: it answers with the address |
 | App | `{"n": 2, "done": true}`, `{"n": 2, "link": "…"}` or `{"n": 2, "error": "…"}` | After an error the app also shows a message |
 
-It never hands out keys, names of other files or anything from the server, and it changes nothing.
+It never hands out keys or content, and it changes nothing. A link contains the address of the server and the ID of the item. Somebody who sends something else gets an error; somebody who does not read the answers for two seconds is cut off.
+
+If the home folder is a link, as on systems where `/home` leads to `/var/home`, both addresses count. Folders that you open through another link have no signs.
 
 In Windows the app writes its entry into the registry of the person (`Software\Classes\AllFileSystemObjects\shell\6DAiNASCloud`), limited to the synced folders. The entry starts the app with `--item share <path>`, which goes to the one that is running. Signing out and the uninstaller take it away.

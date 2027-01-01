@@ -152,10 +152,14 @@ it.runIf(FITS)('connects, goes on in the background, starts with Windows, and fo
   await expect.poll(async () => Object.keys(await onServer(tom)), { timeout: 30_000 }).toEqual(['a.txt', 'b.txt']);
 
   // The menu of the Explorer: only in the folder, and its command does what it says
-  const verbs = (at: string, name: string) =>
-    powershell(`(New-Object -ComObject Shell.Application).NameSpace('${at}').ParseName('${name}').Verbs() | ForEach-Object Name`);
-  expect(await verbs(folder, 'a.txt')).toContain('6DAiNAS Cloud');
-  expect(await verbs(path.dirname(PROGRAM), path.basename(PROGRAM))).not.toContain('6DAiNAS Cloud');
+  const names = async (at: string) =>
+    (await run('powershell', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.resolve('tests/helpers/explorer-menu.ps1'), at])).stdout.split(/\r?\n/);
+  const ours = ['6DAiNAS Cloud', '> Share (in web)', '> Copy link', '> Versions (in web)', '> Open on the web'];
+  const seen = await names(path.join(folder, 'a.txt'));
+  expect(seen.slice(seen.indexOf(ours[0]!)).slice(0, ours.length)).toEqual(ours);
+  const elsewhere = await names(path.dirname(folder));
+  expect(elsewhere).toContain('P&roperties');
+  expect(elsewhere).not.toContain(ours[0]);
   const entry = async (name: string) => (await run('reg', ['query', `${MENU}\\shell\\${name}\\command`, '/ve'])).stdout;
   expect(await entry('1link')).toContain(`${path.basename(PROGRAM)}" --item link "%1"`);
   const item = start(['--item', 'link', path.join(folder, 'a.txt')]);

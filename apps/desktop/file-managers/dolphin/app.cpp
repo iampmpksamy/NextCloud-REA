@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QStandardPaths>
+#include <utility>
 
 App::App(QObject *parent)
     : QObject(parent)
@@ -19,8 +20,8 @@ App::App(QObject *parent)
         }
         m_again.start();
         m_answers.clear();
-        if (!m_roots.isEmpty()) {
-            m_roots.clear();
+        m_roots.clear();
+        if (std::exchange(m_told, false)) {
             Q_EMIT gone();
         }
     });
@@ -46,7 +47,7 @@ void App::waitForRoots()
 {
     QElapsedTimer time;
     time.start();
-    while (m_roots.isEmpty() && m_line.state() == QLocalSocket::ConnectedState && time.elapsed() < 200) {
+    while (!m_told && m_line.state() == QLocalSocket::ConnectedState && time.elapsed() < 200) {
         m_line.waitForReadyRead(50);
         read();
     }
@@ -62,15 +63,16 @@ bool App::isOurs(const QString &path) const
     return false;
 }
 
-void App::ask(QJsonObject question, Answer answer)
+bool App::ask(QJsonObject question, Answer answer)
 {
     if (m_line.state() != QLocalSocket::ConnectedState) {
-        return;
+        return false;
     }
     m_count += 1;
     m_answers.insert(m_count, std::move(answer));
     question.insert(QStringLiteral("n"), m_count);
     m_line.write(QJsonDocument(question).toJson(QJsonDocument::Compact) + '\n');
+    return true;
 }
 
 void App::read()
@@ -78,6 +80,7 @@ void App::read()
     while (m_line.canReadLine()) {
         const QJsonObject said = QJsonDocument::fromJson(m_line.readLine()).object();
         if (said.contains(QStringLiteral("roots"))) {
+            m_told = true;
             m_roots.clear();
             const QJsonArray roots = said.value(QStringLiteral("roots")).toArray();
             for (const QJsonValue &root : roots) {

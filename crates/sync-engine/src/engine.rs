@@ -80,8 +80,8 @@ pub struct Round {
     pub changed: usize,
     /// Something is still being written, or waits for a second look.
     pub waiting: usize,
-    /// Large files that wait until the line costs nothing.
-    pub later: usize,
+    /// Large files that wait until the line costs nothing: where they are, or will be.
+    pub later: Vec<String>,
     pub problems: Vec<Problem>,
 }
 
@@ -1238,6 +1238,9 @@ impl Engine {
                     b.sha256 = r.sha256.clone();
                     b.stamp = v.tree.nodes[n].stamp;
                     self.journal.save_base(b)?;
+                } else if self.line.has_to_wait(r.size) {
+                    // It keeps its name until the other one can come
+                    self.out.later.push(v.tree.shown(n));
                 } else {
                     // First forgotten, then renamed: after a power cut in between, it is found as two files with one name
                     self.journal.forget_base(&r.id)?;
@@ -1288,11 +1291,19 @@ impl Engine {
                         if hash.is_some() && hash == r.sha256 {
                             return self.adopt_as(v, r, n, folder, &name);
                         }
+                        if self.line.has_to_wait(r.size) {
+                            self.out.later.push(v.tree.shown(n));
+                            return Ok(false);
+                        }
                         if !self.step_aside(v, n)? {
                             return Ok(false);
                         }
                     }
                     _ => {
+                        if r.kind == Kind::File && self.line.has_to_wait(r.size) {
+                            self.out.later.push(v.tree.shown(n));
+                            return Ok(false);
+                        }
                         if !self.step_aside(v, n)? {
                             return Ok(false);
                         }
@@ -1692,11 +1703,11 @@ impl Engine {
             Some(At::Here(n)) if self.journal.base.contains_key(id) => v.tree.path(*n),
             _ => v.tree.path(folder).join(&name),
         };
+        let shown = self.shown(&target);
         if self.line.has_to_wait(r.size) {
-            self.out.later += 1;
+            self.out.later.push(shown);
             return Ok(());
         }
-        let shown = self.shown(&target);
         let (Some(sha256), Some(version)) = (r.sha256.clone(), r.version.clone()) else {
             return Ok(());
         };
@@ -1704,7 +1715,7 @@ impl Engine {
         match self.download(&r, &shown, &sha256, &part) {
             Ok(()) => {}
             Err(Trouble::Later) => {
-                self.out.later += 1;
+                self.out.later.push(shown);
                 return Ok(());
             }
             Err(Trouble::Disk(e)) => {
@@ -2166,6 +2177,11 @@ impl Engine {
                         self.problem(shown, format!("It stays on this computer, because “{there}” is on the server already and was left out here. Give it another name."));
                         return None;
                     }
+                    // The other one waits for a line that costs nothing. Then both are compared, and this was counted
+                    let r = &self.journal.remote[other];
+                    if r.kind == Kind::File && self.line.has_to_wait(r.size) {
+                        return None;
+                    }
                     self.problem(shown, format!("It stays on this computer, because “{there}” is there already and Windows takes both names for the same."));
                 }
                 None
@@ -2608,10 +2624,12 @@ impl Engine {
                 }
             }
             // The server has another version by now: first that one comes here
-            if self.journal.remote.get(id).map(|r| &r.version)
-                != Some(&self.journal.base[id].version)
-            {
-                self.wait("send_file");
+            let there = self.journal.remote.get(id);
+            if there.map(|r| &r.version) != Some(&self.journal.base[id].version) {
+                // If that one waits for another line, this is no matter of seconds, and it was counted already
+                if !there.is_some_and(|r| self.line.has_to_wait(r.size)) {
+                    self.wait("send_file");
+                }
                 return Ok(());
             }
         }
@@ -2638,7 +2656,7 @@ impl Engine {
             return Ok(());
         }
         if self.line.has_to_wait(stamp.size) {
-            self.out.later += 1;
+            self.out.later.push(shown);
             return Ok(());
         }
         let mut about = self.api.place.describe(parent.as_deref(), own.is_some());
@@ -2689,7 +2707,7 @@ impl Engine {
                 Ok(())
             }
             Err(Trouble::Later) => {
-                self.out.later += 1;
+                self.out.later.push(shown);
                 Ok(())
             }
             Err(Trouble::Server(e)) => self.refused(&place, shown, e),

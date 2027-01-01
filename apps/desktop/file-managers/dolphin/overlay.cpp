@@ -11,6 +11,7 @@ namespace
 // Of a folder with more files only some change their signs by themselves
 constexpr int MOST_KNOWN = 5000;
 constexpr int AT_ONCE = 500;
+constexpr qsizetype MOST_BYTES = 500000; // The app takes questions up to twice that
 }
 
 class DainasOverlay : public KOverlayIconPlugin
@@ -25,10 +26,10 @@ public:
         m_soon.setSingleShot(true);
         m_soon.setInterval(20);
         connect(&m_soon, &QTimer::timeout, this, &DainasOverlay::askForNew);
-        connect(&m_app, &App::news, this, [this] {
-            look(m_known.keys());
-        });
+        connect(&m_app, &App::news, this, &DainasOverlay::askAgain);
         connect(&m_app, &App::gone, this, [this] {
+            m_open = 0;
+            m_changed = false;
             for (const QString &path : m_known.keys()) {
                 show(path, QString());
             }
@@ -85,6 +86,15 @@ private:
         m_new.clear();
     }
 
+    // Many changes do not make a queue: the next question for all waits for the answers
+    void askAgain()
+    {
+        m_changed = m_open > 0;
+        if (!m_changed) {
+            look(m_known.keys());
+        }
+    }
+
     void look(const QStringList &all)
     {
         QStringList paths;
@@ -95,12 +105,20 @@ private:
                 show(path, QString()); // For example signed out
             }
         }
-        for (int i = 0; i < paths.size(); i += AT_ONCE) {
-            const QStringList some = paths.mid(i, AT_ONCE);
-            m_app.ask({{QStringLiteral("look"), QJsonArray::fromStringList(some)}}, [this, some](const QJsonObject &said) {
+        for (int i = 0; i < paths.size();) {
+            QStringList some;
+            for (qsizetype size = 0; i < paths.size() && some.size() < AT_ONCE && size < MOST_BYTES; i++) {
+                some.append(paths[i]);
+                size += paths[i].toUtf8().size() + 10;
+            }
+            m_open += m_app.ask({{QStringLiteral("look"), QJsonArray::fromStringList(some)}}, [this, some](const QJsonObject &said) {
                 const QJsonArray states = said.value(QStringLiteral("states")).toArray();
                 for (int k = 0; k < states.size() && k < some.size(); k++) {
                     show(some[k], states[k].toString());
+                }
+                m_open--;
+                if (m_open == 0 && m_changed) {
+                    askAgain();
                 }
             });
         }
@@ -110,6 +128,8 @@ private:
     QHash<QString, QString> m_known;
     QStringList m_new;
     QTimer m_soon;
+    int m_open = 0; // Questions without an answer yet
+    bool m_changed = false;
 };
 
 #include "overlay.moc"

@@ -127,10 +127,18 @@ export class SharedComponent {
       untracked(() => {
         this.notice.set(null);
         void this.load(view).then(() => {
+          this.whyNot();
           if (meant && meant === this.meant()) this.point(meant);
         });
       });
     });
+  }
+
+  /** Somebody came from a menu for one file, which has no such page if only that file was shared. */
+  private whyNot(): void {
+    const show = this.params()?.get('show');
+    if (show === 'share') this.notice.set('What others have shared with you can only be shared by them.');
+    if (show === 'versions') this.notice.set('Older versions are not shown for a single file that somebody shared with you.');
   }
 
   private point(id: string): void {

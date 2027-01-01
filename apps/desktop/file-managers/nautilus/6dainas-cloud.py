@@ -18,6 +18,7 @@ PLACE = "app/com.sixdainas.cloud/files.sock"
 # Of a folder with more files only the last ones change their signs by themselves
 MOST_KNOWN = 5000
 AT_ONCE = 500
+MOST_BYTES = 500_000  # The app takes questions up to twice that
 AGAIN_AFTER = 10  # seconds
 SIGNS = {
     "same": "com.sixdainas.cloud-synced",
@@ -46,7 +47,9 @@ class App:
         self.line = None
         self.out = b""
         self.writing = False
-        self.asking = False
+        self.folders = {}  # Those that were asked for as a whole. True: the answer is there
+        self.again = []  # What is still to be asked after a change
+        self.changed = False
         self.connect()
 
     # ── The line ──
@@ -74,6 +77,8 @@ class App:
         self.line, self.out, self.writing, self.roots = None, b"", False, []
         self.states.clear()
         self.answers.clear()
+        self.folders.clear()
+        self.again, self.changed = [], False
         for tell in self.waiting.values():
             for done in tell:
                 done()
@@ -109,7 +114,7 @@ class App:
             return
         self.count += 1
         self.answers[self.count] = answer
-        self.out += json.dumps({"n": self.count, **question}).encode() + b"\n"
+        self.out += json.dumps({"n": self.count, **question}, ensure_ascii=False).encode() + b"\n"
         self.write()
 
     def write(self):
@@ -135,47 +140,67 @@ class App:
         return any(path.startswith(r) for r in self.roots)
 
     def look(self, path, done):
-        """Whoever asks is told once. Many questions of one moment go out together."""
+        """Whoever asks is told once. Nautilus asks for one file after the other, so the first question is for all."""
         self.waiting.setdefault(path, []).append(done)
-        if not self.asking:
-            self.asking = True
-            GLib.timeout_add(20, self.send)
+        folder = os.path.dirname(path)
+        if folder not in self.folders and self.is_ours(folder + "/"):
+            self.folders[folder] = False
+            self.ask({"folder": folder}, lambda said: self.told(folder, said))
+        elif self.folders.get(folder, True):
+            # Made since then, or there were too many
+            self.ask({"look": [path]}, lambda said: self.tell(path, (said.get("states") or [None])[0]))
 
-    def send(self):
-        self.asking = False
-        paths = list(self.waiting)
-        for i in range(0, len(paths), AT_ONCE):
-            self.send_some(paths[i : i + AT_ONCE])
-        return GLib.SOURCE_REMOVE
+    def told(self, folder, said):
+        self.folders[folder] = True
+        states = said.get("states")
+        states = states if isinstance(states, dict) else {}
+        for name, state in states.items():
+            self.keep(os.path.join(folder, name), state)
+        for path in [p for p in self.waiting if os.path.dirname(p) == folder]:
+            self.tell(path, states.get(os.path.basename(path)))
 
-    def send_some(self, paths):
-        def answer(said):
-            for path, state in zip(paths, said.get("states", [])):
-                self.keep(path, state)
-                for done in self.waiting.pop(path, []):
-                    done()
-
-        self.ask({"look": paths}, answer)
+    def tell(self, path, state):
+        self.keep(path, state)
+        for done in self.waiting.pop(path, []):
+            done()
 
     def keep(self, path, state):
         self.states[path] = state
         self.states.move_to_end(path)
         while len(self.states) > MOST_KNOWN:
-            self.states.popitem(last=False)
+            gone, _ = self.states.popitem(last=False)
+            self.folders.pop(os.path.dirname(gone), None)
 
     def ask_again(self):
-        known = list(self.states)
-        for i in range(0, len(known), AT_ONCE):
-            self.ask_some_again(known[i : i + AT_ONCE])
+        """After a change. One question at a time: many changes do not make a queue."""
+        if self.again:
+            self.changed = True
+            return
+        self.changed = False
+        self.again = list(self.states)
+        self.ask_some_again()
 
-    def ask_some_again(self, paths):
+    def ask_some_again(self):
+        paths, size = [], 0
+        while self.again and len(paths) < AT_ONCE and size < MOST_BYTES:
+            paths.append(self.again.pop())
+            size += len(paths[-1].encode()) + 10
+        if not paths:
+            if self.changed:
+                self.ask_again()
+            return
+        # Not empty until the answer is there
+        self.again.insert(0, paths[0])
+
         def answer(said):
+            self.again.pop(0)
             other = []
             for path, state in zip(paths, said.get("states", [])):
                 if path in self.states and self.states[path] != state:
                     self.states[path] = state
                     other.append(path)
             self.draw(other)
+            self.ask_some_again()
 
         self.ask({"look": paths}, answer)
 
@@ -191,7 +216,12 @@ APP = App()
 
 def path_of(file):
     place = file.get_location()
-    return place.get_path() if place and file.get_uri_scheme() == "file" else None
+    path = place.get_path() if place and file.get_uri_scheme() == "file" else None
+    try:
+        # A name that is no valid text is never synced, and the app could not read the question
+        return path if path and path.encode() else None
+    except UnicodeEncodeError:
+        return None
 
 
 class Cloud(GObject.GObject, Nautilus.InfoProvider, Nautilus.MenuProvider):

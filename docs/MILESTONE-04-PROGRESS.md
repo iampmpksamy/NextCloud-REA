@@ -128,11 +128,25 @@ Three parts, so that nearly everything can be tested without a window:
 - The pages may only listen for news and call one command. An address that a server names is opened only if it is a web page; a file only if it lies in the folder and is no program
 - Of two versions the one that was not chosen goes to the trash. If "this computer" wins, its content becomes a new version of the same file, so the other one stays in the history on the server
 
-Tests: `npm run test:desktop`, 20 situations behind the window and 5 long ways through the pages, with a real server, and with the automatic check for barriers in both themes. `npm run test:window`, the real program on a screen that nobody sees: window, tray menu, closing, starting twice, quitting. The second one needs WebKitGTK and is not part of the tests on GitHub.
+Tests: `npm run test:desktop`, 22 situations behind the window and 5 long ways through the pages, with a real server, and with the automatic check for barriers in both themes. `npm run test:window`, the real program on a screen that nobody sees: window, tray menu, closing, starting twice, quitting. The second one needs WebKitGTK and is not part of the tests on GitHub.
 
 ### In file managers
 
-How it works and what was tried is in [FILE-MANAGERS.md](FILE-MANAGERS.md). The app answers over a socket that only the same person can reach; the extensions never wait for it. A file is called synced only if its time and size on the disk are those of the last agreement with the server, and a folder only while the server can be reached and nothing in it is open. `tests/window/file-managers.test.ts` runs with the real Nautilus and Dolphin, also on GitHub (`.github/workflows/linux-packages.yml`).
+How it works and what was tried is in [FILE-MANAGERS.md](FILE-MANAGERS.md). The app answers over a socket that only the same person can reach; the extensions never wait for it, except the first menu in Dolphin, for at most 0.2 seconds. A file is called synced only if its time and size on the disk are those of the last agreement with the server, and a folder only while the server can be reached and nothing in it is open. `tests/window/file-managers.test.ts` runs with the real Nautilus and Dolphin, also on GitHub (`.github/workflows/linux-packages.yml`).
+
+Somebody who had not written this part, nor the upload limit, the metered networks and the messages, read them on 1 January 2027. No P0. 1 P1, 5 P2, 9 P3; all are changed.
+
+| | Found | Now |
+|---|---|---|
+| P1 | Metered: a large file that was changed on both sides was renamed to a second version at once, and nothing had its own name until the line was free. The app said "in step" | It keeps its name until the other one can come. It is counted as waiting |
+| P2 | A folder was called synced while a large file in it waited, or while the app asked about many deletions | It waits, or has no sign |
+| P2 | Each question read all notes again, and Nautilus asked for one file after the other: 11 seconds for 400 files | One question for a folder, and the notes are read again only after a change: 403 files had their signs in 0.1 seconds |
+| P2 | Somebody who did not read the answers slowed the others, and threads piled up | Cut off after two seconds |
+| P2 | One file whose name is no valid text took all signs away for ten seconds | It is left out, and a wrong question is no reason to hang up |
+| P2 | Links, and files that programs make for themselves, were "waiting" for ever | No sign |
+| P3 | A notice that went away and came back was told again; each menu in Dolphin stood still for 0.2 seconds while nothing was connected; names in Tamil or Chinese made questions too long; no signs when `/home` is a link; the menu of the Explorer depended on the language of Windows; a large file could begin before the app knew that the line is metered; "Share" for a single file that others shared ended without a word; a huge upload limit; wrong words in the code and the docs | Changed |
+
+The same day's test on a real Windows said that the entry in the Explorer was missing. The test was wrong: Windows does not name second menus to scripts. Now `tests/helpers/explorer-menu.ps1` asks for the whole menu as the Explorer does.
 
 **Different from the design:**
 
