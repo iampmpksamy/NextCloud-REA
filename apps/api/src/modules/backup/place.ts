@@ -28,12 +28,12 @@ export interface Place {
   write(file: string, source: AsyncIterable<Buffer>, size?: number): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   remove(file: string): Promise<void>;
-  /** Folders of one server get another name. Interrupted, it can be repeated. */
-  renameFolders(pairs: Array<[from: string, to: string]>): Promise<void>;
+  /** What was removed in this folder stays removed, also after a power cut. */
+  settle(folder: string): Promise<void>;
+  /** Folders of one server get another name. Only where that is done in a moment. */
+  renameFolders?(pairs: Array<[from: string, to: string]>): Promise<void>;
   /** What interrupted uploads left where no list shows it. */
   clearParts?(folder: string): Promise<void>;
-  /** That a `renameFolders` to this name was begun and did not end. */
-  isHalfRenamed(to: string): Promise<boolean>;
 }
 
 /** Something that whoever set up the server can change. */
@@ -102,13 +102,13 @@ export class DiskPlace implements Place {
     await fs.rm(this.at(file), { force: true });
   }
 
+  settle(folder: string): Promise<void> {
+    return syncDirectory(this.at(folder));
+  }
+
   async renameFolders(pairs: Array<[string, string]>): Promise<void> {
     for (const [from, to] of pairs) await fs.rename(this.at(from), this.at(to));
     await syncDirectory(this.label);
-  }
-
-  isHalfRenamed(): Promise<boolean> {
-    return Promise.resolve(false);
   }
 }
 

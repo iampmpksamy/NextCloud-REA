@@ -32,6 +32,7 @@ const TEXTS: Record<string, string> = {
   'backup.failed': 'Backup did not work',
   'backup.checked': 'Backup checked',
   'backup.check.failed': 'Backup is damaged',
+  'backup.check.not_done': 'Check of a backup did not work',
   'backup.disk_chosen': 'Chose the place for backups',
   'backup.key_made': 'Made a recovery key',
   'backup.key_confirmed': 'Confirmed the recovery key',

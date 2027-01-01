@@ -18,7 +18,7 @@ export class S3Server {
   readonly uploads = new Map<string, { key: string; parts: Map<number, Buffer> }>();
   readonly seen: string[] = [];
   /** Called before each request. Returns what to do instead, or nothing. */
-  trouble: (method: string, key: string, query: URLSearchParams) => { status: number; code: string } | 'hang up' | 'half' | 'join fails' | void = () => undefined;
+  trouble: (method: string, key: string, query: URLSearchParams) => { status: number; code: string } | { say: string; status: number } | 'hang up' | 'half' | 'join fails' | void = () => undefined;
   page = 7;
   private server = http.createServer((req, res) => void this.answer(req, res).catch(() => res.destroy()));
   private number = 0;
@@ -58,6 +58,7 @@ export class S3Server {
     const error = (status: number, code: string) => say(status, `<?xml version="1.0"?><Error><Code>${code}</Code><Message>secret things</Message></Error>`);
     const todo = this.trouble(method, key, q);
     if (todo === 'hang up') return void res.destroy();
+    if (typeof todo === 'object' && 'say' in todo) return say(todo.status, todo.say);
     if (typeof todo === 'object') return error(todo.status, todo.code);
     if (!this.signed(req, url, body)) return error(403, 'SignatureDoesNotMatch');
     if (bucket !== this.bucket) return error(404, 'NoSuchBucket');
@@ -99,6 +100,7 @@ export class S3Server {
       return say(200, '<CompleteMultipartUploadResult/>');
     }
     if (method === 'PUT') {
+      if (body.length && req.headers['content-md5'] !== crypto.createHash('md5').update(body).digest('base64')) return error(400, 'InvalidRequest'); // As with a lock
       const from = req.headers['x-amz-copy-source'] as string | undefined;
       let data: Buffer | undefined = body;
       if (from) {
@@ -109,7 +111,8 @@ export class S3Server {
       }
       if (upload) upload.parts.set(Number(q.get('partNumber')), data);
       else this.files.set(key, data);
-      return say(200, from ? `<CopyResult><ETag>${etag(data).etag.replaceAll('"', '&quot;')}</ETag></CopyResult>` : '', etag(data));
+      const copied = upload ? 'CopyPartResult' : 'CopyObjectResult';
+      return say(200, from ? `<${copied}><ETag>${etag(data).etag.replaceAll('"', '&quot;')}</ETag></${copied}>` : '', etag(data));
     }
     if (method === 'DELETE') {
       if (upload) this.uploads.delete(q.get('uploadId')!);

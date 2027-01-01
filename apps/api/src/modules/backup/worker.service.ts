@@ -203,7 +203,7 @@ export class WorkerService {
       this.logger.error(`${kind}: ${err instanceof Error ? err.message : 'unknown error'}`);
       await this.db.query(`UPDATE jobs SET state = 'failed', error = $2, input = '{}', finished_at = NOW() WHERE id = $1 AND state = 'running'`, [id, text]).catch(() => undefined);
       if ((kind === 'create' || kind === 'check' || kind === 'test_copy') && !(err instanceof InterruptedError)) {
-        await this.audit.record(by, kind === 'create' ? 'backup.failed' : kind === 'check' ? 'backup.check.failed' : 'restore.test.failed', text.slice(0, 300)).catch(() => undefined);
+        await this.audit.record(by, kind === 'create' ? 'backup.failed' : kind === 'check' ? 'backup.check.not_done' : 'restore.test.failed', text.slice(0, 300)).catch(() => undefined);
         await this.backups
           .tellAdministrators(kind, kind === 'create' ? 'Backup failed' : kind === 'check' ? 'The check of a backup failed' : 'The restore test failed', `${kind === 'create' ? 'The backup' : kind === 'check' ? 'The check of the backup' : 'Restoring the newest backup into a copy'} did not work:\n\n${text}`)
           .catch(() => undefined);
@@ -284,6 +284,8 @@ export class WorkerService {
         await this.tellRepairs(by); // Of a worker that was killed
         const note = await this.copies.make(this.backup, name, kind === 'test_copy', say).catch(async (err: unknown) => {
           await this.tellRepairs(by).catch(() => undefined);
+          // That says nothing about the backup. What was copied stays, and tomorrow it goes on
+          if (kind === 'test_copy' && err instanceof BackupDiskError) throw new InterruptedError(`Interrupted because of the backup disk. ${err.message}`);
           if (kind === 'test_copy' && !(err instanceof InterruptedError)) await this.copies.remove('copy').catch(() => undefined);
           // A copy made by hand says something about the backup only if that is damaged
           if (err instanceof DamagedBackupError || (kind === 'test_copy' && !(err instanceof InterruptedError))) await this.noteTest(false, known(err) ? (err as Error).message : null);
@@ -348,6 +350,8 @@ export class WorkerService {
     const owner = await this.backup.owner();
     const there = (await listBackups(this.place)).filter((b) => b.server === owner);
     await this.db.query('DELETE FROM backups WHERE NOT (name = ANY($1::text[]))', [there.map((b) => b.name)]);
+    // Those whose report could not be read then are read again
+    await this.db.query('DELETE FROM backups WHERE files IS NULL');
     const known = new Set((await this.db.query('SELECT name FROM backups')).map((r) => String(r['name'])));
     for (const b of there) {
       if (known.has(b.name)) continue;

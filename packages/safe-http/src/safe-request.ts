@@ -141,6 +141,8 @@ export interface StreamRequest {
   body?: Buffer;
   /** Called whenever bytes move, in either direction. */
   moved?: () => void;
+  /** For work that the other side does in silence. */
+  timeoutMs?: number;
 }
 export interface StreamResponse {
   status: number;
@@ -169,13 +171,13 @@ export class SafeClient {
   }
 
   async send(request: StreamRequest): Promise<StreamResponse> {
-    const quiet = this.policy.timeoutMs ?? 60_000;
+    const quiet = request.timeoutMs ?? this.policy.timeoutMs ?? 60_000;
     const url = await inTime(checkUrl(request.url, this.policy, this.lookupAll), Date.now() + quiet);
     const host = url.hostname.replace(/^\[|\]$/g, '');
     const secure = url.protocol === 'https:';
     return new Promise((resolve, reject) => {
       const silence = () => req.destroy(new OutgoingRequestError('TIMEOUT', `Nothing came for ${quiet} ms.`));
-      let timer = setTimeout(silence, quiet);
+      let timer: NodeJS.Timeout | undefined;
       const moved = () => {
         clearTimeout(timer);
         timer = setTimeout(silence, quiet);
@@ -208,6 +210,8 @@ export class SafeClient {
         clearTimeout(timer);
         reject(err instanceof OutgoingRequestError ? err : translate(err));
       });
+      // Only now: with a wrong character in a header there is no request at all
+      timer = setTimeout(silence, quiet);
       const body = request.body;
       if (!body) return void req.end();
       // In slices, so that a slow line can be told from a dead one

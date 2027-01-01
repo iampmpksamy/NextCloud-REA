@@ -98,7 +98,7 @@ The backup is encrypted, runs while people work, and copies only what is new.
 
 **S3 storage instead of a disk.** At a provider, or on another machine that speaks S3.
 
-1. There, make a bucket, and a key that may list, read, write and delete in this bucket only.
+1. There, make a bucket, and a key that may list, read, write and delete in this bucket only. On Amazon also: list and abort uploads in parts, so that the rest of broken uploads is tidied up.
 2. In `.env`, set the lines that begin with `BACKUP_S3_`. Leave `BACKUP_DISK` out. Then `docker compose up -d`.
 3. Go on with step 3 above. The server first writes, reads and deletes a small file there.
 
@@ -107,11 +107,13 @@ The backup is encrypted, runs while people work, and copies only what is new.
 | Address | Only the service, for example `https://s3.eu-central-1.amazonaws.com`. The bucket has its own line |
 | A machine in your own network | Name its host in `ALLOWED_PRIVATE_HOSTS`. Only then plain `http://` is allowed too |
 | What the provider sees | How many files there are, how large, and when they came. No names, no content, no people: everything is encrypted before it is sent |
-| Who has the key of the storage | It lies in `.env` on this server. Somebody who takes over the server can delete the backups with it. If your provider offers it, turn on versions or a lock for the bucket, and tidy old versions up there |
+| Who has the key of the storage | It lies in `.env` on this server. Somebody who takes over the server can delete the backups with it. Versions of the bucket help against that, if your provider offers them and this key may not delete them |
+| Versions | Some providers keep what was deleted as an old version, and charge for it. Let the provider tidy those up after some time |
 | Cost | Once a week the newest backup is read completely, and once a month again for the restore test. Some providers charge for this |
 | Time | The first backup of very many small files takes long: each is sent by itself |
-| If the line breaks | The server tries again for about half a minute, then this backup fails and the next one goes on. Nothing is removed or called damaged because the storage does not answer |
+| If the line breaks | The server tries again, with files for about 20 minutes. Then this backup fails, and the next one goes on. Nothing is removed or called damaged because the storage does not answer |
 | From a disk to S3, or back | Change `.env`, then choose the new place on the page. Backups start anew there. The old ones stay where they are |
+| The old machine is gone | With the tick on the page, the new server goes on in the same folder. If the old one still runs, it stops making backups and says so |
 
 One place at a time: a disk or S3, not both.
 

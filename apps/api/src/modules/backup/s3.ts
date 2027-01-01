@@ -16,10 +16,17 @@ export interface S3Settings {
 }
 
 const MB = 1024 * 1024;
-/** One request may carry this much at most, as S3 says. */
-const COPY_AT_ONCE = 5 * 1024 * MB;
+/** Copies give no sign of life. So they are not too large. */
+const COPY_AT_ONCE = 512 * MB;
 const MOST_PARTS = 10_000;
 const TRIES = 6;
+/** While content is on its way: about 20 minutes, longer than a router needs to start again. */
+const PATIENT = 25;
+/** For work that the storage does in silence. */
+const SILENT = 5 * 60_000;
+/** For answers that are not content. */
+const MOST_TEXT = 8 * MB;
+const MOST_PAGES = 100_000;
 
 const hash = (data: string | Buffer) => crypto.createHash('sha256').update(data).digest('hex');
 const hmac = (key: string | Buffer, data: string) => crypto.createHmac('sha256', key).update(data).digest();
@@ -36,6 +43,9 @@ function mistakeIn(s: S3Settings, folder: string): string | null {
   if (!url) return 'BACKUP_S3_URL is not an address.';
   if (url.pathname !== '/' || url.search || url.username || url.password) return 'BACKUP_S3_URL is only the address of the service. The bucket has its own line.';
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/i.test(s.bucket)) return 'BACKUP_S3_BUCKET is not the name of a bucket.';
+  for (const [name, value] of [['BACKUP_S3_KEY_ID', s.keyId], ['BACKUP_S3_REGION', s.region ?? '']] as const) {
+    if (!/^[\x21-\x7e]*$/.test(value)) return `${name} has a character that does not belong there, perhaps from copying.`;
+  }
   if (folder && folder.split('/').some((p) => !/^[\w.-]+$/.test(p) || p === '.' || p === '..')) return 'BACKUP_S3_FOLDER may have letters, digits and - _ . only.';
   return null;
 }
@@ -62,9 +72,19 @@ export function sign(
 /** The little XML that S3 speaks. */
 const plain = (text: string) =>
   text.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|quot|apos|amp));/gi, (_all, hex?: string, dec?: string, name?: string) =>
-    hex ? String.fromCodePoint(parseInt(hex, 16)) : dec ? String.fromCodePoint(Number(dec)) : { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[name!.toLowerCase()]!
+    hex || dec ? String.fromCodePoint(Math.min(0x10ffff, hex ? parseInt(hex, 16) : Number(dec))) : { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[name!.toLowerCase()]!
   );
-const all = (xml: string, tag: string) => [...xml.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => m[1]!);
+/** Without patterns: a strange answer could keep those busy for minutes. */
+function all(xml: string, tag: string): string[] {
+  const found: string[] = [];
+  for (let at = xml.indexOf(`<${tag}>`); at >= 0; at = xml.indexOf(`<${tag}>`, at)) {
+    const end = xml.indexOf(`</${tag}>`, at);
+    if (end < 0) break;
+    found.push(xml.slice(at + tag.length + 2, end));
+    at = end;
+  }
+  return found;
+}
 const one = (xml: string, tag: string) => {
   const [found] = all(xml, tag);
   return found === undefined ? null : plain(found);
@@ -82,7 +102,7 @@ export class S3Place implements Place {
   /** Smaller in tests. */
   partSize = 16 * MB;
   copyAtOnce = COPY_AT_ONCE;
-  wait = (attempt: number) => new Promise<void>((done) => setTimeout(done, 1000 * 2 ** (attempt - 1)));
+  wait = (attempt: number) => new Promise<void>((done) => setTimeout(done, Math.min(60_000, 1000 * 2 ** (attempt - 1))));
   private readonly client: SafeClient;
   private readonly base: URL;
   private readonly prefix: string;
@@ -103,28 +123,31 @@ export class S3Place implements Place {
 
   // ── One request ──
 
-  private async once(method: 'GET' | 'PUT' | 'POST' | 'DELETE' | 'HEAD', key: string, query: Record<string, string>, headers: Record<string, string>, body?: Buffer): Promise<StreamResponse> {
+  private async once(method: 'GET' | 'PUT' | 'POST' | 'DELETE' | 'HEAD', key: string, query: Record<string, string>, headers: Record<string, string>, body?: Buffer, timeoutMs?: number): Promise<StreamResponse> {
     if (this.mistake) throw new BackupDiskError(`${this.mistake} Look into the file .env, see docs/INSTALL.md, Backup.`);
     const path = `/${encode(this.s.bucket)}${key ? `/${key.split('/').map(encode).join('/')}` : ''}`;
-    const signed = sign({ ...this.s, region: this.s.region || 'us-east-1' }, { method, host: this.base.host, path, query, headers, body });
+    // The checksum is in the signature. This one is for buckets with a lock
+    const all = body?.length ? { ...headers, 'content-md5': crypto.createHash('md5').update(body).digest('base64') } : headers;
+    const signed = sign({ ...this.s, region: this.s.region || 'us-east-1' }, { method, host: this.base.host, path, query, headers: all, body });
     const res = await this.client
-      .send({ method, url: `${this.base.origin}${path}${signed.query ? `?${signed.query}` : ''}`, headers: signed.headers, body: body ?? (method === 'PUT' || method === 'POST' ? Buffer.alloc(0) : undefined), moved: this.tick })
+      .send({ method, url: `${this.base.origin}${path}${signed.query ? `?${signed.query}` : ''}`, headers: signed.headers, body: body ?? (method === 'PUT' || method === 'POST' ? Buffer.alloc(0) : undefined), moved: () => this.tick(), timeoutMs })
       .catch((err: unknown) => {
         if (err instanceof OutgoingRequestError && (err.code === 'TIMEOUT' || err.code === 'NETWORK_ERROR')) throw new Later(err.message);
         throw new BackupDiskError(err instanceof Error ? `The S3 storage cannot be used. ${err.message}` : 'The S3 storage cannot be used.');
       });
     if (res.status < 300) return res;
-    throw this.trouble(res.status, await this.text(res).catch(() => ''), key);
+    throw this.trouble(res.status, await this.text(res), key);
   }
 
   private async text(res: StreamResponse): Promise<string> {
     const parts: Buffer[] = [];
     let length = 0;
+    const until = Date.now() + SILENT;
     try {
       for await (const chunk of res.body) {
         parts.push(chunk as Buffer);
         length += (chunk as Buffer).length;
-        if (length > 32 * MB) throw new BackupDiskError('The S3 storage gave an answer that is too long.');
+        if (length > MOST_TEXT || Date.now() > until) throw new BackupDiskError('The S3 storage gave an answer that does not end.');
       }
     } catch (err) {
       if (err instanceof BackupDiskError) throw err;
@@ -139,9 +162,11 @@ export class S3Place implements Place {
     const code = (one(xml, 'Code') ?? '').replace(/[^A-Za-z0-9]/g, '').slice(0, 60);
     const said = `The S3 storage says: ${[status, code].filter(Boolean).join(' ')}.`;
     if (code === 'NoSuchBucket') return new BackupDiskError(`The S3 storage has no bucket "${this.s.bucket}". Make it there first.`);
-    if (code === 'NoSuchUpload') return new Later(said);
-    // Without a word of S3 it may come from something in between
-    if (status === 404 && (code === 'NoSuchKey' || code === 'NotFound' || (!xml && key))) return notThere(key);
+    if (code === 'NoSuchKey' && !key) return new BackupDiskError('The S3 storage does not know this bucket. BACKUP_S3_URL is only the address of the service, without the bucket.');
+    if (status === 404 && code === 'NoSuchKey') return notThere(key);
+    if (code === 'NoSuchUpload') return new BackupDiskError(said);
+    // Not the words of S3: it may come from something in between
+    if (status === 404) return new Later(said);
     if (code === 'RequestTimeTooSkewed') return new BackupDiskError('The clock of this server is wrong, so the S3 storage refuses it.');
     if (code === 'QuotaExceeded' || status === 507 || code === 'XMinioStorageFull') return Object.assign(new BackupDiskError('The S3 storage is full.'), { code: 'ENOSPC' });
     if (status >= 500 || status === 429 || status === 408 || code === 'RequestTimeout' || code === 'SlowDown') return new Later(said);
@@ -151,27 +176,27 @@ export class S3Place implements Place {
   }
 
   /** Patient: a server for backups may be restarted. */
-  private async again<T>(work: () => Promise<T>): Promise<T> {
+  private async again<T>(work: () => Promise<T>, tries = TRIES): Promise<T> {
     for (let attempt = 1; ; attempt += 1) {
       try {
         return await work();
       } catch (err) {
         if (!(err instanceof Later)) throw err;
-        if (attempt >= TRIES) throw new BackupDiskError(`The S3 storage cannot be reached: ${err.message.replace(/\.$/, '')}. No backup was removed.`);
+        if (attempt >= tries) throw new BackupDiskError(`The S3 storage cannot be reached: ${err.message.replace(/\.$/, '')}. No backup was removed.`);
         await this.wait(attempt);
         this.tick();
       }
     }
   }
 
-  private ask(method: 'GET' | 'PUT' | 'POST' | 'DELETE', key: string, query: Record<string, string> = {}, headers: Record<string, string> = {}, body?: Buffer): Promise<{ text: string; etag: string }> {
+  private ask(method: 'GET' | 'PUT' | 'POST' | 'DELETE', key: string, query: Record<string, string> = {}, headers: Record<string, string> = {}, body?: Buffer, wanted?: string): Promise<{ text: string; etag: string }> {
     return this.again(async () => {
-      const res = await this.once(method, key, query, headers, body);
+      const res = await this.once(method, key, query, headers, body, wanted ? SILENT : undefined);
       const text = await this.text(res);
       // Copies and joined parts can fail after a good beginning
-      if (/<Error>/.test(text)) throw new Later(`it says ${(one(text, 'Code') ?? 'Error').replace(/[^A-Za-z0-9]/g, '').slice(0, 60)}`);
+      if (wanted && !text.includes(`<${wanted}`)) throw new Later(`it says ${(one(text, 'Code') ?? 'Error').replace(/[^A-Za-z0-9]/g, '').slice(0, 60)}`);
       return { text, etag: res.headers.etag ?? one(text, 'ETag') ?? '' };
-    });
+    }, body?.length && !wanted ? PATIENT : TRIES);
   }
 
   // ── What a place can do ──
@@ -188,7 +213,8 @@ export class S3Place implements Place {
   private async pages(prefix: string, delimiter: string): Promise<{ keys: Array<{ key: string; size: number }>; folders: string[] }> {
     const keys: Array<{ key: string; size: number }> = [];
     const folders: string[] = [];
-    for (let token: string | null = null; ; ) {
+    let token: string | null = null;
+    for (let n = 0; n < MOST_PAGES; n += 1) {
       const query: Record<string, string> = { 'list-type': '2', prefix, ...(delimiter ? { delimiter } : {}), ...(token ? { 'continuation-token': token } : {}) };
       const { text } = await this.ask('GET', '', query);
       const more = one(text, 'IsTruncated');
@@ -204,6 +230,7 @@ export class S3Place implements Place {
       if (!next || next === token) throw new BackupDiskError('The S3 storage did not give its whole list.');
       token = next;
     }
+    throw new BackupDiskError('The list of the S3 storage does not end.');
   }
 
   private under(folder: string): string {
@@ -231,7 +258,8 @@ export class S3Place implements Place {
 
   async sizes(folder: string): Promise<Map<string, number>> {
     const { keys } = await this.pages(this.under(folder), '');
-    return new Map(keys.map((k) => [k.key.slice(k.key.lastIndexOf('/') + 1), k.size]));
+    // A piece of a text keeps the whole text in memory. These are copies
+    return new Map(keys.map((k) => [Buffer.from(k.key.slice(k.key.lastIndexOf('/') + 1)).toString('utf8'), k.size]));
   }
 
   read(file: string): Readable {
@@ -243,13 +271,17 @@ export class S3Place implements Place {
     let at = 0;
     let attempt = 1;
     let etag = '';
+    let total = -1;
     for (;;) {
       let body: StreamResponse['body'] | null = null;
       try {
         const res = await this.once('GET', key, {}, at ? { range: `bytes=${at}-`, ...(etag ? { 'if-match': etag } : {}) } : {});
         body = res.body;
         if (at && !(res.headers['content-range'] ?? '').startsWith(`bytes ${at}-`)) throw new BackupDiskError('The S3 storage did not go on where it was asked to.');
-        if (!at) etag = res.headers.etag ?? '';
+        if (!at) {
+          etag = res.headers.etag ?? '';
+          total = Number(res.headers['content-length'] ?? -1);
+        }
         const broken = (): never => {
           throw new Later('the connection broke');
         };
@@ -261,11 +293,12 @@ export class S3Place implements Place {
           attempt = 1;
           yield next.value;
         }
-        if (!body.complete) broken();
+        if (!body.complete && at !== total) broken();
         return;
       } catch (err) {
         if (!(err instanceof Later)) throw err;
-        if (attempt >= TRIES) throw new BackupDiskError(`The S3 storage cannot be reached: ${err.message.replace(/\.$/, '')}.`);
+        if (at > 0 && at === total) return;
+        if (attempt >= PATIENT) throw new BackupDiskError(`The S3 storage cannot be reached: ${err.message.replace(/\.$/, '')}.`);
         await this.wait(attempt);
         attempt += 1;
         this.tick();
@@ -281,6 +314,7 @@ export class S3Place implements Place {
     const part = size < this.partSize * MOST_PARTS ? this.partSize : Math.ceil(size / (MOST_PARTS - 1) / MB) * MB;
     let upload = '';
     const tags: string[] = [];
+    let sent = 0;
     const send = async (data: Buffer) => {
       if (!upload) upload = one((await this.ask('POST', key, { uploads: '' })).text, 'UploadId') ?? '';
       if (!upload) throw new BackupDiskError('The S3 storage did not begin an upload in parts.');
@@ -296,6 +330,7 @@ export class S3Place implements Place {
         while (length > part) {
           const whole = Buffer.concat(held);
           await send(whole.subarray(0, part));
+          sent += part;
           held = [whole.subarray(part)];
           length -= part;
         }
@@ -306,37 +341,49 @@ export class S3Place implements Place {
         return;
       }
       await send(rest);
-      await this.join(key, upload, tags);
+      await this.join(key, upload, tags, sent + rest.length);
     } catch (err) {
-      if (upload) await this.once('DELETE', key, { uploadId: upload }, {}).then((r) => r.body.resume(), () => undefined);
+      await this.giveUp(key, upload);
       throw err;
     }
   }
 
-  private async join(key: string, upload: string, tags: string[]): Promise<void> {
+  private async giveUp(key: string, upload: string): Promise<void> {
+    if (upload) await this.once('DELETE', key, { uploadId: upload }, {}).then((r) => r.body.resume(), () => undefined);
+  }
+
+  private async join(key: string, upload: string, tags: string[], size: number): Promise<void> {
     const parts = tags.map((t, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>${t.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</ETag></Part>`).join('');
-    await this.ask('POST', key, { uploadId: upload }, {}, Buffer.from(`<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${parts}</CompleteMultipartUpload>`));
+    await this.ask('POST', key, { uploadId: upload }, {}, Buffer.from(`<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${parts}</CompleteMultipartUpload>`), 'CompleteMultipartUploadResult').catch(async (err: unknown) => {
+      // It may have worked, and only the answer was lost
+      if ((await this.size(key.slice(this.prefix.length))) !== size) throw err;
+    });
   }
 
   private async copy(from: string, to: string, size: number): Promise<void> {
     const source = { 'x-amz-copy-source': `/${encode(this.s.bucket)}/${from.split('/').map(encode).join('/')}` };
-    if (size <= this.copyAtOnce) return void (await this.ask('PUT', to, {}, source));
+    if (size <= this.copyAtOnce) return void (await this.ask('PUT', to, {}, source, undefined, 'CopyObjectResult'));
     const upload = one((await this.ask('POST', to, { uploads: '' })).text, 'UploadId');
     if (!upload) throw new BackupDiskError('The S3 storage did not begin a copy in parts.');
     const step = Math.max(this.copyAtOnce, Math.ceil(size / MOST_PARTS));
     const tags: string[] = [];
-    for (let at = 0; at < size; at += step) {
-      const range = { ...source, 'x-amz-copy-source-range': `bytes=${at}-${Math.min(size, at + step) - 1}` };
-      tags.push(one((await this.ask('PUT', to, { partNumber: String(tags.length + 1), uploadId: upload }, range)).text, 'ETag') ?? '');
+    try {
+      for (let at = 0; at < size; at += step) {
+        const range = { ...source, 'x-amz-copy-source-range': `bytes=${at}-${Math.min(size, at + step) - 1}` };
+        tags.push(one((await this.ask('PUT', to, { partNumber: String(tags.length + 1), uploadId: upload }, range, undefined, 'CopyPartResult')).text, 'ETag') ?? '');
+      }
+      await this.join(to, upload, tags, size);
+    } catch (err) {
+      await this.giveUp(to, upload);
+      throw err;
     }
-    await this.join(to, upload, tags);
   }
 
   async rename(from: string, to: string): Promise<void> {
     const size = await this.size(from);
     if (size === null) throw notThere(from);
     await this.copy(this.prefix + from, this.prefix + to, size);
-    await this.ask('DELETE', this.prefix + from);
+    await this.remove(from);
   }
 
   async remove(file: string): Promise<void> {
@@ -345,27 +392,8 @@ export class S3Place implements Place {
     });
   }
 
-  /** The lists of backups last: what they name is there before they are. Nothing is deleted before all is there. */
-  async renameFolders(pairs: Array<[string, string]>): Promise<void> {
-    const moves: Array<{ from: string; to: string; size: number }> = [];
-    for (const [from, to] of pairs) {
-      await this.write(`${to}/${MOVING}`, Readable.from([Buffer.from(from)]));
-      const there = new Map((await this.pages(this.under(to), '')).keys.map((k) => [k.key, k.size]));
-      for (const { key, size } of (await this.pages(this.under(from), '')).keys) {
-        const target = this.under(to) + key.slice(this.under(from).length);
-        moves.push({ from: key, to: there.get(target) === size ? '' : target, size });
-      }
-    }
-    const last = (m: { from: string }) => (/\/backups\/[^/]+$/.test(m.from) ? 1 : 0);
-    moves.sort((a, b) => last(a) - last(b));
-    for (const m of moves) if (m.to && !m.from.endsWith(`/${MOVING}`)) await this.copy(m.from, m.to, m.size);
-    // First what makes the old one look like a backup
-    for (const m of moves.reverse()) await this.ask('DELETE', m.from);
-    for (const [, to] of pairs) await this.remove(`${to}/${MOVING}`);
-  }
-
-  async isHalfRenamed(to: string): Promise<boolean> {
-    return (await this.size(`${to}/${MOVING}`)) !== null;
+  settle(): Promise<void> {
+    return Promise.resolve();
   }
 
   /** Parts of uploads that were interrupted. They are not in any list, but cost money. */
@@ -381,6 +409,3 @@ export class S3Place implements Place {
     this.client.close();
   }
 }
-
-/** Left in a folder that is being moved. */
-const MOVING = 'moving';

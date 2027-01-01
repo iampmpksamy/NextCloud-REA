@@ -30,7 +30,12 @@ export interface BackupEntry {
 
 async function readText(place: Place, file: string): Promise<string> {
   const parts: Buffer[] = [];
-  for await (const chunk of place.read(file)) parts.push(chunk as Buffer);
+  let length = 0;
+  for await (const chunk of place.read(file)) {
+    parts.push(chunk as Buffer);
+    length += (chunk as Buffer).length;
+    if (length > 64 * 1024) throw new DamagedBackupError(`${file} is damaged.`);
+  }
   return Buffer.concat(parts).toString('utf8');
 }
 
@@ -98,19 +103,28 @@ export async function takeOver(place: Place, from: string, to: string): Promise<
     const [, server, key] = FOLDER.exec(dir) ?? [];
     if (server === from) pairs.push([dir, folderOf(to, Number(key))]);
   }
-  await place.renameFolders(pairs);
+  await place.renameFolders!(pairs);
 }
 
-/** This server has something of its own there, so it cannot take over what another one left. */
-export async function hasOwn(place: Place, server: string): Promise<boolean> {
-  const own = (await place.list('')).filter((d) => FOLDER.exec(d)?.[1] === server);
-  for (const dir of own) if (!(await place.isHalfRenamed(dir))) return true;
-  return false;
+/*
+ * Where folders cannot be renamed in a moment, the new server goes on in the folder of the old one.
+ * Then only one of the two may write there: the one whose mark lies beside it.
+ */
+const writerFile = (server: string) => `server-${server}.writer`;
+export async function readWriter(place: Place, server: string): Promise<string | null> {
+  return readText(place, writerFile(server)).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+}
+export async function becomeWriter(place: Place, server: string, mark: string): Promise<void> {
+  await place.write(writerFile(server), Readable.from([Buffer.from(mark)]));
 }
 
 /** Without the key: the list and its report. The content is tidied up separately. */
 export async function removeBackupFiles(place: Place, b: BackupEntry): Promise<void> {
   for (const ending of ['backup', 'report']) await place.remove(`${folderOf(b.server, b.keyNumber)}/backups/${b.name}.${ending}`);
+  await place.settle(`${folderOf(b.server, b.keyNumber)}/backups`);
 }
 
 /**
@@ -287,7 +301,8 @@ export class BackupFolder {
     }
     const lists = path.join(this.dir, 'backups');
     for (const file of await this.place.list(lists)) if (/\.(unfinished|part)$/.test(file)) await this.place.remove(path.join(lists, file));
-    await this.place.clearParts?.(this.dir);
+    // A key for the storage may lack this right, and some services cannot do it
+    await this.place.clearParts?.(this.dir).catch(() => undefined);
     this.there = null;
     return gone;
   }
@@ -300,12 +315,16 @@ export class BackupFolder {
   async finishBackup(name: string, report: Report): Promise<void> {
     await this.write(this.backupPath(name, 'report'), `report:${name}`, [JSON.stringify(report)]);
     const file = this.backupPath(name, 'backup');
-    await this.place.rename(`${file}.unfinished`, file);
+    await this.place.rename(`${file}.unfinished`, file).catch(async (err: unknown) => {
+      // Only the old name could not be removed. The next clean-up does it
+      if ((await this.place.size(file)) === null) throw err;
+    });
   }
 
   async dropUnfinished(name: string): Promise<void> {
     await this.place.remove(`${this.backupPath(name, 'backup')}.unfinished`);
-    await this.place.remove(this.backupPath(name, 'report'));
+    // Without its report nobody would know what a finished one is worth
+    if ((await this.place.size(this.backupPath(name, 'backup'))) === null) await this.place.remove(this.backupPath(name, 'report'));
   }
 
   readBackup(name: string, unfinished = false): AsyncGenerator<Buffer> {

@@ -364,11 +364,26 @@ These fixes were checked by tests and by us, not by the reviewer again.
 | No new library | The signature and the few requests are our own code, `s3.ts`. All calls go through `packages/safe-http` with its rules for addresses. New there: a client for large and many requests. It keeps connections, and ends a request when nothing moves, not when it is long |
 | Large files | In parts of 16 MiB, all the same size, because some services insist on it. What interrupted uploads left is removed with the next clean-up |
 | Sure that it arrived | The checksum of every part is in the signature, so the service compares it. At the end of a backup the list of the storage is read anew |
-| Is it there already? | The list of all content is read once for each backup, not one question for each file |
-| No answer | Six tries in half a minute. Then it is trouble with the storage, never "missing" or "damaged": nothing is set aside or removed |
-| Taking over the backups of the old machine | S3 cannot rename. All is copied inside the storage, the lists last, then the old is deleted. Interrupted, it goes on |
+| Is it there already? | The list of all content is read as a whole, not one question for each file |
+| No answer | Six tries; 25 tries in about 20 minutes while files are on their way. Then it is trouble with the storage, never "missing" or "damaged": nothing is set aside or removed. A restore test goes on the next day |
+| Only the words of S3 count | "Not there" only with the code of S3 for it, a copy only with its result. A page of something in between is trouble on the way |
+| Taking over the backups of the old machine | S3 cannot rename a folder. So the new server goes on in the same one, and puts its mark beside it. Before writing, deleting and finishing, a server looks whether the mark is still its own |
 
 Tested with a small S3 server of our own in the tests, which checks every signature by itself, breaks lines, gives errors and half answers, and against SeaweedFS in a container. The signature is compared with the examples of Amazon. Not tried with a real provider.
+
+Another reader who had not written it (another Claude, without changing files) looked for ways to lose backups. No P0, 2 P1, 8 P2, 12 P3.
+
+| | Found | Now |
+|---|---|---|
+| P1 | Taking over copied everything and deleted the old without looking again. A clean-up at the same time could have removed the copies | Nothing is copied any more, and choosing a place waits for running backups to end |
+| P1 | A wrong character in the key or region ended the worker after a minute | Said on the page |
+| P2 | A backup whose report could not be read once stayed unknown; a finished one lost its report when an old name could not be removed; a strange 404 meant "not there"; any 200 meant "copied" | Changed, with tests |
+| P2 | Too little patience for files of hours; a failed restore test waited a week; buckets with a lock refused; large copies ran out of time | Changed. Locks not tried with a real provider |
+| P2 | The audit log called a check "damaged" when the storage did not answer | "Check did not work" |
+| P3 | Lists that never end, memory for a million files, lost answers, rights of the key, sentences that were not exact | Changed |
+| P3 | A removed list could come back after a power cut, also on a disk | Written to the disk before content goes |
+
+These fixes were checked by tests and by us, not by the reviewer again.
 
 ## Review of backup and restore
 

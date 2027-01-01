@@ -7,6 +7,7 @@ import { listBackups } from '../../apps/api/src/modules/backup/repository';
 import { S3Place, sign } from '../../apps/api/src/modules/backup/s3';
 import { WorkerService } from '../../apps/api/src/modules/backup/worker.service';
 import { createWorker } from '../../apps/api/src/worker';
+import { SafeClient } from '../../packages/safe-http/src/index';
 import { S3Server } from '../helpers/s3-server';
 import { createStorage, type Person, startServer, type TestServer, type TestStorage } from '../helpers/test-server';
 
@@ -99,7 +100,7 @@ describe('S3 storage', () => {
     await expect(place.size('f')).rejects.toThrow(away);
     await expect(bytes(place.read('f'))).rejects.toThrow(away);
     await expect(place.list('')).rejects.toThrow(away);
-    expect(Math.max(...waits)).toBe(5);
+    expect(Math.max(...waits)).toBe(24);
 
     // Joining the parts can fail with the status 200. Nothing may look finished then, and no part stays
     s3.trouble = (method, _key, q) => (method === 'POST' && q.has('uploadId') ? 'join fails' : undefined);
@@ -152,18 +153,42 @@ describe('S3 storage', () => {
     expect(s3.seen).toEqual([]);
   });
 
-  it('moves the folders of another server, also when that is interrupted', async () => {
-    for (const n of ['proof', 'content/ab/abc', 'content/cd/cde', 'backups/1.report', 'backups/1.backup']) await place.write(`old/${n}`, source(Buffer.from(n)));
-    let copies = 0;
-    s3.trouble = (method) => (method === 'PUT' && (copies += 1) > 4 ? { status: 403, code: 'AccessDenied' } : undefined);
-    await expect(place.renameFolders([['old', 'new']])).rejects.toThrow('AccessDenied');
-    expect(await place.list('new/backups')).toEqual([]); // The lists come last
-    expect((await place.sizes('old')).size).toBe(5);
-    expect(await place.isHalfRenamed('new')).toBe(true);
-    s3.trouble = () => undefined;
-    await place.renameFolders([['old', 'new']]);
-    expect([...s3.files.keys()].sort()).toEqual(['backups/1.backup', 'backups/1.report', 'content/ab/abc', 'content/cd/cde', 'proof'].map((n) => `home/6dainas/new/${n}`));
-    expect(await place.isHalfRenamed('new')).toBe(false);
+  it('does not take the words of something in between for those of the storage', async () => {
+    await place.write('f', source(Buffer.from('content')));
+    for (const page of ['', '<html>Not found</html>', '<Error><Code>Other</Code></Error>']) {
+      s3.trouble = () => ({ status: 404, say: page });
+      await expect(bytes(place.read('f')), page).rejects.toThrow('cannot be reached');
+      // Looks like success, but nothing was copied
+      s3.trouble = (method, key) => (method === 'PUT' && key.endsWith('/g') ? { status: 200, say: page } : undefined);
+      await expect(place.rename('f', 'g'), page).rejects.toThrow('cannot be reached');
+      s3.trouble = () => undefined;
+      expect((await bytes(place.read('f'))).toString()).toBe('content');
+    }
+    s3.trouble = () => ({ status: 200, say: `<ListBucketResult><IsTruncated>false</IsTruncated>${'<Contents>'.repeat(200_000)}</ListBucketResult>` });
+    const began = Date.now();
+    await place.list('');
+    expect(Date.now() - began).toBeLessThan(2000);
+  });
+
+  it('survives wrong characters in the settings and in headers', async () => {
+    await expect(open({ region: 'eu–central–1' }).list('')).rejects.toThrow('BACKUP_S3_REGION has a character');
+    const client = new SafeClient({ allowedPrivateHosts: ['127.0.0.1'], timeoutMs: 50 });
+    await expect(client.send({ method: 'GET', url, headers: { a: '–' } })).rejects.toThrow();
+    await new Promise((done) => setTimeout(done, 100)); // A forgotten timer would end the process now
+  });
+
+  it('knows an upload whose last answer was lost', async () => {
+    const data = crypto.randomBytes(12_000);
+    let lost = false;
+    s3.trouble = (method, key, q) => {
+      if (method !== 'POST' || !q.has('uploadId') || lost) return;
+      lost = true;
+      s3.files.set(key, data);
+      s3.uploads.delete(q.get('uploadId')!);
+      return 'hang up';
+    };
+    await place.write('f', source(data), data.length);
+    expect((await bytes(place.read('f'))).equals(data)).toBe(true);
   });
 });
 
@@ -237,8 +262,17 @@ describe('Backup to S3 storage', () => {
     expect(await machine.restore(left[0]!, key)).toMatchObject({ files: 3, missing: [] });
     await machine.useTarget(false, true);
     expect((await machine.create()).report).toMatchObject({ copied: 0, unreadable: [] });
+    expect(await machine.owner()).toBe(await backup.owner());
+    // If the old one is alive after all, it touches nothing, and can begin anew beside it
+    await expect(backup.create()).rejects.toThrow('Another server goes on');
+    await expect(backup.remove([])).rejects.toThrow('Another server goes on');
     expect((await listBackups(place)).map((b) => b.server)).toEqual(Array(3).fill(await machine.owner()));
     for (const name of [...(await place.list(`server-${await machine.owner()}-key-1/backups`))]) expect(name).toMatch(/\.(backup|report)$/);
+    await backup.useTarget(false);
+    expect(await backup.owner()).not.toBe(await machine.owner());
+    expect((await backup.create()).report.copied).toBe(3);
+    await machine.remove([]);
+    expect((await machine.check(left[0]!)).damaged).toEqual([]);
   }, 120_000);
 
   it.skipIf(real)('calls an outage an outage: nothing is set aside, removed or called damaged', async () => {
@@ -267,6 +301,13 @@ describe('Backup to S3 storage', () => {
     expect([...s3.files.keys()].sort()).toEqual(before);
     expect((await backup.check(name)).damaged).toEqual([]);
 
+    // Only the list does not come, the rest answers: no damage either
+    s3.trouble = (method, key) => (method === 'GET' && key.endsWith('.backup') ? { status: 503, code: 'SlowDown' } : undefined);
+    await expect(backup.check(name)).rejects.toThrow('cannot be reached');
+    // The finished list is there, but its old name cannot be removed: it counts
+    s3.trouble = (method, key) => (method === 'DELETE' && key.endsWith('.unfinished') ? { status: 403, code: 'AccessDenied' } : undefined);
+    const made = await backup.create();
+    expect((await backup.readReport(made.name))?.files).toBe(made.report.files);
     s3.trouble = (method, key) => (method === 'PUT' && key.includes('.backup') ? { status: 507, code: 'QuotaExceeded' } : undefined);
     await expect(backup.create()).rejects.toThrow('is full');
     s3.trouble = () => undefined;

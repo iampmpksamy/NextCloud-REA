@@ -18,7 +18,7 @@ import { BackupDiskError, DamagedBackupError, newRecoveryKey, UnreadableBackupEr
 import { BACKUP_LOCK, BACKUP_RUNNING } from './lock';
 import { DiskPlace, type Place, PlaceError } from './place';
 import { TESTED_SETTING } from './schedule';
-import { BackupFolder, hasOwn, highestKey, listBackups, newServerId, prepareFolder, readMarker, removeBackupFiles, type Report, takeOver } from './repository';
+import { BackupFolder, becomeWriter, highestKey, listBackups, newServerId, prepareFolder, readMarker, readWriter, removeBackupFiles, type Report, takeOver } from './repository';
 
 export const KEY_SETTING = 'backup_key';
 export const TARGET_SETTING = 'backup_target';
@@ -26,6 +26,8 @@ export const TARGET_SETTING = 'backup_target';
 export const RESTORE_BROWSER_SETTING = 'restore_browser';
 /** Under which name this server writes on backup disks. A restored server gets a new one. */
 export const OWNER_SETTING = 'backup_owner';
+/** Its mark on a storage where a folder stays when another server goes on with it. */
+export const WRITER_SETTING = 'backup_writer';
 /** The server that this one was restored from. */
 export const PREVIOUS_OWNER_SETTING = 'backup_previous_owner';
 /** Damaged content that could not be set aside. By its size it looks right, so it has to be remembered. */
@@ -172,6 +174,17 @@ export class Backup {
 
   /** Remembers this disk. Later backups go only there. */
   async useTarget(allowSameDisk: boolean, continueOld = false): Promise<void> {
+    const client = await this.pool.connect();
+    client.on('error', () => undefined);
+    try {
+      await this.claim(client); // Nobody else may write there meanwhile
+      await this.choose(allowSameDisk, continueOld);
+    } finally {
+      client.release(true);
+    }
+  }
+
+  private async choose(allowSameDisk: boolean, continueOld: boolean): Promise<void> {
     await this.place.check(this.dataDir, allowSameDisk).catch((err: unknown) => {
       throw err instanceof PlaceError ? new BackupError(err.message) : err;
     });
@@ -182,15 +195,35 @@ export class Backup {
     const previous = await this.setting(PREVIOUS_OWNER_SETTING);
     if (continueOld && previous) {
       const own = await this.owner();
-      if (await hasOwn(this.place, own)) {
+      if (await highestKey(this.place, own)) {
         throw new BackupError('This server has already made backups of its own on this disk, so it cannot go on with those of the old machine. They stay where they are, and their recovery key still opens them. Choose the disk without this option.');
       }
-      await takeOver(this.place, previous, own);
+      if (this.place.renameFolders) await takeOver(this.place, previous, own);
+      else await this.write(previous, true);
       await this.pool.query('DELETE FROM settings WHERE key = $1', [PREVIOUS_OWNER_SETTING]);
+    } else if (!this.place.renameFolders) {
+      await this.write(await this.owner(), false);
     }
     // What was restored from another disk proves nothing about this one
     if ((await this.target())?.id !== id) await this.pool.query('DELETE FROM settings WHERE key = $1', [TESTED_SETTING]);
     await this.save(TARGET_SETTING, JSON.stringify({ id, highestKey: await highestKey(this.place, await this.owner()) } satisfies Target));
+  }
+
+  /** From now on this server writes into this folder. If another one goes on with it, this one begins a new folder. */
+  private async write(server: string, takeIt: boolean): Promise<void> {
+    const [there, mine] = [await readWriter(this.place, server), await this.setting(WRITER_SETTING)];
+    if (there && there === mine) return;
+    const owner = there && !takeIt ? newServerId() : server;
+    const mark = crypto.randomUUID();
+    await becomeWriter(this.place, owner, mark);
+    await this.pool.query('INSERT INTO settings (key, value) VALUES ($1, $2), ($3, $4) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [OWNER_SETTING, owner, WRITER_SETTING, mark]);
+  }
+
+  /** Before anything is written or deleted, and before it counts. */
+  private async mustBeWriter(): Promise<void> {
+    if (this.place.renameFolders) return;
+    const [there, mine] = [await readWriter(this.place, await this.owner()), await this.setting(WRITER_SETTING)];
+    if (!mine || there !== mine) throw new BackupError('Another server goes on with the backups of this one. Choose the backup disk again, then this server begins new ones of its own.');
   }
 
   // ── Backup ──
@@ -205,6 +238,7 @@ export class Backup {
     }
     const key = await this.knownKey(current.number);
     if (!key) throw new BackupError('The recovery key cannot be read any more, because the server key was replaced. Make a new recovery key.');
+    await this.mustBeWriter();
     const repo = await this.open(await this.owner(), current.number, key, true);
     const secret = (await readServerKey(this.dataDir))!;
 
@@ -281,6 +315,7 @@ export class Backup {
         }
       }
       await this.checkEverythingIsThere(repo, name, report);
+      await this.mustBeWriter();
       report.seconds = Math.round((Date.now() - started) / 1000);
       await repo.finishBackup(name, report);
       return { name, report };
@@ -401,15 +436,19 @@ export class Backup {
   async holes(names: string[]): Promise<Map<string, number>> {
     const result = new Map<string, number>();
     const there = new Map<string, boolean>();
+    const opened = new Map<string, BackupFolder>();
     this.stuckNames = null;
     const stuck = await this.stuck();
     for (const name of names) {
       this.goOn();
       this.tick();
       try {
-        const repo = await this.openFor(name);
+        const repo = await this.openFor(name, undefined, opened);
         // Those were never in it, and are counted there
-        const never = new Set((await repo.readReport(name).catch(() => null))?.unreadable);
+        const never = new Set((await repo.readReport(name).catch((err: unknown) => {
+          if (err instanceof BackupDiskError) throw err;
+          return null;
+        }))?.unreadable);
         let missing = 0;
         for (const c of await readWhole(repo, name)) {
           this.goOn();
@@ -429,13 +468,16 @@ export class Backup {
     return result;
   }
 
-  private async openFor(name: string, recoveryKey?: string): Promise<BackupFolder> {
+  private async openFor(name: string, recoveryKey?: string, opened?: Map<string, BackupFolder>): Promise<BackupFolder> {
     const entry = (await listBackups(this.place)).find((b) => b.name === name);
     if (!entry) throw new BackupError(`There is no backup "${name}".`);
     const mine = [await this.setting(OWNER_SETTING).catch(() => null), await this.setting(PREVIOUS_OWNER_SETTING).catch(() => null)].includes(entry.server);
     const key = recoveryKey ?? (mine ? await this.knownKey(entry.keyNumber) : null);
     if (!key) throw new NoKeyError(`This backup needs recovery key number ${entry.keyNumber}${mine ? '' : ' of the server that made it'}.`);
-    return this.open(entry.server, entry.keyNumber, key, false);
+    const id = `${entry.server} ${entry.keyNumber}`;
+    const repo = opened?.get(id) ?? (await this.open(entry.server, entry.keyNumber, key, false));
+    opened?.set(id, repo);
+    return repo;
   }
 
   /** Null also for a key that was sealed with a server key which is lost. */
@@ -466,6 +508,7 @@ export class Backup {
    */
   async remove(names: string[]): Promise<void> {
     if (!(await this.diskIsThere())) throw new BackupError('The backup disk is not there.');
+    await this.mustBeWriter();
     const owner = await this.owner();
     const client = await this.pool.connect();
     client.on('error', () => undefined);
@@ -490,6 +533,7 @@ export class Backup {
         } catch {
           continue;
         }
+        await this.mustBeWriter();
         await repo.sweep(needed, () => this.goOn());
       }
     } finally {
@@ -604,7 +648,7 @@ export class Backup {
         const shares = await client.query(`SELECT to_regclass('shares') IS NOT NULL AS there`);
         if ((shares.rows[0] as { there: boolean }).there) await client.query(`DELETE FROM shares WHERE kind = 'link'`);
         if (rowCount) await client.query('UPDATE versions SET replaced_at = NOW() WHERE replaced_at IS NOT NULL');
-        await client.query(`DELETE FROM settings WHERE key = ANY($1::text[])`, [[TARGET_SETTING, OWNER_SETTING]]);
+        await client.query(`DELETE FROM settings WHERE key = ANY($1::text[])`, [[TARGET_SETTING, OWNER_SETTING, WRITER_SETTING]]);
         for (const [key, value] of [
           [CLOSED_SETTING, head.createdAt],
           ['generation', crypto.randomUUID()],
