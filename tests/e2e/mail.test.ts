@@ -102,8 +102,11 @@ describe('Mail in the browser', () => {
     await page.getByLabel('Username').fill(user);
     await page.getByText('Ports and encryption').click();
     await page.getByLabel('Incoming, encryption').selectOption('starttls');
-    expect(await page.getByLabel('Incoming, port').inputValue()).toBe('143');
+    // The page writes the port a moment after the choice
+    const port = () => page.getByLabel('Incoming, port').inputValue();
+    await expect.poll(port).toBe('143');
     await page.getByLabel('Incoming, encryption').selectOption('tls');
+    await expect.poll(port).toBe('993');
     await page.getByLabel('Incoming, port').fill(String(imap.port));
     await page.getByLabel('Outgoing, port').fill(String(smtp.port));
     await page.getByLabel('Password', { exact: true }).fill('wrong');
