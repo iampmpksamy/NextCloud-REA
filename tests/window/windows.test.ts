@@ -29,7 +29,8 @@ beforeAll(async () => {
   if (!FITS) return;
   server = await startServer({ people: ['admin', 'tom'] });
   line = await startLine(server);
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dainas-real-window-'));
+  // The program names folders by their long names, and the account here has a short one: RUNNER~1
+  dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dainas-real-window-')));
 }, 60_000);
 afterAll(async () => {
   await browser?.close().catch(() => undefined);
