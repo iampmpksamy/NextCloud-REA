@@ -17,6 +17,8 @@ export interface Folder {
   device: string;
   since: string;
   keyRemembered: boolean;
+  /** Files come only when somebody opens them. */
+  onDemand: boolean;
   state: 'new' | 'working' | 'inStep' | 'attention' | 'offline' | 'paused' | 'stopped' | 'signedOut';
   why: string | null;
   waiting: number;
@@ -72,6 +74,8 @@ export interface TreeFolder {
 export interface Tree {
   folders: TreeFolder[];
   looseBytes: number;
+  /** Null: this system cannot do that. */
+  onDemand: boolean | null;
   free: number;
   mostWatched: number | null;
 }
@@ -81,7 +85,7 @@ export interface Row {
   folder: boolean;
   size: number;
   changed: string;
-  status: 'same' | 'passing' | 'two' | 'waits' | 'serverOnly' | 'hereOnly';
+  status: 'same' | 'away' | 'passing' | 'two' | 'waits' | 'serverOnly' | 'hereOnly';
   /** Null: not on this computer. */
   path: string | null;
 }

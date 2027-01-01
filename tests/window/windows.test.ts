@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { type Browser, chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { call } from '../helpers/machine';
+import { call, put } from '../helpers/machine';
 import { type Line, onServer, startLine } from '../helpers/device';
 import { startServer, type TestServer } from '../helpers/test-server';
 
@@ -181,12 +181,38 @@ it.runIf(FITS)('connects, goes on in the background, starts with Windows, and fo
   await quit(behind);
 
   ({ program, page } = await open(true));
+  // Files that come only when somebody opens them
+  await menu('Synced folders');
+  await page.getByLabel('Download files only when I open them').check();
+  await shot('on-demand');
+  await button('Apply').click();
+  await page.getByText('Saved. The folders are brought in line now.').waitFor();
+  await put(tom, 'later.txt', 'from the server');
+  const fetched = () => line.requests.filter((r) => r.endsWith('/content')).length;
+  const before = fetched();
+  await menu('Files');
+  const row = page.getByRole('row', { name: /later[.]txt/ });
+  await row.getByText('Online only').waitFor({ timeout: 30_000 });
+  expect(fetched()).toBe(before);
+  await shot('online-only');
+  expect(await powershell(`Get-Content -Raw '${path.join(folder, 'later.txt')}'`)).toBe('from the server');
+  expect(fetched()).toBe(before + 1);
+  await row.getByText('Synced').waitFor({ timeout: 30_000 });
+  expect(await names(path.join(folder, 'later.txt'))).toContain('> Free up space');
+  const free = start(['--item', 'free', path.join(folder, 'later.txt')]);
+  await expect.poll(() => free.exitCode, { timeout: 15_000 }).toBe(0);
+  await expect.poll(told, { timeout: 15_000 }).toContain('1 file is online only now.');
+  await row.getByText('Online only').waitFor({ timeout: 30_000 });
+
   await menu('Accounts');
   await page.getByText('in the Credential Manager of Windows').waitFor();
   await button('Sign out My files').click();
+  await page.getByRole('dialog').getByText('Files that are online only are not shown').waitFor();
   await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
   await expect.poll(keys, { timeout: 15_000 }).not.toContain('6DAiNAS Cloud: ');
   await expect.poll(() => run('reg', ['query', MENU]).then(() => true, () => false), { timeout: 10_000 }).toBe(false);
   expect(await fs.readFile(path.join(folder, 'a.txt'), 'utf8')).toBe('a');
+  await expect.poll(() => fs.stat(path.join(folder, 'later.txt')).then(() => true, () => false), { timeout: 10_000 }).toBe(false);
+  expect(Object.keys(await onServer(tom))).toContain('later.txt');
   await quit(program);
 }, 240_000);

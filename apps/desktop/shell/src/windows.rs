@@ -64,13 +64,18 @@ pub fn offer_in_file_manager(folders: &[Value]) {
     static NOW: Mutex<Option<String>> = Mutex::new(None);
     let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
     // Paths cannot contain quotation marks here. Not the path for people: a Windows in another language translates it
-    let inside: Vec<String> = folders
-        .iter()
-        .filter_map(|f| f["id"].as_str())
-        .map(|f| format!("System.ParsingPath:~<\"{}\\\"", f.trim_end_matches('\\')))
-        .collect();
-    let inside = inside.join(" OR ");
-    if now.as_ref() == Some(&inside) {
+    let places = |which: &dyn Fn(&&Value) -> bool| {
+        let all: Vec<String> = folders
+            .iter()
+            .filter(which)
+            .filter_map(|f| f["id"].as_str())
+            .map(|f| format!("System.ParsingPath:~<\"{}\\\"", f.trim_end_matches('\\')))
+            .collect();
+        all.join(" OR ")
+    };
+    let (inside, on_demand) = (places(&|_| true), places(&|f| f["onDemand"] == true));
+    let wanted = format!("{inside}\n{on_demand}");
+    if now.as_ref() == Some(&wanted) {
         return;
     }
     // SAFETY: the text ends with a zero
@@ -91,12 +96,17 @@ pub fn offer_in_file_manager(folders: &[Value]) {
             ("link", "Copy link"),
             ("versions", "Versions (in web)"),
             ("open", "Open on the web"),
+            ("free", "Free up space"),
         ]
         .iter()
+        .filter(|(what, _)| *what != "free" || !on_demand.is_empty())
         .enumerate()
         {
             let key = format!("{MENU}\\shell\\{i}{what}");
             note(&key, "MUIVerb", words);
+            if *what == "free" {
+                note(&key, "AppliesTo", &on_demand);
+            }
             note(
                 &format!("{key}\\command"),
                 "",
@@ -104,7 +114,7 @@ pub fn offer_in_file_manager(folders: &[Value]) {
             );
         }
     }
-    *now = Some(inside);
+    *now = Some(wanted);
 }
 
 pub fn copy(_: &AppHandle, text: String) -> Result<(), String> {

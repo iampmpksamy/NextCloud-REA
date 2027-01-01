@@ -65,6 +65,7 @@ const DONE: Record<string, string> = {
   'new folder sent': 'New folder uploaded',
   'was sent before': 'Uploaded',
   fetched: 'Downloaded',
+  listed: 'Comes when you open it',
   'new folder from the server': 'New folder from the server',
   'gone on the server': 'Moved to the trash of this computer',
   'left out': 'Stays on the server only',

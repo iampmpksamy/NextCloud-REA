@@ -219,6 +219,15 @@ impl Core {
         })
     }
 
+    /// For the menu of a file manager.
+    pub fn free(&self, path: &Path) -> Result<String, String> {
+        let path = os::real_path(path).map_err(text)?;
+        let folder = self.around(&path);
+        folder
+            .ok_or("This lies in no connected folder.")?
+            .free(&path)
+    }
+
     pub fn show_page_of(&self, path: &Path, show: &str) -> Result<(), String> {
         if !["open", "share", "versions"].contains(&show) {
             return Err("There is no such page.".into());
@@ -287,11 +296,19 @@ impl Core {
                 #[derive(Deserialize)]
                 struct Choice {
                     id: String,
-                    out: Vec<String>,
+                    /// Left away: as it is.
+                    out: Option<Vec<String>>,
+                    #[serde(rename = "onDemand")]
+                    on_demand: Option<bool>,
                 }
                 let c: Choice = read(args)?;
                 let folder = self.folder(&c.id)?;
-                folder.choose(&c.out)?;
+                if let Some(on) = c.on_demand {
+                    folder.on_demand(on)?; // First: otherwise everything would be fetched already
+                }
+                if let Some(out) = c.out {
+                    folder.choose(&out)?;
+                }
                 self.settings.change(|s| {
                     s.folders
                         .iter_mut()
@@ -366,6 +383,21 @@ impl Core {
                 let path = self.folder(&o.id)?.inside(&o.path, o.around)?;
                 self.desktop.open(&path)?;
                 nothing
+            }
+            "free" => {
+                #[derive(Deserialize)]
+                struct Free {
+                    id: String,
+                    path: String,
+                }
+                let f: Free = read(args)?;
+                let folder = self.folder(&f.id)?;
+                let below = Path::new(&f.path);
+                let inside = |c| matches!(c, std::path::Component::Normal(_));
+                if !below.components().all(inside) {
+                    return Err("This lies outside of the folder.".into());
+                }
+                Ok(folder.free(&folder.root.join(below))?.into())
             }
             "open_web" => {
                 #[derive(Deserialize)]

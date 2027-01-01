@@ -2,7 +2,7 @@ name: Probe
 on:
   push:
     branches: ["claude/project-thread-v83sy5"]
-    paths: [".github/workflows/probe.yml", "crates/sync-engine/src/**", "tests/sync/on-demand.test.ts"]
+    paths: [".github/workflows/probe.yml", "crates/**", "apps/desktop/**", "tests/sync/on-demand.test.ts", "tests/window/windows.test.ts"]
 permissions:
   contents: read
 jobs:
@@ -30,3 +30,26 @@ jobs:
           Start-Service $service.Name
       - run: npx vitest run tests/sync/on-demand.test.ts
         if: always()
+  window:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:root@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - run: npm run build:packages && npm run build:desktop
+      - run: cargo build --locked --features tauri/custom-protocol
+        working-directory: apps/desktop/shell
+      - run: |
+          $service = Get-Service "postgresql-*"
+          Set-Service $service.Name -StartupType Manual
+          Start-Service $service.Name
+      - run: npx vitest run tests/window/windows.test.ts

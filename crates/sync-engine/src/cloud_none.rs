@@ -31,6 +31,12 @@ pub fn unregister(_: &Path) -> io::Result<()> {
 pub fn connect(_: &Path, _: Arc<Give>) -> io::Result<Connection> {
     no()
 }
+pub fn is_served(_: &Path) -> bool {
+    false
+}
+pub fn connect_shortly(_: &Path) -> io::Result<Connection> {
+    no()
+}
 pub fn from_server(_: Api) -> Arc<Give> {
     Arc::new(())
 }

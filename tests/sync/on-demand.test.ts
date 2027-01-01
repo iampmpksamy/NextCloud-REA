@@ -133,7 +133,9 @@ describe.skipIf(process.platform !== 'win32')('Files that come when they are ope
     expect(await b.read('texts/one.txt')).toBe('one, newer');
     expect(await names(b)).toEqual({ ...ALL, 'texts/one.txt': 10, 'texts/two.txt': 10, 'texts/three.txt': undefined });
     // Only content lies in the trash, no empty names
-    expect(await b.trash()).toEqual(['one']);
+    const trash = [];
+    for (const e of await fs.readdir(b.path('.dainas-sync', 'trash'), { recursive: true, withFileTypes: true })) if (!e.isDirectory()) trash.push(await fs.readFile(`${e.parentPath}\\${e.name}`, 'utf8'));
+    expect(trash).toEqual(['one']);
     const again = await runs(b);
     expect(await b.read('texts/two.txt')).toBe('two, newer');
     await again();
@@ -156,6 +158,7 @@ describe.skipIf(process.platform !== 'win32')('Files that come when they are ope
     for (const n of ['one', 'two']) await b.read(`texts/${n}.txt`);
     await b.write('texts/mine.txt', 'mine');
     await until(async () => 'texts/mine.txt' in (await onServer(tom)));
+    expect((await b.start(['free', b.path('texts')])).out).toContain('another dainas-sync');
     await stop();
     await b.ok();
     await b.write('texts/two.txt', 'TWO');

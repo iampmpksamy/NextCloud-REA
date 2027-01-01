@@ -316,14 +316,18 @@ fn do_item(app: &AppHandle, (what, path): (String, String)) {
     let app = app.clone();
     std::thread::spawn(move || {
         let path = std::path::Path::new(&path);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
         let done = app.state::<All>().core().and_then(|core| {
+            if what == "free" {
+                system::notify(&name, &core.free(path)?);
+                return Ok(());
+            }
             if what == "link" {
                 system::copy(&app, core.page_of(path, "")?)
             } else {
                 core.show_page_of(path, &what)
             }
         });
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
         match done {
             Ok(()) if what == "link" => system::notify("The link is copied", &name),
             Ok(()) => {}

@@ -1,4 +1,4 @@
-import { Component, computed, effect, ElementRef, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { Component, computed, effect, ElementRef, inject, input, type OnDestroy, output, signal, untracked, viewChild } from '@angular/core';
 import { DainasIconComponent, type IconName } from '@dainas/ui';
 import { ask, copy, desktopInfo, quit, type DesktopInfo, type Folder, type Row, type Theme, type Tree, type TwoVersions } from './bridge';
 import { StateService } from './state.service';
@@ -190,6 +190,7 @@ export class VersionsComponent {
                       <button type="button" role="menuitem" (click)="copyLink(r)">Copy link</button>
                       @if (!r.folder) { <button type="button" role="menuitem" (click)="page(r, 'versions')">Versions (in web)</button> }
                       <button type="button" role="menuitem" (click)="page(r, 'open')">Open on the web</button>
+                      @if (onDemand() && r.path && (r.folder || r.status === 'same')) { <button type="button" role="menuitem" (click)="free(r)">Free up space</button> }
                     </div>
                   }
                 }
@@ -198,7 +199,7 @@ export class VersionsComponent {
           }
         </tbody>
       </table>
-      <p class="sr-only" role="status">{{ said() }}</p>
+      <p class="muted" role="status">{{ said() }}</p>
     } @else if (loaded()) {
       <p class="muted">This folder is empty. Whatever you put into it here or on another device appears in both places.</p>
     }
@@ -227,10 +228,11 @@ export class VersionsComponent {
     `
   ]
 })
-export class FilesComponent {
+export class FilesComponent implements OnDestroy {
   private readonly state = inject(StateService);
   protected readonly STATUS: Record<Row['status'], { text: string; icon: IconName }> = {
     same: { text: 'Synced', icon: 'check' },
+    away: { text: 'Online only', icon: 'server' },
     passing: { text: 'Syncing', icon: 'refresh' },
     waits: { text: 'Waiting', icon: 'refresh' },
     two: { text: 'Two versions', icon: 'copy' },
@@ -239,6 +241,7 @@ export class FilesComponent {
   };
   protected readonly when = when;
   protected readonly size = size;
+  protected readonly onDemand = computed(() => this.state.folder()?.onDemand === true);
   protected readonly rows = signal<Row[]>([]);
   protected readonly way = signal<Array<{ id: string; name: string }>>([]);
   protected readonly loaded = signal(false);
@@ -261,6 +264,16 @@ export class FilesComponent {
       this.last = now;
       void this.load(f.id, at);
     });
+  }
+
+  /** A file comes or goes here without any change of the folder, so nobody tells it. */
+  private readonly again = setInterval(() => {
+    const f = this.state.folder();
+    if (f && this.onDemand() && !document.hidden) void this.load(f.id, this.at());
+  }, 3000);
+
+  ngOnDestroy(): void {
+    clearInterval(this.again);
   }
 
   private async load(id: string, folder: string | null): Promise<void> {
@@ -323,6 +336,14 @@ export class FilesComponent {
       () => this.said.set(`The link to ${r.name} is copied.`),
       (e: unknown) => this.state.error.set(message(e))
     );
+  }
+
+  protected async free(r: Row): Promise<void> {
+    this.close();
+    const said = await this.state.do<string>('free', { id: this.state.folder()!.id, path: r.path });
+    if (!said) return;
+    this.said.set(said);
+    void this.load(this.state.folder()!.id, this.at());
   }
 
   protected go(id: string | null): void {
@@ -471,7 +492,7 @@ export class ActivityComponent {
     <h1>Synced folders</h1>
     <p class="muted">Kept in {{ folder().id }}</p>
     @if (tree(); as t) {
-      <app-tree [tree]="t" (changed)="out.set($event)" />
+      <app-tree [tree]="t" (changed)="out.set($event)" (demanded)="onDemand.set($event)" />
       @if (going().length) {
         <p class="notice" data-tone="warning">
           <dainas-icon name="info" />
@@ -480,8 +501,8 @@ export class ActivityComponent {
       }
       <p class="notice"><dainas-icon name="info" /><span class="words">Folders without a tick are simply not shown on this computer.</span></p>
       <div class="actions end">
-        <button type="button" class="btn btn-secondary" [disabled]="!out()" (click)="load()">Cancel</button>
-        <button type="button" class="btn btn-primary" [disabled]="!out() && !fresh()" (click)="apply()">{{ fresh() ? 'Start syncing' : 'Apply' }}</button>
+        <button type="button" class="btn btn-secondary" [disabled]="!touched()" (click)="load()">Cancel</button>
+        <button type="button" class="btn btn-primary" [disabled]="!touched() && !fresh()" (click)="apply()">{{ fresh() ? 'Start syncing' : 'Apply' }}</button>
       </div>
       @if (applied()) {
         <p role="status">Saved. The folders are brought in line now.</p>
@@ -495,6 +516,8 @@ export class FoldersComponent {
   protected readonly folder = computed(() => this.state.folder()!);
   protected readonly tree = signal<Tree | null>(null);
   protected readonly out = signal<string[] | null>(null);
+  protected readonly onDemand = signal<boolean | null>(null);
+  protected readonly touched = computed(() => this.out() !== null || this.onDemand() !== null);
   protected readonly applied = signal(false);
   /** Connected, and closed before anybody had chosen. Without a change everything is wanted. */
   protected readonly fresh = computed(() => this.folder().state === 'new');
@@ -514,12 +537,13 @@ export class FoldersComponent {
 
   protected async load(): Promise<void> {
     this.out.set(null);
+    this.onDemand.set(null);
     this.applied.set(false);
     this.tree.set((await this.state.do<Tree>('folders', { id: this.id() })) ?? null);
   }
 
   protected async apply(): Promise<void> {
-    await this.state.do('choose', { id: this.id(), out: this.out() ?? [] });
+    await this.state.do('choose', { id: this.id(), out: this.out() ?? undefined, onDemand: this.onDemand() ?? undefined });
     if (this.state.error()) return;
     await this.load();
     this.applied.set(true);
@@ -555,6 +579,9 @@ export class FoldersComponent {
     <dialog #box class="dialog" aria-labelledby="out-title">
       <h2 id="out-title">Sign out {{ leaving() ? title(leaving()!) : '' }}?</h2>
       <p>The files in {{ leaving()?.id }} stay as they are, but nothing is kept in step any more. What was not sent yet is then only on this computer.</p>
+      @if (leaving()?.onDemand) {
+        <p>Files that are online only are not shown in this folder any more. They stay on the server.</p>
+      }
       <div class="dialog-actions">
         <button type="button" class="btn btn-secondary" (click)="box.close()">Cancel</button>
         <button type="button" class="btn btn-danger" (click)="box.close(); signOut()">Sign out</button>

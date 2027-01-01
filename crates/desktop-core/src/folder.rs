@@ -13,7 +13,7 @@ use dainas_sync_engine::scan::HIDDEN;
 #[cfg(unix)]
 use dainas_sync_engine::scan::{is_scratch, What};
 use dainas_sync_engine::setup::open_journal;
-use dainas_sync_engine::{choice, disk, os};
+use dainas_sync_engine::{choice, cloud, disk, os};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -36,6 +36,7 @@ pub struct About {
     pub place: String,
     pub device: String,
     pub since: String,
+    pub on_demand: bool,
 }
 
 struct Passing {
@@ -126,6 +127,7 @@ impl Folder {
                     place: note("place_name"),
                     device: note("device"),
                     since: note("connected_at"),
+                    on_demand: dainas_sync_engine::setup::is_on_demand(&j),
                 };
             }
         }
@@ -435,6 +437,7 @@ impl Folder {
             "place": about.place,
             "device": about.device,
             "since": about.since,
+            "onDemand": about.on_demand,
             "keyRemembered": held(&self.key).is_none(),
             "state": state,
             "why": why,
@@ -507,6 +510,8 @@ impl Folder {
                 "here": f.here,
             })).collect::<Vec<_>>(),
             "looseBytes": loose,
+            // Null: this system cannot do that
+            "onDemand": cloud::POSSIBLE.then(|| dainas_sync_engine::setup::is_on_demand(journal)),
             "free": os::free_space(&self.root).map_err(text)?,
             "mostWatched": most,
         }))
@@ -537,6 +542,38 @@ impl Folder {
         }
         self.look();
         Ok(())
+    }
+
+    /// Whether files come only when somebody opens them.
+    pub fn on_demand(&self, on: bool) -> Result<(), String> {
+        dainas_sync_engine::setup::on_demand(&self.root, on)?;
+        held(&self.about).on_demand = on;
+        Ok(())
+    }
+
+    /// Takes the content of files away from this computer that can be fetched again. What it says is for people.
+    pub fn free(&self, path: &Path) -> Result<String, String> {
+        let runs = held(&self.running)
+            .as_ref()
+            .is_some_and(|r| !r.thread.is_finished());
+        if runs && !cloud::is_served(&self.root) {
+            return Err("This works as soon as the server was reached.".into());
+        }
+        let done = dainas_sync_engine::setup::free(&self.root, path)?;
+        self.look();
+        let mut said = match done.files {
+            0 => "Nothing could be freed.".into(),
+            1 => "1 file is online only now.".to_string(),
+            n => format!("{n} files are online only now."),
+        };
+        if let Some((first, why)) = done.kept.first() {
+            let name = first.file_name().unwrap_or_default().to_string_lossy();
+            said += &match done.kept.len() {
+                1 => format!(" {name} stays: {why}."),
+                n => format!(" {n} stay, for example {name}: {why}."),
+            };
+        }
+        Ok(said)
     }
 
     /// At once, but not in the middle of a pause.
@@ -602,9 +639,13 @@ impl Folder {
             } else if two.contains(&r.id) {
                 "two"
             } else if b.zip(on_disk.as_ref()).is_some_and(|(b, m)| {
-                agreed(b, r) && (r.kind == Kind::Folder || m.stamp == b.stamp)
+                agreed(b, r) && (r.kind == Kind::Folder || m.away || m.stamp == b.stamp)
             }) {
-                "same"
+                if on_disk.as_ref().is_some_and(|m| m.away) {
+                    "away"
+                } else {
+                    "same"
+                }
             } else {
                 "waits"
             };
@@ -847,6 +888,10 @@ impl Folder {
             let _ = j.close();
         }
         let _ = fs::rename(&file, file.with_file_name("journal.old"));
+        // Files that are online only could not be opened any more, so their names go
+        if cloud::registered(&self.root) {
+            let _ = cloud::unregister(&self.root);
+        }
     }
 }
 

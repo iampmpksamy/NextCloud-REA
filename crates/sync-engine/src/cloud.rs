@@ -12,7 +12,7 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows_sys::core::HRESULT;
@@ -104,13 +104,36 @@ pub fn unregister(root: &Path) -> io::Result<()> {
 pub struct Connection {
     key: CF_CONNECTION_KEY,
     give: *const Arc<Give>,
+    root: PathBuf,
+}
+
+/// The folders that this program serves now.
+static SERVED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn served() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    SERVED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Windows takes changes of these files only from a program that serves them.
+pub fn is_served(root: &Path) -> bool {
+    served().iter().any(|r| r == root)
+}
+
+/// For a moment, when nobody else serves the folder: whoever opens a file that is not here gets an error.
+pub fn connect_shortly(root: &Path) -> io::Result<Connection> {
+    connect(
+        root,
+        Arc::new(|_: &[u8], _: &mut dyn FnMut(&[u8]) -> io::Result<()>| {
+            Err(io::ErrorKind::NotConnected.into())
+        }),
+    )
 }
 
 // SAFETY: the key is a number, and the pointer is only used by Windows until `drop`
 unsafe impl Send for Connection {}
 
-pub fn connect(root: &Path, give: Arc<Give>) -> io::Result<Connection> {
-    let root = wide(root)?;
+pub fn connect(folder: &Path, give: Arc<Give>) -> io::Result<Connection> {
+    let root = wide(folder)?;
     let calls = [
         CF_CALLBACK_REGISTRATION {
             Type: CF_CALLBACK_TYPE_FETCH_DATA,
@@ -133,18 +156,29 @@ pub fn connect(root: &Path, give: Arc<Give>) -> io::Result<Connection> {
             &mut key,
         )
     });
-    let connection = Connection { key, give };
+    let connection = Connection {
+        key,
+        give,
+        root: folder.into(),
+    };
     if let Err(e) = made {
         // SAFETY: nobody else has it
         drop(unsafe { Box::from_raw(connection.give.cast_mut()) });
         std::mem::forget(connection);
         return Err(e);
     }
+    served().push(folder.into());
     Ok(connection)
 }
 
 impl Drop for Connection {
     fn drop(&mut self) {
+        {
+            let mut all = served();
+            if let Some(at) = all.iter().position(|r| *r == self.root) {
+                all.swap_remove(at);
+            }
+        }
         // SAFETY: it was connected, and after this call Windows does not call any more and waits for those that run
         unsafe {
             CfDisconnectSyncRoot(self.key);
@@ -315,7 +349,9 @@ pub fn kind(file: &File) -> io::Result<(bool, bool)> {
     let has = |flag| state & flag != 0;
     Ok((
         has(CF_PLACEHOLDER_STATE_PLACEHOLDER | CF_PLACEHOLDER_STATE_SYNC_ROOT),
-        has(CF_PLACEHOLDER_STATE_PARTIAL) && identity(file).is_ok(),
+        // Windows tells the rest only while somebody serves the folder. Until then nobody can read it either
+        has(CF_PLACEHOLDER_STATE_PARTIAL)
+            && !identity(file).is_err_and(|e| e.kind() == io::ErrorKind::InvalidData),
     ))
 }
 
@@ -340,7 +376,8 @@ fn identity(file: &File) -> io::Result<Known> {
         let long = (info.FileIdentityLength as usize).min(size_of_val(&room) - from);
         std::slice::from_raw_parts(room.as_ptr().cast::<u8>().add(from), long)
     };
-    Known::read(bytes).ok_or_else(|| io::Error::other("it belongs to another program"))
+    Known::read(bytes)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "it belongs to another program"))
 }
 
 /// What was noted when the file was made, or freed.

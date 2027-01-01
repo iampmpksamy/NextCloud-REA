@@ -1864,7 +1864,7 @@ impl Engine {
                 if noted {
                     self.journal.set(REPLACING, "")?;
                 }
-                self.step("fetched", id);
+                self.step(if only_name { "listed" } else { "fetched" }, id);
             }
         }
         Ok(())

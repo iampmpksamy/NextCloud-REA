@@ -221,6 +221,13 @@ pub fn free(root: &Path, path: &Path) -> Result<Freed, String> {
     if !is_on_demand(&journal) {
         return Err("All files of this folder are to be on this computer. That can be changed under “Choose what to sync”.".into());
     }
+    let _alone = if cloud::is_served(root) {
+        None
+    } else {
+        let held = lock(root)?;
+        let shortly = cloud::connect_shortly(root).map_err(|e| e.to_string())?;
+        Some((shortly, held)) // In this order they end
+    };
     let mut kids: HashMap<Option<&str>, Vec<&crate::journal::Base>> = HashMap::new();
     for b in journal.base.values() {
         kids.entry(b.parent.as_deref()).or_default().push(b);
