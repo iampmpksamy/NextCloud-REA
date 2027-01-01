@@ -1,6 +1,6 @@
 # Milestone 06: progress
 
-Calendar, tasks, contacts, notes, photos, media, activity and mail in the browser. Made from `milestone/04-sync`. **Built; nothing of it is released.** The owner chose on 1 January 2027 to begin M06 with the browser, before the apps of M05. Mail followed on the same day, its server part in Rust. Office comes later.
+Calendar, tasks, contacts, notes, photos, media, activity, mail and documents in the browser. Made from `milestone/04-sync`. **Built; nothing of it is released.** The owner chose on 1 January 2027 to begin M06 with the browser, before the apps of M05. Mail followed on the same day, its server part in Rust. Office came after it.
 
 | Work package | State |
 |---|---|
@@ -10,7 +10,8 @@ Calendar, tasks, contacts, notes, photos, media, activity and mail in the browse
 | Photos, media | Built, see below |
 | Activity | Built, see below |
 | Mail | Built: [guide](MAIL.md), [ADR-027](adr/ADR-027-the-server-in-rust-beside-the-one-in-typescript.md). The owner decides about the ADR and about two libraries under the MPL-2.0 |
-| Office, boards | Not begun |
+| Office | Built: [guide](OFFICE.md), [ADR-028](adr/ADR-028-documents-in-an-office-server-beside-ours.md). The owner decides about the ADR, that is about Collabora |
+| Boards | Not begun |
 | Talk | M07 |
 
 ## Notes
@@ -47,6 +48,12 @@ Not in the list: deleted items, going back to a version, sign-ins.
 What it can and cannot do is in the [guide](MAIL.md). The part of the server is `crates/server`, in Rust.
 
 **Different from the design:** no "Extract fields", which belongs to the assistant of a later milestone. The address in a contact still opens the mail program of the computer.
+
+## Office
+
+What it can and cannot do is in the [guide](OFFICE.md). Everything was tried together in containers as in `office.yml`: the office server without any rights of the system and without the internet, our web server in front of it, a new document made, changed and stored.
+
+**Different from the design:** the design shows an editor of our own look. What is seen inside the frame is the editor of Collabora.
 
 ## Independent review
 
@@ -90,9 +97,28 @@ Left: a program that asks for several thousand entries in one request gets an er
 | Two windows that stored the same draft in the same moment: one text was lost | Both stay |
 | Three people with slow mail servers kept the others from reading | Only from opening large mails, and it takes more of them |
 
+**Office** was looked at by another one on the same day: 11 points, none of them P0, five of them P1. A second one looked at the changes and found 8 more, one of them P1. They are changed too, and nobody has looked at these last changes again.
+
+| Found | Now |
+|---|---|
+| P1: with a trick in the address, strangers could have files turned into others by the office server | The address is compared as it was sent, and the office server refuses it too |
+| P1: whoever lost the file went on reading and writing as long as somebody else was in the document | They are out within about 30 seconds |
+| P1: changing to another account and back ended saving | The session counts, not its cookie |
+| P1: "All changes saved" after a save that had failed, when somebody else came in | Only a new time of the file counts |
+| P1: people who only look were held back with "could not be saved" | Nothing holds them |
+| P1: what somebody was writing while the server was updated or stopped could be lost | The office server stops first, and tries to store for longer |
+| The line of an editor stayed longer than its token, and one person could open any number | It ends with the token; 30 for each person |
+| A page that asked for the office server kept a forgotten session alive | It does not count as use |
+| When somebody's right was changed while the document was open, the page went on as before | It follows |
+| A false "could not be saved" when two people write at once, and one that stayed after it had worked | Changed |
+| The third Escape closed the editor | It stays |
+| New document without a name was called ".docx" | It asks for a name |
+| An office server that was still starting was not found until the page was loaded anew | It is asked again every minute |
+| An address with capitals or with `:443` never opened | It is brought into the usual form |
+
 ## Database
 
-Steps 16 to 18. New tables: `collections`, `entries`, `gone_entries`, `pictures`, `mailboxes`. App passwords say what they open; those that exist open files, as before.
+Steps 16 to 19. New tables: `collections`, `entries`, `gone_entries`, `pictures`, `mailboxes`. App passwords say what they open; those that exist open files, as before. Step 19: a lock can belong to the office server.
 
 ## Tests
 
@@ -105,8 +131,11 @@ Steps 16 to 18. New tables: `collections`, `entries`, `gone_entries`, `pictures`
 | Contacts | `tests/server/contacts.test.ts` |
 | Notes, photos, media, activity on the server | `tests/server/library.test.ts` |
 | Mail: a real Dovecot, rights, hostile mails, drafts, sending once and only once | `tests/server/mail.test.ts`, `cargo test -p dainas-server` |
+| Documents: token, rights, lock, versions, losing the file, with a made-up office server | `tests/server/office.test.ts` |
+| What of the office server can be reached from outside | `tests/security/office-address.test.ts` |
+| Documents in a real Collabora: making, changing, two people at once, only looking, a save that fails | `tests/e2e/office.test.ts`, only if `TEST_OFFICE_URL` names one |
 | The pages, also with a keyboard and a narrow window | `tests/e2e/calendar`, `contacts`, `notes`, `library`, `mail`, `accessibility` |
-| Twenty-four protections switched off one by one, all noticed | `tests/protections.cases.mjs` |
+| Thirty-two protections switched off one by one, all noticed | `tests/protections.cases.mjs` |
 | A worker that is gone without a goodbye frees its lock | The settings: `tests/server/worker.test.ts`. That the lock is freed was tried by hand, with a container that lost its network |
 
 **Not tested:** real phones and calendar programs, Firefox and Safari, a real mail provider.

@@ -36,6 +36,7 @@ This is our reading and no legal advice.
 | PostgreSQL, separate container | PostgreSQL License |
 | nginx, separate container | BSD-2-Clause |
 | Node.js, in the API container | MIT |
+| Collabora Online Development Edition, separate container, only if the administrator turns it on | MPL-2.0, with LibreOffice and other parts under licences of their own. Used unchanged and not delivered by us: Docker fetches it from Collabora. The owner decides about it with [ADR-028](adr/ADR-028-documents-in-an-office-server-beside-ours.md) |
 
 The sync program (`crates`, milestone 04, not delivered yet) uses SQLite (public domain, through `rusqlite`, MIT), `ureq`, `rustls`, `serde`, `sha2`, `rustix` and what these need. All of them are under MIT, Apache-2.0, ISC, BSD, Zlib, Unlicense, CC0 or Unicode-3.0, or offer one of these; the list of certificate authorities in `webpki-roots` is under CDLA-Permissive-2.0. Checked on 27 December 2026 with `cargo metadata`. Each package brings the texts of the libraries in it (`LIBRARIES.txt`, made by `infrastructure/linux/notices.py`).
 
