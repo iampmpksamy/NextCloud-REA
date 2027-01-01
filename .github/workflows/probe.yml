@@ -24,3 +24,4 @@ jobs:
             foreach ($f in "$dir\a.txt", "$dir\sub", "$env:USERPROFILE\probe\b.txt") { "== $cond $f"; powershell -NoProfile -STA -ExecutionPolicy Bypass -File tests/helpers/explorer-menu.ps1 $f }
           }
 # 2
+# 3
