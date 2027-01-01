@@ -70,6 +70,8 @@ export async function forgetServerKey(pool: Pool, dataDir: string): Promise<{ se
     if (key && rows[0]?.['value'] === serverKeyId(key)) throw new Error('The server key is there and fits. Nothing was changed.');
     const { rowCount } = await tx.query('DELETE FROM second_factors');
     await tx.query('DELETE FROM tickets');
+    // The mailboxes stay. Their passwords have to be entered again.
+    await tx.query('UPDATE mailboxes SET password = NULL');
     await tx.query(`DELETE FROM settings WHERE key IN ('mail', $1)`, [SERVER_KEY_SETTING]);
     // The recovery key was kept for the nightly run. On paper it still opens its backups, and its number stays taken.
     const backup = await tx.query('SELECT value FROM settings WHERE key = $1 FOR UPDATE', [KEY_SETTING]);

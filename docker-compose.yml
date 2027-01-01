@@ -93,6 +93,38 @@ services:
       retries: 5
       start_period: 20s
 
+  # Mail. The part of the server that is written in Rust; it asks the API who a request comes from.
+  services:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/services.Dockerfile
+    restart: unless-stopped
+    # Time for a mail that is just being sent
+    stop_grace_period: 40s
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_URL: http://api:3000
+      PGHOST: postgres
+      PGDATABASE: dainas
+      PGUSER: dainas
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      DATA_DIR: /data
+      ALLOWED_PRIVATE_HOSTS: ${ALLOWED_PRIVATE_HOSTS:-}
+    volumes:
+      # Only for the key that opens stored passwords
+      - dainas_files:/data:ro
+    networks: [dainas]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "dainas-server", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   web:
     build:
       context: .

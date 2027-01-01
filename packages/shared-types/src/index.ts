@@ -3,3 +3,4 @@ export * from './redaction';
 export * from './ai';
 export * from './work';
 export * from './library';
+export * from './mail';

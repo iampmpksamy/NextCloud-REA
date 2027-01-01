@@ -1,5 +1,7 @@
 [workspace]
-members = ["sync-contracts", "sync-engine", "desktop-core"]
+members = ["sync-contracts", "sync-engine", "desktop-core", "server"]
+# The server part is for Linux only, and the sync app does not need it: cargo build -p dainas-server
+default-members = ["sync-contracts", "sync-engine", "desktop-core"]
 resolver = "2"
 
 [profile.release]

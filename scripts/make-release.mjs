@@ -22,7 +22,7 @@ const write = (file, text, mode) => {
 };
 
 let compose = fs.readFileSync('docker-compose.yml', 'utf8');
-for (const [file, image] of [['api', 'server'], ['web', 'web']]) {
+for (const [file, image] of [['api', 'server'], ['web', 'web'], ['services', 'services']]) {
   compose = replace(compose, `    build:\n      context: .\n      dockerfile: infrastructure/docker/${file}.Dockerfile\n`, `    image: ${REGISTRY}-${image}:${tag}\n`);
 }
 if (/^\s+build:/m.test(compose)) throw new Error('Something would still be built.');
