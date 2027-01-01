@@ -163,6 +163,14 @@ describe('Notes, photos, music and activity', () => {
     const many = await folder(tom, 'Many');
     for (let i = 0; i < 5; i += 1) await put(tom, `m${i}.txt`, 'x', { parentId: many });
     expect((await get(tom)).items.filter((i) => i.item.parentId === many).map((i) => [i.what, i.files, i.item.folders[0]!.name])).toEqual([['added', 5, 'Many']]);
+    // What lies in the trash inside of a shared folder is gone for her as well
+    const inner = await folder(tom, 'Inner', many);
+    await put(tom, 'inside.txt', 'x', { parentId: inner });
+    await call(tom, 'post', '/shares', { kind: 'person', itemId: many, userId: lena.id, rights: 'view' }).expect(201);
+    expect(lines(await get(lena), 'inside.txt')).toEqual(['undefined added']);
+    await call(tom, 'delete', `/files/${inner}`).expect(204);
+    expect(lines(await get(lena), 'inside.txt')).toEqual([]);
+    await call(tom, 'delete', `/files/${many}`).expect(204);
     await call(tom, 'delete', `/files/${secret.id}`).expect(204);
     expect((await get(lena)).items).toEqual([]);
     for (const wrong of ['?zone=Nowhere', '?zone=UTC&days=400', '?zone=UTC&type=x']) await call(tom, 'get', `/activity${wrong}`).expect(400);

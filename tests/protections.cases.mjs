@@ -69,7 +69,7 @@ export const CASES = [
   ['a removed person can sign in again', 'apps/api/src/modules/backup/copies.ts', "SET role = 'member', disabled_at = NOW(), password_hash = $1", "SET role = 'member', disabled_at = NULL, password_hash = COALESCE(u.password_hash, $1)", copies],
   ['a former administrator replaces the server', 'apps/api/src/modules/backup/copies.ts', "if (!allowed) throw", "if (false) throw", copies],
   ['sessions survive the replacement', 'apps/api/src/modules/backup/copies.ts', '![...FILE_TABLES, ...SHORT_LIVED, ...PEOPLE_TABLES]', '![...FILE_TABLES, ...PEOPLE_TABLES]', copies],
-  ['a copy with missing files counts as checked', 'apps/api/src/modules/backup/copies.ts', 'missing.push(hash);', '', copies],
+  ['a copy with missing files counts as checked', 'apps/api/src/modules/backup/copies.ts', '          missing.push(hash);\n        } else if', '        } else if', copies],
   ['the server is replaced without its name', 'apps/api/src/modules/backup/restores.controller.ts', 'if (confirm.trim().toLowerCase() !== this.serverName.toLowerCase())', 'if (false)', copies],
   ['the server is replaced long after the click', 'apps/api/src/modules/backup/worker.service.ts', "if (Date.now() - (job['created_at'] as Date).getTime() > REPLACE_WITHIN)", 'if (false)', copies],
   ['requests and the replacement block each other', 'apps/api/src/modules/backup/copies.ts', 'await this.stopTheServer(tx, live);', 'await tx.query(`LOCK TABLE ${live.map((t) => `public.${quote(t)}`).join(\', \')} IN ACCESS EXCLUSIVE MODE`);', copies],
@@ -114,7 +114,7 @@ export const CASES = [
   ['search finds what lies in the trash', 'apps/api/src/modules/files/search.service.ts', ' AND dead.id IS NULL', '', several],
   ['search names the folders above a shared one', 'apps/api/src/modules/files/search.service.ts', 'folders: named(path.slice(from, -1))', 'folders: named(path.slice(0, -1))', several],
   ['search goes on after a share has ended', 'apps/api/src/modules/files/search.service.ts', "WHERE h.kind <> 'link' AND (h.expires_at IS NULL OR h.expires_at > NOW())", "WHERE h.kind <> 'link'", several],
-  ['search through a share finds its trash', 'apps/api/src/modules/files/search.service.ts', 'JOIN lent ON c.parent_id = lent.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL', 'JOIN lent ON c.parent_id = lent.id', several],
+  ['search through a share finds its trash', 'apps/api/src/modules/files/search.service.ts', 'JOIN lent ON c.parent_id = lent.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL\n       ), inside', 'JOIN lent ON c.parent_id = lent.id\n       ), inside', several],
   ['a taken name is replaced without asking', 'apps/api/src/modules/files/files.service.ts', "if (taken === 'ask' || (typeof taken === 'object' && taken.replace !== existing['id'])) this.nameTaken(existing);", '', several],
   ['a folder goes to the trash together with what should replace it', 'apps/api/src/modules/files/files.service.ts', "if (path.some((r) => r['id'] === existing['id'])) {", 'if (false) {', several],
   ['a copy is not counted', 'apps/api/src/modules/files/files.service.ts', '      await addUsed(tx, target.spaceId, bytes);\n', '', several],
@@ -266,6 +266,7 @@ export const CASES = [
   ["invitations go out without end", "apps/api/src/modules/work/calendar.service.ts", "if (so.mails + mails > MAILS_PER_DAY) fail", "if (false) fail", "tests/server/invitations.test.ts"],
   ["a member invites in the name of somebody else", "apps/api/src/modules/work/calendar.service.ts", "if (change.guests !== 'keep' && host && host !== me.email) fail", "if (false) fail", "tests/server/invitations.test.ts"],
   ["changes of a member go out in the name of the host", "apps/api/src/modules/work/calendar.service.ts", "me.email !== null && mailOf(line(part, 'ORGANIZER')) === me.email;", "me.email !== null;", "tests/server/invitations.test.ts"],
+  ['activity through a share finds its trash', 'apps/api/src/modules/files/search.service.ts', 'JOIN lent ON c.parent_id = lent.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL\n         ), happened', 'JOIN lent ON c.parent_id = lent.id\n         ), happened', 'tests/server/library.test.ts'],
   ["a guest reads who works elsewhere", "apps/api/src/modules/files/search.service.ts", "ON k.id = e.who AND (n.space_id = ANY($1::uuid[]) OR e.who = $3 OR e.what = 'shared')", "ON k.id = e.who", "tests/server/library.test.ts"],
   ["going back brings back old events", "apps/api/src/modules/backup/copies.ts", "    await tx.query(`DELETE FROM ${s}.collections c WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = c.space_id)`);\n", "    await tx.query(`DELETE FROM ${s}.collections c WHERE EXISTS (SELECT 1 FROM public.collections l WHERE l.id = c.id)`);\n", "tests/server/copies.test.ts"]
 ];

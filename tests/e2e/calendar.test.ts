@@ -127,7 +127,7 @@ describe('Calendar and tasks in the browser', () => {
     await button('New event').click();
     await field('Title').fill('Survey');
     await field('Starts').fill('2027-02-05T14:00');
-    expect(await field('Ends').inputValue()).toBe('2027-02-05T15:00');
+    await expect.poll(() => field('Ends').inputValue()).toBe('2027-02-05T15:00');
     await field('Time zone').selectOption({ label: 'London (GMT+0)' });
     await field('Calendar').selectOption({ label: 'Project team (Project)' });
     await field('Repeat').check();
@@ -177,14 +177,14 @@ describe('Calendar and tasks in the browser', () => {
     // Between two dates that are typed with keys there is none
     await field('Starts').fill('');
     await field('Starts').fill('2027-02-06T10:00');
-    expect(await field('Ends').first().inputValue()).toBe('2027-02-06T12:30');
-    expect(await field('Sat').isChecked()).toBe(true);
-    expect(await field('Fri').isChecked()).toBe(false);
+    await expect.poll(() => field('Ends').first().inputValue()).toBe('2027-02-06T12:30');
+    await expect.poll(() => field('Sat').isChecked()).toBe(true);
+    await expect.poll(() => field('Fri').isChecked()).toBe(false);
     await field('All day').check();
     await expect.poll(() => field('Ends').first().inputValue()).toBe('2027-02-06');
     await field('All day').uncheck();
     await expect.poll(() => field('Starts').inputValue()).toBe('2027-02-06T10:00');
-    expect(await field('Ends').first().inputValue()).toBe('2027-02-06T12:30');
+    await expect.poll(() => field('Ends').first().inputValue()).toBe('2027-02-06T12:30');
     await button('Cancel').click();
     await closed();
   });

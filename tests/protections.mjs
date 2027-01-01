@@ -10,6 +10,12 @@ import { CASES } from './protections.cases.mjs';
 const root = path.resolve(import.meta.dirname, '..');
 const wanted = process.argv.slice(2);
 const cases = CASES.filter(([name]) => !wanted.length || wanted.includes(name));
+// Before anything runs. Found twice, the wrong one of the two could be switched off
+const wrong = CASES.flatMap(([name, file, from]) => {
+  const found = fs.readFileSync(path.join(root, file), 'utf8').split(from).length - 1;
+  return found === 1 ? [] : [`${name}: found ${found} times in ${file}`];
+});
+if (wrong.length) throw new Error(`The code has changed, adapt tests/protections.cases.mjs:\n${wrong.join('\n')}`);
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'dainas-protections-'));
 const run = promisify(execFile);
 // Generous: a small machine needs two minutes for the longest file. Running out of time says nothing about the test.
@@ -26,7 +32,6 @@ async function check([name, file, from, to, test], i) {
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'));
   const target = path.join(dir, file);
   const code = fs.readFileSync(target, 'utf8');
-  if (!code.includes(from)) throw new Error(`${name}: the code has changed, adapt tests/protections.mjs`);
   fs.writeFileSync(target, code.replace(from, () => to));
   let ended = true;
   // Without npx in between, so that the limit stops the tests themselves
