@@ -4,7 +4,7 @@ use crate::settings::Settings;
 use crate::{held, text, Desktop};
 use dainas_sync_engine::api::{Api, Kind};
 use dainas_sync_engine::engine::{journal_file, Report, Round};
-use dainas_sync_engine::journal::Journal;
+use dainas_sync_engine::journal::{Base, Journal, Remote};
 use dainas_sync_engine::line::Line;
 use dainas_sync_engine::runner::{self, Control, How, News, State};
 use dainas_sync_engine::scan::HIDDEN;
@@ -564,11 +564,7 @@ impl Folder {
                 up = j.remote.get(p).and_then(|x| x.parent.as_deref());
             }
         }
-        let mut tops: HashSet<String> = HashSet::new();
-        for state in [choice::LEFT_OUT, choice::WISH] {
-            tops.extend(j.choices(state).map_err(text)?);
-        }
-        let out = choice::below(&j.remote, &tops);
+        let out = choice::below(&j.remote, &left_out(&j)?);
         let two: HashSet<String> = self
             .versions_in(&j)
             .iter()
@@ -595,18 +591,12 @@ impl Folder {
                 "passing"
             } else if two.contains(&r.id) {
                 "two"
+            } else if b.zip(on_disk.as_ref()).is_some_and(|(b, m)| {
+                agreed(b, r) && (r.kind == Kind::Folder || m.stamp == b.stamp)
+            }) {
+                "same"
             } else {
-                match (b, &on_disk) {
-                    (Some(b), Some(m))
-                        if b.version == r.version
-                            && b.name == r.name
-                            && b.parent == r.parent
-                            && (r.kind == Kind::Folder || m.stamp == b.stamp) =>
-                    {
-                        "same"
-                    }
-                    _ => "waits",
-                }
+                "waits"
             };
             known.insert(local);
             rows.push(json!({
@@ -653,6 +643,97 @@ impl Folder {
         Ok(json!({ "way": way, "rows": rows }))
     }
 
+    pub fn holds(&self, path: &Path) -> bool {
+        path.starts_with(&self.root)
+    }
+
+    /// The ID of what lies there. None: it is this folder itself.
+    pub fn item_at(&self, path: &Path) -> Result<Option<String>, String> {
+        let j = open_journal(&self.root)?;
+        let below = path.strip_prefix(&self.root).map_err(text)?;
+        if below.as_os_str().is_empty() {
+            return Ok(None);
+        }
+        let known = Places::of(&j)
+            .at(below)
+            .filter(|b| j.remote.contains_key(&b.id));
+        known
+            .map(|b| Some(b.id.clone()))
+            .ok_or_else(|| "This is not on the server yet.".into())
+    }
+
+    /// For the signs in file managers. They ask for whole folders at once.
+    #[cfg(unix)]
+    pub fn states(&self, paths: &[&Path]) -> Vec<Option<&'static str>> {
+        if paths.is_empty() || !self.chosen() {
+            return vec![None; paths.len()];
+        }
+        let Ok(j) = open_journal(&self.root) else {
+            return vec![None; paths.len()];
+        };
+        let places = Places::of(&j);
+        let two: HashSet<String> = self
+            .versions_in(&j)
+            .iter()
+            .map(|v| v.original_id.clone())
+            .collect();
+        let (calm, busy, problems) = {
+            let live = held(&self.live);
+            (
+                live.ended.is_none()
+                    && matches!(live.state, Some(State::InStep | State::NeedsAttention)),
+                live.passing.as_ref().map(|p| PathBuf::from(&p.path)),
+                live.problems
+                    .iter()
+                    .map(|(p, _)| PathBuf::from(p))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        // Folders in which something has not arrived yet, or has to go
+        let mut open: HashSet<&str> = HashSet::new();
+        let out = choice::below(&j.remote, &left_out(&j).unwrap_or_default());
+        for r in j.remote.values().filter(|r| !out.contains(&r.id)) {
+            if !j.base.get(&r.id).is_some_and(|b| agreed(b, r)) {
+                let mut up = r.parent.as_deref();
+                while let Some(p) = up.filter(|p| open.insert(p)) {
+                    up = j.remote.get(p).and_then(|x| x.parent.as_deref());
+                }
+            }
+        }
+        let one = |path: &&Path| {
+            let below = path.strip_prefix(&self.root).ok()?;
+            let first = below.components().next()?;
+            if first.as_os_str() == HIDDEN {
+                return None;
+            }
+            let m = os::look(path).ok()?;
+            let inside = |p: &PathBuf| p.starts_with(below);
+            if busy.as_ref().is_some_and(inside) {
+                return Some("passing");
+            }
+            let Some(b) = places.at(below) else {
+                return Some("waits");
+            };
+            if two.contains(&b.id) {
+                return Some("two");
+            }
+            let Some(r) = j.remote.get(&b.id).filter(|r| agreed(b, r)) else {
+                return Some("waits");
+            };
+            if problems.iter().any(inside) {
+                return Some("waits");
+            }
+            match r.kind {
+                Kind::Folder if open.contains(r.id.as_str()) => Some("waits"),
+                // What was changed inside is only known after the next look at everything
+                Kind::Folder => calm.then_some("same"),
+                _ if m.stamp == b.stamp => Some("same"),
+                _ => Some("waits"),
+            }
+        };
+        paths.iter().map(one).collect()
+    }
+
     /// A path below this folder, for the programs of the desktop.
     pub fn inside(&self, path: &str, around: bool) -> Result<String, String> {
         let below = Path::new(path);
@@ -688,5 +769,37 @@ impl Folder {
             let _ = j.close();
         }
         let _ = fs::rename(&file, file.with_file_name("journal.old"));
+    }
+}
+
+fn left_out(j: &Journal) -> Result<HashSet<String>, String> {
+    let mut tops = HashSet::new();
+    for state in [choice::LEFT_OUT, choice::WISH] {
+        tops.extend(j.choices(state).map_err(text)?);
+    }
+    Ok(tops)
+}
+
+/// What this computer last had is what the server has now.
+fn agreed(b: &Base, r: &Remote) -> bool {
+    b.version == r.version && b.name == r.name && b.parent == r.parent
+}
+
+/// Items by where they lie on this disk.
+struct Places<'a>(HashMap<(Option<&'a str>, String), &'a Base>);
+
+impl<'a> Places<'a> {
+    fn of(j: &'a Journal) -> Places<'a> {
+        let key = |b: &'a Base| (b.parent.as_deref(), os::place_key(&b.local_name));
+        Places(j.base.values().map(|b| (key(b), b)).collect())
+    }
+
+    fn at(&self, below: &Path) -> Option<&'a Base> {
+        let mut found: Option<&Base> = None;
+        for part in below.components() {
+            let name = os::place_key(part.as_os_str().to_str()?);
+            found = Some(self.0.get(&(found.map(|f| f.id.as_str()), name))?);
+        }
+        found
     }
 }

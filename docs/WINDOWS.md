@@ -61,5 +61,5 @@ node scripts/make-windows-installer.mjs out
 ## Not there yet
 
 - A signature. A certificate for programs costs money every year and is bound to a person or company, so the owner decides
-- A sign beside the files in the Explorer, and files that are fetched only when they are opened
+- A sign beside the files in the Explorer (the [menu](FILE-MANAGERS.md) is there), and files that are fetched only when they are opened
 - A program made for ARM processors

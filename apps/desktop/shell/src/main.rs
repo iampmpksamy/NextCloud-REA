@@ -46,6 +46,7 @@ impl Desktop for Shell {
             std::thread::sleep(Duration::from_millis(200));
             let all = app.state::<All>();
             all.shell.asked.store(false, Ordering::SeqCst);
+            system::offer_in_file_manager(&all.folders());
             let state = all.core().and_then(|c| c.call("state", Value::Null));
             if let Ok(state) = state {
                 draw_tray(&all, &state);
@@ -193,6 +194,12 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
     picked.into_path().ok()?.to_str().map(str::to_string)
 }
 
+/// To the clipboard.
+#[tauri::command]
+fn copy(app: AppHandle, text: String) -> Result<(), String> {
+    system::copy(&app, text)
+}
+
 /// What kind of desktop this is, as far as it matters for people.
 #[tauri::command]
 fn desktop() -> Value {
@@ -298,9 +305,41 @@ fn chosen(app: &AppHandle, what: &str) {
     }
 }
 
+/// `--item share C:\…\plan.txt`, as the menu of a file manager says it.
+fn item(args: &[String]) -> Option<(String, String)> {
+    let at = args.iter().skip(1).position(|a| a == "--item")? + 1;
+    Some((args.get(at + 1)?.clone(), args.get(at + 2)?.clone()))
+}
+
+/// Without the window. Whoever chose it sees the page in the browser, or why there is none.
+fn do_item(app: &AppHandle, (what, path): (String, String)) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let path = std::path::Path::new(&path);
+        let done = app.state::<All>().core().and_then(|core| {
+            if what == "link" {
+                system::copy(&app, core.page_of(path, "")?)
+            } else {
+                core.show_page_of(path, &what)
+            }
+        });
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        match done {
+            Ok(()) if what == "link" => system::notify("The link is copied", &name),
+            Ok(()) => {}
+            Err(why) => system::notify(NAME, &format!("{name}: {why}")),
+        }
+    });
+}
+
 fn main() {
-    let asked = |what: &str| std::env::args().any(|a| a == what);
-    let (hidden, ends) = (asked("--background"), asked("--quit"));
+    let args: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let asked = |what: &str| args.iter().any(|a| a == what);
+    let wanted = item(&args);
+    let ends = wanted.is_none() && asked("--quit");
+    let hidden = wanted.is_some() || asked("--background");
     let shell = Arc::new(Shell {
         app: OnceLock::new(),
         asked: AtomicBool::new(false),
@@ -309,7 +348,9 @@ fn main() {
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             let asked = |what: &str| args.iter().any(|a| a == what);
-            if asked("--quit") {
+            if let Some(wanted) = item(&args) {
+                do_item(app, wanted);
+            } else if asked("--quit") {
                 end(app); // The installer wants to replace the program
             } else if !asked("--background") {
                 show_soon(app, None);
@@ -322,7 +363,13 @@ fn main() {
             tray: Mutex::new(None),
             ends: AtomicBool::new(false),
         })
-        .invoke_handler(tauri::generate_handler![call, pick_folder, desktop, quit])
+        .invoke_handler(tauri::generate_handler![
+            call,
+            copy,
+            pick_folder,
+            desktop,
+            quit
+        ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
@@ -364,8 +411,15 @@ fn main() {
             core.listen(Duration::from_secs(60));
             let inner = core.clone();
             system::watch_line(move |metered| inner.metered(metered));
+            #[cfg(unix)]
+            if let Err(e) = core.listen_beside(None) {
+                eprintln!("File managers cannot show how files stand: {e}");
+            }
             let _ = all.core.set(core);
             shell.changed();
+            if let Some(wanted) = wanted {
+                do_item(app, wanted);
+            }
             if !hidden {
                 show(app, None);
             }
@@ -389,6 +443,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_of_a_file_manager_names_one_item() {
+        let all = |words: &[&str]| item(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            all(&["app", "--item", "share", "/a b"]),
+            Some(("share".into(), "/a b".into()))
+        );
+        assert_eq!(all(&["app", "--item", "share"]), None);
+        assert_eq!(all(&["--item", "--background"]), None);
+    }
 
     #[test]
     fn the_tray_names_what_needs_a_person_first() {

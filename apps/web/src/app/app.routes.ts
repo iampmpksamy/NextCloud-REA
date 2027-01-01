@@ -75,6 +75,7 @@ export const routes: Routes = [
       { path: 'files/conflicts', title: title('Files with two versions'), loadComponent: () => import('./features/files/conflicts.component').then((m) => m.ConflictsComponent) },
       { path: 'files/conflicts/:id', title: title('Choose a version'), loadComponent: () => import('./features/files/conflict.component').then((m) => m.ConflictComponent) },
       { path: 'files/:folder', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
+      { path: 'item/:id', title: title('Files'), loadComponent: () => import('./features/files/item.component').then((m) => m.ItemComponent) },
       { path: 'shared', title: title('Shared'), loadComponent: () => import('./features/files/shared.component').then((m) => m.SharedComponent) },
       { path: 'shared/:folder', title: title('Shared'), data: { shared: true }, loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
       { path: 'favourites', title: title('Favourites and tags'), loadComponent: () => import('./features/files/favourites.component').then((m) => m.FavouritesComponent) },

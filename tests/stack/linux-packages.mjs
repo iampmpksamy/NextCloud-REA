@@ -90,17 +90,18 @@ try {
     good(run(`export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -yq --no-install-recommends curl
       rm -f /etc/dpkg/dpkg.cfg.d/* # This image leaves documents out
       curl -fsS ${address}/6dainas.gpg -o /usr/share/keyrings/6dainas.gpg; curl -fsS ${address}/deb/6dainas.sources -o /etc/apt/sources.list.d/6dainas.sources; apt-get update -q`));
-    good(run('DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends 6dainas-cloud dainas-sync'));
+    good(run('DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends 6dainas-cloud 6dainas-cloud-file-managers dainas-sync'));
     must(!/not found/.test(good(run('ldd /usr/bin/6dainas-cloud /usr/bin/dainas-sync'))), `${system}: installed, with every library that the programs need`);
     good(run('dainas-sync --version'));
-    must(good(run('dpkg -V 6dainas-cloud dainas-sync; zcat /usr/share/doc/6dainas-cloud/LIBRARIES.txt.gz | head -3')).includes('contains these'), `${system}: nothing differs from the package, and the licences are there`);
+    must(good(run('dpkg -V 6dainas-cloud 6dainas-cloud-file-managers dainas-sync; zcat /usr/share/doc/6dainas-cloud/LIBRARIES.txt.gz | head -3')).includes('contains these'), `${system}: nothing differs from the package, and the licences are there`);
+    must(good(run('ls /usr/share/nautilus-python/extensions /usr/share/icons/hicolor/scalable/emblems; find /usr/lib/x86_64-linux-gnu/qt5/plugins /usr/lib/x86_64-linux-gnu/qt6/plugins -name "dainas-*.so" | wc -l')).trim().endsWith('\n4'), `${system}: what the file managers need lies where they look`);
     const update = 'apt-get update -q -o APT::Update::Error-Mode=any && DEBIAN_FRONTEND=noninteractive apt-get install -yq --only-upgrade 6dainas-cloud';
     const version = () => good(run("dpkg-query -W -f '${Version}' 6dainas-cloud"));
     const before = version();
     for (const [what, folder] of [
       ['a list signed by somebody else', at('stranger')],
       ['a list that was changed', changed('list', 'two', /InRelease$/, (d) => Buffer.from(d.toString().replace(/(SHA256:\n )([0-9a-f])/, (_, a, c) => a + (c === '0' ? '1' : '0'))))],
-      ['a package that was changed', changed('package', 'two', /6dainas-cloud.*\.deb$/, flip)]
+      ['a package that was changed', changed('package', 'two', /6dainas-cloud_.*\.deb$/, flip)]
     ]) {
       serve(folder);
       const { ok, out } = run(update);
@@ -109,8 +110,8 @@ try {
     serve(at('two'));
     good(run(update));
     must(before !== '9.0.0' && version() === '9.0.0', `${system}: updated from ${before} to 9.0.0`);
-    good(run('DEBIAN_FRONTEND=noninteractive apt-get purge -yq 6dainas-cloud dainas-sync'));
-    must(good(run('find /usr /etc -iname "*6dainas-cloud*" -o -iname "*sixdainas*" -o -name dainas-sync')).trim() === '', `${system}: nothing is left in /usr and /etc`);
+    good(run('DEBIAN_FRONTEND=noninteractive apt-get purge -yq 6dainas-cloud 6dainas-cloud-file-managers dainas-sync'));
+    must(good(run('find /usr /etc -iname "*6dainas-cloud*" -o -iname "*sixdainas*" -o -name "dainas-*"')).trim() === '', `${system}: nothing is left in /usr and /etc`);
   };
 
   const fedora = () => {
@@ -123,7 +124,7 @@ try {
       good(run('dnf install -y 6dainas-cloud'));
       must(!/not found/.test(good(run('ldd /usr/bin/6dainas-cloud'))), 'Fedora 43: the app is installed, with every library that it needs');
     } else {
-      good(run(`cd /tmp && dnf download ${only} 6dainas-cloud && rpm -K 6dainas-cloud*.rpm && rpm -i --nodeps 6dainas-cloud*.rpm && rpm -V --nodeps 6dainas-cloud`));
+      good(run(`cd /tmp && dnf download ${only} 6dainas-cloud && rpm -K 6dainas-cloud*.rpm && rpm -i --nodeps 6dainas-cloud*.rpm && rpm -V --nodeps 6dainas-cloud && dnf install -y ${only} 6dainas-cloud-file-managers && rpm -V 6dainas-cloud-file-managers && ls /usr/lib64/qt6/plugins/kf6/overlayicon/dainas-overlay.so`));
       console.log('– Fedora 43: the app without the libraries of Fedora, because its servers were not asked');
     }
     const version = () => good(run('rpm -q --qf "%{VERSION}" dainas-sync'));
@@ -141,8 +142,8 @@ try {
     serve(at('two'));
     good(run(update));
     must(before !== '9.0.0' && version() === '9.0.0', `Fedora 43: updated from ${before} to 9.0.0`);
-    good(run('dnf remove -y dainas-sync && rpm -e --nodeps 6dainas-cloud'));
-    must(good(run('find /usr /etc -iname "*6dainas-cloud*" -o -iname "*sixdainas*" -o -name dainas-sync')).trim() === '', 'Fedora 43: nothing is left in /usr and /etc');
+    good(run('dnf remove -y dainas-sync 6dainas-cloud-file-managers && rpm -e --nodeps 6dainas-cloud'));
+    must(good(run('find /usr /etc -iname "*6dainas-cloud*" -o -iname "*sixdainas*" -o -name "dainas-*"')).trim() === '', 'Fedora 43: nothing is left in /usr and /etc');
   };
   /** Without the runtime of GNOME, which is a gigabyte. So the app is installed here, but not started. */
   const flatpak = () => {

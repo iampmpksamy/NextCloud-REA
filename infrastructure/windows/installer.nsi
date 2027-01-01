@@ -245,6 +245,7 @@ Section "Uninstall"
   DeleteRegValue HKCU "${RUN}" "${APP}"
   DeleteRegValue HKCU "${APPROVED}" "${APP}"
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\${ID}"
+  DeleteRegKey HKCU "Software\Classes\AllFileSystemObjects\shell\6DAiNASCloud"
   DeleteRegKey HKCU "${UNINSTALL}"
   ; What the window has put aside while drawing. The settings are somewhere else and stay
   RMDir /r "$LOCALAPPDATA\${ID}\EBWebView"

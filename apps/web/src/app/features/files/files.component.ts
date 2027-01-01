@@ -190,7 +190,7 @@ import { ViewerComponent } from './viewer.component';
       </div>
       }
       @if (detailed(); as item) {
-        <app-details [item]="item" [access]="canShare() ? accessOf(item) : null" [withVersions]="!listing()?.share" (closed)="closeDetails()" (changed)="load()" (tagging)="tagging.set([item])" />
+        <app-details [item]="item" [access]="canShare() ? accessOf(item) : null" [withVersions]="!listing()?.share" [first]="withVersionsOf() === item.id ? 'versions' : 'details'" (closed)="closeDetails()" (changed)="load()" (tagging)="tagging.set([item])" />
       }
       </div>
     </div>
@@ -617,6 +617,10 @@ export class FilesComponent {
   /** Owners, in a workspace also managers. */
   readonly canShare = computed(() => Boolean(this.listing()?.space && this.listing()!.space!.role !== 'member'));
   readonly detailsOf = signal<string | null>(null);
+  /** From the address /item/…: what to show of which item, once it is in the list. */
+  readonly show = input<string>();
+  readonly item = input<string>();
+  readonly withVersionsOf = signal<string | null>(null);
   /** Always as the list shows it now. Gone from the list: gone from here. */
   readonly detailed = computed(() => this.items().find((i) => i.id === this.detailsOf()) ?? null);
 
@@ -650,6 +654,10 @@ export class FilesComponent {
         this.dialog.set(null); // It belonged to the other folder
         void this.load();
       });
+    });
+    effect(() => {
+      const [show, id, listing] = [this.show(), this.item(), this.listing()];
+      if (show && id && listing) untracked(() => this.showNow(show, id));
     });
     const before = this.transfers.arrived(); // The first loading shows it already
     inject(DestroyRef).onDestroy(() => {
@@ -708,7 +716,21 @@ export class FilesComponent {
   closeDetails(): void {
     const id = this.detailsOf();
     this.detailsOf.set(null);
+    this.withVersionsOf.set(null);
     document.getElementById(`details-${id}`)?.focus();
+  }
+
+  private showNow(show: string, id: string): void {
+    const item = this.items().find((i) => i.id === id);
+    const open = show === 'open' && item?.kind === 'file' && viewOf(item) !== null;
+    // Once, not again with "back" or a reload
+    void this.router.navigate([], { queryParams: { show: null, item: null, ...(open ? { open: id } : {}) }, queryParamsHandling: 'merge', replaceUrl: true });
+    if (!item) return this.error.set('This item is not in this folder any more.');
+    if (open) return;
+    if (show === 'share' && this.canShare()) return this.sharing.set(item);
+    this.withVersionsOf.set(show === 'versions' ? id : null);
+    this.detailsOf.set(id);
+    if (show === 'share') this.notice.set(`“${item.name}” can only be shared by its owner, or by whoever manages the workspace.`);
   }
 
   private marks = 0;

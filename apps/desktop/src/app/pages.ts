@@ -1,6 +1,6 @@
 import { Component, computed, effect, ElementRef, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { DainasIconComponent, type IconName } from '@dainas/ui';
-import { ask, desktopInfo, quit, type DesktopInfo, type Folder, type Row, type Theme, type Tree, type TwoVersions } from './bridge';
+import { ask, copy, desktopInfo, quit, type DesktopInfo, type Folder, type Row, type Theme, type Tree, type TwoVersions } from './bridge';
 import { StateService } from './state.service';
 import { TreeComponent } from './tree.component';
 import { did, host, initials, message, size, when } from './words';
@@ -158,10 +158,11 @@ export class VersionsComponent {
     @if (rows().length) {
       <table>
         <thead>
-          <tr><th>Name</th><th>Status</th><th>Size</th><th>Changed</th></tr>
+          <tr><th>Name</th><th>Status</th><th>Size</th><th>Changed</th><th><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
-          @for (r of rows(); track r.id ?? r.name) {
+          @for (r of rows(); track r.id ?? r.name; let i = $index) {
+            @let last = i >= rows().length - 3;
             <tr>
               <td>
                 <span class="name">
@@ -180,10 +181,24 @@ export class VersionsComponent {
               </td>
               <td>{{ r.folder && !r.id ? '' : size(r.size) }}</td>
               <td>{{ when(r.changed) }}</td>
+              <td class="more" (keydown)="menu() === r.id && keys($event)">
+                @if (r.id) {
+                  <button type="button" class="link" [id]="'more-' + r.id" aria-haspopup="menu" [attr.aria-expanded]="menu() === r.id" [attr.aria-label]="'Actions for ' + r.name" (click)="toggle(r.id, $event)"><dainas-icon name="more" [size]="18" /></button>
+                  @if (menu() === r.id) {
+                    <div role="menu" [class.up]="last && rows().length > 5" [attr.aria-label]="'Actions for ' + r.name" (focusout)="left($event)">
+                      <button type="button" role="menuitem" (click)="page(r, 'share')">Share (in web)</button>
+                      <button type="button" role="menuitem" (click)="copyLink(r)">Copy link</button>
+                      @if (!r.folder) { <button type="button" role="menuitem" (click)="page(r, 'versions')">Versions (in web)</button> }
+                      <button type="button" role="menuitem" (click)="page(r, 'open')">Open on the web</button>
+                    </div>
+                  }
+                }
+              </td>
             </tr>
           }
         </tbody>
       </table>
+      <p class="sr-only" role="status">{{ said() }}</p>
     } @else if (loaded()) {
       <p class="muted">This folder is empty. Whatever you put into it here or on another device appears in both places.</p>
     }
@@ -194,7 +209,7 @@ export class VersionsComponent {
       nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
       nav [aria-current] { color: var(--dainas-text-primary); }
       .search { width: 16rem; }
-      table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--dainas-border-subtle); border-radius: var(--dainas-radius-md); background: var(--dainas-bg-surface); overflow: hidden; }
+      table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--dainas-border-subtle); border-radius: var(--dainas-radius-md); background: var(--dainas-bg-surface); }
       th { padding: 0.6rem 1rem; background: var(--dainas-bg-subtle); color: var(--dainas-text-secondary); font-size: 0.8rem; text-align: left; }
       td { padding: 0.65rem 1rem; border-top: 1px solid var(--dainas-border-subtle); font-size: 0.9rem; }
       th:not(:first-child), td:not(:first-child) { white-space: nowrap; }
@@ -203,6 +218,12 @@ export class VersionsComponent {
       .status { gap: 0.4rem; color: var(--dainas-text-muted); }
       .warn { color: var(--dainas-warning); }
       .plain { color: inherit; font-weight: 400; }
+      td.more { position: relative; width: 1%; padding: 0.2rem 0.6rem; }
+      .more > button { display: grid; place-items: center; min-width: 32px; min-height: 32px; }
+      [role='menu'] { position: absolute; top: 100%; right: 0.6rem; z-index: 1; display: flex; flex-direction: column; min-width: 12rem; padding: 0.3rem; border: 1px solid var(--dainas-border-subtle); border-radius: var(--dainas-radius-md); background: var(--dainas-bg-surface); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); }
+      [role='menu'].up { top: auto; bottom: 100%; }
+      [role='menuitem'] { padding: 0.5rem 0.7rem; border: 0; border-radius: var(--dainas-radius-sm); background: none; color: var(--dainas-text-primary); font: inherit; text-align: left; cursor: pointer; }
+      [role='menuitem']:hover, [role='menuitem']:focus { background: var(--dainas-bg-subtle); }
     `
   ]
 })
@@ -255,7 +276,57 @@ export class FilesComponent {
     }
   }
 
+  // ── The same actions as in the menus of file managers ──
+
+  protected readonly menu = signal<string | null>(null);
+  protected readonly said = signal('');
+
+  protected toggle(id: string, e: Event): void {
+    this.said.set('');
+    this.menu.update((now) => (now === id ? null : id));
+    const cell = (e.currentTarget as HTMLElement).parentElement!;
+    setTimeout(() => cell.querySelector<HTMLElement>('[role=menuitem]')?.focus());
+  }
+
+  private close(): void {
+    const id = this.menu();
+    this.menu.set(null);
+    document.getElementById(`more-${id}`)?.focus();
+  }
+
+  protected keys(e: KeyboardEvent): void {
+    const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=menuitem]')];
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1 + all.length, Home: 0, End: all.length - 1 }[e.key];
+    if (e.key === 'Escape') this.close();
+    else if (to === undefined || !all.length) return;
+    else all[to % all.length]!.focus();
+    e.preventDefault();
+  }
+
+  protected left(e: FocusEvent): void {
+    const to = e.relatedTarget as HTMLElement | null;
+    // The button itself closes it when it is pressed again
+    if (!(e.currentTarget as HTMLElement).contains(to) && to?.id !== `more-${this.menu()}`) this.menu.set(null);
+  }
+
+  protected page(r: Row, show: 'share' | 'versions' | 'open'): void {
+    this.close();
+    void this.state.do('item_page', { id: this.state.folder()!.id, item: r.id, show });
+  }
+
+  protected async copyLink(r: Row): Promise<void> {
+    this.close();
+    const link = await this.state.do<string>('item_page', { id: this.state.folder()!.id, item: r.id, show: 'link' });
+    if (!link) return;
+    await copy(link).then(
+      () => this.said.set(`The link to ${r.name} is copied.`),
+      (e: unknown) => this.state.error.set(message(e))
+    );
+  }
+
   protected go(id: string | null): void {
+    this.menu.set(null);
     this.at.set(id);
   }
 

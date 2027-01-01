@@ -26,6 +26,7 @@ let page: Page;
 let b: Behind;
 let next = 0;
 let quits = 0;
+const copied: string[] = [];
 const wrong: string[] = [];
 
 beforeAll(async () => {
@@ -53,6 +54,7 @@ beforeEach(async () => {
   await page.exposeFunction('toProgram', async (command: string, args: { name: string; args: object }) => {
     if (command === 'desktop') return { ok: { tray: false, display: 'Wayland', name: 'GNOME', package: 'Program', updated: false } };
     if (command === 'pick_folder') return { ok: b.path('Picked') };
+    if (command === 'copy') return { ok: void copied.push((args as unknown as { text: string }).text) };
     if (command === 'quit') return { ok: (quits += 1) };
     return b.call(args.name, args.args).then((ok) => ({ ok }), (e: Error) => ({ error: e.message }));
   });
@@ -181,7 +183,7 @@ it('connects from the first page to the first files, and changes the choice of f
 
   await menu('Files');
   await page.getByRole('row', { name: /Work.*On the server only/ }).waitFor();
-  await page.getByRole('row', { name: /Photos.*Synced/ }).getByRole('button').click();
+  await page.getByRole('row', { name: /Photos.*Synced/ }).getByRole('button', { name: 'Photos', exact: true }).click();
   await page.getByRole('row', { name: /2025.*On the server only/ }).waitFor();
   await button('2026').click();
   await page.getByRole('row', { name: /b\.jpg.*Synced.*3 KB.*Today/ }).waitFor();
@@ -192,6 +194,20 @@ it('connects from the first page to the first files, and changes the choice of f
   await button('b.jpg').click();
   await button('Open folder').click();
   await expect.poll(() => b.opened).toEqual([b.path('Picked/Photos/2026/b.jpg'), b.path('Picked/Photos/2026')]);
+  // The same actions as in file managers, also with the keyboard
+  await button('Actions for b.jpg').click();
+  await checked('files-menu');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.getByText('The link to b.jpg is copied.').waitFor({ state: 'attached' });
+  expect(copied.at(-1)).toMatch(new RegExp(`^${line.url}/item/[0-9a-f-]{36}$`));
+  expect(await page.getByRole('menu').count()).toBe(0);
+  await button('Actions for b.jpg').click();
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Actions for b.jpg');
+  await button('Actions for b.jpg').click();
+  await page.getByRole('menuitem', { name: 'Share (in web)' }).click();
+  await expect.poll(() => b.opened.at(-1)).toBe(`${copied.at(-1)}?show=share`);
   await page.getByLabel('Search in the web app').fill('plan b');
   await page.keyboard.press('Enter');
   await expect.poll(() => b.opened.at(-1)).toBe(`${line.url}/search?q=plan%20b`);

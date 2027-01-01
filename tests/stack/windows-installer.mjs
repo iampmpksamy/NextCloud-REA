@@ -28,6 +28,7 @@ const run = (program, args) => {
 const start = (program, args) => (wine ? spawn(wine, [program, ...args], { stdio: 'ignore' }) : spawn(program, args, { stdio: 'ignore' }));
 const reg = (...args) => run('reg', args);
 const UNINSTALL = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\com.sixdainas.cloud';
+const MENU = 'HKCU\\Software\\Classes\\AllFileSystemObjects\\shell\\6DAiNASCloud';
 const RUN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, say, seconds = 30) => {
@@ -99,12 +100,14 @@ step('an update goes to the same place');
 
 reg('add', RUN, '/v', '6DAiNAS Cloud', '/d', 'x', '/f');
 reg('add', RUN, '/v', 'Of somebody else', '/d', 'x', '/f');
+reg('add', MENU, '/d', 'x', '/f');
 run(path.join(place, 'uninstall.exe'), ['/S']); // Goes on by itself
 await until(() => !fs.existsSync(path.join(place, 'uninstall.exe')) && !fs.existsSync(link), 'removed', 60);
 await until(() => reg('query', UNINSTALL).status !== 0, 'taken off the list');
 assert.equal(count(), 0);
 assert.deepEqual(fs.readdirSync(place), ['of-somebody-else.txt']);
 assert.notEqual(reg('query', RUN, '/v', '6DAiNAS Cloud').status, 0);
+assert.notEqual(reg('query', MENU).status, 0);
 assert.equal(reg('query', RUN, '/v', 'Of somebody else').status, 0);
 reg('delete', RUN, '/v', 'Of somebody else', '/f');
 fs.rmSync(place, { recursive: true });

@@ -12,7 +12,8 @@ const root = path.resolve(import.meta.dirname, '..');
 const own = /^version = "(.*)"/m.exec(fs.readFileSync(path.join(root, 'apps/desktop/shell/Cargo.toml'), 'utf8'))[1];
 if (version && version !== own && !process.env.BINARIES) throw new Error(`The program would still say ${own}. Change the version in the Cargo.toml files first.`);
 const work = path.join(root, 'build/linux');
-const more = (process.env.DOCKER_ARGS ?? '').split(' ').filter(Boolean);
+const words = (process.env.DOCKER_ARGS ?? '').split(' ').filter(Boolean);
+const more = words.filter((m) => !m.startsWith('--build-context'));
 const docker = (args) => execFileSync('docker', args, { stdio: 'inherit', cwd: root });
 fs.mkdirSync(path.join(work, 'cargo'), { recursive: true });
 // Tauri writes lists beside its settings. The repository cannot be changed from inside, so they go somewhere else
@@ -20,8 +21,14 @@ const lists = 'apps/desktop/shell/gen';
 for (const dir of [path.join(work, 'gen'), path.join(root, lists)]) fs.mkdirSync(dir, { recursive: true });
 fs.mkdirSync(out, { recursive: true });
 
-const buildArgs = more.flatMap((m) => (/^(HTTPS?_PROXY|NO_PROXY)=/i.test(m) ? ['--build-arg', m] : m.startsWith('--network') ? [m] : []));
+const buildArgs = words.flatMap((m) => (/^(HTTPS?_PROXY|NO_PROXY)=/i.test(m) ? ['--build-arg', m] : /^--(network|build-context)/.test(m) ? [m] : []));
 docker(['build', ...buildArgs, '-t', 'dainas-linux', 'infrastructure/linux']);
+docker(['build', ...buildArgs, '-t', 'dainas-kde6', '-f', 'infrastructure/linux/kde6.Dockerfile', 'infrastructure/linux']);
+fs.mkdirSync(path.join(work, 'dolphin6'), { recursive: true });
+docker([
+  'run', '--rm', '--network', 'none', '-u', `${process.getuid()}:${process.getgid()}`, '-v', `${root}/apps/desktop/file-managers/dolphin:/src:ro`, '-v', `${work}/dolphin6:/build`, 'dainas-kde6',
+  'sh', '-c', 'cmake -S /src -B /build -DKF=6 -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-ffile-prefix-map=/src=/6dainas && cmake --build /build'
+]);
 const when = execFileSync('git', ['log', '-1', '--format=%ct'], { cwd: root, encoding: 'utf8' }).trim();
 const binaries = process.env.BINARIES && path.resolve(process.env.BINARIES);
 docker([

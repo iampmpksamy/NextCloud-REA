@@ -276,6 +276,33 @@ describe('Versions and sharing in the browser', () => {
     await admin.context().close();
   });
 
+  it('finds an item by an address that fits wherever it lies, for the app and for file managers', async () => {
+    const all = await tom.evaluate(async () => (await (await fetch('/api/v1/files')).json()).items as Array<{ id: string; name: string }>);
+    const id = (name: string) => all.find((i) => i.name === name)!.id;
+    const inside = await tom.evaluate(async (folder) => (await (await fetch(`/api/v1/files?folder=${folder}`)).json()).items[0].id as string, id('Holiday'));
+    await tom.goto(`${web.url}/item/${id('plan.txt')}?show=versions`);
+    await tom.getByRole('list', { name: 'Versions' }).getByRole('listitem').first().waitFor();
+    expect(new URL(tom.url()).pathname + new URL(tom.url()).search).toBe('/files');
+    await tom.goto(`${web.url}/item/${id('plan.txt')}?show=share`);
+    await tom.getByRole('dialog', { name: 'Share “plan.txt”' }).waitFor();
+    await tom.goto(`${web.url}/item/${id('Holiday')}`);
+    await tom.waitForURL(`**/files/${id('Holiday')}`);
+    await tom.goto(`${web.url}/item/${inside}`);
+    await tom.getByRole('dialog', { name: /beach.txt/ }).getByText('sand').waitFor();
+    await tom.goto(`${web.url}/item/00000000-0000-4000-8000-000000000000`);
+    await tom.getByRole('alert').waitFor();
+
+    // The same address for somebody it is shared with, and nothing for somebody else
+    const lena = await visit('lena');
+    await lena.goto(`${web.url}/item/${inside}?show=share`);
+    await lena.getByText('can only be shared by its owner').waitFor();
+    expect(new URL(lena.url()).pathname).toBe(`/shared/${id('Holiday')}`);
+    await lena.goto(`${web.url}/item/${id('plan.txt')}?show=versions`);
+    await lena.getByRole('alert').waitFor();
+    expect(await lena.getByText('plan.txt').count()).toBe(0);
+    await lena.context().close();
+  });
+
   it('fits on a phone', async () => {
     await tom.setViewportSize({ width: 375, height: 700 });
     for (const url of ['/files', '/shared', '/shared?view=by-me']) {

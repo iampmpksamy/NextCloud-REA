@@ -53,6 +53,22 @@ root=/build/terminal; rm -rf "$root"
 put 755 "$BINARIES/dainas-sync" "$root/usr/bin/dainas-sync"
 common dainas-sync crates/Cargo.toml dainas-sync-engine
 
+# For the file managers. It is one package for all of them: what belongs to another one than yours does nothing
+cmake -S apps/desktop/file-managers/dolphin -B /build/dolphin5 -DKF=5 -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-ffile-prefix-map=/src=/6dainas
+cmake --build /build/dolphin5
+beside() { # folder, folder for libraries
+  root=/build/$1; rm -rf "$root"
+  put 644 apps/desktop/file-managers/nautilus/6dainas-cloud.py "$root/usr/share/nautilus-python/extensions/6dainas-cloud.py"
+  for sign in apps/desktop/file-managers/emblems/*.svg; do put 644 "$sign" "$root/usr/share/icons/hicolor/scalable/emblems/$(basename "$sign")"; done
+  for kde in 5 6; do
+    plugins=$root/usr/$2/qt$kde/plugins/kf$kde
+    put 644 /build/dolphin$kde/dainas-overlay.so "$plugins/overlayicon/dainas-overlay.so"
+    put 644 /build/dolphin$kde/dainas-actions.so "$plugins/kfileitemaction/dainas-actions.so"
+  done
+  find "$root" -name '*.so' -exec strip --strip-unneeded {} +
+  put 644 LICENSE "$root/usr/share/doc/6dainas-cloud-file-managers/LICENSE"
+}
+
 # ── Debian and Ubuntu ──
 deb() { # folder, name, needs, recommends, short, long
   mkdir -p "/build/shlibs/debian"; printf 'Source: x\n\nPackage: x\nArchitecture: amd64\n' > /build/shlibs/debian/control
@@ -61,38 +77,40 @@ deb() { # folder, name, needs, recommends, short, long
   [ -n "$libraries" ] || { echo "It is not known what $2 needs" >&2; exit 1; }
   copy=/build/deb-$1; rm -rf "$copy"; cp -a "/build/$1" "$copy"
   gzip -9n "$copy/usr/share/doc/$2/LIBRARIES.txt"
-  printf 'Files: *\nCopyright: 2026 6DAiNAS\nLicense: AGPL-3.0-only\n The text is in the file LICENSE beside this one.\n' > "$copy/usr/share/doc/$2/copyright"
   [ "$1" != window ] || { mkdir -p "$copy/usr/share/6dainas-cloud"; echo 'Debian package' > "$copy/usr/share/6dainas-cloud/package"; }
+  pack "$2" "$libraries$3" "$4" "$5" "$6"
+}
+pack() { # name, needs, recommends, short, long. The files are in $copy
+  printf 'Files: *\nCopyright: 2026 6DAiNAS\nLicense: AGPL-3.0-only\n The text is in the file LICENSE beside this one.\n' > "$copy/usr/share/doc/$1/copyright"
   mkdir "$copy/DEBIAN"
   (cd "$copy" && find usr -type f -print0 | sort -z | xargs -0 md5sum) > "$copy/DEBIAN/md5sums"
-  cat > "$copy/DEBIAN/control" <<CONTROL
-Package: $2
-Version: $package
-Architecture: amd64
-Maintainer: 6DAiNAS <iampmpksamy@users.noreply.github.com>
-Installed-Size: $(du -sk "$copy/usr" | cut -f1)
-Depends: $libraries$3
-Recommends: $4
-Section: net
-Priority: optional
-Homepage: https://github.com/iampmpksamy/NextCloud-REA
-Description: $5
- $6
-CONTROL
-  dpkg-deb --root-owner-group -Zxz -b "$copy" "/out/$2_${package}_amd64.deb"
+  {
+    printf 'Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: 6DAiNAS <iampmpksamy@users.noreply.github.com>\n' "$1" "$package" amd64
+    printf 'Installed-Size: %s\n' "$(du -sk "$copy/usr" | cut -f1)"
+    [ -z "$2" ] || printf 'Depends: %s\n' "$2"
+    [ -z "$3" ] || printf 'Recommends: %s\n' "$3"
+    printf 'Section: net\nPriority: optional\nHomepage: https://github.com/iampmpksamy/NextCloud-REA\nDescription: %s\n %s\n' "$4" "$5"
+  } > "$copy/DEBIAN/control"
+  dpkg-deb --root-owner-group -Zxz -b "$copy" "/out/$1_${package}_amd64.deb"
 }
 short='6DAiNAS Cloud: keeps your folders in step with your own server'
 deb window 6dainas-cloud ', xdg-utils' 'libsecret-tools, gnome-keyring | kwalletmanager' "$short" 'The app with a window and an icon in the bar. A test version.'
 deb terminal dainas-sync '' 'libsecret-tools, ca-certificates' "$short, in the terminal" 'The same without a window, also for servers. A test version.'
+beside beside-deb lib/x86_64-linux-gnu; copy=$root
+signs='Signs and a menu in Nautilus and Dolphin. Needs the app itself. A test version.'
+# A plugin is only opened by the program it is for, which brings its libraries. So nobody has to install KDE
+pack 6dainas-cloud-file-managers '' 'python3-nautilus | dolphin, gir1.2-gtk-4.0' '6DAiNAS Cloud in your file manager' "$signs"
 
 # ── Fedora and openSUSE ──
 rpm_() { # folder, name, needs, short, long
   copy=/build/rpm-$1; rm -rf "$copy"; cp -a "/build/$1" "$copy"
+  own=''; [ "$1" != beside-rpm ] || own=1
   [ "$1" != window ] || { mkdir -p "$copy/usr/share/6dainas-cloud"; echo 'RPM package' > "$copy/usr/share/6dainas-cloud/package"; }
   {
     printf 'Name: %s\nVersion: %s\nRelease: 1\nSummary: %s\nLicense: AGPL-3.0-only\nURL: https://github.com/iampmpksamy/NextCloud-REA\n' "$2" "$package" "$4"
     for need in $3; do echo "Requires: $need"; done
-    printf 'Recommends: /usr/bin/secret-tool\n%%description\n%s\n%%install\ncp -a %s/. %%{buildroot}/\n%%files\n' "$5" "$copy"
+    if [ -n "$own" ]; then printf 'AutoReqProv: no\nRecommends: (nautilus-python if nautilus)\n'; else echo 'Recommends: /usr/bin/secret-tool'; fi
+    printf '%%description\n%s\n%%install\ncp -a %s/. %%{buildroot}/\n%%files\n' "$5" "$copy"
     (cd "$copy" && find usr -type f ! -path 'usr/share/doc/*' | sort | sed 's|^|/|')
     [ "$1" != window ] || echo '%dir /usr/share/6dainas-cloud'
     echo "%dir /usr/share/doc/$2"
@@ -105,6 +123,8 @@ rpm_() { # folder, name, needs, short, long
 }
 rpm_ window 6dainas-cloud 'xdg-utils' "$short" 'The app with a window and an icon in the bar. A test version.'
 rpm_ terminal dainas-sync ca-certificates "$short, in the terminal" 'The same without a window, also for servers. A test version.'
+beside beside-rpm lib64
+rpm_ beside-rpm 6dainas-cloud-file-managers '' '6DAiNAS Cloud in your file manager' "$signs"
 
 # ── Flatpak: GTK and WebKit come from the runtime of GNOME that is named in the file ──
 copy=/build/flatpak; rm -rf "$copy" /build/flatpak-repo; mkdir -p "$copy/export/share"

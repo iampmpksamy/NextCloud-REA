@@ -10,6 +10,7 @@ Begun, see `docs/MILESTONE-04-PROGRESS.md`. Only what other programs and people 
 - Two versions of one file, after a change in two places at once, can be compared and settled in the browser. The version that is not kept stays as an older version.
 - An app for Windows 10 and 11, with a window, an icon beside the clock and an installer, and the sync program for the terminal. See `docs/WINDOWS.md`. Nothing is signed or published yet. Libraries `windows-sys` 0.61 and `tauri-winrt-notification` 0.7 (both MIT or Apache-2.0).
 - The app can limit its uploads, lets files over 10 MB wait on metered networks, and tells about new shares and workspaces. `dainas-sync run --upload-limit`.
+- Signs and a menu in Nautilus and Dolphin, a menu in the Windows Explorer, and the same actions in the app. See `docs/FILE-MANAGERS.md`. New address `/item/<id>` in the web app, which finds an item wherever it lies; with `?show=share` or `?show=versions`.
 - Packages for Linux (`.deb`, `.rpm`, Flatpak, AppImage) and a signed folder for their updates can be built. See `docs/LINUX-PACKAGES.md`. None are published yet.
 ### Changed
 - A file that takes the name of the deleted folder it came out of no longer leaves an empty folder behind.

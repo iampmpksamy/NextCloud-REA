@@ -126,6 +126,6 @@ export class Behind {
 
   async remove(): Promise<void> {
     this.child.kill('SIGKILL');
-    await fs.rm(this.dir, { recursive: true, force: true });
+    await fs.rm(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }

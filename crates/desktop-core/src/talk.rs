@@ -81,6 +81,10 @@ fn main() {
     if let Some(ms) = every {
         core.listen(std::time::Duration::from_millis(ms));
     }
+    #[cfg(unix)]
+    if let Some(at) = std::env::var_os("BESIDE") {
+        core.listen_beside(Some(&PathBuf::from(at))).unwrap();
+    }
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         let core = core.clone();

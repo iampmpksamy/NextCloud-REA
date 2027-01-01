@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
@@ -445,3 +446,88 @@ it('tells once what others did, and nothing from before', async () => {
   await new Promise((r) => setTimeout(r, 800));
   expect(b.told).toHaveLength(3);
 }, 90_000);
+
+/** As a file manager does it. */
+const beside = async (at: string) => {
+  const line = net.connect(at);
+  const roots: string[][] = [];
+  const waiting = new Map<number, (v: Record<string, unknown>) => void>();
+  let [rest, count] = ['', 0];
+  line.on('error', () => undefined);
+  line.on('data', (d) => {
+    const lines = (rest + String(d)).split('\n');
+    rest = lines.pop()!;
+    for (const said of lines.map((l) => JSON.parse(l) as Record<string, unknown>)) {
+      if (said['roots']) roots.push(said['roots'] as string[]);
+      else waiting.get(said['n'] as number)!(said);
+    }
+  });
+  const ask = (q: object) =>
+    new Promise<Record<string, unknown>>((done) => {
+      waiting.set((count += 1), done);
+      line.write(`${JSON.stringify({ n: count, ...q })}\n`);
+    });
+  const look = async (...paths: string[]) => (await ask({ look: paths }))['states'] as Array<string | null>;
+  return { line, roots, ask, look };
+};
+
+it.skipIf(process.platform === 'win32')('tells file managers how files stand, and opens their pages', async () => {
+  const tom = await someone();
+  const work = await mkdir(tom, 'Work');
+  const plan = await put(tom, 'plan.txt', 'plan', { parentId: work });
+  await put(tom, 'top.txt', 'top');
+  const at = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'dainas-beside-')), 'app', 'files.sock');
+  const { b, id } = await connected(tom, { BESIDE: at });
+  const inside = (...names: string[]) => path.join(id, ...names);
+  const m = await beside(at);
+  // Nobody else may ask
+  expect((await fs.stat(path.dirname(at))).mode & 0o077).toBe(0);
+  expect(await m.look(inside('Work'), inside('Work', 'plan.txt'), inside('top.txt'))).toEqual(['same', 'same', 'same']);
+  expect(m.roots).toEqual([[id]]);
+  expect(await m.look(inside('.dainas-sync'), inside('gone.txt'), b.path('config'), '/', id, 'x', `${id}x/y`)).toEqual([null, null, null, null, null, null, null]);
+
+  // Nothing reaches the server now: what was changed is not called synced, and neither is its folder
+  line.trouble = () => 'before';
+  await fs.writeFile(inside('Work', 'plan.txt'), 'changed here');
+  await fs.writeFile(inside('new.txt'), 'new');
+  await b.until((s) => s.folders[0]!.state === 'offline');
+  expect(await m.look(inside('Work'), inside('Work', 'plan.txt'), inside('new.txt'), inside('top.txt'))).toEqual([null, 'waits', 'waits', 'same']);
+  expect(await m.ask({ do: 'link', path: inside('new.txt') })).toMatchObject({ error: 'This is not on the server yet.' });
+  await expect.poll(() => b.told).toContain('new.txt: not possible');
+  const before = m.roots.length;
+  line.trouble = () => null;
+  await b.call('go_on', { id });
+  await inStep(b);
+  await expect.poll(() => m.roots.length).toBeGreaterThan(before);
+  expect(await m.look(inside('Work'), inside('Work', 'plan.txt'), inside('new.txt'))).toEqual(['same', 'same', 'same']);
+
+  // Pages
+  b.opened.length = 0;
+  expect(await m.ask({ do: 'link', path: inside('Work', 'plan.txt') })).toMatchObject({ link: `${line.url}/item/${plan.id}` });
+  for (const act of ['share', 'versions', 'open']) expect(await m.ask({ do: act, path: inside('Work', 'plan.txt') })).toMatchObject({ done: true });
+  expect(b.opened).toEqual(['?show=share', '?show=versions', ''].map((q) => `${line.url}/item/${plan.id}${q}`));
+  expect(await m.ask({ do: 'link', path: id })).toMatchObject({ link: `${line.url}/files` });
+  expect(await m.ask({ do: 'delete', path: inside('top.txt') })).toMatchObject({ error: 'There is no such page.' });
+  expect(await m.ask({ do: 'share', path: '/etc/passwd' })).toMatchObject({ error: 'This lies in no connected folder.' });
+  await fs.symlink(id, b.path('way'));
+  expect(await m.ask({ do: 'link', path: b.path('way', 'Work') })).toMatchObject({ link: `${line.url}/item/${work}` });
+  expect(await b.call('item_page', { id, item: plan.id, show: 'link' })).toBe(`${line.url}/item/${plan.id}`);
+  await expect(b.call('item_page', { id, item: '../x', show: 'share' })).rejects.toThrow('no such page');
+
+  // Killed: the old socket is in nobody's way, and a second program does not take it from the first
+  const closed = new Promise((r) => m.line.once('close', r));
+  await b.stop(true);
+  await closed;
+  b.begin();
+  await inStep(b);
+  const again = await beside(at);
+  expect(await again.look(inside('top.txt'))).toEqual(['same']);
+  again.line.write('no question\n');
+  await new Promise((r) => again.line.once('close', r));
+  const last = await beside(at);
+  await b.call('sign_out', { id });
+  await expect.poll(() => last.roots.at(-1)).toEqual([]);
+  expect(await last.look(inside('top.txt'))).toEqual([null]);
+  last.line.destroy();
+  await fs.rm(path.dirname(path.dirname(at)), { recursive: true });
+});

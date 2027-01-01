@@ -121,5 +121,6 @@ declare global {
 export const ask = <T = void>(name: string, args: object = {}): Promise<T> => window.__TAURI__.core.invoke<T>('call', { name, args });
 export const pickFolder = (): Promise<string | null> => window.__TAURI__.core.invoke<string | null>('pick_folder');
 export const desktopInfo = (): Promise<DesktopInfo> => window.__TAURI__.core.invoke<DesktopInfo>('desktop');
+export const copy = (text: string): Promise<void> => window.__TAURI__.core.invoke('copy', { text });
 export const quit = (): Promise<void> => window.__TAURI__.core.invoke('quit');
 export const listen = <T>(name: string, heard: (what: T) => void): Promise<unknown> => window.__TAURI__.event.listen<T>(name, (e) => heard(e.payload));

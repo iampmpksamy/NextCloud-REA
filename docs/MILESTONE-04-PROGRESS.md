@@ -128,12 +128,18 @@ Three parts, so that nearly everything can be tested without a window:
 - The pages may only listen for news and call one command. An address that a server names is opened only if it is a web page; a file only if it lies in the folder and is no program
 - Of two versions the one that was not chosen goes to the trash. If "this computer" wins, its content becomes a new version of the same file, so the other one stays in the history on the server
 
-Tests: `npm run test:desktop`, 16 situations behind the window and 5 long ways through the pages, with a real server, and with the automatic check for barriers in both themes. `npm run test:window`, the real program on a screen that nobody sees: window, tray menu, closing, starting twice, quitting. The second one needs WebKitGTK and is not part of the tests on GitHub.
+Tests: `npm run test:desktop`, 20 situations behind the window and 5 long ways through the pages, with a real server, and with the automatic check for barriers in both themes. `npm run test:window`, the real program on a screen that nobody sees: window, tray menu, closing, starting twice, quitting. The second one needs WebKitGTK and is not part of the tests on GitHub.
+
+### In file managers
+
+How it works and what was tried is in [FILE-MANAGERS.md](FILE-MANAGERS.md). The app answers over a socket that only the same person can reach; the extensions never wait for it. A file is called synced only if its time and size on the disk are those of the last agreement with the server, and a folder only while the server can be reached and nothing in it is open. `tests/window/file-managers.test.ts` runs with the real Nautilus and Dolphin, also on GitHub (`.github/workflows/linux-packages.yml`).
 
 **Different from the design:**
 
 | In the design | Built | Why |
 |---|---|---|
+| Sharing from the menu of the Explorer, and a window of its own for it | Opens the share dialog in the web app, as on Linux | One dialog for all, with the same rules |
+| Signs in the Explorer | Not there | They come with the files that are fetched only when opened, or not at all |
 | Everything rests on metered networks | Only files over 10 MB, as the words under the switch in the design say | Small changes cost little, and a note should arrive |
 | "Changed by" and a summary of the change in two versions | Time and size | The server does not tell the device who it was. Nobody can sum up every kind of file |
 | Own title bar for GNOME | The frame of the desktop | So the buttons are where the desktop has them, also in KDE |

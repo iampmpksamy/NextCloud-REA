@@ -1,6 +1,8 @@
 //! What stands behind the window and the tray: connected folders, each kept in step by a thread of its own, and the
 //! calls of the pages. Nothing here knows about windows, so all of it can be tested without one.
 
+#[cfg(unix)]
+mod beside;
 mod folder;
 mod news;
 mod settings;
@@ -74,6 +76,8 @@ pub struct Core {
     count: Mutex<u64>,
     line: Arc<Line>,
     metered: AtomicBool,
+    #[cfg(unix)]
+    beside: Arc<beside::Listeners>,
 }
 
 fn read<T: DeserializeOwned>(args: Value) -> Result<T, String> {
@@ -91,26 +95,101 @@ impl Core {
         let settings = Arc::new(Settings::read(config));
         let line = Arc::new(Line::default());
         line.set_limit(settings.get().upload_limit.map(|kb| kb * 1000));
-        let folders = settings
-            .get()
-            .folders
-            .iter()
-            .map(|f| Folder::new(&f.path, desktop.clone(), settings.clone(), line.clone()))
-            .collect::<Vec<_>>();
-        for (folder, known) in folders.iter().zip(settings.get().folders) {
+        #[cfg(unix)]
+        let beside = Arc::new(beside::Listeners::default());
+        let core = Arc::new_cyclic(|_me| {
+            #[cfg(unix)]
+            let desktop: Arc<dyn Desktop> = Arc::new(beside::Both {
+                desktop,
+                beside: beside.clone(),
+                core: _me.clone(),
+            });
+            let folders = settings
+                .get()
+                .folders
+                .iter()
+                .map(|f| Folder::new(&f.path, desktop.clone(), settings.clone(), line.clone()))
+                .collect();
+            Core {
+                desktop,
+                settings,
+                folders: Mutex::new(folders),
+                sign_in: Mutex::new(None),
+                count: Mutex::new(0),
+                line,
+                metered: AtomicBool::new(false),
+                #[cfg(unix)]
+                beside,
+            }
+        });
+        for (folder, known) in core.all().iter().zip(core.settings.get().folders) {
             if known.chosen {
                 folder.start();
             }
         }
-        Arc::new(Core {
-            desktop,
-            settings,
-            folders: Mutex::new(folders),
-            sign_in: Mutex::new(None),
-            count: Mutex::new(0),
-            line,
-            metered: AtomicBool::new(false),
+        core
+    }
+
+    /// For the file managers. `at`: another socket than the usual one.
+    #[cfg(unix)]
+    pub fn listen_beside(self: &Arc<Self>, at: Option<&Path>) -> Result<(), String> {
+        let at = at.map(Path::to_path_buf).or_else(beside::place);
+        beside::listen(self, &at.ok_or("There is no place for it.")?).map_err(text)
+    }
+
+    /// The connected folder that a file lies in. With folders inside each other: the inner one.
+    fn around(&self, path: &Path) -> Option<Arc<Folder>> {
+        let all = self.all().into_iter().filter(|f| f.holds(path));
+        all.max_by_key(|f| f.root.components().count())
+    }
+
+    /// How these files and folders stand, by their whole paths. None: nothing to say about it.
+    #[cfg(unix)]
+    fn states(&self, paths: &[String]) -> Vec<Option<&'static str>> {
+        let mut out = vec![None; paths.len()];
+        for folder in self.all() {
+            let mine: Vec<(usize, &Path)> = paths
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (i, Path::new(p)))
+                .filter(|(_, p)| self.around(p).is_some_and(|f| f.root == folder.root))
+                .collect();
+            let asked: Vec<&Path> = mine.iter().map(|(_, p)| *p).collect();
+            for ((i, _), state) in mine.iter().zip(folder.states(&asked)) {
+                out[*i] = state;
+            }
+        }
+        out
+    }
+
+    /// The address of a file or folder on the web. `show`: `share`, `versions`, or nothing for the item itself.
+    pub fn page_of(&self, path: &Path, show: &str) -> Result<String, String> {
+        // Somebody may have come here through a link, or on Windows with other letters
+        let real = path
+            .parent()
+            .zip(path.file_name())
+            .and_then(|(up, name)| Some(os::real_path(up).ok()?.join(name)));
+        let path = real.as_deref().unwrap_or(path);
+        let folder = self
+            .around(path)
+            .ok_or("This lies in no connected folder.")?;
+        let server = folder.about().server;
+        Ok(match folder.item_at(path)? {
+            None => match folder.about() {
+                // The folder itself. One's own files, a workspace, or something that was shared
+                a if a.kind == "share" => format!("{server}/item/{}{}", a.space, asks(show)),
+                a if a.place.is_empty() => format!("{server}/files"),
+                a => format!("{server}/w/{}/files", a.space),
+            },
+            Some(id) => format!("{server}/item/{id}{}", asks(show)),
         })
+    }
+
+    pub fn show_page_of(&self, path: &Path, show: &str) -> Result<(), String> {
+        if !["open", "share", "versions"].contains(&show) {
+            return Err("There is no such page.".into());
+        }
+        self.open_page(&self.page_of(path, show)?)
     }
 
     /// Asks the servers now and then for what others did, and tells it.
@@ -274,6 +353,26 @@ impl Core {
                     }
                 }
                 self.open_page(&page)?;
+                nothing
+            }
+            "item_page" => {
+                #[derive(Deserialize)]
+                struct Page {
+                    id: String,
+                    item: String,
+                    /// `link`: only say the address.
+                    show: String,
+                }
+                let p: Page = read(args)?;
+                let harmless = |t: &str| t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+                if !harmless(&p.item) || !harmless(&p.show) {
+                    return Err("There is no such page.".into());
+                }
+                let page = format!("{}/item/{}", self.folder(&p.id)?.about().server, p.item);
+                if p.show == "link" {
+                    return Ok(page.into());
+                }
+                self.open_page(&(page + &asks(&p.show)))?;
                 nothing
             }
             "sign_out" => self.sign_out(&read::<Which>(args)?.id),
@@ -692,6 +791,15 @@ impl Core {
         }
     }
 }
+
+/// The item itself needs no words in its address.
+fn asks(show: &str) -> String {
+    match show {
+        "" | "open" => String::new(),
+        show => format!("?show={show}"),
+    }
+}
+
 /// The places where a desktop shows a program single folders of others: /run/user/1000/doc and /run/flatpak/doc.
 fn lent(folder: &Path) -> bool {
     let mut parts = folder.components().skip(1).map(|c| c.as_os_str());

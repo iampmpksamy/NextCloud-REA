@@ -31,6 +31,8 @@ cargo build --release --manifest-path apps/desktop/shell/Cargo.toml
 
 **Closing the window does not end the app.** It goes on in the background. End it with "Quit" in the menu of its icon or in Settings. GNOME shows no such icons without an extension; there you open the window again by starting the app.
 
+**In your file manager:** Nautilus, Dolphin and the Windows Explorer can show a menu for synced files, and the first two also how each file stands. See [FILE-MANAGERS.md](FILE-MANAGERS.md). The button at the end of each row under Files offers the same.
+
 **Two versions:** if a file was changed here and on the server at the same time, both are kept, and the app asks which one stays. The other one goes to the trash.
 
 **Much is missing:** if more than ten files, and more than half of all, are gone here, nothing is deleted on the server until you say so.

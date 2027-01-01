@@ -17,6 +17,7 @@ import { startServer, type TestServer } from '../helpers/test-server';
 const FITS = process.platform === 'win32' && Boolean(process.env['CI']);
 const PROGRAM = process.env['DAINAS_DESKTOP'] ? path.resolve(process.env['DAINAS_DESKTOP']) : path.resolve(import.meta.dirname, '../../apps/desktop/shell/target/debug/6dainas-cloud.exe');
 const RUN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+const MENU = 'HKCU\\Software\\Classes\\AllFileSystemObjects\\shell\\6DAiNASCloud';
 const ARGUMENTS = 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
 const run = promisify(execFile);
 let server: TestServer;
@@ -43,7 +44,8 @@ afterAll(async () => {
 
 const powershell = async (script: string) => (await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', script])).stdout.trim();
 /** Titles of windows that can be seen. */
-const windows = async () => (await powershell('Get-Process 6dainas-cloud -ErrorAction SilentlyContinue | ForEach-Object MainWindowTitle')).split(/\r?\n/).filter(Boolean);
+const windows = async () => (await powershell('Get-Process 6dainas-cloud -ErrorAction SilentlyContinue | ForEach-Object MainWindowTitle')).split(/\r?\n/)
+  .filter((t) => t && !t.endsWith('-siw')); // That one is invisible: the program hears through it when it is started a second time
 const close = () => powershell('Get-Process 6dainas-cloud | Where-Object MainWindowTitle | ForEach-Object { [void]$_.CloseMainWindow() }');
 const keys = async () => (await run('cmdkey', ['/list'])).stdout;
 const shot = async (name: string) => {
@@ -149,6 +151,18 @@ it.runIf(FITS)('connects, goes on in the background, starts with Windows, and fo
   await fs.writeFile(path.join(folder, 'b.txt'), 'b');
   await expect.poll(async () => Object.keys(await onServer(tom)), { timeout: 30_000 }).toEqual(['a.txt', 'b.txt']);
 
+  // The menu of the Explorer: only in the folder, and its command does what it says
+  const verbs = (at: string, name: string) =>
+    powershell(`(New-Object -ComObject Shell.Application).NameSpace('${at}').ParseName('${name}').Verbs() | ForEach-Object Name`);
+  expect(await verbs(folder, 'a.txt')).toContain('6DAiNAS Cloud');
+  expect(await verbs(path.dirname(PROGRAM), path.basename(PROGRAM))).not.toContain('6DAiNAS Cloud');
+  const entry = async (name: string) => (await run('reg', ['query', `${MENU}\\shell\\${name}\\command`, '/ve'])).stdout;
+  expect(await entry('1link')).toContain(`${path.basename(PROGRAM)}" --item link "%1"`);
+  const item = start(['--item', 'link', path.join(folder, 'a.txt')]);
+  await expect.poll(() => item.exitCode, { timeout: 15_000 }).toBe(0);
+  await expect.poll(() => powershell('Get-Clipboard'), { timeout: 15_000 }).toMatch(new RegExp(`^${line.url}/item/[0-9a-f-]{36}$`));
+  expect(await windows()).toEqual([]);
+
   // Started a second time: the window of the first one comes back
   const second = start();
   await expect.poll(() => second.exitCode, { timeout: 15_000 }).toBe(0);
@@ -168,6 +182,7 @@ it.runIf(FITS)('connects, goes on in the background, starts with Windows, and fo
   await button('Sign out My files').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
   await expect.poll(keys, { timeout: 15_000 }).not.toContain('6DAiNAS Cloud: ');
+  await expect.poll(() => run('reg', ['query', MENU]).then(() => true, () => false), { timeout: 10_000 }).toBe(false);
   expect(await fs.readFile(path.join(folder, 'a.txt'), 'utf8')).toBe('a');
   await quit(program);
 }, 240_000);

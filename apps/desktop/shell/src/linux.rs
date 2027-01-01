@@ -32,6 +32,17 @@ pub fn open(what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The file managers ask by themselves, over a socket.
+pub fn offer_in_file_manager(_: &[Value]) {}
+
+/// The text is there as long as this program runs.
+pub fn copy(app: &AppHandle, text: String) -> Result<(), String> {
+    app.run_on_main_thread(move || {
+        gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(&text);
+    })
+    .map_err(|e| e.to_string())
+}
+
 pub fn notify(title: &str, text: &str) {
     let text = escaped(text);
     let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {

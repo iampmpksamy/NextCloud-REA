@@ -10,10 +10,17 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, Tray
 use tauri::{AppHandle, Wry};
 use tauri_winrt_notification::Toast;
 use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
+use windows_sys::Win32::Foundation::GlobalFree;
 use windows_sys::Win32::System::Com::{
     CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
-use windows_sys::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+use windows_sys::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+};
+use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::Registry::{
+    RegDeleteTreeW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ,
+};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, MB_ICONERROR, MB_OK, SW_SHOWNORMAL,
@@ -25,11 +32,16 @@ fn wide(text: &str) -> Vec<u16> {
 
 /// Messages carry the name that Windows finds under this ID. Without it, it shows none.
 pub fn begin() {
-    let (key, name, words) = (
-        wide(&format!("Software\\Classes\\AppUserModelId\\{ID}")),
-        wide("DisplayName"),
-        wide(NAME),
+    note(
+        &format!("Software\\Classes\\AppUserModelId\\{ID}"),
+        "DisplayName",
+        NAME,
     );
+}
+
+/// In the registry of this person. An empty name: the value of the key itself.
+fn note(key: &str, name: &str, words: &str) {
+    let (key, name, words) = (wide(key), wide(name), wide(words));
     // SAFETY: the texts end with a zero, and the size is that of `words` in bytes
     unsafe {
         RegSetKeyValueW(
@@ -41,6 +53,100 @@ pub fn begin() {
             (words.len() * 2) as u32,
         );
     }
+}
+
+/// Its entry in the menu of the Explorer, for files and folders. The installer takes it away again.
+const MENU: &str = r"Software\Classes\AllFileSystemObjects\shell\6DAiNASCloud";
+
+/// Only inside of connected folders. In Windows 11 it stands under "Show more options": the first menu takes only
+/// programs with a signed package.
+pub fn offer_in_file_manager(folders: &[Value]) {
+    static NOW: Mutex<Option<String>> = Mutex::new(None);
+    let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
+    // Paths cannot contain quotation marks here
+    let inside: Vec<String> = folders
+        .iter()
+        .filter_map(|f| f["id"].as_str())
+        .map(|f| {
+            format!(
+                "System.ItemPathDisplay:~<\"{}\\\"",
+                f.trim_end_matches('\\')
+            )
+        })
+        .collect();
+    let inside = inside.join(" OR ");
+    if now.as_ref() == Some(&inside) {
+        return;
+    }
+    // SAFETY: the text ends with a zero
+    unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(MENU).as_ptr()) };
+    let program = std::env::current_exe().unwrap_or_default();
+    if let Some(program) = program.to_str().filter(|_| !inside.is_empty()) {
+        for (name, words) in [
+            ("MUIVerb", NAME),
+            ("Icon", &format!("\"{program}\"")),
+            ("AppliesTo", &inside),
+            ("MultiSelectModel", "Single"),
+            ("SubCommands", ""), // They stand below
+        ] {
+            note(MENU, name, words);
+        }
+        for (i, (what, words)) in [
+            ("share", "Share (in web)"),
+            ("link", "Copy link"),
+            ("versions", "Versions (in web)"),
+            ("open", "Open on the web"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let key = format!("{MENU}\\shell\\{i}{what}");
+            note(&key, "MUIVerb", words);
+            note(
+                &format!("{key}\\command"),
+                "",
+                &format!("\"{program}\" --item {what} \"%1\""),
+            );
+        }
+    }
+    *now = Some(inside);
+}
+
+pub fn copy(_: &AppHandle, text: String) -> Result<(), String> {
+    const TEXT: u32 = 13; // CF_UNICODETEXT
+    let text = wide(&text);
+    // Another program may hold it for a moment
+    let open = (0..20).any(|i| {
+        std::thread::sleep(Duration::from_millis(if i == 0 { 0 } else { 50 }));
+        // SAFETY: no window has to be named
+        unsafe { OpenClipboard(std::ptr::null_mut()) != 0 }
+    });
+    if !open {
+        return Err("Another program holds the clipboard. Try again.".into());
+    }
+    // SAFETY: the piece of memory has room for the whole text. Once it is taken, it belongs to the clipboard
+    let done = unsafe {
+        EmptyClipboard();
+        let memory = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2);
+        let at = if memory.is_null() {
+            std::ptr::null_mut()
+        } else {
+            GlobalLock(memory).cast::<u16>()
+        };
+        let mut done = false;
+        if !at.is_null() {
+            std::ptr::copy_nonoverlapping(text.as_ptr(), at, text.len());
+            GlobalUnlock(memory);
+            done = !SetClipboardData(TEXT, memory).is_null();
+        }
+        if !done && !memory.is_null() {
+            GlobalFree(memory);
+        }
+        CloseClipboard();
+        done
+    };
+    done.then_some(())
+        .ok_or_else(|| "The link could not be copied.".into())
 }
 
 /// The most likely reason is said as well.

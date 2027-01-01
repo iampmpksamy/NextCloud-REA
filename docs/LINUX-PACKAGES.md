@@ -5,9 +5,10 @@ For the owner of the project, and for everybody who builds the packages. **Nothi
 | Package | What is in it | For |
 |---|---|---|
 | `6dainas-cloud` | [The app](DESKTOP.md) with a window and an icon | Computers with a desktop |
+| `6dainas-cloud-file-managers` | [Signs and a menu](FILE-MANAGERS.md) for Nautilus and Dolphin. The plugins for KDE 6 are built in a second container, with Debian 13 | Beside the app, in whatever package that is |
 | `dainas-sync` | [The program for the terminal](SYNC.md) | Computers without one, also servers |
 
-Both come as `.deb` for Debian and Ubuntu, and as `.rpm` for Fedora and openSUSE, for x86-64 processors. The app also comes as a Flatpak and as an AppImage for any Linux, see below. The `.deb` and `.rpm` need glibc 2.34 and WebKitGTK 4.1; what they were tried on is listed at the end.
+All come as `.deb` for Debian and Ubuntu, and as `.rpm` for Fedora and openSUSE, for x86-64 processors. The app also comes as a Flatpak and as an AppImage for any Linux, see below. The `.deb` and `.rpm` need glibc 2.34 and WebKitGTK 4.1; what they were tried on is listed at the end.
 
 ## Building
 
@@ -20,7 +21,7 @@ node scripts/make-linux-packages.mjs out/linux
 
 The first time takes about ten minutes. The programs are built in a container with Ubuntu 22.04, so that they also run on older systems. Each package brings the licence texts of all libraries inside it.
 
-The libraries in the AppImage come from the image in which it is built. For a release, begin with a new one, so that they are up to date: `docker image rm dainas-linux && docker builder prune`.
+The libraries in the AppImage come from the image in which it is built. For a release, begin with a new one, so that they are up to date: `docker image rm dainas-linux dainas-kde6 && docker builder prune`.
 
 ## The key
 
