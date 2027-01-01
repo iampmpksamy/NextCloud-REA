@@ -5,14 +5,22 @@ let region: string | undefined;
 export function setRegion(value: Region): void {
   region = value === 'system' ? undefined : value;
 }
+/** To make one takes a hundred times longer than to use it. */
+const made = new Map<string, Intl.DateTimeFormat>();
+function format(d: Date, options: Intl.DateTimeFormatOptions): string {
+  const key = JSON.stringify([region, options]);
+  let f = made.get(key);
+  if (!f) made.set(key, (f = new Intl.DateTimeFormat(region, options)));
+  return f.format(d);
+}
 export function formatTime(d: Date, seconds = false): string {
-  return d.toLocaleTimeString(region, { hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
+  return format(d, { hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
 }
 export function formatDate(d: Date, options: Intl.DateTimeFormatOptions): string {
-  return d.toLocaleDateString(region, options);
+  return format(d, options);
 }
 export function formatFull(iso: string): string {
-  return new Date(iso).toLocaleString(region, { dateStyle: 'medium', timeStyle: 'short' });
+  return format(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export function formatBytes(bytes: number): string {
@@ -31,5 +39,5 @@ export function formatWhen(iso: string): string {
   const d = new Date(iso);
   return new Date().toDateString() === d.toDateString()
     ? `Today ${formatTime(d)}`
-    : d.toLocaleDateString(region, { day: 'numeric', month: 'short', year: 'numeric' });
+    : format(d, { day: 'numeric', month: 'short', year: 'numeric' });
 }

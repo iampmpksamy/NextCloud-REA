@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CloudApiError } from '@dainas/cloud-sdk';
 import { type Collection, PRIORITIES, type Task, type TaskPriority } from '@dainas/shared-types';
@@ -38,7 +38,7 @@ const DAY = 86_400_000;
           <ul [attr.aria-labelledby]="'group-' + $index">
             @for (t of g.tasks; track t.id) {
               <li [class.done]="t.doneAt">
-                <input type="checkbox" [checked]="t.doneAt !== null" [disabled]="working() === t.id" [attr.aria-label]="'Done: ' + t.title" (change)="tick(t, $event)" />
+                <input type="checkbox" [id]="'box-' + t.id" [checked]="t.doneAt !== null" [disabled]="working() === t.id" [attr.aria-label]="'Done: ' + t.title" (change)="tick(t, $event)" />
                 <button type="button" class="open" (click)="begin(t)">{{ t.title || 'No title' }}@if (t.repeats) { <dainas-icon name="repeat" [size]="14" /><span class="hidden"> repeats</span> }</button>
                 @if (t.priority === 'high' && !t.doneAt) { <span class="tag">Important</span> }
                 @if (nameOf(t); as n) { <span class="tag">{{ n }}</span> }
@@ -52,7 +52,7 @@ const DAY = 86_400_000;
       }
     </div>
     @if (dialog(); as d) {
-      <app-dialog [heading]="removing() ? 'Delete task' : d === 'new' ? 'New task' : 'Edit task'" [locked]="busy()" (closed)="dialog.set(null)">
+      <app-dialog [heading]="removing() ? 'Delete task' : d === 'new' ? 'New task' : 'Edit task'" [locked]="busy()" [unsaved]="unsaved" (closed)="dialog.set(null)">
         <form (ngSubmit)="removing() ? remove() : save()">
           @if (removing()) {
             <p>“{{ title }}” will be gone in every app that shows it. This cannot be undone.</p>
@@ -84,7 +84,13 @@ const DAY = 86_400_000;
               <textarea id="task-notes" name="notes" class="form-input" rows="3" maxlength="20000" [(ngModel)]="notes"></textarea>
             </div>
           }
-          @if (wrong()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ wrong() }}</span></div> }
+          @if (meanwhile()) {
+            <div class="alert-banner" data-tone="warning" role="alert">
+              <span>Somebody changed this task in the meantime. Nothing of yours is stored yet. The new state takes the place of what you typed.</span>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="again()">Show the new state</button>
+              @if (!removing()) { <button type="button" class="btn btn-secondary btn-sm" (click)="insist()">Save mine instead</button> }
+            </div>
+          } @else if (wrong()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ wrong() }}</span></div> }
           <div class="dialog-actions">
             @if (removing()) {
               <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="removing.set(false)">Back</button>
@@ -132,6 +138,10 @@ export class TasksComponent {
   readonly removing = signal(false);
   readonly busy = signal(false);
   readonly wrong = signal<string | null>(null);
+  readonly meanwhile = signal(false);
+  private request = 0;
+  private before = '';
+  readonly unsaved = (): boolean => !this.removing() && this.before !== this.typed();
   title = '';
   date = '';
   time = '';
@@ -159,17 +169,23 @@ export class TasksComponent {
 
   constructor() {
     void this.load();
+    // Done on a phone in the meantime, for example
+    const look = () => void (document.visibilityState === 'visible' && !this.busy() && !this.working() && this.load());
+    document.addEventListener('visibilitychange', look);
+    inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', look));
   }
 
   async load(): Promise<void> {
+    const request = (this.request += 1);
     try {
       const [calendars, tasks] = await Promise.all([this.state.client.listCollections('calendars'), this.state.client.listTasks(ZONE)]);
+      if (request !== this.request) return;
       this.calendars.set(calendars);
       this.tasks.set(tasks.items);
       this.incomplete.set(tasks.incomplete);
       this.error.set(null);
     } catch (err) {
-      this.error.set(this.state.errorText(err));
+      if (request === this.request) this.error.set(this.state.errorText(err));
     }
   }
 
@@ -198,6 +214,9 @@ export class TasksComponent {
   async tick(t: Task, event: Event): Promise<void> {
     const box = event.target as HTMLInputElement;
     const done = box.checked;
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('.tasks li input')];
+    const at = boxes.indexOf(box);
+    const beside = boxes[at + 1]?.id ?? boxes[at - 1]?.id;
     this.working.set(t.id);
     this.error.set(null);
     this.done.set(null);
@@ -205,6 +224,8 @@ export class TasksComponent {
       const next = await this.state.client.changeTask(t.id, { done, timeZone: ZONE, version: t.version });
       this.put(next);
       if (done) this.done.set({ ...t, next });
+      // It went to another list, and the keys go on with the next one
+      this.focus(done && next.doneAt && beside ? beside : box.id);
     } catch (err) {
       box.checked = !done;
       this.error.set(this.state.errorText(err));
@@ -219,11 +240,18 @@ export class TasksComponent {
     this.done.set(null);
     try {
       this.put(await this.state.client.changeTask(d.id, { ...(d.next.doneAt ? { done: false } : { due: d.dueLocal }), timeZone: ZONE, version: d.next.version }));
+      this.focus(`box-${d.id}`);
     } catch (err) {
       this.error.set(this.state.errorText(err));
     }
   }
+  private focus(id: string): void {
+    setTimeout(() => {
+      if (document.activeElement === document.body) document.getElementById(id)?.focus();
+    });
+  }
   private put(t: Task): void {
+    this.request += 1; // A list that is still on its way is older
     this.tasks.update((all) => (all!.some((x) => x.id === t.id) ? all!.map((x) => (x.id === t.id ? t : x)) : [...all!, t]));
   }
 
@@ -236,7 +264,34 @@ export class TasksComponent {
     this.notes = t?.notes ?? '';
     this.removing.set(false);
     this.wrong.set(null);
+    this.meanwhile.set(false);
+    this.before = this.typed();
     this.dialog.set(t ?? 'new');
+  }
+  private typed(): string {
+    return JSON.stringify([this.title, this.date, this.time, this.priority, this.calendarId, this.notes]);
+  }
+  /** As it is stored now. Null: it is gone, or the server cannot be asked. */
+  private async newest(): Promise<Task | null> {
+    const id = (this.dialog() as Task).id;
+    await this.load();
+    const t = this.error() ? null : this.tasks()!.find((x) => x.id === id);
+    if (t) return t;
+    this.meanwhile.set(false);
+    this.wrong.set(this.error() ?? 'This task is not there any more.');
+    return null;
+  }
+  async again(): Promise<void> {
+    const t = await this.newest();
+    if (t) this.begin(t);
+  }
+  /** Over what somebody else has stored, after a word about it. */
+  async insist(): Promise<void> {
+    const t = this.dialog() as Task;
+    const now = await this.newest();
+    if (!now) return;
+    this.dialog.set({ ...t, version: now.version });
+    await this.save();
   }
   save(): Promise<void> {
     const due = this.date ? (this.time ? `${this.date}T${this.time}` : this.date) : null;
@@ -261,12 +316,13 @@ export class TasksComponent {
     if (this.busy()) return;
     this.busy.set(true);
     this.wrong.set(null);
+    this.meanwhile.set(false);
     try {
       await action();
       this.dialog.set(null);
     } catch (err) {
-      this.wrong.set(this.state.errorText(err));
-      if (err instanceof CloudApiError && err.code === 'CHANGED_MEANWHILE') void this.load();
+      if (err instanceof CloudApiError && err.code === 'CHANGED_MEANWHILE') this.meanwhile.set(true);
+      else this.wrong.set(this.state.errorText(err));
     } finally {
       this.busy.set(false);
     }

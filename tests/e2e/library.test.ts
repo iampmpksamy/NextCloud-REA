@@ -109,6 +109,33 @@ describe('Photos, media and activity in the browser', () => {
     expect(items.find((i) => i.kind === 'folder')!.name).toBe('Photos');
   });
 
+  it('stays where it is while new ones come', async () => {
+    const p = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' })).newPage();
+    p.setDefaultTimeout(8000);
+    const PART = 200;
+    const old = (n: number) => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, versionId: 'v', kind: 'file', name: `m${n}.png`, size: 10, mimeType: 'image/png', parentId: null, folders: [], space: null, by: 'x', modifiedAt: '2026-01-01T00:00:00Z', at: new Date(Date.UTC(2026, 0, 1) - n * 1_800_000).toISOString() });
+    await p.route('**/photos/timeline**', async (r) => {
+      const at = Number(new URL(r.request().url()).searchParams.get('after') ?? 0);
+      const mine = at ? [] : ((await (await r.fetch()).json()) as { items: { name: string }[] }).items.filter((i) => i.name === 'later.webm');
+      await r.fulfill({ json: { items: [...mine, ...Array.from({ length: PART }, (_, i) => old(at + i))], next: at < 2000 ? String(at + PART) : null } });
+    });
+    await p.route('**/preview**', (r) => r.fulfill({ contentType: 'image/png', body: PICTURE }));
+    await p.goto(`${web.url}/photos`);
+    await p.getByLabel('Username').fill('tom');
+    await p.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await button('Sign in', p).click();
+    const far = p.locator(`[data-photo="${old(900).id}"]`);
+    await expect.poll(async () => {
+      await p.locator('[data-photo]').last().scrollIntoViewIfNeeded();
+      return far.count();
+    }, { timeout: 15_000 }).toBe(1);
+    await far.scrollIntoViewIfNeeded();
+    await p.getByLabel('Choose photos to upload').setInputFiles({ name: 'later.webm', mimeType: 'video/webm', buffer: VIDEO });
+    await button(/^Video later\.webm/, p).waitFor({ state: 'attached' });
+    expect(await far.evaluate((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; })).toBe(true);
+    await p.context().close();
+  });
+
   it('plays a video with captions, speed and the ones beside it', async () => {
     const box = (await call(tom, 'post', '/files/folders', { name: 'Tour', parentId: null }).expect(201)).body.id;
     await put(tom, 'a tour.webm', VIDEO, { parentId: box });
@@ -146,7 +173,13 @@ describe('Photos, media and activity in the browser', () => {
     await button('Next').click();
     await page.getByText('This browser cannot play this file.').waitFor();
     expect(await page.getByRole('link', { name: 'Download' }).getAttribute('href')).toContain(broken.id);
+    // The server is at fault, and not the browser
+    web.fail(/\/(content|download)/, 503);
     await page.goto(`${web.url}/media/${broken.id}`);
+    await page.getByText('The file could not be loaded.').waitFor();
+    web.release();
+    await button('Try again').click();
+    await page.getByText('This browser cannot play this file.').waitFor();
     await button('Back').click();
     await page.getByRole('heading', { name: 'Media' }).waitFor();
   });

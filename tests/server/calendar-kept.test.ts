@@ -96,7 +96,7 @@ describe('What another program has written stays, whatever is changed in the bro
     const id = await put('long', part('long', [...MONDAY, `DESCRIPTION:${'n'.repeat(30_000)}`, 'X-ALT-DESC;FMTTYPE=text/html:<b>n</b>', 'LOCATION:Cafe\\nMain St 1']));
     const e = await change(await get(id), { title: 'new' });
     expect(e.location).toBe('Cafe Main St 1');
-    expect(await text(id)).toMatch(new RegExp('DESCRIPTION:n{30000}\r\nX-ALT-DESC;FMTTYPE=text/html:<b>n</b>\r\nLOCATION:Cafe\\\\nMain St 1'));
+    expect(await text(id)).toContain(`DESCRIPTION:${'n'.repeat(30_000)}\r\nX-ALT-DESC;FMTTYPE=text/html:<b>n</b>\r\nLOCATION:Cafe\\nMain St 1`);
     await change(e, { notes: 'short' });
     expect(await text(id)).not.toMatch(/n{100}|ALT-DESC/);
 

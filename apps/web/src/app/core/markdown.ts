@@ -26,7 +26,14 @@ export type Block =
   | { kind: 'line' };
 
 const ITEM = /^(\s*)(?:[-*+]|(\d{1,9})[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/;
-const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+const HEADING = /^(#{1,6})\s+(.*)$/;
+/** `# Title ##` without the signs at its end. By hand, because a search pattern for it takes minutes for a long line. */
+function withoutEnd(text: string): string {
+  const all = text.trimEnd();
+  let end = all.length;
+  while (all[end - 1] === '#') end -= 1;
+  return end === 0 || /\s/.test(all[end - 1]!) ? all.slice(0, end).trimEnd() : all;
+}
 const RULE = /^\s*(?:-\s*){3,}$|^\s*(?:\*\s*){3,}$|^\s*(?:_\s*){3,}$/;
 
 export function parseMarkdown(text: string): Block[] {
@@ -56,7 +63,7 @@ export function parseMarkdown(text: string): Block[] {
     }
     const heading = HEADING.exec(line);
     if (heading) {
-      blocks.push({ kind: 'heading', level: heading[1]!.length, spans: spansOf(heading[2]!) });
+      blocks.push({ kind: 'heading', level: heading[1]!.length, spans: spansOf(withoutEnd(heading[2]!)) });
       open = null;
       continue;
     }

@@ -18,6 +18,15 @@ describe('Markdown of notes', () => {
     expect(parseMarkdown('')).toEqual([]);
   });
 
+  it('is quick with a very long heading, and takes away only signs that stand alone at its end', () => {
+    const start = performance.now();
+    for (const long of [' '.repeat(100_000), '#'.repeat(100_000), ' #'.repeat(50_000)]) parseMarkdown(`# a${long}b`);
+    expect(performance.now() - start).toBeLessThan(1000);
+    const heading = (t: string) => parseMarkdown(t)[0];
+    expect(heading('## C#')).toEqual({ kind: 'heading', level: 2, spans: [{ text: 'C#' }] });
+    expect(heading('## a # b ##  ')).toEqual({ kind: 'heading', level: 2, spans: [{ text: 'a # b' }] });
+  });
+
   it('knows bold, italic, struck, code and links', () => {
     expect(spansOf('a **b _c_** `*d*` ~~e~~ \\*f\\*')).toEqual([
       { text: 'a ' }, { text: 'b ', bold: true }, { text: 'c', bold: true, italic: true }, { text: ' ' }, { text: '*d*', code: true }, { text: ' ' }, { text: 'e', struck: true }, { text: ' *f*' }

@@ -94,7 +94,55 @@ describe('Contacts in the browser', () => {
     await button('Save').click();
     await button('Show the new state').click();
     await expect.poll(() => field('Job').inputValue()).toBe('Theirs');
+    // Somebody else adds a number above: mine goes to its own line all the same
+    const two = await call(tom, 'put', `/contacts/${c.id}`, { bookId: book, given: 'Tom', family: 'Okafor', phones: [{ key: null, kind: 'mobile', value: '111' }], version: (await call(tom, 'get', `/contacts/${c.id}`)).body.version }).expect(200);
     await button('Cancel').click();
+    await list().filter({ hasText: 'Paulo' }).click();
+    await list().filter({ hasText: 'Tom Okafor' }).click();
+    await page.getByText('111').waitFor();
+    await button('Edit').click();
+    await field('Phone number 1').fill('112');
+    await call(tom, 'put', `/contacts/${c.id}`, { bookId: book, given: 'Tom', family: 'Okafor', company: 'New', emails: [{ key: null, kind: 'work', value: 'tom@example.com' }], phones: two.body.phones.map(({ key, kind, value }: { key: number; kind: string; value: string }) => ({ key, kind, value })), version: two.body.version }).expect(200);
+    await button('Save').click();
+    await shot('contact-conflict');
+    await button('Save mine instead').click();
+    await page.getByRole('link', { name: '112', exact: true }).waitFor();
+    const end = (await call(tom, 'get', `/contacts/${c.id}`).expect(200)).body as ContactDetails;
+    expect(end.phones.map((p) => p.value)).toEqual(['112']);
+  });
+
+  it('asks before what was typed is thrown away', async () => {
+    const ask = page.getByRole('dialog', { name: 'Leave without saving?' });
+    await button('Edit').click();
+    await field('Job').fill('An hour of typing');
+    await list().filter({ hasText: 'Paulo' }).click();
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await ask.waitFor({ state: 'detached' });
+    expect(await field('Job').inputValue()).toBe('An hour of typing');
+    await page.getByRole('link', { name: 'Notes', exact: true }).click();
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await button('New contact').click();
+    await ask.getByRole('button', { name: 'Leave' }).click();
+    await title('New contact').waitFor();
+    expect(await field('Job').inputValue()).toBe('');
+    // Nothing typed, nothing asked
+    await list().filter({ hasText: 'Tom Okafor' }).click();
+    await title('Tom Okafor').waitFor();
+  });
+
+  it('does not come back to a contact that was left while it was being stored', async () => {
+    await button('Edit').click();
+    await field('Job').fill('Slow');
+    const open = web.hold(/contacts\/[^/]+$/);
+    await button('Save').click();
+    await list().filter({ hasText: 'Zoë' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
+    await expect.poll(() => page.getByLabel('Job', { exact: true }).count()).toBe(0);
+    open();
+    await title('Zoë Koval').waitFor();
+    await list().filter({ hasText: 'Slow' }).waitFor();
+    await title('Zoë Koval').waitFor();
+    await list().filter({ hasText: 'Tom Okafor' }).click();
     await title('Tom Okafor').waitFor();
   });
 

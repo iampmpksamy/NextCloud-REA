@@ -78,6 +78,7 @@ export class PhotosComponent {
   private readonly transfers = inject(TransfersService);
   private readonly grid = viewChild.required<ElementRef<HTMLElement>>('grid');
   private readonly end = viewChild.required<ElementRef<HTMLElement>>('end');
+  private readonly narrow = matchMedia('(max-width: 639px)');
   readonly where = signal('');
   readonly items = signal<TimelineItem[] | null>(null);
   readonly loading = signal(false);
@@ -90,6 +91,8 @@ export class PhotosComponent {
   readonly days = computed(() => byDay(this.items() ?? []));
   readonly address = (id: string) => this.state.client.downloadUrl(id);
   readonly pdf = (id: string) => this.state.client.downloadUrl(id);
+  private readonly width = signal(1000);
+  private readonly labels = new WeakMap<TimelineItem, string>();
   private next: string | null = null;
   private request = 0;
   private inSight = false;
@@ -111,18 +114,48 @@ export class PhotosComponent {
       { rootMargin: '1500px' }
     );
     effect(() => watcher.observe(this.end().nativeElement));
+    const ruler = new ResizeObserver(([e]) => this.width.set(Math.round(e!.contentRect.width) || 1000));
+    effect(() => ruler.observe(this.grid().nativeElement));
     inject(DestroyRef).onDestroy(() => {
       watcher.disconnect();
+      ruler.disconnect();
       clearTimeout(this.soon ?? undefined);
       this.request += 1;
     });
+  }
+
+  private part(after?: string | null) {
+    return this.state.client.photoTimeline({ zone: ZONE, ...(this.where() ? { where: this.where() } : {}), ...(after ? { after } : {}) });
+  }
+  /** As far as it was shown already, so that the page stays where it is. */
+  private async refresh(): Promise<void> {
+    const shown = this.items()?.length ?? 0;
+    const request = (this.request += 1);
+    this.loading.set(true);
+    try {
+      const all = new Map<string, TimelineItem>();
+      let next: string | null = null;
+      do {
+        const part = await this.part(next);
+        if (request !== this.request) return;
+        for (const i of part.items) all.set(i.id, i);
+        next = part.next;
+      } while (next && all.size < shown);
+      this.items.set([...all.values()]);
+      this.next = next;
+      this.error.set(null);
+    } catch (err) {
+      if (request === this.request) this.error.set(this.state.errorText(err));
+    } finally {
+      if (request === this.request) this.loading.set(false);
+    }
   }
 
   private async load(after?: string): Promise<void> {
     const request = (this.request += 1);
     this.loading.set(true);
     try {
-      const part = await this.state.client.photoTimeline({ zone: ZONE, ...(this.where() ? { where: this.where() } : {}), ...(after ? { after } : {}) });
+      const part = await this.part(after);
       if (request !== this.request) return;
       const before = after ? (this.items() ?? []) : [];
       const there = new Set(before.map((i) => i.id));
@@ -150,7 +183,7 @@ export class PhotosComponent {
     if (!files.length) return;
     this.transfers.addTree({ files, folders: [] }, { spaceId: space?.id ?? null, folderId: null }, () => {
       clearTimeout(this.soon ?? undefined);
-      this.soon = setTimeout(() => void (this.viewing() === null && this.load()), 700);
+      this.soon = setTimeout(() => void this.refresh(), 700);
     });
   }
 
@@ -158,12 +191,14 @@ export class PhotosComponent {
     return !!p.mimeType?.startsWith('video/');
   }
   label(p: TimelineItem): string {
-    return `${this.isVideo(p) ? 'Video' : 'Photo'} ${p.name}, ${formatTime(new Date(p.at))}`;
+    let label = this.labels.get(p);
+    if (!label) this.labels.set(p, (label = `${this.isVideo(p) ? 'Video' : 'Photo'} ${p.name}, ${formatTime(new Date(p.at))}`));
+    return label;
   }
   /** About, so that the scroll bar does not jump. */
   height(count: number): number {
-    const width = this.grid().nativeElement.clientWidth || 1000;
-    const columns = innerWidth < 640 ? 3 : Math.max(1, Math.floor((width + 4) / 144));
+    const width = this.width();
+    const columns = this.narrow.matches ? 3 : Math.max(1, Math.floor((width + 4) / 144));
     return Math.ceil(count / columns) * (width / columns);
   }
 

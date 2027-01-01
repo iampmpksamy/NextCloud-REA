@@ -27,12 +27,12 @@ const allZones = () => (zones ??= [...new Set([ZONE, 'UTC', ...Intl.supportedVal
   standalone: true,
   imports: [FormsModule, RouterLink, DainasIconComponent, DialogComponent],
   template: `
-    <app-dialog [heading]="removing() ? 'Delete event' : isNew() ? 'New event' : 'Edit event'" [wide]="true" [locked]="busy()" (closed)="closed.emit()">
+    <app-dialog [heading]="removing() ? 'Delete event' : isNew() ? 'New event' : 'Edit event'" [wide]="true" [locked]="busy()" [unsaved]="unsaved" (closed)="closed.emit()">
       @if (!isNew() && !details()) {
         <p role="status">{{ error() ?? 'Loading…' }}</p>
         <div class="dialog-actions"><button type="button" class="btn btn-secondary" (click)="closed.emit()">Close</button></div>
       } @else {
-        <form (ngSubmit)="removing() ? remove() : save(hasGuests())">
+        <form (ngSubmit)="removing() ? remove() : save(mayTell())">
           @if (several()) {
             <fieldset>
               <legend>This event repeats. {{ removing() ? 'Delete' : 'Change' }}</legend>
@@ -141,7 +141,7 @@ const allZones = () => (zones ??= [...new Set([ZONE, 'UTC', ...Intl.supportedVal
 
           @if (meanwhile()) {
             <div class="alert-banner" data-tone="warning" role="alert">
-              <span>Somebody changed this event in the meantime. Nothing of yours is stored yet.</span>
+              <span>Somebody changed this event in the meantime. Nothing of yours is stored yet. The new state takes the place of what you typed.</span>
               <button type="button" class="btn btn-secondary btn-sm" (click)="load()">Show the new state</button>
               @if (!removing()) { <button type="button" class="btn btn-secondary btn-sm" (click)="insist()">Save mine instead</button> }
             </div>
@@ -153,8 +153,8 @@ const allZones = () => (zones ??= [...new Set([ZONE, 'UTC', ...Intl.supportedVal
             } @else {
               @if (!isNew()) { <button type="button" class="btn delete" [disabled]="busy()" (click)="error.set(null); removing.set(true)">Delete</button> }
               <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="closed.emit()">Cancel</button>
-              @if (hasGuests()) { <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="save(false)">Save</button> }
-              <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ hasGuests() ? 'Save and notify' : 'Save' }}</button>
+              @if (mayTell()) { <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="save(false)">Save</button> }
+              <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ mayTell() ? 'Save and notify' : 'Save' }}</button>
             }
           </div>
         </form>
@@ -226,12 +226,28 @@ export class EventDialogComponent implements OnInit {
   ends: 'never' | 'until' | 'count' = 'never';
   until = '';
   count = 10;
+  /** The last start that was complete. While a date is typed there is none for a moment. */
+  private from = '';
+  private times: [string, string] = ['T09:00', 'T10:00'];
+  private notify = false;
+  private before = '';
+  readonly unsaved = (): boolean => !this.removing() && this.before !== '' && this.before !== this.typed();
+
+  /** An address that was typed and not added yet counts too. */
+  mayTell(): boolean {
+    return this.hasGuests() || (this.mailReady() && this.isHost() && this.guest.trim() !== '');
+  }
+  private typed(): string {
+    return JSON.stringify([this.title, this.location, this.notes, this.allDay, this.start, this.end, this.zone, this.calendarId, this.guest, this.guests(), this.repeats(), this.keepRule(), this.every, this.interval, this.ends, this.until, this.count, this.days()]);
+  }
 
   ngOnInit(): void {
     const what = this.what();
     if ('isNew' in what) {
       Object.assign(this, { start: what.start, end: plusMinutes(what.start, 60), calendarId: what.calendarId });
       this.days.set([dateOf(what.start).getDay()]);
+      this.from = what.start;
+      this.before = this.typed();
     } else void this.load();
     this.state.client.getSecurity().then(
       (a) => {
@@ -270,6 +286,9 @@ export class EventDialogComponent implements OnInit {
     Object.assign(this, { every: rule?.every ?? 'week', interval: rule?.interval ?? 1, ends: rule?.until ? 'until' : rule?.count ? 'count' : 'never', until: rule?.until ?? '', count: rule?.count ?? 10 });
     this.days.set(rule?.days.length ? rule.days : [dateOf(d.localStart).getDay()]);
     this.details.set(d);
+    this.from = this.start;
+    this.guest = '';
+    this.before = this.typed();
   }
 
   answer(g: EventGuest): string {
@@ -283,21 +302,26 @@ export class EventDialogComponent implements OnInit {
   }
   wholeDay(on: boolean): void {
     this.allDay = on;
-    if (!this.start || !this.end) return;
-    if (on) [this.start, this.end] = [this.start.slice(0, 10), this.end.slice(0, 10)];
-    else [this.start, this.end] = [`${this.start}T09:00`, `${this.end}T10:00`];
+    // Switched on and off again, it is as it was
+    if (on && this.start && this.end) this.times = [this.start.slice(10), this.end.slice(10)];
+    const turned = (d: string, time: string) => (d ? d.slice(0, 10) + (on ? '' : time) : '');
+    [this.start, this.end, this.from] = [turned(this.start, this.times[0]), turned(this.end, this.times[1]), turned(this.from, this.times[0])];
   }
   /** The end goes along, so that it stays as long as it was. */
   begin(start: string): void {
-    if (start && this.start && this.end >= this.start) {
-      const full = (d: string) => (this.allDay ? `${d}T00:00` : d);
-      this.end = plusMinutes(full(start), minutesBetween(full(this.start), full(this.end))).slice(0, this.allDay ? 10 : 16);
-      const [was, is] = [dateOf(this.start).getDay(), dateOf(start).getDay()];
-      if (this.days().length === 1 && this.days()[0] === was && was !== is) {
-        this.days.set([is]);
-      }
-    }
     this.start = start;
+    if (!start) return;
+    if (this.from && this.end >= this.from) {
+      const full = (d: string) => (this.allDay ? `${d}T00:00` : d);
+      this.end = plusMinutes(full(start), minutesBetween(full(this.from), full(this.end))).slice(0, this.allDay ? 10 : 16);
+    }
+    if (this.from) {
+      const [was, is] = [dateOf(this.from).getDay(), dateOf(start).getDay()];
+      // A rule that stays moves along on the server, with all its days
+      if (this.keepRule()) this.days.update((all) => all.map((d) => (d + is - was + 7) % 7));
+      else if (this.days().length === 1 && this.days()[0] === was) this.days.set([is]);
+    }
+    this.from = start;
   }
   turn(day: number): void {
     this.days.update((all) => (all.includes(day) ? all.filter((d) => d !== day) : [...all, day]));
@@ -336,8 +360,8 @@ export class EventDialogComponent implements OnInit {
     if (this.guest.trim()) {
       this.invite(new Event('submit'));
       if (this.guestWrong()) return Promise.resolve();
-      notify = this.mailReady();
     }
+    this.notify = notify;
     if (!this.start || !this.end) {
       this.error.set('Enter when it starts and ends.');
       return Promise.resolve();
@@ -365,7 +389,7 @@ export class EventDialogComponent implements OnInit {
       const now = await this.state.client.getEvent(d.id, d.occurrence, ZONE);
       this.details.set({ ...d, version: now.version });
       this.meanwhile.set(false);
-      await this.save(false);
+      await this.save(this.notify);
     } catch (err) {
       this.meanwhile.set(false);
       this.error.set(this.state.errorText(err));

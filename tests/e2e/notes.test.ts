@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { FileItem, NoteItem } from '@dainas/shared-types';
 import { call, put, text } from '../helpers/machine';
 import { PASSWORD, type Person, startServer, type TestServer } from '../helpers/test-server';
@@ -47,6 +47,7 @@ describe('Notes in the browser', () => {
     page = await signIn('tom', '/notes');
     context = page.context();
   });
+  afterEach(() => web.release());
   afterAll(async () => {
     await browser.close();
     await web.close();
@@ -141,6 +142,130 @@ describe('Notes in the browser', () => {
     expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('6dainas.note')))).toEqual([]);
   });
 
+  /** Written, not stored, and the page is gone. */
+  const leftBehind = async (p: Page, id: string, text: string) => {
+    await p.goto(`${web.url}/notes?id=${id}`);
+    await button('Write', p).click();
+    web.fail(/uploads/, 503);
+    await area(p).fill(text);
+    await p.goto('about:blank');
+    web.release();
+  };
+  const fileIn = async (name: string, content: string) => put(tom, name, content, { parentId: (await notes())[0]!.parentId });
+  const keys = (p: Page) => p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('6dainas.note')));
+
+  it('offers the text whose note is gone, or can only be read now', async () => {
+    const n = await fileIn('Gone.md', 'start');
+    await leftBehind(page, n.id, 'an hour of work');
+    await call(tom, 'delete', `/files/${n.id}`).expect(204);
+    await page.goto(`${web.url}/notes`);
+    await page.getByText('an hour of work').waitFor();
+    await shot('note-lost');
+    await button('Keep as a new note').click();
+    await expect.poll(async () => { const again = await noteOf('Gone.md'); return again && text(tom, again.id); }).toBe('an hour of work');
+    await expect.poll(() => keys(page)).toEqual([]);
+
+    const s = await fileIn('Shared.md', 'start');
+    const share = (await call(tom, 'post', '/shares', { kind: 'person', itemId: s.id, userId: lena.id, rights: 'edit' }).expect(201)).body;
+    const hers = await signIn('lena', `/notes?id=${s.id}`);
+    await button('Write', hers).waitFor();
+    await leftBehind(hers, s.id, 'written by Lena');
+    await call(tom, 'patch', `/shares/${share.id}`, { rights: 'view' }).expect(200);
+    await hers.goto(`${web.url}/notes?id=${s.id}`);
+    await hers.getByText('written by Lena').waitFor();
+    await button('Discard', hers).click();
+    await expect.poll(() => keys(hers)).toEqual([]);
+    expect(await text(tom, s.id)).toBe('start');
+    await hers.context().close();
+  });
+
+  it('keeps both when two tabs have written', async () => {
+    const n = await fileIn('Tabs.md', 'start');
+    const other = await context.newPage();
+    for (const p of [page, other]) {
+      await p.goto(`${web.url}/notes?id=${n.id}`);
+      await button('Write', p).click();
+    }
+    web.fail(/uploads/, 503);
+    await area().fill('long text of the first tab');
+    await area(other).fill('second');
+    await expect.poll(async () => (await keys(page)).length).toBe(2);
+    await page.goto('about:blank');
+    await other.close();
+    web.release();
+    await page.goto(`${web.url}/notes`);
+    const both = async () => Promise.all((await notes()).filter((x) => x.name.startsWith('Tabs')).map((x) => text(tom, x.id)));
+    await expect.poll(async () => (await both()).sort(), { timeout: 8000 }).toEqual(['long text of the first tab', 'second']);
+    await expect.poll(() => keys(page)).toEqual([]);
+  });
+
+  it('sends what is left when the list can be loaded again, and shows a note again', async () => {
+    const n = await fileIn('Later.md', 'start');
+    await leftBehind(page, n.id, 'written before');
+    web.fail(/\/notes$/, 503);
+    await page.goto(`${web.url}/notes`);
+    await button('Try again').waitFor({ timeout: 20_000 });
+    web.release();
+    await button('Try again').click();
+    await expect.poll(() => text(tom, n.id)).toBe('written before');
+
+    await list().filter({ hasText: 'Later' }).click();
+    await button('Write').click();
+    web.fail(/files\//, 503);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(500);
+    expect(await area().inputValue()).toBe('written before');
+    web.release();
+  });
+
+  it('says so when this browser has no room to keep the text', async () => {
+    const p = await signIn('tom', `/notes?id=${(await noteOf('Later.md')).id}`);
+    await button('Write', p).click();
+    await p.evaluate(() => (Storage.prototype.setItem = () => { throw new Error('full'); }));
+    await p.context().setOffline(true);
+    await area(p).fill('nobody keeps this');
+    await p.keyboard.press('Control+s');
+    await p.getByText('leave this page open until it is stored').waitFor();
+    await p.context().setOffline(false);
+    await p.keyboard.press('Control+s');
+    await p.getByText(/^Saved \d/).waitFor();
+    await p.context().close();
+  });
+
+  it('takes along what is typed while it is kept as a new note', async () => {
+    const n = await fileIn('Trash me.md', 'start');
+    await page.goto(`${web.url}/notes?id=${n.id}`);
+    await button('Write').click();
+    await call(tom, 'delete', `/files/${n.id}`).expect(204);
+    await area().fill('one');
+    await page.keyboard.press('Control+s');
+    await button('Keep as a new note').waitFor();
+    web.slow(/complete/, 800);
+    await button('Keep as a new note').click();
+    await area().press('End');
+    await page.keyboard.type(' two three');
+    await expect.poll(async () => { const x = await noteOf('Trash me.md'); return x && text(tom, x.id); }, { timeout: 15_000 }).toBe('one two three');
+    web.release();
+  });
+
+  it('warns before somebody signs out with a text that is not stored', async () => {
+    const p = await signIn('tom', `/notes?id=${(await noteOf('Later.md')).id}`);
+    await button('Write', p).click();
+    web.fail(/uploads/, 503);
+    await area(p).fill('not stored');
+    await p.locator('header button').last().click();
+    await button('Sign out of this browser', p).click();
+    await p.getByText('A note is not stored on the server yet.').waitFor();
+    await shot('note-signout', p);
+    web.release();
+    // Now it can be stored, and that happens first
+    await button('Sign out anyway', p).click();
+    await p.getByLabel('Username').waitFor();
+    expect(await text(tom, (await noteOf('Later.md')).id)).toBe('not stored');
+    expect(await keys(p)).toEqual([]);
+    await p.context().close();
+  });
+
   it('keeps the line ends of other programs, and does not touch what is no text', async () => {
     const parentId = (await noteOf('Kick-off notes.md')).parentId;
     const windows = (await put(tom, 'Windows.md', '\uFEFFone\r\ntwo', { parentId })).id;
@@ -187,7 +312,8 @@ describe('Notes in the browser', () => {
     await page.getByLabel('Title', { exact: true }).fill('Windows');
     await page.getByLabel('Title', { exact: true }).blur();
     await page.getByRole('alert').filter({ hasText: 'already' }).waitFor();
-    expect(await page.getByLabel('Title', { exact: true }).inputValue()).toBe('Kick-off notes');
+    // It can be put right where it stands
+    expect(await page.getByLabel('Title', { exact: true }).inputValue()).toBe('Windows');
     await button('Delete').click();
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
     await page.getByText('Choose a note from the list.').waitFor();

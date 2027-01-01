@@ -173,6 +173,9 @@ async function main() {
 
   const page = await fetch(`http://localhost:${port}/`);
   check(Boolean(page.headers.get('content-security-policy')), 'pages carry the content security policy');
+  // Programs for calendars begin here, and must not be sent to http or to a port inside
+  const known = await fetch(`http://localhost:${port}/.well-known/caldav`, { redirect: 'manual' });
+  check(known.status === 308 && known.headers.get('location') === '/dav/', 'programs for calendars find their address');
   check((await call('GET', '/docs')).status === 404, 'the API documentation is off');
   // The address of a public link is its key
   for (const url of [`http://localhost:${port}/s/link-${project}`, `${base}/public/link-${project}`, `http://localhost:${port}/seen-${project}`]) await fetch(url);

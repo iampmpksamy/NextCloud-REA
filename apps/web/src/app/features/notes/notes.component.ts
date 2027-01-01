@@ -1,6 +1,7 @@
 import { Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { CloudApiError } from '@dainas/cloud-sdk';
 import type { NoteItem } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
@@ -8,7 +9,7 @@ import { formatTime, formatWhen } from '../../core/format';
 import { parseMarkdown, tick } from '../../core/markdown';
 import { AskComponent } from '../files/ask.component';
 import { ShareDialogComponent } from '../files/share-dialog.component';
-import { NotesService, type OpenNote, titleOf } from './notes.service';
+import { type Left, NotesService, type OpenNote, titleOf } from './notes.service';
 import { SpansComponent } from './spans.component';
 
 const AT_ONCE = 300;
@@ -27,6 +28,12 @@ type Tool = (typeof TOOLS)[number]['icon'];
   standalone: true,
   imports: [FormsModule, RouterLink, DainasIconComponent, AskComponent, ShareDialogComponent, SpansComponent],
   template: `
+    @for (d of lost(); track d.key) {
+      <div class="alert-banner" data-tone="warning" role="alert">
+        <span>What you wrote in “{{ title(d) }}” was not stored, and this note is gone or can only be read now. Your text: “{{ beginOf(d.text) }}”</span>
+        <span class="line"><button type="button" class="btn btn-secondary btn-sm" [disabled]="making()" (click)="rescue(d)">Keep as a new note</button><button type="button" class="btn btn-secondary btn-sm" (click)="throwAway(d)">Discard</button></span>
+      </div>
+    }
     <div class="two-panes" [class.chosen]="id()">
       <div class="side">
         <div class="page-header">
@@ -34,12 +41,12 @@ type Tool = (typeof TOOLS)[number]['icon'];
           <button type="button" class="btn btn-secondary square" aria-label="New note" [disabled]="making()" (click)="add()"><dainas-icon name="plus" [size]="18" /></button>
         </div>
         <input type="search" class="form-input" aria-label="Search titles" placeholder="Search titles" autocomplete="off" [ngModel]="words()" (ngModelChange)="words.set($event); most.set(atOnce)" />
-        @if (error()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span><button type="button" class="btn btn-secondary btn-sm" (click)="load()">Try again</button></div> }
+        @if (error()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span><button type="button" class="btn btn-secondary btn-sm" (click)="retry()">Try again</button></div> }
         @if (incomplete()) { <div class="alert-banner" data-tone="warning"><span>There are more notes than can be shown here. All of them are in Files.</span></div> }
         @if (found().length) {
           <ul class="side-list" aria-label="Notes">
             @for (n of found().slice(0, most()); track n.id) {
-              <li><a routerLink="/notes" [queryParams]="{ id: n.id }" [attr.aria-current]="n.id === id() ? 'true' : null"><strong>{{ title(n) }}</strong><small>{{ under(n) }}</small></a></li>
+              <li><a routerLink="/notes" [queryParams]="{ id: n.id }" [attr.aria-current]="n.id === id() ? 'true' : null" (click)="n.id === id() && !note() && open(n.id)"><strong>{{ title(n) }}</strong><small>{{ under(n) }}</small></a></li>
             }
             @if (found().length > most()) { <li><button type="button" class="btn btn-sm more" (click)="most.set(most() + atOnce)">Show more</button></li> }
           </ul>
@@ -78,7 +85,7 @@ type Tool = (typeof TOOLS)[number]['icon'];
             <div class="alert-banner" data-tone="warning" role="alert"><span>This note was changed somewhere else at the same time. Both are kept: the other one under its old name, and yours here.</span><a class="btn btn-secondary btn-sm" [routerLink]="['/files/conflicts', n.second()]">Compare</a></div>
           }
           @if (n.wrong(); as w) {
-            <div class="alert-banner" data-tone="error" role="alert"><span>{{ n.state() === 'waiting' ? 'Not stored on the server yet. Your text is kept in this browser, and it is tried again.' : 'This could not be stored. Your text is still here.' }} {{ w }}</span>
+            <div class="alert-banner" data-tone="error" role="alert"><span>{{ n.state() === 'waiting' ? 'Not stored on the server yet. ' + (n.kept() ? 'Your text is kept in this browser, and it is tried again.' : 'It is tried again.') : 'This could not be stored. Your text is still here.' }} {{ n.kept() ? '' : 'This browser has no room to keep it: leave this page open until it is stored.' }} {{ w }}</span>
               @if (n.state() === 'failed') { <button type="button" class="btn btn-secondary btn-sm" [disabled]="making()" (click)="saveAsNew(n)">Keep as a new note</button> }
             </div>
           }
@@ -123,6 +130,7 @@ type Tool = (typeof TOOLS)[number]['icon'];
     @if (sharing() && note()) { <app-share-dialog [item]="note()!.item()" (closed)="sharing.set(false)" (changed)="load()" /> }
   `,
   styles: [`
+    :host > .alert-banner { margin-bottom: 1rem; }
     h1, h2 { margin: 0; }
     .square { padding: 0.5rem; }
     .more { width: 100%; }
@@ -183,6 +191,9 @@ export class NotesComponent {
   readonly elsewhere = signal(false);
   readonly error = signal<string | null>(null);
   readonly wrong = signal<string | null>(null);
+  /** Texts from an earlier visit whose notes cannot be changed any more. */
+  readonly lost = signal<Left[]>([]);
+  private bringing = false;
   private request = 0;
   private loads = 0;
   private fresh: string | null = null;
@@ -203,7 +214,7 @@ export class NotesComponent {
   });
 
   constructor() {
-    void this.load().then(() => this.saveLeft());
+    void this.load();
     effect(() => {
       const id = this.id();
       untracked(() => void this.choose(id));
@@ -220,12 +231,13 @@ export class NotesComponent {
     const look = () => {
       if (document.visibilityState !== 'visible') return;
       void this.load();
-      const n = this.note();
-      if (n && !n.open && this.id()) void this.open(this.id()!, true);
+      if (this.id() && !this.note()?.open) void this.open(this.id()!, true);
     };
     document.addEventListener('visibilitychange', look);
+    window.addEventListener('online', look);
     inject(DestroyRef).onDestroy(() => {
       document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('online', look);
       void this.note()?.save();
     });
   }
@@ -238,15 +250,32 @@ export class NotesComponent {
       this.notes.set(items);
       this.incomplete.set(incomplete);
       this.error.set(null);
+      void this.saveLeft();
     } catch (err) {
       if (load === this.loads) this.error.set(this.state.errorText(err));
     }
   }
-  /** From an earlier visit that ended before everything was stored. */
+  async retry(): Promise<void> {
+    await this.load();
+    if (this.id() && !this.note()) await this.open(this.id()!);
+  }
+  /** From an earlier visit that ended before everything was stored. What has no place any more is shown. */
   private async saveLeft(): Promise<void> {
-    for (const id of this.service.drafts()) {
-      const n = this.notes()?.find((x) => x.id === id);
-      if (n && id !== this.id()) await this.service.load(id, n.readOnly).then((o) => o?.save(), () => undefined);
+    if (this.bringing) return;
+    this.bringing = true;
+    try {
+      const lost: Left[] = [];
+      for (const d of await this.service.left()) {
+        const entry = this.notes()?.find((x) => x.id === d.id);
+        // Beyond the end of the list it may be there all the same
+        const home = await this.service.bringHome(d, entry ? !entry.readOnly : this.incomplete()).catch((err: unknown) => (err instanceof CloudApiError && [403, 404].includes(err.statusCode) ? false : null));
+        if (home === false) lost.push(d);
+      }
+      this.lost.set(lost);
+      const n = this.id() && this.service.openNote(this.id()!);
+      if (n && this.note() !== n && this.note()?.item().id === this.id()) this.note.set(n);
+    } finally {
+      this.bringing = false;
     }
   }
   private async choose(id: string | undefined): Promise<void> {
@@ -261,11 +290,17 @@ export class NotesComponent {
     this.request += 1;
     if (id) await this.open(id);
   }
-  private async open(id: string, again = false): Promise<void> {
+  async open(id: string, again = false): Promise<void> {
     const request = (this.request += 1);
     try {
       // Whether it may be changed is known from the list
       if (!this.notes()) await this.load();
+      if (request !== this.request) return;
+      if (!this.notes()) {
+        this.wrong.set('This note can be shown when the list has been loaded.');
+        return;
+      }
+      if (!again || !this.note()) this.wrong.set(null);
       const entry = this.notes()?.find((n) => n.id === id);
       const isNew = this.fresh === id;
       const note = await this.service.load(id, entry ? entry.readOnly : !isNew);
@@ -286,7 +321,9 @@ export class NotesComponent {
         else if (field?.tabIndex === -1) field.focus({ preventScroll: true });
       });
     } catch (err) {
-      if (request === this.request && !(again && this.state.isOffline())) {
+      // What is shown stays, except if it is really gone
+      const gone = err instanceof CloudApiError && [403, 404].includes(err.statusCode);
+      if (request === this.request && (gone || !this.note())) {
         this.note.set(null);
         this.wrong.set(this.state.errorText(err));
       }
@@ -305,17 +342,37 @@ export class NotesComponent {
   }
   async saveAsNew(n: OpenNote): Promise<void> {
     await this.make(async () => {
-      const item = await this.service.create(titleOf(n.item().name), n.fileOf());
+      const text = n.text();
+      const item = await this.service.create(titleOf(n.item().name), n.fileOf(text));
+      const next = await this.service.load(item.id, false);
+      // What was written in the meantime goes along
+      if (next && n.text() !== text) next.write(n.text());
+      if (next && this.note() === n) this.note.set(next);
       this.service.drop(n.item().id);
       return item;
     });
+  }
+  beginOf(text: string): string {
+    const line = text.replace(/\s+/g, ' ').trim();
+    return line.length > 120 ? `${line.slice(0, 120)}…` : line;
+  }
+  async rescue(d: Left): Promise<void> {
+    await this.make(async () => {
+      const item = await this.service.create(titleOf(d.name), new File([d.text], d.name, { type: 'text/markdown' }));
+      this.throwAway(d);
+      return item;
+    });
+  }
+  throwAway(d: Left): void {
+    this.service.discard(d);
+    this.lost.update((all) => all.filter((x) => x.key !== d.key));
   }
   private async make(work: () => Promise<{ id: string }>): Promise<void> {
     this.making.set(true);
     this.wrong.set(null);
     try {
       const { id } = await work();
-      this.fresh = id;
+      this.fresh = this.note()?.item().id === id ? null : id;
       await this.load();
       await this.router.navigate(['/notes'], { queryParams: { id } });
     } catch (err) {
@@ -329,7 +386,9 @@ export class NotesComponent {
     try {
       await n.rename(field.value.trim());
     } catch (err) {
-      this.wrong.set(this.state.errorText(err));
+      // The title stays as it was typed, so that it can be put right
+      this.wrong.set(`The title was not changed. ${this.state.errorText(err).replace(/^name: /, '')}`);
+      return;
     }
     field.value = titleOf(n.item().name);
   }

@@ -14,6 +14,14 @@ interface Draft {
   text: string;
   /** The version that it was written on. */
   version: string;
+  /** Of the note, for the day on which there is no note of this name any more. */
+  name: string;
+  at: number;
+}
+/** What a page that is gone has left behind. */
+export interface Left extends Draft {
+  id: string;
+  key: string;
 }
 export type NoteState = 'stored' | 'changed' | 'storing' | 'waiting' | 'failed';
 
@@ -25,6 +33,8 @@ export class OpenNote {
   readonly storedAt = signal<Date | null>(null);
   /** What went wrong, in words. */
   readonly wrong = signal<string | null>(null);
+  /** False: this browser has no room for it, or may not keep anything. */
+  readonly kept = signal(true);
   /** The file with the text of this page, after somebody else had changed the note too. */
   readonly second = signal<string | null>(null);
   /** As it is on the server. Null: something else is there. */
@@ -40,13 +50,13 @@ export class OpenNote {
     item: FileItem,
     text: string,
     private readonly ends: { bom: string; line: string },
-    readonly readOnly: boolean
+    readonly readOnly: boolean,
+    draft: Draft | null
   ) {
     this.item.set(item);
     this.text.set(text);
     this.stored = text;
     this.version = item.versionId!;
-    const draft = readOnly ? null : notes.draftOf(item.id);
     if (draft && draft.text !== text) {
       this.text.set(draft.text);
       // Written on an older state: saving it finds that out, and keeps both
@@ -63,7 +73,7 @@ export class OpenNote {
   write(text: string): void {
     if (this.readOnly || text === this.text()) return;
     this.text.set(text);
-    this.notes.keep(this.item().id, { text, version: this.version });
+    this.kept.set(this.notes.keep(this.item(), text, this.version));
     if (this.state() === 'stored') this.state.set('changed');
     this.since ||= Date.now();
     this.later(Math.min(IDLE_MS, Math.max(0, this.since + AT_MOST_MS - Date.now())));
@@ -120,7 +130,7 @@ export class OpenNote {
       this.storedAt.set(new Date());
       this.wrong.set(null);
       if (this.open) {
-        this.notes.keep(item.id, { text: this.text(), version: this.version });
+        this.kept.set(this.notes.keep(this.item(), this.text(), this.version));
         this.state.set('changed');
         this.since ||= Date.now();
         this.later(IDLE_MS);
@@ -157,8 +167,12 @@ const stamp = (d: Date) => {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
 };
 
+const TAB = '6dainas.tab.';
+
 @Injectable({ providedIn: 'root' })
 export class NotesService {
+  /** Each page keeps its own text, so two pages with one note do not overwrite each other. */
+  private readonly tab = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
   private readonly state = inject(CloudStateService);
   readonly client = this.state.client;
   /** Counts up when a note was stored or renamed. */
@@ -178,6 +192,11 @@ export class NotesService {
         this.owner = now;
       });
     });
+    // As long as this page is there, others leave its texts alone
+    void navigator.locks?.request(`${TAB}${this.tab}`, () => new Promise(() => undefined));
+    window.addEventListener('beforeunload', (event) => {
+      if ([...this.all.values()].some((n) => n.open && !n.kept())) event.preventDefault();
+    });
     window.addEventListener('online', () => this.saveAll(true));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') this.saveAll();
@@ -195,34 +214,71 @@ export class NotesService {
   private key(id = ''): string {
     return `6dainas.note.${this.owner ?? this.state.user()?.id}.${id}`;
   }
-  draftOf(id: string): Draft | null {
+  /** False: it could not be kept. */
+  keep(item: { id: string; name: string }, text: string, version: string): boolean {
     try {
-      const d = JSON.parse(localStorage.getItem(this.key(id)) ?? 'null') as Draft | null;
-      return typeof d?.text === 'string' && typeof d.version === 'string' ? d : null;
+      localStorage.setItem(this.key(`${item.id}.${this.tab}`), JSON.stringify({ text, version, name: item.name, at: Date.now() } satisfies Draft));
+      return true;
     } catch {
-      return null;
-    }
-  }
-  keep(id: string, draft: Draft): void {
-    try {
-      localStorage.setItem(this.key(id), JSON.stringify(draft));
-    } catch {
-      /* Full or forbidden. It is still on its way to the server. */
+      return false;
     }
   }
   forget(id: string): void {
     try {
-      localStorage.removeItem(this.key(id));
+      localStorage.removeItem(this.key(`${id}.${this.tab}`));
     } catch {
       /* Nothing was kept */
     }
   }
-  drafts(): string[] {
+  /** What pages that are gone have left behind, the newest first. */
+  async left(): Promise<Left[]> {
+    const alive = new Set((await navigator.locks?.query().catch(() => null))?.held?.map((l) => l.name));
+    const all: Left[] = [];
     try {
-      return Object.keys(localStorage).filter((k) => k.startsWith(this.key())).map((k) => k.slice(this.key().length));
+      for (const key of Object.keys(localStorage).filter((k) => k.startsWith(this.key()))) {
+        const [id, tab] = key.slice(this.key().length).split('.') as [string, string];
+        if (tab === this.tab ? this.all.get(id)?.open : alive.has(TAB + tab)) continue;
+        const d = JSON.parse(localStorage.getItem(key) ?? 'null') as Draft | null;
+        if (typeof d?.text === 'string' && typeof d.version === 'string') all.push({ text: d.text, version: d.version, name: String(d.name), at: Number(d.at), id, key });
+      }
     } catch {
-      return [];
+      /* Forbidden: then nothing was kept either */
     }
+    return all.sort((a, b) => b.at - a.at);
+  }
+  /** From now on this page looks after it. */
+  private adopt(d: Left): Draft {
+    this.discard(d);
+    this.keep({ id: d.id, name: d.name }, d.text, d.version);
+    return d;
+  }
+  discard(d: Left): void {
+    try {
+      localStorage.removeItem(d.key);
+    } catch {
+      /* Nothing was kept */
+    }
+  }
+  /** Sends it, if the note can still be changed. False: somebody has to decide what becomes of it. */
+  async bringHome(d: Left, mayWrite: boolean): Promise<boolean> {
+    if (!mayWrite) return false;
+    const note = await this.load(d.id, false);
+    if (!note) return false;
+    await note.save();
+    // There was more than one: the others are kept beside it
+    const still = (await this.left()).find((l) => l.key === d.key && l.text === d.text);
+    if (still) {
+      if (still.text !== note.text()) await this.keepBoth(note.item(), new File([still.text], note.item().name, { type: 'text/markdown' }));
+      this.discard(still);
+      this.changed.update((n) => n + 1);
+    }
+    return true;
+  }
+  /** Tries to store everything, but not for long: somebody waits. True: it is. */
+  async settle(): Promise<boolean> {
+    const open = () => [...this.all.values()].filter((n) => n.open);
+    await Promise.race([Promise.all(open().map((n) => n.save())), new Promise((r) => setTimeout(r, 3000))]);
+    return !open().length;
   }
 
   // ── Notes ──
@@ -237,10 +293,14 @@ export class NotesService {
     const { item: now, text } = await this.client.readText(id);
     if (text === null) return null;
     // Typed in the meantime
+    const draft = readOnly ? undefined : (await this.left()).find((d) => d.id === id);
     if (this.all.get(id)?.open) return this.all.get(id)!;
-    const note = new OpenNote(this, now, plain(text), { bom: text.startsWith('\uFEFF') ? '\uFEFF' : '', line: text.includes('\r\n') ? '\r\n' : '\n' }, readOnly);
+    const note = new OpenNote(this, now, plain(text), { bom: text.startsWith('\uFEFF') ? '\uFEFF' : '', line: text.includes('\r\n') ? '\r\n' : '\n' }, readOnly, draft ? this.adopt(draft) : null);
     this.all.set(id, note);
     return note;
+  }
+  openNote(id: string): OpenNote | undefined {
+    return this.all.get(id);
   }
   drop(id: string): void {
     this.all.get(id)?.close();

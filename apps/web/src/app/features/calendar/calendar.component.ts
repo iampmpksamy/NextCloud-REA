@@ -2,6 +2,7 @@ import { Component, computed, DestroyRef, effect, type ElementRef, inject, input
 import { Router } from '@angular/router';
 import type { Collection, EventEntry } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
+import { recall, remember } from '../../core/browser-store';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatDate, formatTime } from '../../core/format';
 import { CollectionsDialogComponent } from './collections-dialog.component';
@@ -17,7 +18,7 @@ const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 function hiddenBefore(): string[] {
   try {
-    const all: unknown = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]');
+    const all: unknown = JSON.parse(recall(HIDDEN_KEY) ?? '[]');
     return Array.isArray(all) ? all.filter((x) => typeof x === 'string') : [];
   } catch {
     return [];
@@ -209,7 +210,7 @@ export class CalendarComponent {
   private request = 0;
 
   readonly shown = computed((): View => {
-    const asked = this.view() ?? localStorage.getItem(VIEW_KEY) ?? (innerWidth < 720 ? 'list' : 'week');
+    const asked = this.view() ?? recall(VIEW_KEY) ?? (innerWidth < 720 ? 'list' : 'week');
     return VIEWS.find((v) => v === asked) ?? 'week';
   });
   readonly date = computed(() => {
@@ -292,7 +293,7 @@ export class CalendarComponent {
   }
 
   go(view: View = this.shown(), day = this.date()): void {
-    localStorage.setItem(VIEW_KEY, view);
+    remember(VIEW_KEY, view);
     void this.router.navigate(['/calendar'], { queryParams: { view, day } });
   }
   move(by: number): void {
@@ -301,7 +302,7 @@ export class CalendarComponent {
   }
   toggle(id: string): void {
     this.hidden.update((all) => (all.includes(id) ? all.filter((x) => x !== id) : [...all, id]));
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify(this.hidden()));
+    remember(HIDDEN_KEY, JSON.stringify(this.hidden()));
   }
 
   eventsOf(day: string): EventEntry[] {

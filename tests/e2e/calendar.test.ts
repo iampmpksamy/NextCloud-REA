@@ -153,8 +153,56 @@ describe('Calendar and tasks in the browser', () => {
     await field('Guests').fill('nonsense');
     await button('Add').click();
     await dialog().getByText('This is no mail address.').waitFor();
+    // What was typed does not go with one key
+    await page.keyboard.press('Escape');
+    await dialog().getByText('What you changed here is not saved.').waitFor();
+    await shot('cal-unsaved');
+    await button('Keep editing').click();
+    expect(await field('Guests').inputValue()).toBe('nonsense');
+    await page.keyboard.press('Escape');
+    await button('Close without saving').click();
+    await closed();
+    await button('New event').click();
+    await field('Title').waitFor();
     await page.keyboard.press('Escape');
     await closed();
+  });
+
+  it('keeps how long it is, on which day and at what time, while the start is changed', async () => {
+    await button('New event').click();
+    await field('Title').fill('Typed');
+    await field('Starts').fill('2027-02-05T14:00');
+    await field('Ends').fill('2027-02-05T16:30');
+    await field('Repeat').check();
+    // Between two dates that are typed with keys there is none
+    await field('Starts').fill('');
+    await field('Starts').fill('2027-02-06T10:00');
+    expect(await field('Ends').first().inputValue()).toBe('2027-02-06T12:30');
+    expect(await field('Sat').isChecked()).toBe(true);
+    expect(await field('Fri').isChecked()).toBe(false);
+    await field('All day').check();
+    await expect.poll(() => field('Ends').first().inputValue()).toBe('2027-02-06');
+    await field('All day').uncheck();
+    await expect.poll(() => field('Starts').inputValue()).toBe('2027-02-06T10:00');
+    expect(await field('Ends').first().inputValue()).toBe('2027-02-06T12:30');
+    await button('Cancel').click();
+    await closed();
+  });
+
+  it('shows the days of a rule as they will be stored', async () => {
+    const e = await make({ title: 'Yoga', start: '2027-05-03T18:00', end: '2027-05-03T19:00', repeat: { every: 'week', days: [1, 3], count: 4 } });
+    await go('week', '2027-05-03');
+    await button(/Yoga/).first().click();
+    await field('All dates').check();
+    await field('Starts').fill('2027-05-04T18:00');
+    const shown = [];
+    for (const d of ['Mon', 'Tue', 'Wed', 'Thu']) shown.push(await field(d).isChecked());
+    expect(shown).toEqual([false, true, false, true]);
+    await button('Save').click();
+    await closed();
+    expect((await stored('Yoga', '2027-05-01', '2027-05-30')).map((x) => x.start.slice(0, 10))).toEqual(['2027-05-04', '2027-05-06', '2027-05-11', '2027-05-13']);
+    await call(tom, 'delete', `/events/${e.id}`);
+    await go('week');
   });
 
   it('changes one date or all, and deletes one', async () => {
@@ -189,7 +237,10 @@ describe('Calendar and tasks in the browser', () => {
     await button('Show the new state').click();
     await expect.poll(() => field('Title').inputValue()).toBe('Theirs');
     await field('Title').fill('Agreed');
+    const then = await details('Theirs');
+    await call(tom, 'put', `/events/${then.id}`, { ...event({ title: 'Theirs again' }), repeat: 'keep', version: then.version }).expect(200);
     await button('Save').click();
+    await button('Save mine instead').click();
     await closed();
     expect((await stored('Agreed')).length).toBe(1);
   });
@@ -278,6 +329,50 @@ describe('Calendar and tasks in the browser', () => {
     expect(await page.getByText('Send the proposal').count()).toBe(0);
     await button('Team').click();
     await page.getByText('For the team').waitFor();
+  });
+
+  it('tasks: the keys go on with the next one, and nobody is written over', async () => {
+    await button('My tasks').click();
+    const box = (name: string) => page.getByRole('checkbox', { name: `Done: ${name}` });
+    await box('Check page 3').focus();
+    await page.keyboard.press('Space');
+    await page.getByRole('list', { name: 'Done today' }).getByText('Check page 3').waitFor();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Done: Far away');
+
+    const theirs = async (title: string) => {
+      const t = (await call(tom, 'get', `/tasks?zone=${ZONE}`).expect(200)).body.items.find((x: { title: string }) => /hall/.test(x.title));
+      await call(tom, 'put', `/tasks/${t.id}`, { title, timeZone: ZONE, version: t.version }).expect(200);
+    };
+    await button('Book the hall').click();
+    await field('What has to be done?').fill('Book the small hall');
+    await theirs('Cancel the hall');
+    await button('Save').click();
+    await dialog().getByText(/Somebody changed this task/).waitFor();
+    await button('Show the new state').click();
+    await expect.poll(() => field('What has to be done?').inputValue()).toBe('Cancel the hall');
+    await field('What has to be done?').fill('Book the small hall');
+    await theirs('No hall');
+    await button('Save').click();
+    await button('Save mine instead').click();
+    await closed();
+    await button('Book the small hall').waitFor();
+
+    // Changed somewhere else while this tab was not looked at
+    await theirs('The hall is booked');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await button('The hall is booked').click();
+    await field('Notes').fill('x');
+    await page.keyboard.press('Escape');
+    await button('Close without saving').click();
+    await closed();
+  });
+
+  it('works in a browser that may keep nothing', async () => {
+    const p = await signIn();
+    await p.evaluate(() => (Storage.prototype.setItem = () => { throw new Error('full'); }));
+    await button('Month', p).click();
+    await expect.poll(() => p.url()).toContain('view=month');
+    await p.context().close();
   });
 
   it('gives an app password for calendars', async () => {

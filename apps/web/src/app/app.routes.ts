@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { type CanActivateFn, Router, type Routes } from '@angular/router';
 import { CloudStateService } from './core/cloud-state.service';
+import type { ContactsComponent } from './features/contacts/contacts.component';
 
 /** Sends people to the page that fits: set up, sign in, or where they wanted to go. */
 const signedIn: CanActivateFn = async (_route, target) => {
@@ -86,7 +87,7 @@ export const routes: Routes = [
       { path: 'media', title: title('Media'), loadComponent: () => import('./features/library/media.component').then((m) => m.MediaComponent) },
       { path: 'media/:id', title: title('Player'), loadComponent: () => import('./features/library/player.component').then((m) => m.PlayerComponent) },
       { path: 'calendar', title: title('Calendar'), loadComponent: () => import('./features/calendar/calendar.component').then((m) => m.CalendarComponent) },
-      { path: 'contacts', title: title('Contacts'), loadComponent: () => import('./features/contacts/contacts.component').then((m) => m.ContactsComponent) },
+      { path: 'contacts', title: title('Contacts'), runGuardsAndResolvers: 'paramsOrQueryParamsChange', canDeactivate: [(page: ContactsComponent) => page.mayLeave()], loadComponent: () => import('./features/contacts/contacts.component').then((m) => m.ContactsComponent) },
       { path: 'notes', title: title('Notes'), loadComponent: () => import('./features/notes/notes.component').then((m) => m.NotesComponent) },
       { path: 'tasks', title: title('Tasks'), loadComponent: () => import('./features/calendar/tasks.component').then((m) => m.TasksComponent) },
       { path: 'w/:space/files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },

@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { CloudApiError } from '@dainas/cloud-sdk';
@@ -97,7 +97,7 @@ const ADDRESS_PARTS = [['street', 'Street and number'], ['postcode', 'Postcode']
             </div>
             <div class="form-field"><label for="notes">Notes</label><textarea id="notes" name="notes" class="form-input" rows="3" maxlength="20000" [(ngModel)]="form.notes"></textarea></div>
             @if (meanwhile()) {
-              <div class="alert-banner" data-tone="warning" role="alert"><span>Somebody changed this contact in the meantime. Nothing of yours is stored yet.</span><button type="button" class="btn btn-secondary btn-sm" (click)="again()">Show the new state</button></div>
+              <div class="alert-banner" data-tone="warning" role="alert"><span>Somebody changed this contact in the meantime. Nothing of yours is stored yet. The new state takes the place of what you typed.</span><button type="button" class="btn btn-secondary btn-sm" (click)="again()">Show the new state</button><button type="button" class="btn btn-secondary btn-sm" (click)="insist()">Save mine instead</button></div>
             } @else if (wrong()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ wrong() }}</span></div> }
             <div class="dialog-actions">
               <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="stop()">Cancel</button>
@@ -133,6 +133,7 @@ const ADDRESS_PARTS = [['street', 'Street and number'], ['postcode', 'Postcode']
         }
       </div>
     </div>
+    @if (leaving(); as answer) { <app-ask heading="Leave without saving?" text="What you changed in this contact is not saved." action="Leave" [work]="leave" (closed)="answer(false)" /> }
     @if (asking()) { <app-ask [heading]="'Delete ' + card()!.name + '?'" text="This contact will be gone here and in every app that is connected. This cannot be undone." action="Delete" [work]="remove" (closed)="asking.set(false)" /> }
     @if (managing()) { <app-collections-dialog kind="address-books" [all]="books()" (closed)="managing.set(false)" (changed)="load()" /> }
   `,
@@ -208,6 +209,12 @@ export class ContactsComponent {
   readonly meanwhile = signal(false);
   form = this.emptyForm();
   private request = 0;
+  private loads = 0;
+  /** The form for a new one opens, and is not closed by the change of the address. */
+  private adding = false;
+  private before = '';
+  /** Somebody has to say if what was typed may go. */
+  readonly leaving = signal<((yes: boolean) => void) | null>(null);
 
   readonly found = computed(() => {
     const plain = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -222,9 +229,14 @@ export class ContactsComponent {
 
   constructor() {
     void this.load();
+    const hold = (event: Event) => void (this.unsaved() && event.preventDefault());
+    window.addEventListener('beforeunload', hold);
+    inject(DestroyRef).onDestroy(() => window.removeEventListener('beforeunload', hold));
     effect(() => {
       const id = this.id();
       untracked(() => {
+        if (!id && this.adding) return;
+        this.adding = false;
         this.editing.set(false);
         this.wrong.set(null);
         if (this.card()?.id !== id) this.card.set(null);
@@ -233,15 +245,34 @@ export class ContactsComponent {
     });
   }
 
+  private unsaved(): boolean {
+    return this.editing() && this.before !== JSON.stringify(this.form);
+  }
+  /** Asked by the router too, before another page or contact is shown. */
+  async mayLeave(): Promise<boolean> {
+    if (!this.unsaved() || !this.state.user()) return true;
+    this.leaving()?.(false);
+    const yes = await new Promise<boolean>((answer) => this.leaving.set(answer));
+    this.leaving.set(null);
+    if (yes) this.before = JSON.stringify(this.form);
+    return yes;
+  }
+  readonly leave = (): Promise<string | null> => {
+    this.leaving()?.(true);
+    return Promise.resolve(null);
+  };
+
   async load(): Promise<void> {
+    const load = (this.loads += 1);
     try {
       const [books, all] = await Promise.all([this.state.client.listCollections('address-books'), this.state.client.listContacts()]);
+      if (load !== this.loads) return;
       this.books.set(books);
       this.contacts.set(all.items);
       this.incomplete.set(all.incomplete);
       this.error.set(null);
     } catch (err) {
-      this.error.set(this.state.errorText(err));
+      if (load === this.loads) this.error.set(this.state.errorText(err));
     }
   }
   private async open(id: string): Promise<void> {
@@ -302,7 +333,9 @@ export class ContactsComponent {
       day: null as number | null, month: null as number | null, year: null as number | null
     };
   }
-  add(): void {
+  async add(): Promise<void> {
+    if (!(await this.mayLeave())) return;
+    this.adding = true;
     void this.router.navigate(['/contacts']).then(() => {
       this.card.set(null);
       this.form = { ...this.emptyForm(), bookId: this.books()[0]!.id, emails: [{ key: null, kind: 'work', value: '' }], phones: [{ key: null, kind: 'mobile', value: '' }] };
@@ -323,6 +356,7 @@ export class ContactsComponent {
   private begin(): void {
     this.wrong.set(null);
     this.meanwhile.set(false);
+    this.before = JSON.stringify(this.form);
     this.editing.set(true);
     this.focus('edit-title');
   }
@@ -334,7 +368,8 @@ export class ContactsComponent {
     this.wrong.set(null);
     this.focus('contact-name');
   }
-  close(): void {
+  async close(): Promise<void> {
+    if (!(await this.mayLeave())) return;
     this.editing.set(false);
     void this.router.navigate(['/contacts']);
   }
@@ -349,19 +384,46 @@ export class ContactsComponent {
     this.busy.set(true);
     this.wrong.set(null);
     this.meanwhile.set(false);
+    const c = this.card();
+    const at = this.id();
+    // Somebody may have gone on to another one before the answer came
+    const here = () => this.editing() && this.id() === at && this.card() === c;
     try {
-      const c = this.card();
       const saved = c ? await this.state.client.changeContact(c.id, { ...input, version: c.version }) : await this.state.client.createContact(input);
+      if (!here()) return void this.load();
       this.card.set(saved);
       this.editing.set(false);
       await this.load();
+      if (this.editing() || this.id() !== at) return;
       await this.router.navigate(['/contacts'], { queryParams: { id: saved.id } });
       this.focus('contact-name');
     } catch (err) {
-      if (err instanceof CloudApiError && err.code === 'CHANGED_MEANWHILE') this.meanwhile.set(true);
+      if (!here()) this.error.set(`What you changed in “${c?.name ?? 'the new contact'}” was not saved. ${this.state.errorText(err)}`);
+      else if (err instanceof CloudApiError && err.code === 'CHANGED_MEANWHILE') this.meanwhile.set(true);
       else this.wrong.set(this.state.errorText(err));
     } finally {
       this.busy.set(false);
+    }
+  }
+  /** Over what somebody else has stored, after a word about it. */
+  async insist(): Promise<void> {
+    const old = this.card()!;
+    try {
+      const now = await this.state.client.getContact(old.id);
+      if (this.card() !== old || !this.editing()) return;
+      // A key is the place of a line in one version: the same line may be somewhere else now
+      const moved = <T extends { key: number | null }>(had: T[], has: T[], key: number | null): number | null => {
+        const plain = (x: T) => JSON.stringify({ ...x, key: null });
+        const was = had.find((x) => x.key === key);
+        return (was && has.find((x) => plain(x) === plain(was))?.key) ?? null;
+      };
+      for (const w of ['emails', 'phones'] as const) for (const x of this.form[w]) x.key = moved(old[w], now[w], x.key);
+      for (const x of this.form.addresses) x.key = moved(old.addresses, now.addresses, x.key);
+      this.card.set({ ...old, emails: now.emails, phones: now.phones, addresses: now.addresses, version: now.version });
+      await this.save();
+    } catch (err) {
+      this.meanwhile.set(false);
+      this.wrong.set(this.state.errorText(err));
     }
   }
   async again(): Promise<void> {
@@ -379,7 +441,7 @@ export class ContactsComponent {
       return this.state.errorText(err);
     }
     setTimeout(() => {
-      this.close();
+      void this.close();
       void this.load();
     });
     return null;

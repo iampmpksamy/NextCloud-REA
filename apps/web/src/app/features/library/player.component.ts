@@ -36,7 +36,7 @@ function spoken(seconds: number): string {
       <div class="stage">
         @for (i of item() ? [item()!] : []; track i.id) {
           @if (broken()) {
-            <div class="none" role="alert"><p>{{ broken() }}</p><a class="btn btn-primary" [href]="address(i.id)" [attr.download]="i.name"><dainas-icon name="download" [size]="18" /> Download</a></div>
+            <div class="none" role="alert"><p>{{ broken() }}</p>@if (mayTry()) { <button type="button" class="btn btn-secondary" (click)="open(i.id)">Try again</button> }<a class="btn btn-primary" [href]="address(i.id)" [attr.download]="i.name"><dainas-icon name="download" [size]="18" /> Download</a></div>
           } @else if (kind() === 'video') {
             <video #media playsinline preload="metadata" [src]="address(i.id)" [attr.aria-label]="i.name" (click)="toggle()" (play)="playing.set(true)" (pause)="playing.set(false)" (timeupdate)="tell()" (loadedmetadata)="ready()" (durationchange)="tell()" (ended)="ended()" (error)="cannot()">
               @for (c of captions(); track c.id) { <track kind="subtitles" [src]="address(c.id)" [label]="c.label" /> }
@@ -113,6 +113,8 @@ export class PlayerComponent {
   readonly caption = signal('');
   readonly sharing = signal(false);
   readonly broken = signal<string | null>(null);
+  /** Something that may be right a moment later. */
+  readonly mayTry = signal(false);
   readonly wrong = signal<string | null>(null);
   readonly kind = computed(() => (this.item() ? kindOf(this.item()!) : null));
   readonly address = (id: string) => this.state.client.downloadUrl(id);
@@ -142,11 +144,12 @@ export class PlayerComponent {
     });
   }
 
-  private async open(id: string): Promise<void> {
+  async open(id: string): Promise<void> {
     const request = (this.request += 1);
     this.item.set(null);
     this.beside.set([]);
     this.broken.set(null);
+    this.mayTry.set(false);
     this.wrong.set(null);
     this.playing.set(false);
     this.at.set(0);
@@ -183,9 +186,21 @@ export class PlayerComponent {
     this.at.set(Math.floor(m.currentTime));
     this.length.set(Number.isFinite(m.duration) ? Math.floor(m.duration) : 0);
   }
-  cannot(): void {
+  /** The browser says only that it went wrong. Whether the file is at fault, the server knows. */
+  async cannot(): Promise<void> {
+    const id = this.item()!.id;
+    const brokeOff = this.element?.error?.code === MediaError.MEDIA_ERR_NETWORK;
     this.playing.set(false);
-    this.broken.set('This browser cannot play this file. You can download it and play it on your device.');
+    const status = await fetch(this.address(id), { method: 'HEAD' }).then((r) => r.status, () => 0);
+    if (this.item()?.id !== id) return;
+    this.mayTry.set(brokeOff || status >= 300 || status === 0);
+    this.broken.set(
+      status === 404 || status === 403
+        ? 'This file is gone, or is not shared with you any more.'
+        : this.mayTry()
+          ? 'The file could not be loaded. The connection or the server may be down for a moment.'
+          : 'This browser cannot play this file. You can download it and play it on your device.'
+    );
   }
   toggle(): void {
     const m = this.element;

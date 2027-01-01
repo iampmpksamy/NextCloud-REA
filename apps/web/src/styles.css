@@ -312,6 +312,10 @@ a {
   background: rgba(9, 14, 23, 0.5);
 }
 
+.dialog > .alert-banner {
+  margin-top: 0.75rem;
+}
+
 .dialog h2 {
   margin: 0 0 0.75rem;
   font-size: 1.2rem;
