@@ -38,10 +38,16 @@ describe('Going back to an earlier state on the running server', () => {
     const hers = (await call(lena!, 'post', '/calendars', { name: 'Of the old one', spaceId: spaces['old'] }).expect(201)).body.id;
     await event(lena!, hers, 'comes back with its workspace');
     await event(tom!, await calendar(tom!), 'deleted since');
+    await board(spaces['old']!, 'of the old one', gone!.id);
+    await board(spaces['team']!, 'deleted since', tom!.id);
     await event(given!, await calendar(given!), 'private to somebody removed');
     await m.job(m.admin, 'post', '/admin/backups');
   });
   afterAll(() => m.close());
+  // As crates/server/src/boards.rs writes them
+  const board = (space: string, name: string, who: string) => m.server.storage.pool.query(
+    `WITH b AS (INSERT INTO boards (id, space_id, name) VALUES (gen_random_uuid(), $1, $2) RETURNING id), l AS (INSERT INTO board_lists (id, board_id, name, position) SELECT gen_random_uuid(), id, 'To do', 0 FROM b RETURNING id),
+       c AS (INSERT INTO cards (id, list_id, position, title, version) SELECT gen_random_uuid(), id, 0, $2, gen_random_uuid() FROM l RETURNING id) INSERT INTO card_people SELECT id, $3 FROM c`, [space, name, who]);
   const calendar = async (p: Person) => (await call(p, 'get', '/calendars').expect(200)).body.items[0].id as string;
   const event = (p: Person, calendarId: string, title: string) => call(p, 'post', '/events', { calendarId, title, start: '2027-01-04T10:00', end: '2027-01-04T11:00', allDay: false, timeZone: 'UTC' }).expect(201);
   const events = async (p: Person) => ((await call(p, 'get', '/events?from=2027-01-01T00:00:00Z&to=2027-01-10T00:00:00Z&zone=UTC').expect(200)).body.items as Array<{ id: string; title: string; version: string }>);
@@ -52,6 +58,8 @@ describe('Going back to an earlier state on the running server', () => {
     const old = (await events(tom!)).find((e) => e.title === 'deleted since');
     await call(tom!, 'delete', `/events/${old!.id}`, { version: (await call(tom!, 'get', `/events/${old!.id}?zone=UTC`).expect(200)).body.version, scope: 'all', viewZone: 'UTC' }).expect(204);
     await event(tom!, await calendar(tom!), 'written since');
+    await m.server.storage.pool.query(`DELETE FROM boards WHERE name = 'deleted since'`);
+    await board(spaces['team']!, 'written since', tom!.id);
     await put(tom!, 'new.txt', 'written since');
     const { versionId } = (await call(tom!, 'get', `/files/${ids['a']}`).expect(200)).body;
     await put(tom!, 'a.txt', 'a, second', { replaces: versionId });
@@ -198,6 +206,9 @@ describe('Going back to an earlier state on the running server', () => {
     // Calendars stay as they are now. Only with a workspace that comes back its own do too.
     expect((await events(tom)).map((e) => e.title)).toEqual(['written since']);
     expect((await events(people['lena']!)).map((e) => e.title)).toEqual(['comes back with its workspace']);
+    // So do boards
+    expect((await m.server.storage.pool.query('SELECT b.name, c.title, (SELECT COUNT(*)::int FROM card_people p WHERE p.card_id = c.id) AS people FROM boards b JOIN board_lists l ON l.board_id = b.id JOIN cards c ON c.list_id = l.id ORDER BY b.name')).rows)
+      .toEqual([{ name: 'of the old one', title: 'of the old one', people: expect.any(Number) }, { name: 'written since', title: 'written since', people: 1 }]);
 
     // The audit log goes on, backups too, and so does work on the files
     const audit = (await call(m.admin, 'get', '/admin/audit').expect(200)).body.items as Array<{ action: string }>;
@@ -386,7 +397,7 @@ describe('A restored copy', () => {
     // A new table is taken over from the running server. If it is about files, copies.ts has to know it.
     const { rows } = await m.server.storage.pool.query(`SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY 1`);
     expect(rows.map((r) => r.relname)).toEqual([
-      'app_passwords', 'audit_events', 'backups', 'blobs', 'collections', 'deleted_workspaces', 'departures', 'device_logins', 'entries', 'favourites', 'gone_entries', 'jobs', 'leftovers', 'locks', 'mailboxes', 'memberships', 'node_tags', 'nodes', 'notification_settings', 'notifications', 'passkeys', 'pictures', 'preferences', 'recovery_codes', 'schema_migrations',
+      'app_passwords', 'audit_events', 'backups', 'blobs', 'board_lists', 'boards', 'card_people', 'cards', 'collections', 'deleted_workspaces', 'departures', 'device_logins', 'entries', 'favourites', 'gone_entries', 'jobs', 'leftovers', 'locks', 'mailboxes', 'memberships', 'node_tags', 'nodes', 'notification_settings', 'notifications', 'passkeys', 'pictures', 'preferences', 'recovery_codes', 'schema_migrations',
       'second_factors', 'sessions', 'settings', 'shares', 'spaces', 'tags', 'texts', 'tickets', 'uploads', 'users', 'versions'
     ]);
   });

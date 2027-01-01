@@ -54,6 +54,12 @@ impl From<tokio_postgres::Error> for Failure {
         if err.code() == Some(&tokio_postgres::error::SqlState::FOREIGN_KEY_VIOLATION) {
             return fail(StatusCode::CONFLICT, "CHANGED_MEANWHILE", "Something that this needs was removed a moment ago. Reload the page.");
         }
+        if err.code() == Some(&tokio_postgres::error::SqlState::T_R_DEADLOCK_DETECTED) {
+            return fail(StatusCode::SERVICE_UNAVAILABLE, "BUSY", "Two changes got in the way of each other. Try again.");
+        }
+        if err.code() == Some(&tokio_postgres::error::SqlState::DATETIME_FIELD_OVERFLOW) {
+            return invalid("This date does not exist.");
+        }
         // Without the details: they can name the values of a row
         internal(format!("Database: {}", err.as_db_error().map_or_else(|| err.to_string(), |e| format!("{} {}", e.code().code(), e.message()))))
     }

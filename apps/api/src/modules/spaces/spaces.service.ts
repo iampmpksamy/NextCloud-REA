@@ -426,6 +426,7 @@ export class SpacesService {
     if (quotaBytes !== undefined) await tx.query('UPDATE spaces SET quota_bytes = $2 WHERE id = $1', [rows[0]!['id'], quotaBytes]);
     await tx.query('DELETE FROM tags WHERE space_id = $1', [rows[0]!['id']]); // Private until now
     await tx.query('DELETE FROM collections WHERE space_id = $1', [rows[0]!['id']]); // Files were asked for, not who somebody met and knows
+    await tx.query('DELETE FROM boards WHERE space_id = $1', [rows[0]!['id']]);
     await tx.query('DELETE FROM uploads WHERE space_id = $1', [rows[0]!['id']]);
     await tx.query('DELETE FROM memberships WHERE space_id = $1', [rows[0]!['id']]);
     await tx.query(`INSERT INTO memberships (space_id, user_id, role) VALUES ($1, $2, 'owner')`, [rows[0]!['id'], receiver]);

@@ -745,5 +745,53 @@ ALTER TABLE locks DROP CONSTRAINT locks_check;
 ALTER TABLE locks ADD CONSTRAINT locks_check CHECK ((session_id IS NULL) <> (app_password_id IS NULL));
 ALTER TABLE locks DROP COLUMN office;
 `
+  },
+  {
+    id: 20,
+    name: 'boards',
+    up: `
+-- Lists with cards. Like a calendar, a board belongs to a space, and its members see it. Read and written by crates/server.
+CREATE TABLE boards (
+  id UUID PRIMARY KEY,
+  space_id UUID NOT NULL REFERENCES spaces ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX boards_space ON boards (space_id);
+CREATE TABLE board_lists (
+  id UUID PRIMARY KEY,
+  board_id UUID NOT NULL REFERENCES boards ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  position INT NOT NULL,
+  -- Whatever lies here is finished, so nothing in it is late
+  done BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX board_lists_board ON board_lists (board_id);
+CREATE TABLE cards (
+  id UUID PRIMARY KEY,
+  list_id UUID NOT NULL REFERENCES board_lists ON DELETE CASCADE,
+  position INT NOT NULL,
+  title TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  label TEXT NOT NULL DEFAULT '',
+  due DATE,
+  -- Another one after every change of what stands on it. Moving it is none.
+  version UUID NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX cards_list ON cards (list_id);
+CREATE TABLE card_people (
+  card_id UUID NOT NULL REFERENCES cards ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  PRIMARY KEY (card_id, user_id)
+);
+CREATE INDEX card_people_user ON card_people (user_id);
+`,
+    down: `
+DROP TABLE card_people;
+DROP TABLE cards;
+DROP TABLE board_lists;
+DROP TABLE boards;
+`
   }
 ];

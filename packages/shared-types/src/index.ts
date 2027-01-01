@@ -5,3 +5,4 @@ export * from './work';
 export * from './library';
 export * from './mail';
 export * from './office';
+export * from './boards';
