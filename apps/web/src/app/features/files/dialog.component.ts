@@ -5,7 +5,7 @@ import { Component, DestroyRef, ElementRef, afterNextRender, inject, input, outp
   selector: 'app-dialog',
   standalone: true,
   template: `
-    <dialog #box class="dialog" [attr.aria-label]="heading()" (cancel)="onCancel($event)" (close)="onClose()">
+    <dialog #box class="dialog" [class.wide]="wide()" [attr.aria-label]="heading()" (cancel)="onCancel($event)" (close)="onClose()">
       <h2>{{ heading() }}</h2>
       <ng-content />
     </dialog>
@@ -13,6 +13,7 @@ import { Component, DestroyRef, ElementRef, afterNextRender, inject, input, outp
 })
 export class DialogComponent {
   readonly heading = input.required<string>();
+  readonly wide = input(false);
   /** While something runs whose result has to be told. */
   readonly locked = input(false);
   readonly closed = output<void>();

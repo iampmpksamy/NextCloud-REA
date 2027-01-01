@@ -33,6 +33,8 @@ export const CreateCollectionSchema = z.strictObject({ name: oneLine(100).min(1,
 export type CreateCollection = z.input<typeof CreateCollectionSchema>;
 export const ChangeCollectionSchema = z.strictObject({ name: oneLine(100).min(1, 'Enter a name.').optional(), colour: z.enum(COLLECTION_COLOURS).optional() });
 export type ChangeCollection = z.input<typeof ChangeCollectionSchema>;
+/** As they stand in the addresses. */
+export type CollectionKind = 'calendars' | 'address-books';
 /** A calendar or an address book. */
 export interface Collection {
   id: string;

@@ -304,6 +304,10 @@ a {
   box-shadow: var(--dainas-shadow-md);
 }
 
+.dialog.wide {
+  width: min(600px, calc(100vw - 2rem));
+}
+
 .dialog::backdrop {
   background: rgba(9, 14, 23, 0.5);
 }
@@ -335,6 +339,7 @@ a {
 }
 
 .check {
+  font-size: 0.925rem;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -353,6 +358,57 @@ a {
   margin: 0;
   font-size: 1.6rem;
 }
+
+.field-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 0.9rem;
+}
+
+.segment {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--dainas-radius-sm);
+  background: var(--dainas-bg-hover);
+}
+
+.segment button {
+  padding: 0.4rem 0.75rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--dainas-text-secondary);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segment button[aria-pressed='true'] {
+  background: var(--dainas-bg-surface);
+  color: var(--dainas-text-primary);
+  box-shadow: var(--dainas-shadow-sm);
+}
+
+/* Of calendars. Dark enough to be read on their own tint. */
+[data-colour] {
+  --tone: #075985;
+}
+[data-colour='green'] { --tone: #0b5f3a; }
+[data-colour='orange'] { --tone: #8a3d08; }
+[data-colour='purple'] { --tone: #6025c0; }
+[data-colour='red'] { --tone: #a31515; }
+[data-colour='teal'] { --tone: #0b5563; }
+[data-colour='pink'] { --tone: #9d1550; }
+[data-colour='grey'] { --tone: #43526a; }
+[data-theme='dark'] [data-colour] { --tone: #7cc7ff; }
+[data-theme='dark'] [data-colour='green'] { --tone: #6ee7b7; }
+[data-theme='dark'] [data-colour='orange'] { --tone: #fdba74; }
+[data-theme='dark'] [data-colour='purple'] { --tone: #c9b8ff; }
+[data-theme='dark'] [data-colour='red'] { --tone: #fca5a5; }
+[data-theme='dark'] [data-colour='teal'] { --tone: #67e8f9; }
+[data-theme='dark'] [data-colour='pink'] { --tone: #f9a8d4; }
+[data-theme='dark'] [data-colour='grey'] { --tone: #cbd5e1; }
 
 /* Whoever has asked their device for less movement */
 @media (prefers-reduced-motion: reduce) {

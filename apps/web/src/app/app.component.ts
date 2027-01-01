@@ -176,18 +176,18 @@ const ADMIN_NAV: NavItem[] = [
                 </a>
                 <div class="nav-label">{{ section().label }}</div>
               }
-              @if (section().label === 'Workspace' && state.workspaceId() && state.space(); as s) {
-                <div class="nav-label space-name">{{ s.name }}</div>
-              }
-              @for (item of section().items; track item.link) {
-                <a
-                  [routerLink]="item.link"
-                  routerLinkActive="active"
-                  ariaCurrentWhenActive="page"
-                  (click)="closeMobileNav()"
-                >
-                  <dainas-icon [name]="item.icon" /> {{ item.label }}
-                </a>
+              @for (group of section().groups; track $index) {
+                @if (group.label) { <div class="nav-label space-name">{{ group.label }}</div> }
+                @for (item of group.items; track item.link) {
+                  <a
+                    [routerLink]="item.link"
+                    routerLinkActive="active"
+                    ariaCurrentWhenActive="page"
+                    (click)="closeMobileNav()"
+                  >
+                    <dainas-icon [name]="item.icon" /> {{ item.label }}
+                  </a>
+                }
               }
             </nav>
 
@@ -642,18 +642,24 @@ export class AppComponent {
     ),
     { initialValue: this.router.url }
   );
-  readonly section = computed(() => {
-    if (/^\/(settings|diagnostics)/.test(this.url())) return { label: 'Settings', items: SETTINGS_NAV };
-    if (this.url().startsWith('/admin')) return { label: 'Administration', items: ADMIN_NAV };
+  readonly section = computed((): { label: string; groups: Array<{ label?: string; items: NavItem[] }> } => {
+    if (/^\/(settings|diagnostics)/.test(this.url())) return { label: 'Settings', groups: [{ items: SETTINGS_NAV }] };
+    if (this.url().startsWith('/admin')) return { label: 'Administration', groups: [{ items: ADMIN_NAV }] };
     const id = this.state.workspaceId();
-    const items: NavItem[] = [
-      { icon: 'home', label: 'Home', link: '/home' },
+    const drive: NavItem[] = [
       { icon: 'files', label: 'Files', link: this.state.linkTo(id) },
       { icon: 'share', label: 'Shared', link: '/shared' },
       { icon: 'star', label: 'Favourites', link: '/favourites' },
       { icon: 'trash', label: 'Trash', link: this.state.linkTo(id, 'trash') }
     ];
-    return { label: 'Workspace', items };
+    const work: NavItem[] = [
+      { icon: 'calendar', label: 'Calendar', link: '/calendar' },
+      { icon: 'tasks', label: 'Tasks', link: '/tasks' }
+    ];
+    return {
+      label: 'Workspace',
+      groups: [{ items: [{ icon: 'home', label: 'Home', link: '/home' }] }, { label: (id && this.state.space()?.name) || 'Drive', items: drive }, { label: 'Work', items: work }]
+    };
   });
 
   find(): void {

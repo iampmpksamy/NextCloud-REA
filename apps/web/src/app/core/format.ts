@@ -8,6 +8,9 @@ export function setRegion(value: Region): void {
 export function formatTime(d: Date, seconds = false): string {
   return d.toLocaleTimeString(region, { hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
 }
+export function formatDate(d: Date, options: Intl.DateTimeFormatOptions): string {
+  return d.toLocaleDateString(region, options);
+}
 export function formatFull(iso: string): string {
   return new Date(iso).toLocaleString(region, { dateStyle: 'medium', timeStyle: 'short' });
 }

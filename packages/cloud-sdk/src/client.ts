@@ -94,7 +94,20 @@ import type {
   UploadState,
   UserPreferences,
   UserSummary,
-  Workspace
+  Workspace,
+  AppOpens,
+  ChangeCollection,
+  ChangeEvent,
+  ChangeTask,
+  Collection,
+  CollectionKind,
+  CreateCollection,
+  CreateEvent,
+  CreateTask,
+  EventDetails,
+  EventList,
+  RemoveEvent,
+  Task
 } from '@dainas/shared-types';
 
 import { Sha256 } from './sha256';
@@ -414,8 +427,8 @@ export class DainasCloudClient {
     return (await this.request<{ items: AppPassword[] }>('/account/app-passwords')).items;
   }
   /** The password is in this answer only. */
-  createAppPassword(name: string): Promise<NewAppPassword> {
-    return this.request('/account/app-passwords', 'POST', { name });
+  createAppPassword(name: string, opens: AppOpens = 'files'): Promise<NewAppPassword> {
+    return this.request('/account/app-passwords', 'POST', { name, opens });
   }
   removeAppPassword(id: string): Promise<void> {
     return this.request(`/account/app-passwords/${encodeURIComponent(id)}`, 'DELETE');
@@ -517,6 +530,51 @@ export class DainasCloudClient {
   getDetails(id: string): Promise<ItemDetails> {
     return this.request(`/files/${encodeURIComponent(id)}/details`);
   }
+  // ── Calendars, tasks and contacts ──
+
+  async listCollections(kind: CollectionKind): Promise<Collection[]> {
+    return (await this.request<{ items: Collection[] }>(`/${kind}`)).items;
+  }
+  createCollection(kind: CollectionKind, input: CreateCollection): Promise<Collection> {
+    return this.request(`/${kind}`, 'POST', input);
+  }
+  changeCollection(kind: CollectionKind, id: string, input: ChangeCollection): Promise<Collection> {
+    return this.request(`/${kind}/${encodeURIComponent(id)}`, 'PATCH', input);
+  }
+  /** With everything that is inside. There is no trash for it. */
+  removeCollection(kind: CollectionKind, id: string): Promise<void> {
+    return this.request(`/${kind}/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  /** Every date of every event in this time, sorted. Moments in UTC; the zone says where a day begins. */
+  listEvents(from: string, to: string, zone: string): Promise<EventList> {
+    return this.request(`/events?${new URLSearchParams({ from, to, zone })}`);
+  }
+  getEvent(id: string, occurrence: string | null, zone: string): Promise<EventDetails> {
+    return this.request(`/events/${encodeURIComponent(id)}?${new URLSearchParams({ zone, ...(occurrence ? { occurrence } : {}) })}`);
+  }
+  createEvent(input: CreateEvent): Promise<EventDetails> {
+    return this.request('/events', 'POST', input);
+  }
+  changeEvent(id: string, input: ChangeEvent): Promise<EventDetails> {
+    return this.request(`/events/${encodeURIComponent(id)}`, 'PUT', input);
+  }
+  removeEvent(id: string, input: RemoveEvent): Promise<void> {
+    return this.request(`/events/${encodeURIComponent(id)}`, 'DELETE', input);
+  }
+  /** Everything that is open, and what was done in the last 30 days. */
+  listTasks(zone: string): Promise<{ items: Task[]; incomplete: boolean }> {
+    return this.request(`/tasks?${new URLSearchParams({ zone })}`);
+  }
+  createTask(input: CreateTask): Promise<Task> {
+    return this.request('/tasks', 'POST', input);
+  }
+  changeTask(id: string, input: ChangeTask): Promise<Task> {
+    return this.request(`/tasks/${encodeURIComponent(id)}`, 'PUT', input);
+  }
+  removeTask(id: string, version: string): Promise<void> {
+    return this.request(`/tasks/${encodeURIComponent(id)}`, 'DELETE', { version });
+  }
+
   async listFavourites(): Promise<SearchHit[]> {
     return (await this.request<{ items: SearchHit[] }>('/favourites')).items;
   }

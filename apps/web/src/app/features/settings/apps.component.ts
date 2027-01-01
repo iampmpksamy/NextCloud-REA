@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { AppPassword, NewAppPassword } from '@dainas/shared-types';
+import type { AppOpens, AppPassword, NewAppPassword } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatWhen } from '../../core/format';
@@ -19,7 +19,7 @@ const UNUSED_AFTER_DAYS = 21;
       <div class="page-header">
         <div>
           <h1>Other apps</h1>
-          <p class="page-subtitle">Programs that know WebDAV, such as file managers and backup scripts, can use this server too.</p>
+          <p class="page-subtitle">File managers, backup scripts, calendars and phones can use this server too.</p>
         </div>
         <button type="button" class="btn btn-primary" (click)="ask('add')"><dainas-icon name="plus" [size]="18" /> New app password</button>
       </div>
@@ -28,13 +28,19 @@ const UNUSED_AFTER_DAYS = 21;
       </div>
 
       <section class="surface-card" aria-labelledby="address-title">
-        <h2 id="address-title">Address</h2>
+        <h2 id="address-title">Addresses</h2>
+        <p class="page-subtitle">Files, over WebDAV:</p>
         <div class="line">
           <span class="mono" id="dav-address">{{ address }}</span>
           <button type="button" class="btn btn-secondary btn-sm" (click)="copy(address, 'The address')"><dainas-icon name="copy" [size]="18" /> Copy address</button>
         </div>
-        <p class="page-subtitle">Username: <strong>{{ state.user()?.username }}</strong>. Password: an app password from this page. The password of your account does not work there. Calendar and contacts come with a later version.</p>
-        @if (!safe) { <div class="alert-banner" data-tone="warning"><span>This address has no HTTPS. Everybody on the way could read the password and the files, and Windows refuses it.</span></div> }
+        <p class="page-subtitle">Calendars and tasks over CalDAV, contacts over CardDAV. Most apps find the rest themselves:</p>
+        <div class="line">
+          <span class="mono" id="work-address">{{ workAddress }}</span>
+          <button type="button" class="btn btn-secondary btn-sm" aria-label="Copy address for calendars and contacts" (click)="copy(workAddress, 'The address')"><dainas-icon name="copy" [size]="18" /> Copy address</button>
+        </div>
+        <p class="page-subtitle">Username: <strong>{{ state.user()?.username }}</strong>. Password: an app password from this page. The password of your account does not work there.</p>
+        @if (!safe) { <div class="alert-banner" data-tone="warning"><span>This address has no HTTPS. Everybody on the way could read the password and everything else, and Windows and iPhones refuse it.</span></div> }
       </section>
 
       @if (made(); as m) {
@@ -58,7 +64,7 @@ const UNUSED_AFTER_DAYS = 21;
             <dainas-icon name="link" />
             <div class="text">
               <strong>{{ p.name }}</strong>
-              <small>May use all your files. Added {{ when(p.createdAt) }} · {{ p.lastUsedAt ? 'last used ' + when(p.lastUsedAt) : 'not used yet' }}</small>
+              <small>{{ p.opens === 'work' ? 'May use your calendars, tasks and contacts.' : 'May use all your files.' }} Added {{ when(p.createdAt) }} · {{ p.lastUsedAt ? 'last used ' + when(p.lastUsedAt) : 'not used yet' }}</small>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Remove ' + p.name" (click)="ask(p)">Remove</button>
           </li>
@@ -76,8 +82,13 @@ const UNUSED_AFTER_DAYS = 21;
               <input id="app-name" name="app-name" type="text" class="form-input" autocomplete="off" maxlength="80" [(ngModel)]="name" required aria-describedby="app-name-hint" />
               <span class="field-hint" id="app-name-hint">The app and where it runs, for example “Finder on MacBook”. Others see it when the app locks a file.</span>
             </div>
+            <fieldset>
+              <legend>What may it open?</legend>
+              <label class="check"><input type="radio" name="opens" value="files" [(ngModel)]="opens" /> Files</label>
+              <label class="check"><input type="radio" name="opens" value="work" [(ngModel)]="opens" /> Calendars, tasks and contacts</label>
+            </fieldset>
           } @else {
-            <p>The app can no longer reach your files. Files that it has copied stay where they are.</p>
+            <p>{{ d.opens === 'work' ? 'The app can no longer reach your calendars, tasks and contacts. What it has copied stays where it is.' : 'The app can no longer reach your files. Files that it has copied stay where they are.' }}</p>
           }
           @if (error()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span></div> }
           <div class="dialog-actions">
@@ -95,11 +106,14 @@ const UNUSED_AFTER_DAYS = 21;
     .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.7rem 0.9rem; border-radius: var(--dainas-radius-sm); background: var(--dainas-bg-subtle); }
     .line .mono { overflow-wrap: anywhere; user-select: all; }
     p { margin: 0; }
+    fieldset { margin: 0; padding: 0; border: 0; }
+    legend { padding: 0; font-size: 0.85rem; font-weight: 600; }
   `]
 })
 export class AppsComponent {
   readonly state = inject(CloudStateService);
   readonly address = `${location.origin}/dav/files`;
+  readonly workAddress = `${location.origin}/`;
   readonly safe = location.protocol === 'https:';
   readonly passwords = signal<AppPassword[] | null>(null);
   readonly unused = computed(() => (this.passwords() ?? []).filter((p) => this.days(p) >= UNUSED_AFTER_DAYS));
@@ -110,6 +124,7 @@ export class AppsComponent {
   readonly message = signal<{ tone: 'success' | 'error'; text: string } | null>(null);
   readonly when = formatWhen;
   name = '';
+  opens: AppOpens = 'files';
 
   constructor() {
     void this.load();
@@ -129,6 +144,7 @@ export class AppsComponent {
 
   ask(what: 'add' | AppPassword): void {
     this.name = '';
+    this.opens = 'files';
     this.error.set(null);
     this.dialog.set(what);
   }
@@ -141,7 +157,7 @@ export class AppsComponent {
 
   add(): Promise<void> {
     return this.run(async () => {
-      this.made.set(await this.state.client.createAppPassword(this.name));
+      this.made.set(await this.state.client.createAppPassword(this.name, this.opens));
       this.message.set(null);
       setTimeout(() => document.getElementById('made-title')?.focus());
     });
