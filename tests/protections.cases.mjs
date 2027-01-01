@@ -165,7 +165,7 @@ export const CASES = [
   ['a favourite of something that is not theirs', 'apps/api/src/modules/files/favourites.service.ts', '    await this.files.get(userId, id);\n    if (await this.insert(userId, id)) return;\n    //', '    if (await this.insert(userId, id)) return;\n    //', favourites],
   ['favourites from the trash', 'apps/api/src/modules/files/search.service.ts', ' && !above.get(String(r[\'id\']))!.some((p) => p.gone)', '', favourites],
   ['others see what somebody has marked', 'apps/api/src/modules/files/files.service.ts', '\'SELECT node_id FROM favourites WHERE user_id = $1\'', '\'SELECT node_id FROM favourites WHERE $1::uuid IS NOT NULL\'', favourites],
-  ['going back to a backup breaks with favourites', 'apps/api/src/modules/backup/copies.ts', 'const PEOPLE_TABLES = [\'favourites\', ', 'const PEOPLE_TABLES = [', favourites],
+  ['going back to a backup breaks with favourites', 'apps/api/src/modules/backup/copies.ts', '\'entries\', \'favourites\', ', '\'entries\', ', favourites],
   ['a small file fills the memory of the server', 'apps/api/src/common/helper-process.ts', ' && ulimit -d ${MOST_MEMORY}', '', previews],
   ['a waiting picture is given after the share ended', 'apps/api/src/modules/files/previews.service.ts', '      ({ hash, etag } = await this.contentOf(userId, id)); // Much can have changed while this was waiting\n', '', previews],
   ['a picture is lost for an hour because the machine was busy', 'apps/api/src/modules/files/previews.service.ts', 'let forMs = MINUTE;', 'let forMs = 60 * MINUTE;', previews],
