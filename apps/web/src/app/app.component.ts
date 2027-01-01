@@ -650,11 +650,14 @@ export class AppComponent {
       { icon: 'files', label: 'Files', link: this.state.linkTo(id) },
       { icon: 'share', label: 'Shared', link: '/shared' },
       { icon: 'star', label: 'Favourites', link: '/favourites' },
+      { icon: 'image', label: 'Photos', link: '/photos' },
+      { icon: 'music', label: 'Media', link: '/media' },
       { icon: 'trash', label: 'Trash', link: this.state.linkTo(id, 'trash') }
     ];
     const work: NavItem[] = [
       { icon: 'calendar', label: 'Calendar', link: '/calendar' },
       { icon: 'contact', label: 'Contacts', link: '/contacts' },
+      { icon: 'note', label: 'Notes', link: '/notes' },
       { icon: 'tasks', label: 'Tasks', link: '/tasks' }
     ];
     return {

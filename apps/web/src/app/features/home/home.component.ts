@@ -75,7 +75,7 @@ import { folderLink, hasFolder, placeOf } from '../../core/places';
           @if (oldNumbers()) { <p class="page-subtitle" role="status">These numbers could not be updated just now.</p> }
         </section>
         <section class="surface-card">
-          <div class="head"><h2>Continue where you left off</h2><a routerLink="/files">All files</a></div>
+          <div class="head"><h2>Continue where you left off</h2><span><a routerLink="/activity">All activity</a> <a routerLink="/files">All files</a></span></div>
           @if (items().length) {
             <ul aria-label="Recent files">
               @for (item of items(); track item.id) {

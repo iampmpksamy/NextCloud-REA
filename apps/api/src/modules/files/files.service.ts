@@ -34,7 +34,8 @@ import { BlobStore } from './blob-store';
 import { LocksService } from './locks.service';
 import { mimeTypeOf } from './mime';
 import { carryTags, showTags } from './tags.service';
-import { readLater } from './texts.service';
+import { lookLater } from './pictures.service';
+import { readLater as wordsLater } from './texts.service';
 
 export const MAX_CHUNK_BYTES = 32 * 1024 * 1024;
 const UPLOAD_LIFETIME = "INTERVAL '7 days'";
@@ -62,6 +63,11 @@ export interface Content {
   item: FileItem;
   read(start: number, end: number): Promise<Readable>;
 }
+/** What is found out about new content afterwards, by the worker. */
+const readLater = async (tx: Queryable, versionId: string): Promise<void> => {
+  await wordsLater(tx, versionId);
+  await lookLater(tx, versionId);
+};
 /** One line of a folder with everything inside, for packing. Folders end with a slash. */
 export interface TreeEntry {
   path: string;

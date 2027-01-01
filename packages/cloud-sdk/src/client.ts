@@ -96,6 +96,11 @@ import type {
   UserSummary,
   Workspace,
   AppOpens,
+  ActivityList,
+  ActivityQuery,
+  NoteItem,
+  Timeline,
+  TimelineQuery,
   ChangeCollection,
   ChangeContact,
   ContactDetails,
@@ -593,6 +598,44 @@ export class DainasCloudClient {
   }
   removeContact(id: string, version: string): Promise<void> {
     return this.request(`/contacts/${encodeURIComponent(id)}`, 'DELETE', { version });
+  }
+
+  // ── Other views of the files ──
+
+  listNotes(): Promise<{ items: NoteItem[]; incomplete: boolean }> {
+    return this.request('/notes');
+  }
+  /** Photos and videos, the newest first. `after` is `next` of the part before. */
+  photoTimeline(query: TimelineQuery): Promise<Timeline> {
+    return this.request(`/photos/timeline?${new URLSearchParams(query as Record<string, string>)}`);
+  }
+  listMedia(type: 'audio' | 'video', offset = 0): Promise<{ items: SearchHit[]; hasMore: boolean }> {
+    return this.request(`/media?${new URLSearchParams({ type, offset: String(offset) })}`);
+  }
+  listActivity(query: ActivityQuery): Promise<ActivityList> {
+    return this.request(`/activity?${new URLSearchParams(query as Record<string, string>)}`);
+  }
+  getItem(id: string): Promise<FileItem> {
+    return this.request(`/files/${encodeURIComponent(id)}`);
+  }
+  /** The text of a small file, with the state that it belongs to. Null: it is no text in UTF-8. */
+  async readText(id: string): Promise<{ item: FileItem; text: string | null }> {
+    for (let tries = 0; ; tries += 1) {
+      const item = await this.getItem(id);
+      const res = await fetch(this.downloadUrl(id), { credentials: 'same-origin', cache: 'no-cache', headers: this.accountId ? { 'X-Account': this.accountId } : {} });
+      if (!res.ok) throw new CloudApiError(res.status, 'NOT_READ', 'This file could not be loaded.');
+      const data = await res.arrayBuffer();
+      // Changed between the two requests: once more, or a later save would go over what nobody has seen
+      if (!res.headers.get('etag')?.includes(item.sha256!)) {
+        if (tries < 3) continue;
+        throw new CloudApiError(409, 'NOT_READ', 'This file is being changed at the moment. Try again.');
+      }
+      try {
+        return { item, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data) };
+      } catch {
+        return { item, text: null };
+      }
+    }
   }
 
   async listFavourites(): Promise<SearchHit[]> {

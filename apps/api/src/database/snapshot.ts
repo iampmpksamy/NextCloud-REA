@@ -24,7 +24,7 @@ const KEEP = 5;
 const PENDING = '.pending';
 const BATCH = 2000;
 /** Can be made again from the files, or means nothing half an hour later. Without them a backup is much smaller. */
-const DERIVED = ['leftovers', 'locks', 'texts'];
+const DERIVED = ['leftovers', 'locks', 'pictures', 'texts'];
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** Tables of the schema this connection works in, in an order in which rows can be inserted. Deferred references do not matter here. */

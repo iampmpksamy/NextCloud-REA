@@ -680,5 +680,25 @@ DROP TABLE gone_entries, entries, collections;
 DELETE FROM app_passwords WHERE opens <> 'files';
 ALTER TABLE app_passwords DROP COLUMN opens;
 `
+  },
+  {
+    id: 17,
+    name: 'pictures',
+    up: `
+-- When a picture was taken, as the camera wrote it: a time on the clock without a zone. Read from the content, for the timeline.
+CREATE TABLE pictures (
+  hash TEXT PRIMARY KEY REFERENCES blobs ON DELETE CASCADE,
+  taken_at TIMESTAMP,
+  read_at TIMESTAMPTZ,
+  -- Another worker has it, or it went wrong. Not before this time again.
+  retry_at TIMESTAMPTZ NOT NULL DEFAULT '-infinity'
+);
+CREATE INDEX pictures_waiting ON pictures (retry_at) WHERE read_at IS NULL;
+CREATE INDEX versions_time ON versions (created_at);
+`,
+    down: `
+DROP INDEX versions_time;
+DROP TABLE pictures;
+`
   }
 ];

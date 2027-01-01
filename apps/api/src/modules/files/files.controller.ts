@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import type { Archive, BatchResult, FileItem, FileLock, FileVersion, FolderListing, ItemDetails, RecentItem, SearchHit, SearchResults, SyncChanges, SyncScope, Tag, TagRef, TrashItem, TwoVersions, UnfinishedUpload, UploadState } from '@dainas/shared-types';
+import type { ActivityList, Archive, BatchResult, FileItem, FileLock, FileVersion, FolderListing, ItemDetails, NoteItem, RecentItem, SearchHit, SearchResults, SyncChanges, SyncScope, Tag, TagRef, Timeline, TrashItem, TwoVersions, UnfinishedUpload, UploadState } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
 import { IdPipe } from '../../common/id.pipe';
 import { RateLimit } from '../../common/rate-limit.guard';
@@ -406,5 +406,31 @@ export class TagsController {
   @HttpCode(204)
   remove(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
     return this.tags.remove(req.auth!.userId, id);
+  }
+}
+
+/** Other views of the files. */
+@ApiTags('Library')
+@UseGuards(SessionGuard)
+@Controller('api/v1')
+export class LibraryController {
+  constructor(@Inject(SearchService) private readonly finder: SearchService) {}
+
+  @Get('notes')
+  notes(@Req() req: AuthenticatedRequest): Promise<{ items: NoteItem[]; incomplete: boolean }> {
+    return this.finder.notes(req.auth!.userId);
+  }
+  @Get('photos/timeline')
+  timeline(@Req() req: AuthenticatedRequest, @Query() query: unknown): Promise<Timeline> {
+    return this.finder.timeline(req.auth!.userId, query);
+  }
+  @Get('media')
+  media(@Req() req: AuthenticatedRequest, @Query() query: unknown): Promise<{ items: SearchHit[]; hasMore: boolean }> {
+    return this.finder.media(req.auth!.userId, query);
+  }
+  @Get('activity')
+  @RateLimit({ max: 120, windowSeconds: 60 })
+  activity(@Req() req: AuthenticatedRequest, @Query() query: unknown): Promise<ActivityList> {
+    return this.finder.activity(req.auth!.userId, query);
   }
 }
