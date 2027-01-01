@@ -17,6 +17,7 @@ import { startServer, type TestServer } from '../helpers/test-server';
 const FITS = process.platform === 'win32' && Boolean(process.env['CI']);
 const PROGRAM = process.env['DAINAS_DESKTOP'] ? path.resolve(process.env['DAINAS_DESKTOP']) : path.resolve(import.meta.dirname, '../../apps/desktop/shell/target/debug/6dainas-cloud.exe');
 const RUN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+const ARGUMENTS = 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
 const run = promisify(execFile);
 let server: TestServer;
 let line: Line;
@@ -33,6 +34,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close().catch(() => undefined);
   for (const c of started) c.kill();
+  if (FITS) await run('reg', ['delete', ARGUMENTS, '/v', '6dainas-cloud.exe', '/f']).catch(() => undefined);
   await line?.close();
   await server?.close();
   if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
@@ -59,15 +61,19 @@ const freePort = async () => {
   await new Promise((done) => s.close(done));
   return port;
 };
-const start = (args: string[] = [], env = {}) => {
-  const c = spawn(PROGRAM, args, { env: { ...process.env, ...env }, stdio: 'ignore' });
+const start = (args: string[] = []) => {
+  const c = spawn(PROGRAM, args, { stdio: 'ignore' });
   started.push(c);
   return c;
 };
-/** Starts it so that its pages can be used from here, which only this variable of WebView2 allows. */
+/**
+ * Starts it so that its pages can be used from here. The account of the build machine is an administrator, and for those
+ * WebView2 listens only to this place, which nobody else can change. The app itself has no such door.
+ */
 const open = async (behind = false): Promise<{ program: ChildProcess; page: Page }> => {
   const port = await freePort();
-  const program = start(behind ? ['--background'] : [], { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` });
+  await run('reg', ['add', ARGUMENTS, '/v', '6dainas-cloud.exe', '/d', `--remote-debugging-port=${port}`, '/f']);
+  const program = start(behind ? ['--background'] : []);
   if (behind) {
     // Its first window is then made because somebody starts it again, as after the sign-in to Windows
     await new Promise((r) => setTimeout(r, 4000));
@@ -90,7 +96,8 @@ const quit = async (program: ChildProcess) => {
   await expect.poll(() => program.exitCode, { timeout: 15_000 }).toBe(0);
 };
 
-it.runIf(FITS)('connects, goes on in the background, starts with Windows, and forgets its key when signing out', async () => {
+it.runIf(FITS)('connects, goes on in the background, starts with Windows, and forgets its key when signing out', async ({ onTestFailed }) => {
+  onTestFailed(() => shot('failed'));
   const tom = await server.signIn('tom');
   const folder = path.join(dir, 'Cloud & more');
   await fs.mkdir(folder);
