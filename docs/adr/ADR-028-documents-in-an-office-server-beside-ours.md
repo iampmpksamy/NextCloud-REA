@@ -1,6 +1,6 @@
 # ADR-028: Documents in an office server beside ours
 
-**Status:** Proposed, 2027-01-01. Built in M06. The owner has to agree with the choice of Collabora.
+**Status:** Accepted by the owner, 2 January 2027. Built in M06.
 
 ## Context
 People want to change Word, Excel and PowerPoint files in the browser, also together. Nobody writes such an editor beside other work. There are two that can be run at home: Collabora Online (LibreOffice, MPL-2.0) and OnlyOffice (AGPL-3.0). Both speak WOPI, an open protocol of Microsoft.
