@@ -1,16 +1,17 @@
 //! Compares again and again, until somebody says stop. Used by the program for the terminal and by the window.
 
 use crate::api::{self, Api};
+use crate::cloud;
 use crate::disk;
-use crate::engine::{journal_file, Engine, Options, Report, Round, Stop};
+use crate::engine::{journal_file, Engine, Freed, Options, Report, Round, Stop};
 use crate::line::Line;
 use crate::os::{Bell, Watch};
 use crate::scan::HIDDEN;
-use crate::setup::{lock, open_journal};
+use crate::setup::{self, lock, open_journal};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Reaches a run from outside.
@@ -20,7 +21,11 @@ pub struct Control {
     /// What is on its way stops at once. It goes on later from the last piece that arrived.
     halt: Arc<AtomicBool>,
     wish: Mutex<Wish>,
+    frees: Mutex<Vec<Free>>,
 }
+
+/// What is to go from this computer, and who wants to hear how it went.
+type Free = (PathBuf, mpsc::Sender<Result<Freed, String>>);
 
 #[derive(Default)]
 struct Wish {
@@ -43,6 +48,16 @@ impl Control {
     /// Ends the waiting for the next look. A pause goes on.
     pub fn look(&self) {
         self.ring();
+    }
+
+    /// See `Engine::free`. It is done between two looks, and never while it is paused or the server is away.
+    pub fn free(&self, path: &Path) -> mpsc::Receiver<Result<Freed, String>> {
+        let (tell, hear) = mpsc::channel();
+        let mut all = self.frees.lock().unwrap_or_else(|e| e.into_inner());
+        all.push((path.into(), tell));
+        drop(all);
+        self.ring();
+        hear
     }
 
     fn ring(&self) {
@@ -174,6 +189,8 @@ pub fn run(
     };
     let (server, user) = (note("server")?, note("user")?);
     let api = Api::new(&server, Some(key(&server)?));
+    // Files can be opened at once, also when nothing is kept in step yet
+    let serving = cloud::begin(root, &journal, &api);
     let nothing = Round::default();
     let state = |state: State, round: &Round| {
         write_status(root, state.words(), round);
@@ -206,6 +223,7 @@ pub fn run(
         verbose: how.verbose,
     };
     let mut engine = Engine::new(root, journal, api, options).map_err(text)?;
+    engine.serve_with(serving);
     engine.halt = control.halt.clone();
     engine.line = how.line.clone();
     let tell = news.clone();
@@ -223,6 +241,10 @@ pub fn run(
     loop {
         if !control.may_go_on(&mut || state(State::Paused, &nothing)) {
             return Ok(false);
+        }
+        let frees = std::mem::take(&mut *control.frees.lock().unwrap_or_else(|e| e.into_inner()));
+        for (path, tell) in frees {
+            let _ = tell.send(engine.free(&path).map_err(setup::said));
         }
         // What comes from now on may be too late for this look
         watch.forget();

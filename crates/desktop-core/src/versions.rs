@@ -4,12 +4,12 @@ use crate::folder::Folder;
 use crate::text;
 use dainas_sync_contracts::split_conflict_name;
 use dainas_sync_engine::api::Kind;
-use dainas_sync_engine::disk;
 use dainas_sync_engine::engine::new_trash;
 use dainas_sync_engine::journal::Journal;
 use dainas_sync_engine::os::{look, shown};
 use dainas_sync_engine::scan::HIDDEN;
 use dainas_sync_engine::setup::open_journal;
+use dainas_sync_engine::{cloud, disk};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -41,7 +41,11 @@ fn mark(path: &Path) -> io::Result<(String, fs::Metadata)> {
     if !m.is_file() {
         return Err(io::Error::other("it is no file any more"));
     }
-    Ok((format!("{:?}", look(path)?.stamp), m))
+    let mut stamp = look(path)?.stamp;
+    if cloud::POSSIBLE {
+        stamp.ctime = 0; // It also changes when the content comes because somebody looks at the file
+    }
+    Ok((format!("{stamp:?}"), m))
 }
 
 impl Folder {
@@ -128,6 +132,12 @@ impl Folder {
             .find(|t| t.copy_id == d.version)
             .ok_or("There is nothing to decide here any more.")?;
         let (copy, original) = (self.root.join(&two.copy), self.root.join(&two.original));
+        // For the one that goes to the trash, and the one that is copied
+        for path in [&copy, &original] {
+            if d.keep != "both" && look(path).is_ok_and(|m| m.away) {
+                cloud::bring(path).map_err(|e| format!("It could not be fetched: {e}"))?;
+            }
+        }
         let again = "One of the versions has just changed. Compare them again.";
         let as_seen =
             |path: &Path, n: usize| mark(path).is_ok_and(|(m, _)| Some(&m) == d.seen.get(n));

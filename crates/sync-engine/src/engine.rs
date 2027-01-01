@@ -33,7 +33,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 /// Left free on the disk of this computer.
-const RESERVE: u64 = 200 * 1024 * 1024;
+pub(crate) const RESERVE: u64 = 200 * 1024 * 1024;
 const TRASH_DAYS: i64 = 30;
 /// So many items in a row for which the server only has an error: then it is the server.
 const MOST_FAILURES: u32 = 5;
@@ -84,6 +84,15 @@ pub struct Round {
     /// Large files that wait until the line costs nothing: where they are, or will be.
     pub later: Vec<String>,
     pub problems: Vec<Problem>,
+}
+
+/// See `Engine::free`.
+#[derive(Debug, Default)]
+pub struct Freed {
+    pub files: usize,
+    pub bytes: u64,
+    /// What stays here, and why.
+    pub kept: Vec<(PathBuf, String)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,35 +316,101 @@ impl Engine {
 
     /// Lets files be opened that are not here, if this folder may have such files.
     fn serve_files(&mut self) -> Res<()> {
-        self.on_demand = self.journal.get(cloud::WISH)?.as_deref() == Some("1");
+        self.on_demand = false;
         let state = self.journal.get(cloud::STATE)?.unwrap_or_default();
         if state.is_empty() {
             return Ok(());
         }
+        let wished = self.journal.get(cloud::WISH)?.as_deref() == Some("1");
         let cannot =
             |e: io::Error| Stop::Needs(format!("Files cannot stay on the server only: {e}"));
         if state == cloud::ENDS || !cloud::registered(&self.root) {
-            // Without it Windows drops the names of files that are not here. Nobody has deleted them
+            // Without it Windows drops the names of files that are not here. Nobody has deleted them. The note stays
+            // until all of this is done
             self.cloud = None;
-            if cloud::registered(&self.root) {
-                cloud::unregister(&self.root).map_err(cannot)?;
-            }
-            let back = self.bring_back()?;
-            if back > 0 {
-                self.out.changed += back;
-            }
-            self.journal.set(cloud::STATE, "")?;
-            if !self.on_demand {
-                return Ok(());
+            cloud::unregister(&self.root).map_err(cannot)?;
+            self.out.changed += self.bring_back()?;
+            if !wished {
+                return Ok(self.journal.set(cloud::STATE, "")?);
             }
             cloud::register(&self.root).map_err(cannot)?;
             self.journal.set(cloud::STATE, cloud::ON)?;
         }
         if self.cloud.is_none() {
-            let give = cloud::from_server(self.api.twin());
+            let give = cloud::from_server(self.api.twin(), self.hidden.join("tmp"));
             self.cloud = Some(cloud::connect(&self.root, give).map_err(cannot)?);
         }
+        self.on_demand = wished;
         Ok(())
+    }
+
+    /// Takes the content of a file, or of all files in a folder, away from this computer. Only what the server has just
+    /// like this goes, so it is asked first.
+    pub fn free(&mut self, path: &Path) -> Res<Freed> {
+        self.still_here()?;
+        self.learn()?;
+        self.serve_files()?;
+        if !self.on_demand {
+            return Err(Stop::Needs("All files of this folder are to be on this computer. That can be changed under “Synced folders”.".into()));
+        }
+        let mut kids: HashMap<Option<&str>, Vec<&Base>> = HashMap::new();
+        for b in self.journal.base.values() {
+            kids.entry(b.parent.as_deref()).or_default().push(b);
+        }
+        let mut freed = Freed::default();
+        let mut open = vec![(None, self.root.clone())];
+        while let Some((id, folder)) = open.pop() {
+            for b in kids.get(&id).into_iter().flatten() {
+                let at = folder.join(&b.local_name);
+                if !at.starts_with(path) && !path.starts_with(&at) {
+                    continue;
+                }
+                if b.kind == Kind::Folder {
+                    open.push((Some(b.id.as_str()), at));
+                    continue;
+                }
+                let Ok(meta) = look(&at) else {
+                    continue; // It was moved or deleted a moment ago
+                };
+                if meta.away {
+                    continue;
+                }
+                let there = self.journal.remote.get(&b.id);
+                let Some((r, sha256)) = there
+                    .filter(|r| r.sha256 == b.sha256)
+                    .and_then(|r| Some((r, r.sha256.clone()?)))
+                else {
+                    freed
+                        .kept
+                        .push((at, "the server has something else, or nothing".into()));
+                    continue;
+                };
+                let about = cloud::Known {
+                    id: r.id.clone(),
+                    sha256,
+                    size: r.size,
+                };
+                match cloud::free(&at, &about) {
+                    Ok(()) => {
+                        freed.files += 1;
+                        freed.bytes += about.size;
+                    }
+                    Err(e) => freed.kept.push((at, disk::why(&e))),
+                }
+            }
+        }
+        Ok(freed)
+    }
+
+    /// From somebody who began with it before the server was reached.
+    pub fn serve_with(&mut self, cloud: Option<cloud::Connection>) {
+        self.cloud = cloud;
+    }
+
+    fn is_wish_new(&self) -> Res<bool> {
+        let state = self.journal.get(cloud::STATE)?.unwrap_or_default();
+        let wished = self.journal.get(cloud::WISH)?.as_deref() == Some("1");
+        Ok(!state.is_empty() && wished != self.on_demand)
     }
 
     /// Nobody wants it any more, and everything is here.
@@ -700,10 +775,20 @@ impl Engine {
                     whole = true;
                 }
                 Err(api::Error::Refused { status: 404, .. }) => {
+                    let more = if self
+                        .journal
+                        .get(cloud::STATE)?
+                        .unwrap_or_default()
+                        .is_empty()
+                    {
+                        ""
+                    } else {
+                        " Files that are online only cannot be opened any more."
+                    };
                     return Err(Stop::Needs(match self.api.place {
                         Place::Space(_) => "You have no access to these files any more. The files on this computer stay as they are.",
                         Place::Share(_) => "This folder is not shared with you any more, or you have it in another way now, for example inside a larger one. The files on this computer stay as they are.",
-                    }.into()))
+                    }.to_string() + more));
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -997,7 +1082,11 @@ impl Engine {
         let mut wishes = self.journal.choices(choice::WISH)?;
         let mut skipped = false;
         for id in downloads {
-            // Fetching can take hours, and somebody may leave something out meanwhile
+            // Fetching can take hours, and somebody may leave something out meanwhile, or want only the names
+            if cloud::POSSIBLE && self.is_wish_new()? {
+                self.wait("files on demand");
+                break;
+            }
             let now = self.journal.choices(choice::WISH)?;
             if now != wishes {
                 self.wished = below(&self.journal.remote, &now.iter().cloned().collect());
@@ -2746,7 +2835,9 @@ impl Engine {
             return Ok(());
         }
         if v.tree.nodes[n].away {
-            self.problem(shown, "Its content was never on this computer, and the server does not have this file any more. Nothing can be sent.");
+            // The server went back to a backup, or the program was ended in a bad moment. Nobody can open it
+            drop_name(&v.tree.path(n));
+            self.out.changed += 1;
             return Ok(());
         }
         if self.line.has_to_wait(stamp.size) {

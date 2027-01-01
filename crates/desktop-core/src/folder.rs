@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -553,13 +553,17 @@ impl Folder {
 
     /// Takes the content of files away from this computer that can be fetched again. What it says is for people.
     pub fn free(&self, path: &Path) -> Result<String, String> {
-        let runs = held(&self.running)
-            .as_ref()
-            .is_some_and(|r| !r.thread.is_finished());
-        if runs && !cloud::is_served(&self.root) {
-            return Err("This works as soon as the server was reached.".into());
+        if !self.is_connected() {
+            return Err("This works only while the folder is kept in step. The server is asked first whether it has these files.".into());
         }
-        let done = dainas_sync_engine::setup::free(&self.root, path)?;
+        let wait = held(&self.running).as_ref().map(|r| r.control.free(path));
+        let done = match wait.map(|w| w.recv_timeout(Duration::from_secs(60))) {
+            Some(Ok(done)) => done?,
+            Some(Err(mpsc::RecvTimeoutError::Timeout)) => {
+                return Ok("The app is still busy with other files. It follows by itself.".into())
+            }
+            _ => return Err("It was ended meanwhile.".into()),
+        };
         self.look();
         let mut said = match done.files {
             0 => "Nothing could be freed.".into(),
@@ -574,6 +578,12 @@ impl Folder {
             };
         }
         Ok(said)
+    }
+
+    /// Which of these are online only now. Asked again and again while somebody looks, so without the journal.
+    pub fn away(&self, paths: &[String]) -> Vec<bool> {
+        let away = |p: &String| os::look(&self.root.join(p)).is_ok_and(|m| m.away);
+        paths.iter().map(away).collect()
     }
 
     /// At once, but not in the middle of a pause.
@@ -888,10 +898,9 @@ impl Folder {
             let _ = j.close();
         }
         let _ = fs::rename(&file, file.with_file_name("journal.old"));
-        // Files that are online only could not be opened any more, so their names go
-        if cloud::registered(&self.root) {
-            let _ = cloud::unregister(&self.root);
-        }
+        // Files that are online only could not be opened any more, so their names go. Nothing happens if this folder has
+        // none, or if it belongs to another program
+        let _ = cloud::unregister(&self.root);
     }
 }
 

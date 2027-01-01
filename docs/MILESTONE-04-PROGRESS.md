@@ -315,13 +315,29 @@ The design allowed this only if a test build proves it. `crates/sync-engine/src/
 
 | Rule | Why |
 |---|---|
-| The content goes to the program only in the end, when the checksum was compared. The last piece is held back until then | Nobody works with half a file |
+| The content comes into `.dainas-sync/tmp` first. Windows gets it only when the checksum was compared. Meanwhile Windows hears every five seconds that it goes on | Nobody works with half a file or a wrong one, and slow lines are no problem |
 | The sync program never reads such a file itself. Its ID, checksum and size are noted with it, and count as its content | Otherwise comparing would fetch everything |
 | What is here stays here when the server has something newer | Who works with a file offline must not lose it |
-| "Free up space" opens the file so that nobody else can, compares its content with what the server has, and only then gives it away | A change in this moment cannot be lost |
+| "Free up space" opens the file so that nobody else can, compares its content with what the server has now, and only then gives it away. Without the server nothing is freed | A change in this moment cannot be lost, and the last copy never goes |
 | In the trash, a file without content is removed | It would be a name that nothing can open. The server keeps the content |
 | If Windows forgets about the folder, it drops all files that are not here. The journal knows that the folder had such files, so they are shown again, and nothing is deleted on the server | It looks the same as if a person had deleted them |
+| Only folders that this program has registered itself are changed, by name and number | OneDrive and others use the same part of Windows |
 | Turned off: everything is fetched first, and then Windows is told | The same reason |
+
+Another reader who had not written it (another Claude, without changing files) looked at it on 1 January 2027. One P0, 3 P1, 6 P2, 6 P3.
+
+| | Found | Now |
+|---|---|---|
+| P0 | Signing out asked Windows to forget the folder without looking whose it was. In a OneDrive folder that could have been OneDrive's own | Only folders of this program |
+| P1 | A file of OneDrive that is not here could be taken for ours while OneDrive does not run, and be replaced | If it is not known whose it is, it is left alone |
+| P1 | Files moved out of the folder or into the bin were not tried | Tried, see below |
+| P1 | Ending the app while a file comes could wait for minutes, or use memory that was given back | Those who wait hear it at once, and Windows only gets a number |
+| P2 | Space was freed by the notes of this computer, without asking the server | The server is asked first |
+| P2 | A folder could stay half switched on if the program ended in a bad moment | The note stays until all is done |
+| P2 | Wrong content was handed over before the checksum was known; slow lines ran into the limit of Windows | Everything is here and compared first |
+| P2 | Turned on during a long first run, it had no effect until the end | At the next file |
+| P2 | Choosing between two versions failed when one was online only | It is fetched first |
+| P3 | Names that nothing can open after a restored backup; words that were not true when the access ends; opening files before the server was reached; a page that asked too much | Changed |
 
 `tests/sync/on-demand.test.ts` tries all of it with two computers, `tests/window/windows.test.ts` in the app. Both need a real Windows and run in `windows.yml`. Wine has no Cloud Files API.
 

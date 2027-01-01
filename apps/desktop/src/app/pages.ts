@@ -269,7 +269,14 @@ export class FilesComponent implements OnDestroy {
   /** A file comes or goes here without any change of the folder, so nobody tells it. */
   private readonly again = setInterval(() => {
     const f = this.state.folder();
-    if (f && this.onDemand() && !document.hidden) void this.load(f.id, this.at());
+    const rows = this.rows();
+    const shown = rows.filter((r) => r.path && !r.folder && (r.status === 'same' || r.status === 'away'));
+    if (!f || !this.onDemand() || document.hidden || !shown.length) return;
+    ask<boolean[]>('away', { id: f.id, paths: shown.map((r) => r.path) }).then((away) => {
+      if (this.rows() !== rows || shown.every((r, i) => (r.status === 'away') === away[i])) return;
+      const now = new Map(shown.map((r, i) => [r.id, away[i] ? 'away' as const : 'same' as const]));
+      this.rows.set(rows.map((r) => ({ ...r, status: now.get(r.id) ?? r.status })));
+    }, () => undefined);
   }, 3000);
 
   ngOnDestroy(): void {

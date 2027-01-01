@@ -45,7 +45,7 @@ Every file is shown with its name and size, but its content stays on the server 
 
 ```powershell
 dainas-sync on-demand C:\Users\you\6DAiNAS --on
-dainas-sync free C:\Users\you\6DAiNAS\Photos
+dainas-sync free C:\Users\you\6DAiNAS\Photos   # while nothing else keeps the folder in step
 ```
 
 | | |
@@ -55,13 +55,15 @@ dainas-sync free C:\Users\you\6DAiNAS\Photos
 | No connection, or the app does not run | The program gets an error at once. What was opened before can be used |
 | A file changes on the server while it is online only | The new one is shown. For some seconds opening it can give an error |
 | Renaming, moving, deleting | Works without fetching anything. Deleting moves it to the trash **on the server**, as with every synced file. Nothing of it is in `.dainas-sync\trash`, because it was never here |
-| "Free up space" | In the menu of the Explorer and under *Files* in the app. The content goes from this computer if it is the same as on the server. Changes that were not sent stay. The storage sense of Windows may do the same by itself |
+| "Free up space" | In the menu of the Explorer and under *Files* in the app. The server is asked first, and the content goes from this computer only if the server has the same. Changes that were not sent stay |
 | Copying a folder, searching in contents, backup programs | They open files, so they fetch them |
 | A paused app | Files can still be opened |
+| Space | While a file comes it is here twice for a moment. A file that does not fit twice cannot be opened |
 | Metered networks | Opening a file fetches it, also a large one |
 | Turning it off | Everything is fetched |
 | Signing out | Names of files that are online only go from this computer. They stay on the server |
-| Needs | A disk with NTFS, and no OneDrive or similar around the folder |
+| If the sharing of a folder, or your access, ends | Files that are online only cannot be opened any more |
+| Needs | A disk with NTFS, and no OneDrive or similar around the folder. The app refuses a folder that belongs to another such program |
 
 ## The icon beside the clock
 

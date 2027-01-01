@@ -3,17 +3,20 @@
 //! here for the content and lets the program wait.
 
 use crate::api::{self, Api};
+use crate::journal::Journal;
 pub use crate::known::*;
 use crate::os::wide;
-use crate::scan::What;
+use crate::scan::{What, HIDDEN};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
-use std::io;
+use std::io::{self, Read, Seek, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows_sys::core::HRESULT;
 use windows_sys::Win32::Foundation::{STATUS_CLOUD_FILE_UNSUCCESSFUL, STATUS_SUCCESS};
@@ -21,19 +24,37 @@ use windows_sys::Win32::Storage::CloudFilters::*;
 use windows_sys::Win32::Storage::FileSystem::{
     FileAttributeTagInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_ARCHIVE,
     FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
 };
 
 pub const POSSIBLE: bool = true;
+const NAME: &str = "6DAiNAS Cloud";
 
 /// Windows takes pieces of this size, and multiples of it. Only the last one may be shorter.
 const PIECE: usize = 4096;
 const AT_ONCE: usize = 1 << 20;
 
-/// Gives the content of a file, from its beginning to its end, in any pieces. What it returns as an error is what the
-/// program that reads gets as "the cloud operation was unsuccessful".
-pub type Give =
-    dyn Fn(&[u8], &mut dyn FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> + Send + Sync;
+/// What a fetch tells while it runs, and whether anybody still wants it.
+#[derive(Default)]
+pub struct Work {
+    pub done: AtomicU64,
+    pub stop: AtomicBool,
+}
+
+/// Content that was compared with its checksum. The file here goes when nobody needs this any more.
+pub struct Ready {
+    pub file: File,
+    pub at: PathBuf,
+}
+
+impl Drop for Ready {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.at);
+    }
+}
+
+/// Brings the content of a file. An error is what the program that reads gets as "the cloud operation was unsuccessful".
+pub type Give = dyn Fn(&Known, &Work) -> io::Result<Ready> + Send + Sync;
 
 fn done(result: HRESULT) -> io::Result<()> {
     if result < 0 {
@@ -45,11 +66,14 @@ fn done(result: HRESULT) -> io::Result<()> {
 
 /// From now on this folder may contain such files. It stays so until `unregister`, also when this program does not run.
 pub fn register(root: &Path) -> io::Result<()> {
-    let (root, name, version) = (
-        wide(root)?,
-        words("6DAiNAS Cloud"),
-        words(env!("CARGO_PKG_VERSION")),
-    );
+    let update = match whose(root) {
+        Whose::Nobody => 0,
+        Whose::Ours => CF_REGISTER_FLAG_UPDATE,
+        Whose::Other(name) => {
+            return Err(io::Error::other(format!("it belongs to {name} already")));
+        }
+    };
+    let (root, name, version) = (wide(root)?, words(NAME), words(env!("CARGO_PKG_VERSION")));
     let about = CF_SYNC_REGISTRATION {
         StructSize: size_of::<CF_SYNC_REGISTRATION>() as u32,
         ProviderName: name.as_ptr(),
@@ -72,65 +96,82 @@ pub fn register(root: &Path) -> io::Result<()> {
         HardLink: CF_HARDLINK_POLICY_ALLOWED,
         PlaceholderManagement: CF_PLACEHOLDER_MANAGEMENT_POLICY_DEFAULT,
     };
-    let flags = CF_REGISTER_FLAG_UPDATE | CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT;
+    let flags = update | CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT;
     // SAFETY: the texts end with a zero, the sizes are those of the structures, and all live until the call is over
     done(unsafe { CfRegisterSyncRoot(root.as_ptr(), &about, &rules, flags) })
 }
 
-pub fn registered(root: &Path) -> bool {
-    let Ok(root) = wide(root) else { return false };
-    let (mut about, mut size) = (CF_SYNC_ROOT_BASIC_INFO::default(), 0);
-    // SAFETY: the text ends with a zero, and the size is that of the structure
-    done(unsafe {
+enum Whose {
+    Nobody,
+    /// This folder itself was registered by this program.
+    Ours,
+    /// It lies inside a folder of that one, or is one.
+    Other(String),
+}
+
+fn whose(folder: &Path) -> Whose {
+    let Ok(root) = wide(folder) else {
+        return Whose::Nobody;
+    };
+    let (mut room, mut size) = ([0u64; 1024], 0);
+    // SAFETY: the text ends with a zero, and no more is written than there is room
+    let told = done(unsafe {
         CfGetSyncRootInfoByPath(
             root.as_ptr(),
-            CF_SYNC_ROOT_INFO_BASIC,
-            (&raw mut about).cast(),
-            size_of::<CF_SYNC_ROOT_BASIC_INFO>() as u32,
+            CF_SYNC_ROOT_INFO_STANDARD,
+            room.as_mut_ptr().cast(),
+            size_of_val(&room) as u32,
             &mut size,
         )
-    })
-    .is_ok()
+    });
+    if told.is_err() {
+        return Whose::Nobody;
+    }
+    // SAFETY: it begins with this structure, and numbers of eight bytes lie right for it
+    let about = unsafe { &*room.as_ptr().cast::<CF_SYNC_ROOT_STANDARD_INFO>() };
+    let name = String::from_utf16_lossy(&about.ProviderName);
+    let name = name.split('\0').next().unwrap_or_default();
+    let here = crate::os::look(folder).map(|m| m.stamp.inode);
+    if name == NAME && here.is_ok_and(|n| n == about.SyncRootFileId as u64) {
+        Whose::Ours
+    } else {
+        Whose::Other(name.into())
+    }
+}
+
+/// Only what this program has registered, and only this folder itself. OneDrive and others do the same.
+pub fn registered(root: &Path) -> bool {
+    matches!(whose(root), Whose::Ours)
 }
 
 /// Files that were not fetched are gone with this, so they have to be fetched or forgotten first.
 pub fn unregister(root: &Path) -> io::Result<()> {
+    if !registered(root) {
+        return Ok(());
+    }
     let root = wide(root)?;
     // SAFETY: the text ends with a zero
     done(unsafe { CfUnregisterSyncRoot(root.as_ptr()) })
 }
 
-/// As long as it lives, files can be opened.
-pub struct Connection {
-    key: CF_CONNECTION_KEY,
-    give: *const Arc<Give>,
-    root: PathBuf,
+struct Served {
+    give: Arc<Give>,
+    stop: AtomicBool,
 }
 
-/// The folders that this program serves now.
-static SERVED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+/// The connections of now. Windows only gets a number, so that a call that comes late finds nothing instead of memory
+/// that belongs to somebody else.
+static SERVED: Mutex<BTreeMap<usize, Arc<Served>>> = Mutex::new(BTreeMap::new());
 
-fn served() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+fn served() -> std::sync::MutexGuard<'static, BTreeMap<usize, Arc<Served>>> {
     SERVED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Windows takes changes of these files only from a program that serves them.
-pub fn is_served(root: &Path) -> bool {
-    served().iter().any(|r| r == root)
+/// As long as it lives, files can be opened.
+pub struct Connection {
+    key: CF_CONNECTION_KEY,
+    number: usize,
 }
-
-/// For a moment, when nobody else serves the folder: whoever opens a file that is not here gets an error.
-pub fn connect_shortly(root: &Path) -> io::Result<Connection> {
-    connect(
-        root,
-        Arc::new(|_: &[u8], _: &mut dyn FnMut(&[u8]) -> io::Result<()>| {
-            Err(io::ErrorKind::NotConnected.into())
-        }),
-    )
-}
-
-// SAFETY: the key is a number, and the pointer is only used by Windows until `drop`
-unsafe impl Send for Connection {}
 
 pub fn connect(folder: &Path, give: Arc<Give>) -> io::Result<Connection> {
     let root = wide(folder)?;
@@ -144,87 +185,129 @@ pub fn connect(folder: &Path, give: Arc<Give>) -> io::Result<Connection> {
             Callback: None,
         },
     ];
-    let give = Box::into_raw(Box::new(give)).cast_const();
+    static NEXT: AtomicUsize = AtomicUsize::new(1);
+    let number = NEXT.fetch_add(1, Ordering::SeqCst);
+    let one = Served {
+        give,
+        stop: AtomicBool::new(false),
+    };
+    served().insert(number, Arc::new(one));
     let mut key = CF_CONNECTION_KEY::default();
-    // SAFETY: the text ends with a zero, the list with an entry without a type, and `give` lives until `drop`
+    // SAFETY: the text ends with a zero, the list with an entry without a type. The number is never used as an address
     let made = done(unsafe {
         CfConnectSyncRoot(
             root.as_ptr(),
             calls.as_ptr(),
-            give.cast(),
+            std::ptr::without_provenance(number),
             CF_CONNECT_FLAG_BLOCK_SELF_IMPLICIT_HYDRATION,
             &mut key,
         )
     });
-    let connection = Connection {
-        key,
-        give,
-        root: folder.into(),
-    };
-    if let Err(e) = made {
-        // SAFETY: nobody else has it
-        drop(unsafe { Box::from_raw(connection.give.cast_mut()) });
-        std::mem::forget(connection);
-        return Err(e);
+    match made {
+        Ok(()) => Ok(Connection { key, number }),
+        Err(e) => {
+            served().remove(&number);
+            Err(e)
+        }
     }
-    served().push(folder.into());
-    Ok(connection)
 }
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        {
-            let mut all = served();
-            if let Some(at) = all.iter().position(|r| *r == self.root) {
-                all.swap_remove(at);
-            }
+        // First, so that those who wait for a file hear it at once and nobody has to wait for them here
+        let one = served().remove(&self.number);
+        if let Some(one) = one {
+            one.stop.store(true, Ordering::SeqCst);
         }
-        // SAFETY: it was connected, and after this call Windows does not call any more and waits for those that run
+        // SAFETY: it was connected
         unsafe {
             CfDisconnectSyncRoot(self.key);
-            drop(Box::from_raw(self.give.cast_mut()));
         }
     }
 }
 
 /// Windows calls this, each time on a thread of its own, when a program reads a file that is not here.
 unsafe extern "system" fn wanted(info: *const CF_CALLBACK_INFO, _: *const CF_CALLBACK_PARAMETERS) {
-    // SAFETY: Windows gives what it says, until this function is over. The context is that of `connect`
-    let (info, give, identity) = unsafe {
+    // SAFETY: Windows gives what it says, until this function is over
+    let (info, identity) = unsafe {
         let info = &*info;
         (
             info,
-            &*info.CallbackContext.cast::<Arc<Give>>(),
             std::slice::from_raw_parts(
                 info.FileIdentity.cast::<u8>(),
                 info.FileIdentityLength as usize,
             ),
         )
     };
-    let size = info.FileSize as usize;
-    let (mut kept, mut at) = (Vec::new(), 0usize);
     let given = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        give(identity, &mut |piece| {
-            kept.extend_from_slice(piece);
-            if at + kept.len() > size {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            // The end is held back until it is known that everything was right
-            let ready = kept.len().saturating_sub(1) / AT_ONCE * AT_ONCE;
-            if ready > 0 {
-                hand_over(info, at as i64, &kept[..ready])?;
-                at += ready;
-                kept.drain(..ready);
-            }
-            Ok(())
-        })
+        answer_with(info, identity).is_ok()
     }));
-    let done = match given {
-        Ok(Ok(())) if at + kept.len() == size => hand_over(info, at as i64, &kept).is_ok(),
-        _ => false,
+    if !given.unwrap_or(false) {
+        refuse(info, info.FileSize);
+    }
+}
+
+/// Another thread fetches. This one tells Windows that it goes on, and hears when nobody is to wait any more.
+fn answer_with(info: &CF_CALLBACK_INFO, identity: &[u8]) -> io::Result<()> {
+    let gone = || io::Error::from(io::ErrorKind::NotConnected);
+    let about = Known::read(identity).ok_or(io::ErrorKind::InvalidData)?;
+    let one = served().get(&info.CallbackContext.addr()).cloned();
+    let one = one.ok_or_else(gone)?;
+    let (size, work) = (info.FileSize as u64, Arc::new(Work::default()));
+    let (tell, hear) = mpsc::channel();
+    {
+        let (give, work) = (one.give.clone(), work.clone());
+        std::thread::spawn(move || {
+            let _ = tell.send(give(&about, &work));
+        });
+    }
+    let mut told = Instant::now();
+    let mut ready = loop {
+        match hear.recv_timeout(Duration::from_millis(100)) {
+            Ok(ready) => break ready?,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(gone()),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if one.stop.load(Ordering::SeqCst) {
+            work.stop.store(true, Ordering::SeqCst);
+            return Err(gone());
+        }
+        // Otherwise Windows gives up after a minute
+        if told.elapsed() > Duration::from_secs(5) {
+            told = Instant::now();
+            let so_far = work.done.load(Ordering::SeqCst).min(size);
+            // SAFETY: numbers that Windows gave for this call
+            unsafe {
+                CfReportProviderProgress(
+                    info.ConnectionKey,
+                    info.TransferKey,
+                    size as i64,
+                    so_far as i64,
+                )
+            };
+        }
     };
-    if !done {
-        refuse(info, size as i64);
+    if ready.file.metadata()?.len() != size {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    ready.file.seek(io::SeekFrom::Start(0))?;
+    let (mut piece, mut at) = (Vec::with_capacity(AT_ONCE), 0);
+    loop {
+        piece.clear();
+        (&mut ready.file)
+            .take(AT_ONCE as u64)
+            .read_to_end(&mut piece)?;
+        if one.stop.load(Ordering::SeqCst) {
+            return Err(gone());
+        }
+        hand_over(info, at as i64, &piece)?;
+        at += piece.len() as u64;
+        if at >= size {
+            return Ok(());
+        }
+        if piece.is_empty() {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
     }
 }
 
@@ -347,17 +430,22 @@ fn state(file: &File) -> io::Result<CF_PLACEHOLDER_STATE> {
 pub fn kind(file: &File) -> io::Result<(bool, bool)> {
     let state = state(file)?;
     let has = |flag| state & flag != 0;
+    // Windows tells whose it is only while somebody serves the folder. Until then nothing is said about the file
+    let away = has(CF_PLACEHOLDER_STATE_PARTIAL)
+        && match identity(file) {
+            Ok(_) => true,
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => false,
+            Err(e) => return Err(e),
+        };
     Ok((
         has(CF_PLACEHOLDER_STATE_PLACEHOLDER | CF_PLACEHOLDER_STATE_SYNC_ROOT),
-        // Windows tells the rest only while somebody serves the folder. Until then nobody can read it either
-        has(CF_PLACEHOLDER_STATE_PARTIAL)
-            && !identity(file).is_err_and(|e| e.kind() == io::ErrorKind::InvalidData),
+        away,
     ))
 }
 
 fn identity(file: &File) -> io::Result<Known> {
     // Numbers of eight bytes, so that the structure may begin there
-    let mut room = [0u64; 128];
+    let mut room = [0u64; 1024]; // More than Windows ever keeps
     let mut size = 0;
     // SAFETY: the handle is open, and no more is written than there is room
     done(unsafe {
@@ -448,60 +536,127 @@ pub fn free(path: &Path, about: &Known) -> io::Result<()> {
     }
 }
 
-/// So long Windows waits for the next piece is a minute. So pieces are small at first, for slow lines.
+/// Lets the content of a file come, for this program itself. Only while the folder is served.
+pub fn bring(path: &Path) -> io::Result<()> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    if !crate::os::look_at(&file)?.away {
+        return Ok(());
+    }
+    // SAFETY: the handle is open. A length of -1 means to the end
+    done(unsafe {
+        CfHydratePlaceholder(
+            file.as_raw_handle(),
+            0,
+            -1,
+            CF_HYDRATE_FLAG_NONE,
+            std::ptr::null_mut(),
+        )
+    })
+}
+
+/// Small at first, for slow lines.
 const FIRST: u64 = 1 << 20;
 
-/// Gives what the server has. Each that reads waits for itself, so several can come at once.
-pub fn from_server(api: Api) -> Arc<Give> {
+/// Gives what the server has. It comes into `tmp` first and is compared there, so that a program never gets anything
+/// wrong, and what has arrived is not lost when the line breaks.
+pub fn from_server(api: Api, tmp: PathBuf) -> Arc<Give> {
     // Lines to the server that are open already are used again
     let free = Mutex::new(vec![api.twin()]);
     let spare = Mutex::new(api);
-    Arc::new(
-        move |identity: &[u8], to: &mut dyn FnMut(&[u8]) -> io::Result<()>| {
-            let about = Known::read(identity).ok_or(io::ErrorKind::InvalidData)?;
-            let api = free.lock().unwrap_or_else(|e| e.into_inner()).pop();
-            let api = api.unwrap_or_else(|| spare.lock().unwrap_or_else(|e| e.into_inner()).twin());
-            let given = fetch(&api, &about, to);
-            free.lock().unwrap_or_else(|e| e.into_inner()).push(api);
-            given
-        },
-    )
+    Arc::new(move |about: &Known, work: &Work| {
+        let api = free.lock().unwrap_or_else(|e| e.into_inner()).pop();
+        let api = api.unwrap_or_else(|| spare.lock().unwrap_or_else(|e| e.into_inner()).twin());
+        let given = fetch(&api, about, &tmp, work);
+        free.lock().unwrap_or_else(|e| e.into_inner()).push(api);
+        given
+    })
 }
 
-fn fetch(api: &Api, about: &Known, to: &mut dyn FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
-    let (mut have, mut most, mut tries) = (0, FIRST, 0);
+/// At the start, as far as everything is in order. The rest is up to the engine.
+pub fn begin(root: &Path, journal: &Journal, api: &Api) -> Option<Connection> {
+    if journal.get(STATE).ok()?? != ON || !registered(root) {
+        return None;
+    }
+    let api = api.twin();
+    api.expect_generation(journal.get("generation").ok()?);
+    let tmp = root.join(HIDDEN).join("tmp");
+    connect(root, from_server(api, tmp)).ok()
+}
+
+fn fetch(api: &Api, about: &Known, tmp: &Path, work: &Work) -> io::Result<Ready> {
+    let alone = |at: &Path| {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(FILE_SHARE_DELETE)
+            .open(at)
+    };
+    let plain = about.sha256.bytes().all(|b| b.is_ascii_hexdigit());
+    let mut at = tmp.join(format!("open-{}.part", about.sha256));
+    let file = if plain { alone(&at).ok() } else { None };
+    let mut file = match file {
+        Some(file) => file,
+        None => {
+            // The same content is being fetched already
+            at = tmp.join(format!("open-{}.part", uuid::Uuid::new_v4()));
+            alone(&at)?
+        }
+    };
     let mut sum = Sha256::new();
+    let mut have = io::copy(&mut file, &mut sum)?;
+    if have > about.size {
+        file.set_len(0)?;
+        file.seek(io::SeekFrom::Start(0))?;
+        (sum, have) = (Sha256::new(), 0);
+    }
+    // For a moment it is here twice
+    let needs = (about.size - have).saturating_add(about.size);
+    if crate::os::free_space(tmp)? < needs.saturating_add(crate::engine::RESERVE) {
+        return Err(io::ErrorKind::StorageFull.into());
+    }
+    let (mut most, mut tries) = (FIRST, 0);
     while have < about.size {
+        if work.stop.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        work.done.store(have, Ordering::SeqCst);
         let began = Instant::now();
         let bytes = match api.part(&about.id, &about.sha256, have, about.size, most) {
             Ok(bytes) => bytes,
             // A line that breaks for a moment
             Err(api::Error::Later(why)) if tries < 3 && !why.contains("just changed") => {
                 tries += 1;
-                (most, _) = (FIRST, std::thread::sleep(Duration::from_secs(tries)));
+                most = FIRST;
+                std::thread::sleep(Duration::from_secs(tries));
                 continue;
             }
             Err(e) => return Err(io::Error::other(e.to_string())),
         };
-        (tries, have) = (0, have + bytes.len() as u64);
+        file.write_all(&bytes)?;
         sum.update(&bytes);
-        to(&bytes)?;
-        if began.elapsed() < Duration::from_secs(1) {
-            most = (most * 2).min(api::PIECE);
-        }
+        (tries, have) = (0, have + bytes.len() as u64);
+        most = match began.elapsed().as_secs() {
+            0 => (most * 2).min(api::PIECE),
+            1..8 => most,
+            _ => (most / 2).max(FIRST / 4),
+        };
     }
+    let ready = Ready { file, at };
     if crate::engine::hex(&sum.finalize()) != about.sha256 {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    Ok(())
+    Ok(ready)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::process::Command;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::time::{Duration, Instant};
 
     /// As another program reads it. This one may not: Windows would ask itself.
     fn read(path: &Path) -> Result<String, String> {
@@ -554,28 +709,29 @@ mod tests {
         );
         let give: Arc<Give> = {
             let (large, asked, line) = (large.clone(), asked.clone(), line.clone());
-            Arc::new(
-                move |id: &[u8], to: &mut dyn FnMut(&[u8]) -> io::Result<()>| {
-                    asked.fetch_add(1, Ordering::SeqCst);
-                    let about = Known::read(id).unwrap();
-                    let id = about.id.as_str();
-                    let all: &[u8] = match id {
-                        "large" | "broken" => &large,
-                        "empty" => b"",
-                        _ => b"small content",
-                    };
-                    for (i, piece) in all.chunks(700_001).enumerate() {
-                        if !line.load(Ordering::SeqCst) || (id == "broken" && i == 9) {
-                            return Err(io::ErrorKind::NotConnected.into());
-                        }
-                        if id == "large" {
-                            std::thread::sleep(Duration::from_millis(50));
-                        }
-                        to(piece)?;
-                    }
-                    Ok(())
-                },
-            )
+            let root = root.clone();
+            Arc::new(move |about: &Known, _: &Work| {
+                let n = asked.fetch_add(1, Ordering::SeqCst);
+                let id = about.id.as_str();
+                let all: &[u8] = match id {
+                    "large" => &large,
+                    "empty" => b"",
+                    _ => b"small content",
+                };
+                if id == "large" {
+                    std::thread::sleep(Duration::from_millis(700));
+                }
+                if id == "slow" {
+                    std::thread::sleep(Duration::from_secs(65));
+                }
+                if !line.load(Ordering::SeqCst) || id == "broken" {
+                    return Err(io::ErrorKind::NotConnected.into());
+                }
+                let at = root.join(format!("{n}.tmp"));
+                std::fs::write(&at, all)?;
+                let file = File::open(&at)?;
+                Ok(Ready { file, at })
+            })
         };
         register(&root).unwrap();
         let connection = connect(&root, give.clone()).unwrap();
@@ -683,6 +839,52 @@ mod tests {
         std::fs::write(at("mine.txt"), "small content").unwrap();
         free(&at("mine.txt"), &tiny).unwrap();
         assert_eq!(read(&at("mine.txt")), Ok(small.clone()));
+
+        // Windows waits longer than a minute if it hears that it goes on
+        if std::env::var_os("SLOWLY").is_some() {
+            create(&at("slow.txt"), time, &about("slow", b"small content")).unwrap();
+            assert_eq!(read(&at("slow.txt")), Ok(small.clone()));
+        }
+
+        // The program ends while somebody waits: an error at once, and the end does not wait
+        create(&at("late.bin"), time, &about("slow", b"small content")).unwrap();
+        let late = at("late.bin");
+        let waits = std::thread::spawn(move || read(&late));
+        std::thread::sleep(Duration::from_secs(4));
+        let began = Instant::now();
+        drop(connection);
+        println!("end after {:?}", began.elapsed());
+        assert!(waits.join().unwrap().is_err());
+        assert!(began.elapsed() < Duration::from_secs(8));
+        let connection = connect(&root, give.clone()).unwrap();
+
+        // Out of the folder, and into the bin
+        create(&at("out.txt"), time, &tiny).unwrap();
+        create(&at("bin.txt"), time, &tiny).unwrap();
+        let out = std::env::temp_dir().join(format!("dainas-out-{}.txt", std::process::id()));
+        let before = asked.load(Ordering::SeqCst);
+        println!(
+            "move out: {}",
+            run(&format!(
+                "Move-Item '{}' '{}'",
+                at("out.txt").display(),
+                out.display()
+            ))
+        );
+        println!(
+            "moved out: {:?}, asked {}",
+            read(&out),
+            asked.load(Ordering::SeqCst) - before
+        );
+        println!("bin: {}", run(&format!("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('{}','OnlyErrorDialogs','SendToRecycleBin'); $b=(New-Object -ComObject Shell.Application).NameSpace(10).Items(); $b | ForEach-Object {{ $_.Name; $_.Path; (Get-Item -Force $_.Path).Attributes; Get-Content -Raw $_.Path }}", at("bin.txt").display())));
+        println!("asked {}", asked.load(Ordering::SeqCst) - before);
+
+        // Another program's folder is never touched
+        std::fs::create_dir_all(at("inner")).unwrap();
+        assert!(registered(&root) && !registered(&at("inner")));
+        assert!(register(&at("inner")).is_err());
+        unregister(&at("inner")).unwrap();
+        assert!(registered(&root));
 
         // Without this program: an error at once, no waiting. What is here can be read
         drop(connection);

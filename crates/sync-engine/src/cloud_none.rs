@@ -2,9 +2,10 @@
 //! be set to it, so most of this is never reached.
 
 use crate::api::Api;
+use crate::journal::Journal;
 pub use crate::known::*;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const POSSIBLE: bool = false;
@@ -31,14 +32,14 @@ pub fn unregister(_: &Path) -> io::Result<()> {
 pub fn connect(_: &Path, _: Arc<Give>) -> io::Result<Connection> {
     no()
 }
-pub fn is_served(_: &Path) -> bool {
-    false
-}
-pub fn connect_shortly(_: &Path) -> io::Result<Connection> {
-    no()
-}
-pub fn from_server(_: Api) -> Arc<Give> {
+pub fn from_server(_: Api, _: PathBuf) -> Arc<Give> {
     Arc::new(())
+}
+pub fn begin(_: &Path, _: &Journal, _: &Api) -> Option<Connection> {
+    None
+}
+pub fn bring(_: &Path) -> io::Result<()> {
+    no()
 }
 pub fn create(_: &Path, _: i64, _: &Known) -> io::Result<()> {
     no()

@@ -384,6 +384,15 @@ impl Core {
                 self.desktop.open(&path)?;
                 nothing
             }
+            "away" => {
+                #[derive(Deserialize)]
+                struct Away {
+                    id: String,
+                    paths: Vec<String>,
+                }
+                let a: Away = read(args)?;
+                Ok(self.folder(&a.id)?.away(&a.paths).into())
+            }
             "free" => {
                 #[derive(Deserialize)]
                 struct Free {

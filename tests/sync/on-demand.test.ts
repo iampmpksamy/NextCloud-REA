@@ -158,11 +158,16 @@ describe.skipIf(process.platform !== 'win32')('Files that come when they are ope
     for (const n of ['one', 'two']) await b.read(`texts/${n}.txt`);
     await b.write('texts/mine.txt', 'mine');
     await until(async () => 'texts/mine.txt' in (await onServer(tom)));
-    expect((await b.start(['free', b.path('texts')])).out).toContain('another dainas-sync');
+    expect((await b.start(['free', b.path('texts'), '--token-stdin'])).out).toContain('another dainas-sync');
     await stop();
     await b.ok();
     await b.write('texts/two.txt', 'TWO');
-    const freed = await b.start(['free', b.path('texts')]);
+    // Nobody knows what the server has: nothing goes
+    line.trouble = () => 'before';
+    expect((await b.start(['free', b.path('texts'), '--token-stdin'])).code).toBe(1);
+    line.trouble = () => null;
+    expect(await b.read('texts/mine.txt')).toBe('mine');
+    const freed = await b.start(['free', b.path('texts'), '--token-stdin']);
     expect(freed.out).toContain('2 files are on the server only now.');
     expect(freed.out).toContain('two.txt: it has changes that are not on the server');
     expect(freed.code).toBe(3);
@@ -185,7 +190,7 @@ describe.skipIf(process.platform !== 'win32')('Files that come when they are ope
     expect(sum(await fs.readFile(b.path('large.bin')))).toBe(sum(large));
     expect(await b.read('texts/five.txt')).toBe('five');
     expect(Object.keys(await onServer(tom))).toHaveLength(8);
-    expect((await b.start(['free', b.path('texts')])).out).toContain('All files of this folder are to be on this computer');
+    expect((await b.start(['free', b.path('texts'), '--token-stdin'])).out).toContain('All files of this folder are to be on this computer');
   }, 120_000);
 
   it('are not deleted on the server when Windows forgets about the folder', async () => {
@@ -197,6 +202,23 @@ describe.skipIf(process.platform !== 'win32')('Files that come when they are ope
     await b.ok();
     expect(await names(b)).toEqual(ALL);
     expect(Object.keys(await onServer(tom))).toHaveLength(8);
+  }, 120_000);
+
+  it('can be opened before anything else has reached the server, and are freed only if it has the same', async () => {
+    const [tom, , b] = await two();
+    line.trouble = (r) => (r.url!.includes('/content') ? null : 'before');
+    const waits = b.start(['run', b.folder, '--token-stdin'], {}, (c) => setTimeout(() => c.kill(), 8000));
+    await until(async () => (await b.read('texts/one.txt')) === 'one');
+    await waits;
+    line.trouble = () => null;
+    const { id, versionId } = (await items(tom)).find((i) => i.name === 'large.bin')!;
+    const again = await runs(b);
+    expect(sum(await fs.readFile(b.path('large.bin')))).toBe(sum(large));
+    await again();
+    await put(tom, 'large.bin', 'small now', { fileId: id, replaces: versionId });
+    const freed = await b.start(['free', b.path('large.bin'), '--token-stdin']);
+    expect(freed.out).toContain('the server has something else');
+    expect(sum(await fs.readFile(b.path('large.bin')))).toBe(sum(large));
   }, 120_000);
 
   it('newer on the server than here: an error, and the new one a moment later', async () => {

@@ -1,14 +1,13 @@
 //! Connects a folder on this computer with files on a server. Used by the program for the terminal and by the window.
 
-use crate::api::{Api, Kind};
-use crate::cloud::{self, Known};
-use crate::engine::{journal_file, Engine, Options, Stop};
+use crate::api::Api;
+use crate::cloud;
+use crate::engine::{journal_file, Engine, Freed, Options, Stop};
 use crate::journal::Journal;
 use crate::os;
 use crate::scan::HIDDEN;
-use std::collections::HashMap;
 use std::fs::{self, File, TryLockError};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 pub const NO_KEYRING: &str = "This computer has no keyring that could hold the key of this device.";
@@ -157,9 +156,9 @@ pub fn connect(
     Ok(Connected::New)
 }
 
-/// What there is on the server, so that somebody can choose before anything is fetched.
-pub fn learn(root: &Path, address: &str, token: &str) -> Result<(), String> {
-    let journal = open_journal(root)?;
+/// For one question, without keeping the folder in step.
+fn engine(root: &Path, address: &str, token: &str) -> Result<Engine, Stop> {
+    let journal = open_journal(root).map_err(Stop::Needs)?;
     let options = Options {
         settle: Duration::ZERO,
         allow_deletes: false,
@@ -171,11 +170,28 @@ pub fn learn(root: &Path, address: &str, token: &str) -> Result<(), String> {
         Api::new(address, Some(token.into())),
         options,
     )
-    .and_then(|mut e| e.learn())
-    .map_err(|s| match s {
+}
+
+pub(crate) fn said(s: Stop) -> String {
+    match s {
         Stop::Offline(t) | Stop::Needs(t) => t,
         Stop::Again => "the server changes at the moment".into(),
-    })
+    }
+}
+
+/// What there is on the server, so that somebody can choose before anything is fetched.
+pub fn learn(root: &Path, address: &str, token: &str) -> Result<(), String> {
+    engine(root, address, token)
+        .and_then(|mut e| e.learn())
+        .map_err(said)
+}
+
+/// See `Engine::free`. Only while nobody else keeps this folder in step.
+pub fn free(root: &Path, path: &Path, address: &str, token: &str) -> Result<Freed, String> {
+    let _held = lock(root)?;
+    engine(root, address, token)
+        .and_then(|mut e| e.free(path))
+        .map_err(said)
 }
 
 /// Whether new files come only when somebody opens them. What is here already stays. The program that runs reads it in
@@ -204,65 +220,4 @@ pub fn is_on_demand(journal: &Journal) -> bool {
     journal
         .get(cloud::WISH)
         .is_ok_and(|v| v.as_deref() == Some("1"))
-}
-
-#[derive(Debug, Default)]
-pub struct Freed {
-    pub files: usize,
-    pub bytes: u64,
-    /// What stays here, and why.
-    pub kept: Vec<(PathBuf, String)>,
-}
-
-/// Takes the content of a file, or of all files in a folder, away from this computer. Only what is on the server just
-/// like this goes.
-pub fn free(root: &Path, path: &Path) -> Result<Freed, String> {
-    let journal = open_journal(root)?;
-    if !is_on_demand(&journal) {
-        return Err("All files of this folder are to be on this computer. That can be changed under “Choose what to sync”.".into());
-    }
-    let _alone = if cloud::is_served(root) {
-        None
-    } else {
-        let held = lock(root)?;
-        let shortly = cloud::connect_shortly(root).map_err(|e| e.to_string())?;
-        Some((shortly, held)) // In this order they end
-    };
-    let mut kids: HashMap<Option<&str>, Vec<&crate::journal::Base>> = HashMap::new();
-    for b in journal.base.values() {
-        kids.entry(b.parent.as_deref()).or_default().push(b);
-    }
-    let mut freed = Freed::default();
-    let mut open = vec![(None, root.to_path_buf())];
-    while let Some((id, folder)) = open.pop() {
-        for b in kids.get(&id).into_iter().flatten() {
-            let at = folder.join(&b.local_name);
-            if !at.starts_with(path) && !path.starts_with(&at) {
-                continue;
-            }
-            if b.kind == Kind::Folder {
-                open.push((Some(b.id.as_str()), at));
-                continue;
-            }
-            let Ok(meta) = os::look(&at) else {
-                continue; // It was moved or deleted a moment ago
-            };
-            let Some(sha256) = b.sha256.clone().filter(|_| !meta.away) else {
-                continue;
-            };
-            let about = Known {
-                id: b.id.clone(),
-                sha256,
-                size: b.stamp.size,
-            };
-            match cloud::free(&at, &about) {
-                Ok(()) => {
-                    freed.files += 1;
-                    freed.bytes += about.size;
-                }
-                Err(e) => freed.kept.push((at, crate::disk::why(&e))),
-            }
-        }
-    }
-    Ok(freed)
 }

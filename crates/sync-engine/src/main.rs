@@ -348,13 +348,22 @@ fn on_demand(mut args: Args) -> Result<(), String> {
     Ok(())
 }
 
-fn free(args: Args) -> Result<bool, String> {
+fn free(mut args: Args) -> Result<bool, String> {
+    let from_input = args.flag("--token-stdin");
     let path = folder(&args, 0)?;
     let root = path
         .ancestors()
         .find(|p| journal_file(p).exists())
         .ok_or("This lies in no connected folder.")?;
-    let freed = setup::free(root, &path)?;
+    let db = |e: rusqlite::Error| format!("The notes about this folder cannot be used: {e}");
+    let server = open_journal(root)?.get("server").map_err(db)?;
+    let server = server.ok_or("This folder is not connected completely.")?;
+    let key = if from_input {
+        read_token()?
+    } else {
+        keyring::find(&root.display().to_string(), &server).ok_or("There is no key for this folder in the keyring. Connect it again with: dainas-sync connect")?
+    };
+    let freed = setup::free(root, &path, &server, &key)?;
     println!("{} files are on the server only now.", freed.files);
     for (path, why) in &freed.kept {
         println!("Still here: {}: {why}", path.display());
