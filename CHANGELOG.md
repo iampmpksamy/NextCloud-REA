@@ -11,10 +11,11 @@ Begun, see `docs/MILESTONE-06-PROGRESS.md`.
 - Mail: connect mailboxes of any provider with IMAP and SMTP, read, search, answer and send in the browser, with 10 seconds to undo. See `docs/MAIL.md`. Microsoft is not possible.
 - A second part of the server, written in Rust, in a container of its own: `services`. Nothing has to be set up for it. Libraries `axum` 0.8, `tokio` 1, `tokio-postgres` 0.7, `deadpool-postgres` 0.15, `async-imap` 0.12, `lettre` 0.11, `reqwest` 0.12, `rustls` 0.23, `mail-parser` 0.11, `mail-builder` 0.4, `ammonia` 4 and smaller ones, all under MIT, Apache-2.0 or ISC. Two that `ammonia` needs are under the MPL-2.0, see `docs/LICENSE-AUDIT.md`.
 - Word, Excel and PowerPoint files in the browser, also several people at once, if the administrator turns on an office server (Collabora Online, MPL-2.0, a container of its own). New settings `OFFICE_ADDRESS`, `OFFICE_HTTPS`, `OFFICE_PORT`, `OFFICE_MEMORY`, `OFFICE_HOME`. Libraries `hyper` 1 and `hyper-util` 0.1 (both MIT), which `axum` has used already. See `docs/OFFICE.md`.
+- Boards: lists with cards, for oneself or a workspace, moved with the mouse, the keyboard or a button. See `docs/BOARDS.md`.
 - App passwords open either files, or calendars, tasks and contacts. Those that exist open files, as before.
 ### Changed
-- Deleting a workspace also deletes its calendars and address books. Giving the files of a deleted account to somebody else does not give calendars and contacts.
-- Going back to an earlier state on the running server leaves calendars and contacts as they are now.
+- Deleting a workspace also deletes its calendars, address books and boards. Giving the files of a deleted account to somebody else does not give calendars, contacts and boards.
+- Going back to an earlier state on the running server leaves calendars, contacts and boards as they are now.
 ### Fixed
 - If the worker was killed so suddenly that the database did not hear of it, no backup ran any more for up to two hours. The database now notices within half a minute.
 
