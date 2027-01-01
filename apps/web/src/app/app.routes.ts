@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { type CanActivateFn, Router, type Routes } from '@angular/router';
 import { CloudStateService } from './core/cloud-state.service';
+import type { ComposeComponent } from './features/mail/compose.component';
 import type { ContactsComponent } from './features/contacts/contacts.component';
 
 /** Sends people to the page that fits: set up, sign in, or where they wanted to go. */
@@ -88,6 +89,13 @@ export const routes: Routes = [
       { path: 'media/:id', title: title('Player'), loadComponent: () => import('./features/library/player.component').then((m) => m.PlayerComponent) },
       { path: 'calendar', title: title('Calendar'), loadComponent: () => import('./features/calendar/calendar.component').then((m) => m.CalendarComponent) },
       { path: 'contacts', title: title('Contacts'), runGuardsAndResolvers: 'paramsOrQueryParamsChange', canDeactivate: [(page: ContactsComponent) => page.mayLeave()], loadComponent: () => import('./features/contacts/contacts.component').then((m) => m.ContactsComponent) },
+      {
+        path: 'mail',
+        title: title('Mail'),
+        loadComponent: () => import('./features/mail/mail.component').then((m) => m.MailComponent),
+        // Lies over the list, so the list stays as it is
+        children: [{ path: 'new', title: title('New message'), canDeactivate: [(page: ComposeComponent) => page.mayLeave()], loadComponent: () => import('./features/mail/compose.component').then((m) => m.ComposeComponent) }]
+      },
       { path: 'notes', title: title('Notes'), loadComponent: () => import('./features/notes/notes.component').then((m) => m.NotesComponent) },
       { path: 'tasks', title: title('Tasks'), loadComponent: () => import('./features/calendar/tasks.component').then((m) => m.TasksComponent) },
       { path: 'w/:space/files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },
@@ -103,6 +111,7 @@ export const routes: Routes = [
       { path: 'settings/notifications', title: title('Notifications'), loadComponent: () => import('./features/settings/notification-settings.component').then((m) => m.NotificationSettingsComponent) },
       { path: 'settings/devices', title: title('Security and devices'), loadComponent: () => import('./features/settings/devices.component').then((m) => m.DevicesComponent) },
       { path: 'settings/apps', title: title('Other apps'), loadComponent: () => import('./features/settings/apps.component').then((m) => m.AppsComponent) },
+      { path: 'settings/mail', title: title('Mailboxes'), loadComponent: () => import('./features/mail/mailboxes.component').then((m) => m.MailboxesComponent) },
       { path: 'settings/workspaces', title: title('Workspaces'), loadComponent: () => import('./features/workspaces/workspaces.component').then((m) => m.WorkspacesComponent) },
       { path: 'settings/workspaces/:id', title: title('Workspace'), loadComponent: () => import('./features/workspaces/workspace.component').then((m) => m.WorkspaceComponent) },
       { path: 'settings/release', title: title('Release status'), loadComponent: () => import('./features/settings/release.component').then((m) => m.ReleaseComponent) },

@@ -34,6 +34,17 @@ import type {
   FoundBackup,
   Job,
   LoginRequest,
+  Mailbox,
+  MailboxInput,
+  MailChange,
+  MailFolders,
+  MailLetter,
+  MailList,
+  MailMessage,
+  MailOpenSending,
+  MailPlace,
+  MailAttached,
+  MailSending,
   MailSettings,
   MailSettingsInput,
   NewPassword,
@@ -191,7 +202,7 @@ export class UploadMemory {
 export class UploadError extends Error {}
 
 /** `crypto.randomUUID` does not exist on pages without HTTPS. */
-function newId(): string {
+export function newId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
@@ -231,6 +242,8 @@ export interface UploadOptions {
   /** Asked when the name is taken. Return how to settle it, or null to give up. */
   onConflict?: (existing: FileItem) => Promise<{ name?: string; replaces?: string } | null>;
 }
+
+const placeQuery = (p: MailPlace) => new URLSearchParams({ folder: p.folder, validity: String(p.validity), uid: String(p.uid) }).toString();
 
 export class DainasCloudClient {
   constructor(private readonly baseUrl = '/api/v1') {}
@@ -277,6 +290,10 @@ export class DainasCloudClient {
       this.csrfToken = now.csrfToken ?? this.csrfToken;
       return this.send<T>(path, method, body, signal);
     }
+  }
+
+  private look<T>(path: string, quietly = false): Promise<T> {
+    return quietly ? this.send(path, 'GET', undefined, undefined, true) : this.request(path);
   }
 
   private async send<T>(path: string, method: string, body?: unknown, signal?: AbortSignal, quietly = false): Promise<T> {
@@ -598,6 +615,77 @@ export class DainasCloudClient {
   }
   removeContact(id: string, version: string): Promise<void> {
     return this.request(`/contacts/${encodeURIComponent(id)}`, 'DELETE', { version });
+  }
+
+  // ── Mail ──
+
+  listMailboxes(): Promise<Mailbox[]> {
+    return this.request('/mail/accounts');
+  }
+  /** Asks both servers, and stores nothing. With an id: with the stored password, if none is given. */
+  testMailbox(input: MailboxInput, id?: string): Promise<void> {
+    return this.request(id ? `/mail/accounts/${encodeURIComponent(id)}/test` : '/mail/accounts/test', 'POST', input);
+  }
+  connectMailbox(input: MailboxInput): Promise<{ id: string }> {
+    return this.request('/mail/accounts', 'POST', input);
+  }
+  changeMailbox(id: string, input: MailboxInput): Promise<void> {
+    return this.request(`/mail/accounts/${encodeURIComponent(id)}`, 'PUT', input);
+  }
+  removeMailbox(id: string): Promise<void> {
+    return this.request(`/mail/accounts/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  /** `quietly`: asked by the page itself, see `listNotifications` */
+  mailFolders(box: string, quietly = false): Promise<MailFolders> {
+    return this.look(`/mail/accounts/${encodeURIComponent(box)}/folders`, quietly);
+  }
+  /** The newest mails, or those before the one with the number `before`. */
+  listMail(box: string, folder: string, options: { search?: string; before?: number; validity?: number; quietly?: boolean } = {}): Promise<MailList> {
+    const query = new URLSearchParams({ folder });
+    for (const [name, value] of Object.entries(options)) if (value) query.set(name, String(value));
+    return this.look(`/mail/accounts/${encodeURIComponent(box)}/messages?${query}`, options.quietly);
+  }
+  readMail(box: string, place: MailPlace, images = false): Promise<MailMessage> {
+    return this.request(`/mail/accounts/${encodeURIComponent(box)}/message?${placeQuery(place)}${images ? '&images=1' : ''}`);
+  }
+  mailPartUrl(box: string, place: MailPlace, part: number): string {
+    return `${this.baseUrl}/mail/accounts/${encodeURIComponent(box)}/part?${placeQuery(place)}&part=${part}`;
+  }
+  async readMailPart(box: string, place: MailPlace, part: number): Promise<Blob> {
+    const res = await fetch(this.mailPartUrl(box, place, part), { credentials: 'same-origin', headers: this.accountId ? { 'X-Account': this.accountId } : {} });
+    if (res.ok) return res.blob();
+    const err = (await res.json().catch(() => undefined)) as Partial<StructuredErrorResponse> | undefined;
+    throw new CloudApiError(res.status, err?.code ?? `HTTP_${res.status}`, err?.message ?? 'This attachment could not be loaded.');
+  }
+  /** `erased`: it did not go to the trash, but is gone. */
+  changeMail(box: string, change: MailChange): Promise<{ erased: boolean }> {
+    return this.request(`/mail/accounts/${encodeURIComponent(box)}/change`, 'POST', change);
+  }
+  saveMailDraft(box: string, letter: MailLetter): Promise<{ place: MailPlace; attachments: MailAttached[]; savedAt: string }> {
+    return this.request(`/mail/accounts/${encodeURIComponent(box)}/drafts`, 'POST', letter);
+  }
+  /** It leaves after some seconds. Until then it can be called back. Without `place` the server had it already. */
+  /** Refused if the draft was changed elsewhere, see `MailLetter.form`. */
+  discardMailDraft(box: string, draft: { id: string; form: string; known: MailPlace | null }): Promise<void> {
+    return this.request(`/mail/accounts/${encodeURIComponent(box)}/discard`, 'POST', draft);
+  }
+  sendMail(box: string, letter: MailLetter): Promise<{ sending: MailSending; place?: MailPlace; attachments?: MailAttached[] }> {
+    return this.request(`/mail/accounts/${encodeURIComponent(box)}/send`, 'POST', letter);
+  }
+  /** Everything of this person that is on its way or did not arrive, also from before the page was loaded */
+  async openMailSendings(): Promise<MailOpenSending[]> {
+    return (await this.request<{ sendings: MailOpenSending[] }>('/mail/sending')).sendings;
+  }
+  mailSending(id: string): Promise<{ sending: MailSending; place: MailPlace | null }> {
+    return this.request(`/mail/sending/${encodeURIComponent(id)}`);
+  }
+  /** How it ended is not listed any more. A mail that is still on its way is not touched. */
+  mailHeard(id: string): Promise<void> {
+    return this.request(`/mail/sending/${encodeURIComponent(id)}/heard`, 'POST');
+  }
+  /** Says what became of it: it may have left a moment before. */
+  async callBackMail(id: string): Promise<MailSending> {
+    return (await this.request<{ sending: MailSending }>(`/mail/sending/${encodeURIComponent(id)}`, 'DELETE')).sending;
   }
 
   // ── Other views of the files ──
@@ -953,7 +1041,7 @@ export class DainasCloudClient {
   // ── Notifications ──
   /** `quietly`: asked by the page itself. It does not count as use, and nobody is asked to sign in for it. */
   listNotifications(quietly = false): Promise<NotificationList> {
-    return quietly ? this.send('/notifications', 'GET', undefined, undefined, true) : this.request('/notifications');
+    return this.look('/notifications', quietly);
   }
   readNotifications(which: ReadNotifications): Promise<void> {
     return this.request('/notifications/read', 'POST', which);

@@ -5,7 +5,10 @@ import path from 'node:path';
 import type { AxeResults } from 'axe-core';
 import { type Browser, chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { dovecot, ImapClient } from '../helpers/imap';
 import { call, type Machine, machine, newest, put } from '../helpers/machine';
+import { type MailServer, startMailServer } from '../helpers/mail-server';
+import { startServices, type TestServices } from '../helpers/services';
 import { PASSWORD, type Person, startServer, type TestServer } from '../helpers/test-server';
 import { root, startWeb, type TestWeb } from '../helpers/web';
 
@@ -23,6 +26,8 @@ const routes = [...fs.readFileSync(path.join(root, 'apps/web/src/app/app.routes.
 describe('Every page follows the rules for accessibility that a program can check', () => {
   let m: Machine;
   let web: TestWeb;
+  let services: TestServices;
+  let smtp: MailServer;
   let browser: Browser;
   let page: Page;
   let tom: Person;
@@ -71,7 +76,19 @@ describe('Every page follows the rules for accessibility that a program can chec
     tom = await server.signIn('tom');
     const lena = await server.signIn('lena');
     await server.app.listen(0, '127.0.0.1');
-    web = await startWeb((server.app.getHttpServer().address() as AddressInfo).port);
+    const imap = dovecot();
+    smtp = await startMailServer({ password: imap.password });
+    services = await startServices(server, { certificates: [imap.certificate, smtp.certificate] });
+    web = await startWeb((server.app.getHttpServer().address() as AddressInfo).port, '127.0.0.1', 0, services.port);
+    const username = `admin-${crypto.randomUUID()}`;
+    const other = await ImapClient.open(username);
+    for (const name of ['Sent', 'Drafts', 'Trash']) await other.say(`CREATE ${name}`);
+    await other.add('INBOX', `From: Anna <anna@example.org>\r\nTo: admin@example.com, lena@example.com\r\nSubject: Plan\r\nDate: Fri, 1 Jan 2027 10:00:00 +0000\r\nContent-Type: text/html\r\n\r\n<p>Hello <a href="https://example.org">there</a></p><img src="https://example.org/a.png" alt="Logo">\r\n`);
+    other.close();
+    const box = { address: 'admin@example.com', name: 'Admin', username, password: imap.password, imap: { host: 'localhost', port: imap.port, security: 'tls' }, smtp: { host: 'localhost', port: smtp.port, security: 'tls' } };
+    const session = await fetch(`${web.url}/api/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: PASSWORD }) });
+    const made = await fetch(`${web.url}/api/v1/mail/accounts`, { method: 'POST', headers: { Cookie: session.headers.getSetCookie()[0]!.split(';')[0]!, 'X-CSRF-Token': ((await session.json()) as { csrfToken: string }).csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify(box) });
+    expect(made.status).toBe(201);
     browser = await chromium.launch();
     // Something of everything, so that no list is empty
     const folder = async (p: Person, name: string, more: object = {}) => String((await call(p, 'post', '/files/folders', { parentId: null, name, ...more }).expect(201)).body.id);
@@ -114,6 +131,8 @@ describe('Every page follows the rules for accessibility that a program can chec
   afterAll(async () => {
     await browser?.close();
     await web?.close();
+    await services?.close();
+    await smtp?.close();
     await m?.close();
   });
 
@@ -176,6 +195,8 @@ describe('Every page follows the rules for accessibility that a program can chec
       ...(await visit('calendar', '/calendar?view=month')),
       ...(await visit('contacts')),
       ...(await visit('contacts', `/contacts?id=${ids['contact']}`)),
+      ...(await visit('mail')),
+      ...(await visit('new', '/mail/new')),
       ...(await visit('notes')),
       ...(await visit('notes', `/notes?id=${ids['note']}`)),
       ...(await visit('tasks')),
@@ -213,6 +234,20 @@ describe('Every page follows the rules for accessibility that a program can chec
       await back();
       if (back === escape) await expect.poll(() => page.locator('dialog[open]').count(), { message: `${what}: Escape closes it` }).toBe(0);
     };
+    await open('/mail');
+    await step('a mail', async () => {
+      await page.getByRole('list', { name: 'Mails' }).getByRole('link').click();
+      await page.getByRole('link', { name: 'Reply to all' }).waitFor();
+    }, async () => undefined);
+    await step('answer', async () => {
+      await page.getByRole('link', { name: 'Reply', exact: true }).click();
+      await button('Attach from files').click();
+    }, async () => {
+      await button('Cancel').click();
+      await button('Close').click();
+    });
+    await open('/settings/mail');
+    await step('change a mailbox', () => button('Change admin@example.com').click(), () => button('Cancel').click());
     await open('/calendar');
     await step('new event', () => button('New event').click());
     await open('/tasks');

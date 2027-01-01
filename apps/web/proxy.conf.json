@@ -1,4 +1,9 @@
 {
+  "/api/v1/mail": {
+    "target": "http://127.0.0.1:3100",
+    "secure": false,
+    "changeOrigin": true
+  },
   "/api": {
     "target": "http://127.0.0.1:3000",
     "secure": false,
