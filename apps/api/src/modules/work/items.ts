@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { BadText, escape, isPart, type Line, line, lines, make, param, type Part, parts, read, set, setText, textOf, write } from './lines';
 import { expand, readRule, type Rule } from './rules';
-import { DAY, describe, MINUTE, named, readDuration, readTime, sameTime, type Time, toMoment, UTC, type Wall, writeWall, type Zone, zonesOf } from './zones';
+import { DAY, describe, MINUTE, named, readDuration, readTime, sameTime, type Time, toMoment, toWall, UTC, type Wall, wallIn, writeWall, type Zone, zonesOf } from './zones';
 
 /** One event or task as it is stored: with all its exceptions, and with everything that only other programs know. */
 export interface Item {
@@ -14,6 +14,8 @@ export interface Item {
   exceptions: Part[];
   zoneOf: (id: string | undefined) => Zone;
 }
+/** More zones than any real entry names. Each one costs time. */
+const MOST_ZONES = 50;
 const KINDS: Record<string, Item['kind']> = { VEVENT: 'event', VTODO: 'task' };
 
 export function readItem(text: string): Item {
@@ -26,7 +28,12 @@ export function readItem(text: string): Item {
   if (!uid || uid.length > 1000 || all.some((p) => line(p, 'UID')?.value.trim() !== uid)) throw new BadText('An entry needs one UID.');
   const masters = all.filter((p) => !line(p, 'RECURRENCE-ID'));
   if (masters.length > 1) throw new BadText('This is more than one entry.');
+  const named = new Set<string>();
+  const count = (p: Part): void => p.content.forEach((c) => (isPart(c) ? count(c) : c.params.has('TZID') && named.add(param(c, 'TZID') ?? '')));
+  count(root);
+  if (named.size > MOST_ZONES) throw new BadText('This names too many time zones.');
   const zoneOf = zonesOf(root);
+  if (all.some((p) => line(p, 'RECURRENCE-ID') && !readTime(line(p, 'RECURRENCE-ID'), zoneOf))) throw new BadText('A date of a repeating entry cannot be read.');
   if (kind === 'event' && all.some((p) => !readTime(line(p, 'DTSTART'), zoneOf))) throw new BadText('An event needs a start.');
   return { root, kind, uid, master: masters[0] ?? null, exceptions: all.filter((p) => p !== masters[0]), zoneOf };
 }
@@ -57,10 +64,7 @@ function untilOf(rule: Rule, start: Time): number {
   if (t.day) return start.day ? t.wall : t.wall + DAY - 1;
   if (start.day) return Math.floor(t.wall / DAY) * DAY;
   if (t.zone.name !== 'UTC' || start.zone.name === 'UTC' || start.zone.name === null) return t.wall;
-  // The offset at that moment, found from the clock: one try more, in case it changed in between
-  let wall = t.wall - (start.zone.toMoment(t.wall) - t.wall);
-  wall = t.wall - (start.zone.toMoment(wall) - wall);
-  return wall;
+  return wallIn(start.zone, t.wall);
 }
 
 const timesIn = (item: Item, part: Part, name: string): Time[] =>
@@ -80,6 +84,7 @@ export interface Budget {
   cut?: boolean;
 }
 
+const MOST_AT_ONCE = 5000;
 /** Between two moments. `viewer`: the zone in which times without a zone are meant. */
 export function occurrences(item: Item, from: number, to: number, viewer: string, budget: Budget): Occurrence[] {
   const out: Occurrence[] = [];
@@ -119,6 +124,10 @@ export function occurrences(item: Item, from: number, to: number, viewer: string
     // Some programs name a whole day for an event that has a time
     if (seen.has(moment) || skipped.has(at.day ? `d${at.wall}` : `m${moment}`) || skipped.has(`d${Math.floor(at.wall / DAY) * DAY}`)) continue;
     seen.add(moment);
+    if (out.length >= MOST_AT_ONCE) {
+      budget.cut = true;
+      break;
+    }
     const end = at.day ? { ...at, wall: at.wall + wallLength } : endAfter(at, length, viewer);
     add(master, at, end, at);
   }
@@ -275,12 +284,24 @@ export function finish(item: Item): string {
   return write(item.root);
 }
 
+/** What the page shows of a text: one line, or the beginning of a long one. */
+export const shown = {
+  // eslint-disable-next-line no-control-regex
+  line: (part: Part, name: string, most: number) => textOf(part, name).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, most).trim(),
+  // eslint-disable-next-line no-control-regex
+  notes: (part: Part) => textOf(part, 'DESCRIPTION').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, 20_000)
+};
+/** Only what is different from what was shown. Otherwise the end of a long text would be lost by changing something else. */
+function setNotes(part: Part, notes: string): void {
+  if (notes === shown.notes(part)) return;
+  setText(part, 'DESCRIPTION', notes);
+  // The same notes in another form would now say something else
+  set(part, 'X-ALT-DESC', null);
+}
 function apply(part: Part, change: EventChange): void {
-  setText(part, 'SUMMARY', change.title);
-  setText(part, 'LOCATION', change.location);
-  setText(part, 'DESCRIPTION', change.notes);
-  // Word of the same notes in another form, which would now say something else
-  if (line(part, 'X-ALT-DESC')) set(part, 'X-ALT-DESC', null);
+  if (change.title !== shown.line(part, 'SUMMARY', 500)) setText(part, 'SUMMARY', change.title);
+  if (change.location !== shown.line(part, 'LOCATION', 1000)) setText(part, 'LOCATION', change.location);
+  setNotes(part, change.notes);
   if (change.guests !== 'keep') {
     const before = new Map(lines(part, 'ATTENDEE').map((l) => [mailOf(l), l]));
     const host = mailOf(line(part, 'ORGANIZER')) ?? change.organizer?.email.toLowerCase() ?? null;
@@ -311,37 +332,67 @@ function setSpan(part: Part, start: Time, end: Time): void {
 function askAgain(part: Part): void {
   part.content = part.content.map((c) => (isPart(c) || c.name !== 'ATTENDEE' || !param(c, 'PARTSTAT') ? c : make(c.name, c.value, { ...Object.fromEntries(c.params), PARTSTAT: 'NEEDS-ACTION' })));
 }
-const spanChanged = (a: Span, b: { start: Time; end: Time }) => !sameTime(a.start, b.start) || !sameTime(a.end, b.end) || a.start.day !== b.start.day || a.start.zone.name !== b.start.zone.name;
+/** The end as the page shows it: a clock time in the zone of the start. */
+export const endLikeStart = (a: Span): Wall => (a.end.day || a.end.zone.name === a.start.zone.name || a.start.zone.name === null ? a.end.wall : wallIn(a.start.zone, momentOf(a.end)));
+const spanChanged = (a: Span, b: { start: Time; end: Time }) => !sameTime(a.start, b.start) || (!sameTime(a.end, b.end) && endLikeStart(a) !== b.end.wall) || a.start.day !== b.start.day || a.start.zone.name !== b.start.zone.name;
 
 export const isRepeating = (item: Item) => Boolean(item.master && (line(item.master, 'RRULE') || line(item.master, 'RDATE'))) || item.exceptions.length > 0;
 
 /** The date with this name, or undefined. */
 export function findOccurrence(item: Item, original: Time, viewer: string): Occurrence | undefined {
   const at = momentFor(original, viewer);
-  const exception = item.exceptions.find((p) => {
-    const id = readTime(line(p, 'RECURRENCE-ID'), item.zoneOf);
-    return id && momentFor(id, viewer) === at;
-  });
-  if (exception) {
-    const span = spanOf(item, exception)!;
-    return { part: exception, ...span, original };
+  for (const part of item.exceptions) {
+    const id = readTime(line(part, 'RECURRENCE-ID'), item.zoneOf);
+    const span = id && momentFor(id, viewer) === at && spanOf(item, part);
+    if (span) return { part, ...span, original: id };
   }
   return occurrences({ ...item, exceptions: [] }, at, at + 1, viewer, { steps: 50_000 }).find((o) => o.original && momentFor(o.original, viewer) === at);
 }
 
 export class NotPossible extends Error {}
 
+/** One date of several as a part of its own. It holds everything except how it repeats. */
+function instanceOf(at: Occurrence): Part {
+  const part: Part = { name: at.part.name, content: at.part.content.filter((c) => isPart(c) || !['RRULE', 'RDATE', 'EXDATE', 'EXRULE', 'CREATED'].includes(c.name)).map((c) => (isPart(c) ? structuredCopy(c) : c)) };
+  if (line(part, 'RECURRENCE-ID')) return part;
+  set(part, 'RECURRENCE-ID', timeLine('RECURRENCE-ID', at.original!));
+  setSpan(part, at.start, at.end);
+  return part;
+}
+
+/** A moment of a series as a time of the clock in its zone. So it goes along when the series moves, also across summer time. */
+const inSeries = (t: Time, start: Time, viewer: string): Time => {
+  if (t.day || start.day || t.zone.name === start.zone.name) return t;
+  const moment = momentFor(t, viewer);
+  const same = { ...start, wall: start.zone.name === null ? toWall(moment, viewer) : wallIn(start.zone, moment) };
+  // Of an hour that comes twice, this is the second one
+  return momentFor(same, viewer) === moment ? same : t;
+};
+
+/** The rule after all dates have moved by whole days. Everything that it says otherwise stays. */
+function moveRule(part: Part, before: Repeat, start: Time, by: number): void {
+  const old = line(part, 'RRULE')!;
+  const has = (key: string) => new RegExp(`(?:^|;)${key}=`, 'i').test(old.value);
+  const turn = (d: string) => WEEKDAYS[(((WEEKDAYS.indexOf(d) + by) % 7) + 7) % 7]!;
+  // A date or month in the rule was the one of the start, or the page could not have shown it
+  const keys = old.value.toUpperCase().split(';').filter((p) => p && !/^(UNTIL|BYDAY|WKST|BYMONTHDAY|BYMONTH)=/.test(p));
+  const kept = by ? [] : old.value.toUpperCase().split(';').filter((p) => /^BYMONTH(DAY)?=/.test(p));
+  const days = /(?:^|;)BYDAY=([^;]*)/i.exec(old.value)?.[1];
+  const week = /(?:^|;)WKST=(\w\w)/i.exec(old.value)?.[1]?.toUpperCase();
+  const until = before.until && ruleLine({ ...before, count: null, until: new Date(Date.parse(before.until) + by * DAY).toISOString().slice(0, 10) }, start).value.split(';').find((p) => p.startsWith('UNTIL='));
+  // Where the week begins matters only for every second week and so on
+  const weekStart = week || (by && before.every === 'week' && before.interval > 1) ? [`WKST=${turn(week ?? 'MO')}`] : [];
+  set(part, 'RRULE', make('RRULE', [...keys, ...kept, ...(has('BYDAY') ? [`BYDAY=${days!.toUpperCase().split(',').map((d) => turn(d.trim())).join(',')}`] : []), ...weekStart, ...(until ? [until] : [])].join(';')));
+}
+
 export function changeEvent(item: Item, change: EventChange, at: Occurrence | null, scope: 'all' | 'this', viewer: string): void {
   if (scope === 'this' && at?.original) {
     let part = at.part;
     const moved = spanChanged(at, change);
     if (part === item.master) {
-      // The copy of a date holds everything except how it repeats
-      part = { name: part.name, content: part.content.filter((c) => isPart(c) || !['RRULE', 'RDATE', 'EXDATE', 'EXRULE', 'CREATED'].includes(c.name)).map((c) => (isPart(c) ? structuredCopy(c) : c)) };
-      set(part, 'RECURRENCE-ID', timeLine('RECURRENCE-ID', at.original));
+      part = instanceOf(at);
       item.root.content.push(part);
       item.exceptions.push(part);
-      setSpan(part, at.start, at.end);
     }
     apply(part, change);
     if (moved) {
@@ -359,20 +410,32 @@ export function changeEvent(item: Item, change: EventChange, at: Occurrence | nu
   const moved = spanChanged(seen, change);
   apply(master, change);
   if (moved) {
-    // From the date that was open to the first one
-    const by = change.start.wall - seen.start.wall;
-    if (before === 'other' && change.repeat === 'keep' && (Math.floor(change.start.wall / DAY) !== Math.floor(seen.start.wall / DAY) || change.start.day !== old.start.day)) {
+    // From the date that was open to the first one. Counted in times of the clock, so that it is right in summer and winter.
+    const [toDay, whole] = [change.start.day, (wall: Wall) => Math.floor(wall / DAY) * DAY];
+    const by = toDay ? whole(change.start.wall) - whole(seen.start.wall) : change.start.wall - seen.start.wall;
+    const start: Time = { ...change.start, wall: (toDay ? whole(old.start.wall) : old.start.wall) + by };
+    const days = (whole(start.wall) - whole(old.start.wall)) / DAY;
+    if (before === 'other' && change.repeat === 'keep' && (days || toDay !== old.start.day)) {
       throw new NotPossible('This repeats by a rule that only the other app knows. Change the day there, or only for this date.');
     }
-    const start: Time = { ...change.start, wall: (change.start.day ? Math.floor(old.start.wall / DAY) * DAY : old.start.wall) + (change.start.day && !old.start.day ? Math.round(by / DAY) * DAY : by) };
-    const dates = item.exceptions.map((p) => ({ p, id: readTime(line(p, 'RECURRENCE-ID'), item.zoneOf)! }));
-    const shift = (t: Time): Time => ({ ...start, wall: start.day ? Math.floor((t.wall + by) / DAY) * DAY : t.zone.name === old.start.zone.name ? t.wall + by : start.wall + (momentFor(t, viewer) - momentFor(old.start, viewer)) });
-    const gone = timesIn(item, master, 'EXDATE').map(shift);
+    const shift = (t: Time): Time => {
+      const at = inSeries(t, old.start, viewer);
+      // Some programs name a whole day for an event that has a time
+      if (at.day && !old.start.day && !toDay) return { ...at, wall: at.wall + days * DAY };
+      if (toDay) return { ...start, wall: whole(at.wall) + days * DAY };
+      return at.zone.name !== old.start.zone.name && !at.day ? { ...at, wall: at.wall + by } : { ...start, wall: at.wall + by };
+    };
+    const ids = item.exceptions.map((p) => shift(readTime(line(p, 'RECURRENCE-ID'), item.zoneOf)!));
+    const [gone, more] = ['EXDATE', 'RDATE'].map((name) => timesIn(item, master, name).map(shift)) as [Time[], Time[]];
+    const periods = lines(master, 'RDATE').some((l) => l.value.includes('/'));
     setSpan(master, start, { ...change.end, wall: start.wall + (change.end.wall - change.start.wall) });
-    set(master, 'EXDATE', null);
-    const first = master.content.findIndex(isPart);
-    master.content.splice(first < 0 ? master.content.length : first, 0, ...gone.map((t) => timeLine('EXDATE', t)));
-    for (const { p, id } of dates) set(p, 'RECURRENCE-ID', timeLine('RECURRENCE-ID', shift(id)));
+    for (const [name, times] of [['EXDATE', gone], ...(periods ? [] : [['RDATE', more] as const])] as const) {
+      set(master, name, null);
+      const first = master.content.findIndex(isPart);
+      master.content.splice(first < 0 ? master.content.length : first, 0, ...times.map((t) => timeLine(name, t)));
+    }
+    item.exceptions.forEach((p, i) => set(p, 'RECURRENCE-ID', timeLine('RECURRENCE-ID', ids[i]!)));
+    if (change.repeat === 'keep' && before && before !== 'other') moveRule(master, before, start, days);
     askAgain(master);
   }
   const now = spanOf(item, master)!;
@@ -380,14 +443,16 @@ export function changeEvent(item: Item, change: EventChange, at: Occurrence | nu
     for (const name of ['RRULE', 'RDATE', 'EXRULE']) set(master, name, null);
     if (change.repeat) set(master, 'RRULE', ruleLine(change.repeat, now.start));
     else set(master, 'EXDATE', null);
-  } else if (moved && before && before !== 'other' && before.until) set(master, 'RRULE', ruleLine(before, now.start)); // Its end has the old time
-  // A date that is no longer one of them would appear beside the others
-  const lost = item.exceptions.filter((p) => {
-    const id = readTime(line(p, 'RECURRENCE-ID'), item.zoneOf)!;
-    return !occurrences({ ...item, exceptions: [] }, momentFor(id, viewer), momentFor(id, viewer) + 1, viewer, { steps: 50_000 }).some((o) => o.original && momentFor(o.original, viewer) === momentFor(id, viewer));
-  });
-  item.exceptions = item.exceptions.filter((p) => !lost.includes(p));
-  item.root.content = item.root.content.filter((c) => !isPart(c) || !lost.includes(c));
+    // A date that is no longer one of them would appear beside the others
+    const plain: Item = { ...item, exceptions: [], master: { ...master, content: master.content.filter((c) => isPart(c) || c.name !== 'EXDATE') } };
+    const budget: Budget = { steps: 200_000 };
+    const lost = item.exceptions.filter((p) => {
+      const at = momentFor(readTime(line(p, 'RECURRENCE-ID'), item.zoneOf)!, viewer);
+      return !occurrences(plain, at, at + 1, viewer, budget).some((o) => o.original && momentFor(o.original, viewer) === at) && !budget.cut;
+    });
+    item.exceptions = item.exceptions.filter((p) => !lost.includes(p));
+    item.root.content = item.root.content.filter((c) => !isPart(c) || !lost.includes(c));
+  } else if (moved && change.repeat !== 'keep' && before && before !== 'other' && before.until) set(master, 'RRULE', ruleLine(before, now.start)); // Its end has the old time
   newer(master);
   touched(master);
 }
@@ -401,7 +466,7 @@ export function removeOccurrence(item: Item, at: Occurrence, viewer: string): bo
   }
   if (!item.master) return !item.exceptions.length;
   const first = item.master.content.findIndex(isPart);
-  item.master.content.splice(first < 0 ? item.master.content.length : first, 0, timeLine('EXDATE', at.original!));
+  item.master.content.splice(first < 0 ? item.master.content.length : first, 0, timeLine('EXDATE', inSeries(at.original!, spanOf(item, item.master)?.start ?? at.original!, viewer)));
   newer(item.master);
   touched(item.master);
   const bounds = boundsOf(item);
@@ -409,8 +474,15 @@ export function removeOccurrence(item: Item, at: Occurrence, viewer: string): bo
 }
 
 /** For a mail to guests: METHOD says what they should do with it. Reminders are nobody else's business. */
-export function invitation(item: Item, method: 'REQUEST' | 'CANCEL'): string {
+export function invitation(item: Item, method: 'REQUEST' | 'CANCEL', only?: Occurrence): string {
   const copy = readItem(finish(item));
+  if (only?.original) {
+    // Whoever is asked about one date gets this date, and nothing about the others
+    const part = structuredCopy(instanceOf(only));
+    copy.root.content = [...copy.root.content.filter((c) => !isPart(c) || c.name === 'VTIMEZONE'), part];
+    [copy.master, copy.exceptions] = [null, [part]];
+    settleZones(copy);
+  }
   for (const p of [copy.master, ...copy.exceptions]) {
     if (!p) continue;
     p.content = p.content.filter((c) => !isPart(c) || c.name !== 'VALARM');
@@ -441,8 +513,8 @@ export const isDone = (part: Part) => ['COMPLETED', 'CANCELLED'].includes(line(p
 
 export function changeTask(item: Item, change: TaskChange): void {
   const part = item.master ?? item.exceptions[0]!;
-  if (change.title !== undefined) setText(part, 'SUMMARY', change.title);
-  if (change.notes !== undefined) setText(part, 'DESCRIPTION', change.notes);
+  if (change.title !== undefined && change.title !== shown.line(part, 'SUMMARY', 500)) setText(part, 'SUMMARY', change.title);
+  if (change.notes !== undefined) setNotes(part, change.notes);
   if (change.priority !== undefined && change.priority !== priorityOf(part)) set(part, 'PRIORITY', change.priority === 'normal' ? null : make('PRIORITY', change.priority === 'high' ? '1' : '9'));
   if (change.due !== undefined) {
     const [start, due] = [readTime(line(part, 'DTSTART'), item.zoneOf), dueOf(item, part)];
@@ -461,6 +533,7 @@ export function changeTask(item: Item, change: TaskChange): void {
     if (next) {
       // The next one is due. So the task stays, as other programs do it too.
       changeTask(item, { due: next });
+      set(part, 'PERCENT-COMPLETE', null);
     } else {
       set(part, 'STATUS', make('STATUS', change.done ? 'COMPLETED' : 'NEEDS-ACTION'));
       set(part, 'COMPLETED', change.done ? make('COMPLETED', stamp()) : null);
@@ -487,7 +560,9 @@ function nextDate(item: Item, part: Part): Time | null {
     const last = { ...start, wall: until };
     set(part, 'RRULE', make('RRULE', `${text};UNTIL=${start.day ? writeWall(until, true) : start.zone.name === null ? writeWall(until) : `${writeWall(last.zone.toMoment(until))}Z`}`));
   }
-  const next = expand(start.wall, { ...rule, count: null }, start.wall + 1, start.wall + 20_000 * DAY, { steps: 20_000 }, until).times[0];
+  const gone = new Set(timesIn(item, part, 'EXDATE').map((t) => (t.day ? `d${t.wall}` : `m${momentOf(t)}`)));
+  const next = expand(start.wall, { ...rule, count: null }, start.wall + 1, start.wall + 20_000 * DAY, { steps: 20_000 }, until).times
+    .find((wall) => !gone.has(`d${Math.floor(wall / DAY) * DAY}`) && !gone.has(`m${momentOf({ ...start, wall })}`));
   return next === undefined ? null : { ...(due ?? start), wall: next + (due ? due.wall - start.wall : 0) };
 }
 

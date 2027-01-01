@@ -20,13 +20,33 @@ function formatOf(zone: string): Intl.DateTimeFormat | null {
     }
     // Names come from outside
     if (formats.size > 1000) formats.clear();
+    if (offsets.size > 1000) offsets.clear();
     formats.set(zone, f);
   }
   return f;
 }
 export const isZone = (name: string) => /^[A-Za-z][A-Za-z0-9_+\-/]{0,60}$/.test(name) && formatOf(name) !== null;
 
-export function toWall(moment: number, zone: string): Wall {
+/** Offsets that are known already, for each zone. Asking Intl takes a thousand times longer. */
+const offsets = new Map<string, Map<number, number>>();
+const QUARTER = 15 * MINUTE;
+/** Zones change their offset on a quarter of an hour, and not twice within a day. Before 1970 that is not sure. */
+function offsetAt(moment: number, zone: string): number {
+  if (moment < 0) return askWall(moment, zone) - moment;
+  let known = offsets.get(zone);
+  if (!known || known.size > 5000) offsets.set(zone, (known = new Map()));
+  const ask = (at: number) => {
+    let offset = known.get(at);
+    if (offset === undefined) known.set(at, (offset = askWall(at, zone) - at));
+    return offset;
+  };
+  const day = Math.floor(moment / DAY) * DAY;
+  const offset = ask(day);
+  return offset === ask(day + DAY) ? offset : ask(Math.floor(moment / QUARTER) * QUARTER);
+}
+export const toWall = (moment: number, zone: string): Wall => moment + offsetAt(moment, zone);
+
+function askWall(moment: number, zone: string): Wall {
   const p: Record<string, string> = {};
   for (const { type, value } of formatOf(zone)!.formatToParts(moment)) p[type] = value;
   const year = p['era'] === 'BC' ? 1 - Number(p['year']) : Number(p['year']);
@@ -37,7 +57,7 @@ export function toWall(moment: number, zone: string): Wall {
 
 /** Of two moments with the same time the first. A time that the clock skips is as far after the jump as it was after its begin. */
 export function toMoment(wall: Wall, zone: string): number {
-  const offset = (m: number) => toWall(m, zone) - m;
+  const offset = (m: number) => offsetAt(m, zone);
   const [before, after] = [offset(wall - DAY), offset(wall + DAY)];
   if (before === after) return wall - before;
   const first = wall - before;
@@ -46,13 +66,24 @@ export function toMoment(wall: Wall, zone: string): number {
   return offset(second) === after ? second : first;
 }
 
+/** The other way round for any zone, also for those that only their text describes. */
+export function wallIn(zone: Zone, moment: number): Wall {
+  if (zone.name !== null && zone.name !== 'UTC' && zone.isKnown) return toWall(moment, zone.name);
+  let wall = moment - (zone.toMoment(moment) - moment);
+  // One try more, in case the clocks changed in between
+  wall = moment - (zone.toMoment(wall) - wall);
+  return wall;
+}
+
 export interface Zone {
+  /** To this server, and not only to the text in which it stands. */
+  isKnown?: boolean;
   /** Null: the time is meant wherever one is. */
   name: string | null;
   toMoment(wall: Wall): number;
 }
 
-export const named = (name: string): Zone => ({ name, toMoment: (w) => toMoment(w, name) });
+export const named = (name: string): Zone => ({ name, isKnown: true, toMoment: (w) => toMoment(w, name) });
 export const UTC: Zone = { name: 'UTC', toMoment: (w) => w };
 
 /** `+0530` as milliseconds. */
@@ -61,31 +92,51 @@ function offsetOf(value: string | undefined): number | null {
   return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4] ?? 0)) * 1000 : null;
 }
 
-/** For names that only the program knows that wrote them: the rules stand in the same text. */
+/** For names that only the program knows that wrote them: the rules stand in the same text. Limits, as anything can be in it. */
 function described(name: string, part: Part): Zone | null {
-  const sets = [...parts(part, 'STANDARD'), ...parts(part, 'DAYLIGHT')].flatMap((p) => {
+  let dates = 1000;
+  const sets = [...parts(part, 'STANDARD'), ...parts(part, 'DAYLIGHT')].slice(0, 100).flatMap((p) => {
     const [start, to, from] = [readWall(line(p, 'DTSTART')?.value), offsetOf(line(p, 'TZOFFSETTO')?.value), offsetOf(line(p, 'TZOFFSETFROM')?.value)];
     if (start === null || to === null) return [];
-    const dates = lines(p, 'RDATE').flatMap((l) => l.value.split(',')).map(readWall).filter((w) => w !== null);
-    return [{ start, to, from: from ?? to, dates, rule: readRule(line(p, 'RRULE')?.value) }];
-  });
+    const more = lines(p, 'RDATE').flatMap((l) => l.value.split(',')).slice(0, dates).map(readWall).filter((w) => w !== null);
+    dates -= more.length;
+    const rule = readRule(line(p, 'RRULE')?.value);
+    const last = rule?.until ? readWall(rule.until) : null;
+    // UNTIL is in UTC, everything else is the clock as it was before the change
+    const until = last === null ? Infinity : rule!.until!.endsWith('Z') ? last + (from ?? to) : rule!.until!.includes('T') ? last : last + DAY - 1;
+    return [{ start, to, from: from ?? to, dates: more, rule: rule?.freq === 'YEARLY' ? rule : null, until }];
+  }).sort((a, b) => a.start - b.start);
   if (!sets.length) return null;
-  const known = new Map<number, number>();
-  const offsetAt = (wall: Wall): number => {
-    const year = new Date(wall).getUTCFullYear();
-    let [best, offset] = [-Infinity, [...sets].sort((a, b) => a.start - b.start)[0]!.from];
+  // For all questions about this text together
+  const budget = { steps: 20_000 };
+  const years = new Map<number, Array<{ at: Wall; to: number }>>();
+  /** What applies when the year begins, and every change within it. */
+  const changesOf = (year: number) => {
+    const [begin, end] = [Date.UTC(year, 0, 1), Date.UTC(year + 1, 0, 1)];
+    let before = { at: -Infinity, to: sets[0]!.from };
+    const within: Array<{ at: Wall; to: number }> = [];
     for (const s of sets) {
-      const begins = [s.start, ...s.dates, ...(s.rule ? expand(s.start, s.rule, Date.UTC(year - 1, 0, 1), wall, { steps: 2000 }).times : [])];
-      for (const b of begins) if (b <= wall && b > best) [best, offset] = [b, s.to];
+      const byRule = s.rule && budget.steps > 0 ? expand(s.start, s.rule, Date.UTC(year - 1, 0, 1), end, budget, s.until).times : [];
+      for (const at of [s.start, ...s.dates, ...byRule]) {
+        if (at >= begin && at < end) within.push({ at, to: s.to });
+        else if (at < begin && at > before.at) before = { at, to: s.to };
+      }
+      // Its rule ended long ago: then its last time is still the newest, perhaps
+      if (s.rule && s.until < begin && budget.steps > 0) {
+        const at = expand(s.start, s.rule, s.until - 800 * DAY, s.until, budget, s.until).times.at(-1);
+        if (at !== undefined && at > before.at) before = { at, to: s.to };
+      }
     }
-    return offset;
+    return [before, ...within.sort((a, b) => a.at - b.at)];
   };
   return {
     name,
     toMoment: (wall) => {
-      // The same few times are asked again and again
-      let offset = known.get(wall);
-      if (offset === undefined) known.set(wall, (offset = offsetAt(wall)));
+      const year = new Date(wall).getUTCFullYear();
+      let changes = years.get(year);
+      if (!changes) years.set(year, (changes = changesOf(year)));
+      let offset = changes[0]!.to;
+      for (const c of changes) if (c.at <= wall) offset = c.to;
       return wall - offset;
     }
   };
@@ -94,13 +145,14 @@ function described(name: string, part: Part): Zone | null {
 /** The zones of one calendar text. */
 export function zonesOf(calendar: Part): (id: string | undefined) => Zone {
   const found = new Map<string, Zone>();
+  let texts: Map<string | undefined, Part> | null = null;
   return (id) => {
     if (!id) return { name: null, toMoment: (w) => w };
     let zone = found.get(id);
     if (!zone) {
-      const part = parts(calendar, 'VTIMEZONE').find((p) => line(p, 'TZID')?.value === id);
+      const part = (texts ??= new Map(parts(calendar, 'VTIMEZONE').map((p) => [line(p, 'TZID')?.value, p]))).get(id);
       // `/mozilla.org/20050126_1/Europe/Berlin`
-      const end = /(?:^|\/)([A-Za-z]+\/[A-Za-z_+\-/]+|UTC)$/.exec(id)?.[1];
+      const end = id.length > 200 ? undefined : /(?:^|\/)([A-Za-z]+\/[A-Za-z_+\-/]+|UTC)$/.exec(id)?.[1];
       const name = [id, part && line(part, 'X-LIC-LOCATION')?.value, end].find((n) => n && isZone(n));
       zone = name ? named(name) : ((part && described(id, part)) ?? UTC);
       found.set(id, zone);

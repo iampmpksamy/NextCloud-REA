@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { ContactAddress, ContactDetails, ContactWay, CreateContactSchema, WayKind } from '@dainas/shared-types';
 import type { z } from 'zod';
-import { BadText, escape, isPart, type Line, line, lines, make, param, type Part, read, set, setText, split, textOf, unescape, write } from './lines';
+import { BadText, escape, isPart, type Line, line, lines, make, param, type Part, read, set, setFirst, setText, split, textOf, unescape, write } from './lines';
 
 /** What lists need of a contact, so that not every card has to be read for them. */
 export interface CardBrief {
@@ -54,10 +54,16 @@ function kindOf(l: Line): WayKind {
   return KINDS[types.find((t) => t === 'CELL') ?? types.find((t) => t in KINDS) ?? ''] ?? 'other';
 }
 /** Apple writes names of its own beside the line, in the same group: `_$!<Home>!$_` */
-function labelOf(root: Part, l: Line): string | null {
-  const own = l.group ? lines(root, 'X-ABLABEL').find((x) => x.group.toLowerCase() === l.group.toLowerCase()) : undefined;
+function labelOf(labels: Map<string, Line[]>, l: Line): string | null {
+  const own = l.group ? labels.get(l.group.toLowerCase())?.[0] : undefined;
   const text = own ? unescape(own.value).replace(/^_\$!<(.*)>!\$_$/, '$1').trim().slice(0, 100) : '';
   return text || null;
+}
+
+function labelsOf(root: Part): Map<string, Line[]> {
+  const all = new Map<string, Line[]>();
+  for (const l of lines(root, 'X-ABLABEL')) all.set(l.group.toLowerCase(), [...(all.get(l.group.toLowerCase()) ?? []), l]);
+  return all;
 }
 
 const PICTURES: Record<string, string> = { JPEG: 'jpeg', JPG: 'jpeg', PNG: 'png', GIF: 'gif', WEBP: 'webp' };
@@ -81,7 +87,8 @@ function birthdayOf(root: Part): string | null {
 /** What the page shows. The keys are the places of the lines in the text, so they fit this one version only. */
 export function detailsOf(card: Card): Omit<ContactDetails, 'id' | 'bookId' | 'version'> {
   const { root, brief } = card;
-  const ways = (name: string) => root.content.flatMap((l, key): ContactWay[] => (isPart(l) || l.name !== name || !plainValue(l) ? [] : [{ key, kind: kindOf(l), label: labelOf(root, l), value: short(plainValue(l)) }]));
+  const labels = labelsOf(root);
+  const ways = (name: string) => root.content.flatMap((l, key): ContactWay[] => (isPart(l) || l.name !== name || !plainValue(l) ? [] : [{ key, kind: kindOf(l), label: labelOf(labels, l), value: short(plainValue(l)) }]));
   const name = split(line(root, 'N')?.value ?? '', ';').map((n) => cut(n, 200));
   return {
     name: brief.name,
@@ -95,13 +102,24 @@ export function detailsOf(card: Card): Omit<ContactDetails, 'id' | 'bookId' | 'v
     addresses: root.content.flatMap((l, key): ContactAddress[] => {
       if (isPart(l) || l.name !== 'ADR') return [];
       const a = split(l.value, ';').map((x) => cut(x.replace(/\s*\n\s*/g, ', '), 100));
-      return [{ key, kind: kindOf(l), label: labelOf(root, l), street: [a[0], a[1], a[2]].filter(Boolean).join(', ').slice(0, 300), city: a[3] ?? '', region: a[4] ?? '', postcode: (a[5] ?? '').slice(0, 50), country: a[6] ?? '' }];
+      return [{ key, kind: kindOf(l), label: labelOf(labels, l), street: [a[0], a[1], a[2]].filter(Boolean).join(', ').slice(0, 300), city: a[3] ?? '', region: a[4] ?? '', postcode: (a[5] ?? '').slice(0, 50), country: a[6] ?? '' }];
     }),
     birthday: birthdayOf(root),
     website: cut(unescape(line(root, 'URL')?.value ?? ''), 1000),
     notes: textOf(root, 'NOTE').slice(0, 20_000),
     photo: photoOf(root)
   };
+}
+
+/** The name as a whole after another first or last name. A title or a "Jr." stays where it was. */
+function wholeName(whole: string, old: { given: string; family: string }, next: { given: string; family: string }, parts: string[]): string {
+  const [a, b] = [old.given ? whole.indexOf(old.given) : -1, old.family ? whole.lastIndexOf(old.family) : -1];
+  const apart = a < 0 || b < 0 || a + old.given.length <= b || b + old.family.length <= a;
+  const known = (was: string, is: string, at: number) => (was ? at >= 0 : !is);
+  if (!apart || !known(old.given, next.given, a) || !known(old.family, next.family, b)) return [parts[3], next.given, parts[2], next.family, parts[4]].filter(Boolean).join(' ');
+  // From behind, so that the other place stays right
+  const places = [{ at: a, was: old.given, is: next.given }, { at: b, was: old.family, is: next.family }].filter((p) => p.was).sort((x, y) => y.at - x.at);
+  return places.reduce((text, p) => text.slice(0, p.at) + p.is + text.slice(p.at + p.was.length), whole).replace(/\s+/g, ' ').trim();
 }
 
 type Input = z.output<typeof CreateContactSchema>;
@@ -115,7 +133,8 @@ export function changeCard(card: Card, next: Input): void {
   const before = [...root.content];
   const gone = new Set<Line>();
   const fresh: Line[] = [];
-  const loseLabel = (l: Line) => lines(root, 'X-ABLABEL').filter((x) => l.group && x.group.toLowerCase() === l.group.toLowerCase()).forEach((x) => gone.add(x));
+  const labels = labelsOf(root);
+  const loseLabel = (l: Line) => l.group && labels.get(l.group.toLowerCase())?.forEach((x) => gone.add(x));
   const walk = <T extends { key: number | null; kind: WayKind }, O extends { key: number; kind: WayKind }>(name: string, given: T[], had: O[], same: (a: T, b: O) => boolean, valueOf: (a: T, l: Line | null) => string) => {
     const kept = new Set<number>();
     for (const g of given) {
@@ -154,15 +173,20 @@ export function changeCard(card: Card, next: Input): void {
     while (name.length < 5) name.push('');
     [name[0], name[1]] = [next.family, next.given];
     set(root, 'N', make('N', name.map(escape).join(';'), l ? Object.fromEntries([...l.params].filter(([k]) => k !== 'SORT-AS')) : {}, l?.group));
-    setText(root, 'FN', '');
+    setFirst(root, 'FN', escape(wholeName(textOf(root, 'FN'), old, next, name)));
   }
   if (next.company !== old.company) {
     const org = split(line(root, 'ORG')?.value ?? '', ';');
     org[0] = next.company;
-    set(root, 'ORG', org.some(Boolean) ? make('ORG', org.map(escape).join(';')) : null);
+    setFirst(root, 'ORG', org.some(Boolean) ? org.map(escape).join(';') : null);
   }
   if (next.job !== old.job) setText(root, 'TITLE', next.job);
-  if (next.website !== old.website) set(root, 'URL', next.website ? make('URL', next.website) : null);
+  if (next.website !== old.website) {
+    const l = line(root, 'URL');
+    setFirst(root, 'URL', next.website || null);
+    // The name that another program gave to this address alone
+    if (l?.group && !next.website) root.content = root.content.filter((c) => isPart(c) || !labels.get(l.group.toLowerCase())?.includes(c));
+  }
   if (next.notes !== old.notes) setText(root, 'NOTE', next.notes);
   if (next.birthday !== old.birthday) {
     const day = next.birthday;

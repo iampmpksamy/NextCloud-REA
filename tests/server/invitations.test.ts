@@ -11,6 +11,7 @@ let admin: Person;
 let tom: Person;
 let lena: Person;
 let mine: string;
+let hers: string;
 const ready = { host: 'localhost', encryption: 'tls', username: 'cloud', password: 'mail secret', sender: 'cloud@example.com' };
 
 beforeAll(async () => {
@@ -19,6 +20,7 @@ beforeAll(async () => {
   [admin, tom, lena] = [await server.signIn('admin'), await server.signIn('tom'), await server.signIn('lena')];
   await server.storage.pool.query(`UPDATE users SET email = username || '@example.com'`);
   mine = (await call(tom, 'get', '/calendars').expect(200)).body.items[0].id;
+  hers = (await call(lena, 'get', '/calendars').expect(200)).body.items[0].id;
 });
 afterAll(async () => {
   await server.close();
@@ -55,6 +57,32 @@ it('guests are invited, told about changes, and told when it is off', async () =
   expect((await sent()).sort()).toEqual([['anna@example.org', 'Changed: Site visit', 'REQUEST'], ['bert@example.org', 'Cancelled: Site visit', 'CANCEL'], ['carl@example.org', 'Changed: Site visit', 'REQUEST']]);
   await call(tom, 'delete', `/events/${e.id}`, { version: next.version, scope: 'all', viewZone: 'UTC', notify: true }).expect(204);
   expect((await sent()).sort()).toEqual([['anna@example.org', 'Cancelled: Site visit', 'CANCEL'], ['carl@example.org', 'Cancelled: Site visit', 'CANCEL']]);
+});
+
+it('who is asked about one date gets this date alone, and who is taken off it keeps the others', async () => {
+  const e = (await call(tom, 'post', '/events', { calendarId: mine, ...base, notes: 'Between us', repeat: { every: 'week', days: [1], count: 3 }, guests: guests('anna', 'bert'), notify: true }).expect(201)).body as EventDetails;
+  await sent();
+  const one = { calendarId: mine, ...base, notes: '', start: '2027-02-08T10:00', end: '2027-02-08T11:00', repeat: 'keep', viewZone: 'UTC', scope: 'this', occurrence: '20270208T043000Z', notify: true };
+  const { version } = (await call(tom, 'put', `/events/${e.id}`, { ...one, version: e.version, guests: guests('anna', 'carl') }).expect(200)).body as EventDetails;
+  await server.app.get(MailService).settled();
+  const texts = mail.mails.splice(0).map((m) => [m.to, m.text.replace(/[A-Za-z0-9+/=\r\n]{200,}/g, (b) => Buffer.from(b, 'base64').toString())] as const).sort();
+  expect(texts.map(([to, t]) => [to, /METHOD:(\w+)/.exec(t)?.[1]])).toEqual([['anna@example.org', 'REQUEST'], ['bert@example.org', 'CANCEL'], ['carl@example.org', 'REQUEST']]);
+  for (const [, t] of texts) {
+    expect(t).toMatch(/RECURRENCE-ID;TZID=Asia\/Kolkata:20270208T100000/);
+    expect(t).not.toMatch(/Between us|BEGIN:VEVENT[\s\S]*BEGIN:VEVENT/);
+  }
+  // All of it is off: those who know one date only hear about this one
+  await call(tom, 'delete', `/events/${e.id}`, { version, scope: 'all', viewZone: 'UTC', notify: true }).expect(204);
+  expect((await sent()).sort()).toEqual(['anna', 'bert', 'carl'].map((n) => [`${n}@example.org`, 'Cancelled: Site visit', 'CANCEL']));
+});
+
+it('many changes at once do not wait for each other', async () => {
+  const all = await Promise.all(Array.from({ length: 30 }, async (_, i) => (await call(lena, 'post', '/events', { calendarId: hers, ...base, title: `p${i}` }).expect(201)).body as EventDetails));
+  const done = await Promise.all(all.map((e, i) => call(lena, 'put', `/events/${e.id}`, { calendarId: hers, ...base, repeat: 'keep', viewZone: 'UTC', version: e.version, guests: guests(`u${i}`), notify: true })));
+  expect(new Set(done.map((r) => r.status))).toEqual(new Set([200]));
+  await sent();
+  const { rows } = await server.storage.pool.query(`SELECT SUM(target::int)::int AS n FROM audit_events WHERE action = 'calendar.mail' AND user_id = $1`, [lena.id]);
+  expect(rows[0].n).toBe(30);
 });
 
 it('nobody writes in the name of somebody else, and nobody sends without end', async () => {

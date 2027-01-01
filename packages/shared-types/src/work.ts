@@ -66,7 +66,8 @@ const EventFields = {
   /** All day: dates, and `end` is the last day. Otherwise times in `timeZone`. */
   start: DateOrTime,
   end: DateOrTime,
-  timeZone: ZoneSchema.nullable(),
+  /** Another name only if it stands in the event already. */
+  timeZone: z.string().min(1).max(200).nullable(),
   repeat: z.union([RepeatSchema, z.literal('keep'), z.null()]).default(null),
   guests: z.union([z.array(z.strictObject({ email: z.email().max(254), name: oneLine(200).default('') })).max(MOST_GUESTS, `Up to ${MOST_GUESTS} people can be invited.`), z.literal('keep')]).default('keep'),
   /** Mail to the guests. Never without this. */

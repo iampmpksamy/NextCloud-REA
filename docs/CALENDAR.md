@@ -29,7 +29,8 @@ HTTPS is needed. If your own reverse proxy stands in front, it has to let throug
 - One date of something that repeats can be changed or deleted alone, or all of them. "This and all following" is not there.
 - The first date always counts, also when it does not fit the rule.
 - Guests get a mail only if you choose so when saving. Your account needs a mail address, and an administrator has to set up mail. Up to 300 mails a day for each person. Answers go to your address as a mail: the server does not read them, so the page does not show who comes.
-- Only whoever made an event can change its guests. Other members can move it, but then nobody is told.
+- In the browser, only whoever invited the guests of an event can change them. Other members can move it, but then nobody is told. Over CalDAV every member can change the whole text.
+- Who is invited to one date only gets this date in the mail, not the others.
 - Done with a task that repeats: it moves to its next date.
 - The server sends no reminders. They are kept, and the program on the phone rings.
 
@@ -42,16 +43,16 @@ HTTPS is needed. If your own reverse proxy stands in front, it has to let throug
 | One place (yours, or a workspace) | 50 calendars and address books |
 | Contacts shown in the browser | 10,000 |
 
-They do not count towards the storage limit.
+They do not count towards the storage limit. An entry can name up to 50 time zones. Rules that would fill a calendar with thousands of dates, such as one for every minute, are shown in part, and the page says so.
 
 ## With other programs
 
 - The text of a program is kept exactly as it came. What the browser does not know stays in it, also after a change in the browser.
-- A program that has not seen the newest state is refused, so no change gets lost.
+- A program that says which state it has seen is refused if there is a newer one, so no change gets lost. Nearly all do. From one that does not say it, the last change counts.
 - Not possible over CalDAV: letting the server work out the dates of a repeating event (`expand`), free and busy times, and invitations between people of this server.
 - Names in the old vCard 2.1 with "quoted-printable" are not decoded in the browser. They stay as they are.
 - Tested with `vdirsyncer` 0.21. **Not tested:** iPhone, Android (DAVx⁵), Thunderbird, Outlook.
 
 ## Backup
 
-They are in every backup. A restore onto a new machine brings all of it back. **Going back to an earlier state on the running server leaves calendars and contacts as they are now**, as it does with people and rights: only files go back. Calendars of a workspace or person that was deleted since come back together with it.
+They are in every backup. A restore onto a new machine brings all of it back. **Going back to an earlier state on the running server leaves calendars and contacts as they are now**, as it does with people and rights: only files go back. Calendars of a workspace that was deleted since come back together with it, and those of a deleted person if the personal files come back too.

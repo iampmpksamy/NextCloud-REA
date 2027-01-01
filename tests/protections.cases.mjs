@@ -263,9 +263,9 @@ export const CASES = [
   ["everybody changes the calendar of a workspace itself", "apps/api/src/modules/work/collections.service.ts", "if (!held.canManage) fail", "if (false) fail", "tests/server/calendar.test.ts"],
   ["a program overwrites an event that it has not seen", "apps/api/src/modules/work/collections.service.ts", "if (expected !== undefined && (old", "if (false && (old", "tests/server/calendar-dav.test.ts"],
   ["an app password for calendars opens files", "apps/api/src/modules/dav/dav.service.ts", "if (opens === 'work' ? names[0] === BASE[1] : isWork) {", "if (opens === 'work' ? false : isWork) {", "tests/server/calendar-dav.test.ts"],
-  ["invitations go out without end", "apps/api/src/modules/work/calendar.service.ts", "if (count > MAILS_PER_DAY) fail", "if (false) fail", "tests/server/invitations.test.ts"],
+  ["invitations go out without end", "apps/api/src/modules/work/calendar.service.ts", "if (so.mails + mails > MAILS_PER_DAY) fail", "if (false) fail", "tests/server/invitations.test.ts"],
   ["a member invites in the name of somebody else", "apps/api/src/modules/work/calendar.service.ts", "if (change.guests !== 'keep' && host && host !== me.email) fail", "if (false) fail", "tests/server/invitations.test.ts"],
-  ["changes of a member go out in the name of the host", "apps/api/src/modules/work/calendar.service.ts", "if (!me.email || mailOf(line(part, 'ORGANIZER')) !== me.email) return;", "if (!me.email) return;", "tests/server/invitations.test.ts"],
+  ["changes of a member go out in the name of the host", "apps/api/src/modules/work/calendar.service.ts", "me.email !== null && mailOf(line(part, 'ORGANIZER')) === me.email;", "me.email !== null;", "tests/server/invitations.test.ts"],
   ["a guest reads who works elsewhere", "apps/api/src/modules/files/search.service.ts", "ON k.id = e.who AND (n.space_id = ANY($1::uuid[]) OR e.who = $3 OR e.what = 'shared')", "ON k.id = e.who", "tests/server/library.test.ts"],
   ["going back brings back old events", "apps/api/src/modules/backup/copies.ts", "    await tx.query(`DELETE FROM ${s}.collections c WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = c.space_id)`);\n", "    await tx.query(`DELETE FROM ${s}.collections c WHERE EXISTS (SELECT 1 FROM public.collections l WHERE l.id = c.id)`);\n", "tests/server/copies.test.ts"]
 ];

@@ -4,18 +4,20 @@ import {
 } from '@dainas/shared-types';
 import { conflict, fail } from '../../common/errors';
 import { Turns } from '../../common/turns';
+import { AuditService } from '../system/audit.service';
 import { Database } from '../../database/database.service';
 import { MailService } from '../mail/mail.service';
 import { CollectionsService, type Entry } from './collections.service';
 import {
-  atZone, type Budget, changeEvent, changeTask, dueOf, type EventChange, findOccurrence, finish, guestsOf, invitation, isDone, isRepeating, type Item, mailOf, momentFor, newCalendar, newEvent, NotPossible, type Occurrence,
-  occurrences, priorityOf, readItem, removeOccurrence, repeatOf, spanOf, textOf
+  atZone, type Budget, changeEvent, changeTask, dueOf, endLikeStart, type EventChange, findOccurrence, finish, guestsOf, invitation, isDone, isRepeating, type Item, mailOf, momentFor, newCalendar, newEvent, NotPossible, type Occurrence,
+  occurrences, priorityOf, readItem, removeOccurrence, repeatOf, shown, spanOf
 } from './items';
-import { line, param } from './lines';
-import { DAY, readWall, type Time, toWall, writeWall } from './zones';
+import { line, param, type Part } from './lines';
+import { DAY, isZone, readTime, readWall, type Time, toWall, writeWall } from './zones';
 
-/** About a second of work for one question. What does not fit is left out, and the page says so. */
+/** For one question. What does not fit is left out, and the page says so. */
 const MOST_STEPS = 400_000;
+const MOST_MS = 3000;
 const MOST_DATES = 5000;
 /** Somebody could otherwise send mail to the whole world from here. */
 const MAILS_PER_DAY = 300;
@@ -37,7 +39,8 @@ export class CalendarService {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(CollectionsService) private readonly collections: CollectionsService,
-    @Inject(MailService) private readonly mail: MailService
+    @Inject(MailService) private readonly mail: MailService,
+    @Inject(AuditService) private readonly audit: AuditService
   ) {}
 
   // ── Events ──
@@ -45,16 +48,25 @@ export class CalendarService {
   events(userId: string, query: unknown): Promise<EventList> {
     const { from, to, zone } = EventRangeSchema.parse(query);
     return this.turns.run(userId, async () => {
-      const entries = await this.collections.between(userId, new Date(from), new Date(to));
-      const budget: Budget = { steps: MOST_STEPS, cut: entries.length > 5000 };
+      const budget: Budget = { steps: MOST_STEPS };
       const items: EventEntry[] = [];
-      for (const [i, entry] of entries.slice(0, 5000).entries()) {
-        // Others want to get an answer in between
-        if (i % 200 === 199) await new Promise((next) => setImmediate(next));
+      let [busy, since] = [0, performance.now()];
+      for await (const entry of this.collections.between(userId, new Date(from), new Date(to))) {
         const item = readItem(entry.data);
         for (const o of occurrences(item, Date.parse(from), Date.parse(to), zone, budget)) {
           if (items.length >= MOST_DATES) budget.cut = true;
           else items.push(this.entryOf(entry, item, o, zone));
+        }
+        const now = performance.now();
+        if (items.length >= MOST_DATES || busy + now - since > MOST_MS) {
+          budget.cut = true;
+          break;
+        }
+        // Others want to get an answer in between
+        if (now - since > 20) {
+          busy += now - since;
+          await new Promise((next) => setImmediate(next));
+          since = performance.now();
         }
       }
       items.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.title.localeCompare(b.title)));
@@ -68,8 +80,8 @@ export class CalendarService {
       id: entry.id,
       occurrence: isRepeating(item) ? nameOf(o.original) : null,
       calendarId: entry.collectionId,
-      title: textOf(o.part, 'SUMMARY').slice(0, 500),
-      location: textOf(o.part, 'LOCATION').slice(0, 1000),
+      title: shown.line(o.part, 'SUMMARY', 500),
+      location: shown.line(o.part, 'LOCATION', 1000),
       allDay,
       start: allDay ? day(o.start.wall) : iso(momentFor(o.start, zone)),
       end: allDay ? day(Math.max(o.start.wall, o.end.wall - DAY)) : iso(momentFor(o.end, zone)),
@@ -104,18 +116,14 @@ export class CalendarService {
       ...this.entryOf(entry, item, o, zone),
       occurrence: occurrence && o.original ? nameOf(o.original) : null,
       version: entry.version,
-      notes: textOf(o.part, 'DESCRIPTION').slice(0, 20_000),
+      notes: shown.notes(o.part),
       localStart: allDay ? day(o.start.wall) : clock(o.start.wall),
-      localEnd: allDay ? day(Math.max(o.start.wall, o.end.wall - DAY)) : clock(o.end.zone.name === o.start.zone.name ? o.end.wall : o.start.zone.name ? this.inZone(momentFor(o.end, zone), o.start) : o.end.wall),
+      localEnd: allDay ? day(Math.max(o.start.wall, o.end.wall - DAY)) : clock(endLikeStart(o)),
       timeZone: allDay ? null : o.start.zone.name,
       repeat: item.master ? repeatOf(item.master, spanOf(item, item.master)!.start) : item.exceptions.length ? 'other' : null,
       guests: guestsOf(o.part),
       organizer: organizer ? { email: host ?? '', name: param(organizer, 'CN') ?? '', isMe: host !== null && host === me.email } : null
     };
-  }
-  private inZone(moment: number, like: Time): number {
-    // A zone that only its text describes: count from the start
-    return like.wall + (moment - like.zone.toMoment(like.wall));
   }
 
   private async whoIs(userId: string): Promise<{ email: string | null; name: string }> {
@@ -123,16 +131,19 @@ export class CalendarService {
     return { email: (r?.['email'] as string | null)?.toLowerCase() ?? null, name: String(r?.['display_name'] ?? '') };
   }
 
-  private changeOf(input: ReturnType<typeof CreateEventSchema.parse>, me: { email: string | null; name: string }): EventChange {
+  private changeOf(input: ReturnType<typeof CreateEventSchema.parse>, me: { email: string | null; name: string }, stored?: Item): EventChange {
     const zone = input.allDay ? null : input.timeZone;
+    // A name that only the other program knows is described in its own text
+    const own = zone && !isZone(zone) ? (stored?.zoneOf(zone).name === zone ? stored.zoneOf(zone) : fail(HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR', 'This time zone is not known.')) : null;
+    const at = (wall: number): Time => (own ? { wall, day: false, zone: own } : atZone(wall, zone, input.allDay));
     const end = local(input.end) + (input.allDay ? DAY : 0);
     if (Array.isArray(input.guests) && input.guests.length && !me.email) conflict('NO_ADDRESS', 'Guests have to know whom to answer. Add a mail address to your account first, in Settings, Account.');
     return {
       title: input.title,
       location: input.location,
       notes: input.notes,
-      start: atZone(local(input.start), zone, input.allDay),
-      end: atZone(end, zone, input.allDay),
+      start: at(local(input.start)),
+      end: at(end),
       repeat: input.repeat,
       guests: input.guests === 'keep' ? 'keep' : input.guests.filter((g, i, all) => g.email.toLowerCase() !== me.email && all.findIndex((o) => o.email.toLowerCase() === g.email.toLowerCase()) === i),
       organizer: me.email ? { email: me.email, name: me.name } : null
@@ -144,45 +155,48 @@ export class CalendarService {
     const me = await this.whoIs(userId);
     const item = newEvent(this.changeOf(input, me));
     const text = finish(item);
-    await this.mayMail(userId, input.notify ? guestsOf(item.master!).length : 0);
-    const entry = await this.collections.hold(userId, 'calendar', input.calendarId, (tx, held) => this.collections.put(tx, held, `${item.uid}.ics`, text, null));
-    if (input.notify) this.tellGuests(me, entry, null, item.master!, zoneFor(input));
+    const entry = await this.withMail(userId, input.notify ? guestsOf(item.master!).length : 0, () =>
+      this.collections.hold(userId, 'calendar', input.calendarId, (tx, held) => this.collections.put(tx, held, `${item.uid}.ics`, text, null)));
+    if (input.notify) this.tellGuests(me, item, null, this.at(item, null, zoneFor(input)), zoneFor(input));
     return this.detailsOf(entry, null, zoneFor(input), me);
   }
+
+  /** All of it is worked out before anything is locked. Whether the state is still the one that was seen is checked under the lock. */
   async changeEvent(userId: string, id: string, body: unknown): Promise<EventDetails> {
     const input = ChangeEventSchema.parse(body);
     const me = await this.whoIs(userId);
     const old = await this.collections.entry(userId, 'event', id);
     mustBe(old, input.version);
-    const change = this.changeOf(input, me);
+    const item = readItem(old.data);
+    const change = this.changeOf(input, me, item);
     const moving = old.collectionId !== input.calendarId;
-    let before = readItem(old.data);
-    const guestsBefore = guestsOf(this.at(before, input.occurrence, input.viewZone).part);
-    const entry = await this.collections.hold(userId, 'calendar', moving ? [old.collectionId, input.calendarId] : old.collectionId, async (tx, from, all) => {
-      const item = readItem(old.data);
-      const o = input.occurrence ? this.at(item, input.occurrence, input.viewZone) : null;
-      const host = mailOf(line((o ?? this.at(item, null, input.viewZone)).part, 'ORGANIZER'));
-      if (change.guests !== 'keep' && host && host !== me.email) fail(HttpStatus.FORBIDDEN, 'NOT_THE_HOST', 'Only whoever made this event can change its guests.');
-      if (input.scope === 'this' && input.repeat !== 'keep') fail(HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR', 'How it repeats can be changed only for all dates.');
-      if (moving && input.scope === 'this') conflict('ALL_DATES_MOVE', 'Only all dates together can go to another calendar.');
-      try {
-        changeEvent(item, change, o, input.scope, input.viewZone);
-      } catch (err) {
-        if (err instanceof NotPossible) fail(HttpStatus.UNPROCESSABLE_ENTITY, 'NOT_POSSIBLE', err.message);
-        throw err;
-      }
-      const text = finish(item);
-      await this.mayMail(userId, input.notify ? guestsOf((o ?? this.at(item, null, input.viewZone)).part).length + guestsBefore.length : 0);
-      before = item;
-      if (!moving) return this.collections.put(tx, from, old.name, text, input.version);
-      await this.collections.drop(tx, from, old.name, input.version);
-      return this.collections.put(tx, all[1]!, old.name, text, null);
-    });
+    const o = input.occurrence ? this.at(item, input.occurrence, input.viewZone) : null;
+    // What is changed: one date, or what all have in common
+    const part = (input.scope === 'this' ? o?.part : null) ?? item.master ?? this.at(item, null, input.viewZone).part;
+    const host = mailOf(line(part, 'ORGANIZER'));
+    if (change.guests !== 'keep' && host && host !== me.email) fail(HttpStatus.FORBIDDEN, 'NOT_THE_HOST', 'Only whoever made this event can change its guests.');
+    if (input.scope === 'this' && input.repeat !== 'keep') fail(HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR', 'How it repeats can be changed only for all dates.');
+    if (moving && input.scope === 'this') conflict('ALL_DATES_MOVE', 'Only all dates together can go to another calendar.');
+    const guestsBefore = guestsOf(part);
+    try {
+      changeEvent(item, change, o, input.scope, input.viewZone);
+    } catch (err) {
+      if (err instanceof NotPossible) fail(HttpStatus.UNPROCESSABLE_ENTITY, 'NOT_POSSIBLE', err.message);
+      throw err;
+    }
+    const text = finish(item);
     // Which date it was, it may now have by another name
-    const shown = input.scope === 'this' ? input.occurrence : null;
-    const after = this.at(before, shown, input.viewZone);
-    if (input.notify) this.tellGuests(me, entry, guestsBefore, after.part, zoneFor(input));
-    return this.detailsOf(entry, shown, input.viewZone, me);
+    const shownDate = input.scope === 'this' ? input.occurrence : null;
+    const after = this.at(item, shownDate, input.viewZone);
+    const mails = input.notify && isHost(me, after.part) ? new Set([...guestsOf(after.part), ...guestsBefore].map((g) => g.email)).size : 0;
+    const entry = await this.withMail(userId, mails, () =>
+      this.collections.hold(userId, 'calendar', moving ? [old.collectionId, input.calendarId] : old.collectionId, async (tx, from, all) => {
+        if (!moving) return this.collections.put(tx, from, old.name, text, input.version);
+        await this.collections.drop(tx, from, old.name, input.version);
+        return this.collections.put(tx, all[1]!, old.name, text, null);
+      }));
+    if (input.notify) this.tellGuests(me, item, guestsBefore, after, zoneFor(input));
+    return this.detailsOf(entry, shownDate, input.viewZone, me);
   }
 
   async removeEvent(userId: string, id: string, body: unknown): Promise<void> {
@@ -192,45 +206,69 @@ export class CalendarService {
     mustBe(old, input.version);
     const item = readItem(old.data);
     const o = this.at(item, input.occurrence, input.viewZone);
-    const guests = me.email && mailOf(line(o.part, 'ORGANIZER')) === me.email ? guestsOf(o.part) : [];
-    await this.mayMail(userId, input.notify ? guests.length : 0);
-    const cancelled = { text: invitation(item, 'CANCEL'), title: textOf(o.part, 'SUMMARY'), when: whenText(o, input.viewZone) };
     const single = input.scope === 'this' && o.original !== null;
+    const part = single ? o.part : (item.master ?? o.part);
+    const told: Array<{ guests: Array<{ email: string }>; at: Occurrence; content: string }> = [];
+    if (input.notify && isHost(me, part)) {
+      const at = single ? o : this.at(item, null, input.viewZone);
+      told.push({ guests: guestsOf(part), at, content: invitation(item, 'CANCEL', single ? o : undefined) });
+      // Some were asked for one date only
+      const known = new Set(guestsOf(part).map((g) => g.email));
+      for (const p of single ? [] : item.exceptions) {
+        const original = readTime(line(p, 'RECURRENCE-ID'), item.zoneOf);
+        const guests = isHost(me, p) ? guestsOf(p).filter((g) => !known.has(g.email)) : [];
+        const one: Occurrence = { part: p, ...spanOf(item, p)!, original };
+        if (guests.length) told.push({ guests, at: one, content: invitation(item, 'CANCEL', one) });
+      }
+    }
     const empty = single && removeOccurrence(item, o, input.viewZone);
-    await this.collections.hold(userId, 'calendar', old.collectionId, async (tx, held) => {
-      if (single && !empty) await this.collections.put(tx, held, old.name, finish(item), input.version);
-      else await this.collections.drop(tx, held, old.name, input.version);
-    });
-    if (!input.notify || !me.email) return;
-    // For one date the new state of all says that it is gone
-    const event = single && !empty ? { method: 'REQUEST' as const, content: invitation(item, 'REQUEST') } : { method: 'CANCEL' as const, content: cancelled.text };
-    this.send(guests, `Cancelled: ${cancelled.title || 'Event'}`, `${me.name} has cancelled this event.\n\n${cancelled.title || 'Event'}\n${cancelled.when}`, { ...event, replyTo: { name: me.name, address: me.email } });
+    await this.withMail(userId, told.reduce((n, t) => n + t.guests.length, 0), () =>
+      this.collections.hold(userId, 'calendar', old.collectionId, async (tx, held) => {
+        if (single && !empty) await this.collections.put(tx, held, old.name, finish(item), input.version);
+        else await this.collections.drop(tx, held, old.name, input.version);
+      }));
+    for (const { guests, at, content } of told) {
+      const title = shown.line(at.part, 'SUMMARY', 500) || 'Event';
+      this.send(guests, `Cancelled: ${title}`, `${me.name} has cancelled this event.\n\n${title}\n${whenText(at, input.viewZone)}`, { method: 'CANCEL', content, replyTo: { name: me.name, address: me.email! } });
+    }
   }
 
   // ── Mail to guests ──
 
-  private async mayMail(userId: string, mails: number): Promise<void> {
-    if (!mails) return;
+  /** Counts the mails before the change is stored, and takes them back if it is not. What was sent stands in the audit log, so a restart forgets nothing. */
+  private async withMail<T>(userId: string, mails: number, store: () => Promise<T>): Promise<T> {
+    if (!mails) return store();
     if (!(await this.mail.isReady())) conflict('NO_MAIL', 'This server cannot send mail yet. Save without telling the guests, or ask an administrator to set it up.');
     const today = Math.floor(Date.now() / DAY);
-    const so = this.sent.get(userId);
-    const count = (so?.day === today ? so.mails : 0) + mails;
-    if (count > MAILS_PER_DAY) fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_MAILS', `You can send up to ${MAILS_PER_DAY} invitations a day. Save without telling the guests, or try again tomorrow.`);
-    this.sent.set(userId, { day: today, mails: count });
+    if (this.sent.get(userId)?.day !== today) {
+      const [r] = await this.db.query(`SELECT COALESCE(SUM(target::int), 0) AS n FROM audit_events WHERE user_id = $1 AND action = 'calendar.mail' AND at >= $2`, [userId, new Date(today * DAY)]);
+      // Somebody else may have asked at the same moment
+      if (this.sent.get(userId)?.day !== today) this.sent.set(userId, { day: today, mails: Number(r!['n']) });
+    }
+    const so = this.sent.get(userId)!;
+    if (so.mails + mails > MAILS_PER_DAY) fail(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_MAILS', `You can send up to ${MAILS_PER_DAY} invitations a day. Save without telling the guests, or try again tomorrow.`);
+    so.mails += mails;
+    try {
+      const stored = await store();
+      await this.audit.record(userId, 'calendar.mail', String(mails)).catch((err: unknown) => this.logger.error('Sent invitations were not written down.', err));
+      return stored;
+    } catch (err) {
+      so.mails -= mails;
+      throw err;
+    }
   }
 
-  /** Those who are new get an invitation, those who stay the new state, and those who are gone are told so. */
-  private tellGuests(me: { email: string | null; name: string }, entry: Entry, before: Array<{ email: string }> | null, part: Item['master'] & object, zone: string): void {
-    if (!me.email || mailOf(line(part, 'ORGANIZER')) !== me.email) return;
-    const item = readItem(entry.data);
+  /** Those who are new get an invitation, those who stay the new state, and those who are gone are told so. About one date, if only this was changed. */
+  private tellGuests(me: { email: string | null; name: string }, item: Item, before: Array<{ email: string }> | null, at: Occurrence, zone: string): void {
+    const { part } = at;
+    if (!me.email || !isHost(me, part)) return;
     const now = guestsOf(part);
-    const span = spanOf(item, part)!;
-    const [title, place, notes] = [textOf(part, 'SUMMARY') || 'Event', textOf(part, 'LOCATION'), textOf(part, 'DESCRIPTION')];
-    const text = [`${me.name} ${before ? 'has changed this event' : 'invites you'}.`, '', title, whenText(span, zone), ...(place ? [`Where: ${place}`] : []), ...(notes ? ['', notes.slice(0, 2000)] : []), '', `Answer to ${me.email}.`].join('\n');
+    const [title, place, notes] = [shown.line(part, 'SUMMARY', 500) || 'Event', shown.line(part, 'LOCATION', 1000), shown.notes(part)];
+    const text = [`${me.name} ${before ? 'has changed this event' : 'invites you'}.`, '', title, whenText(at, zone), ...(place ? [`Where: ${place}`] : []), ...(notes ? ['', notes.slice(0, 2000)] : []), '', `Answer to ${me.email}.`].join('\n');
     const replyTo = { name: me.name, address: me.email };
-    this.send(now, `${before ? 'Changed' : 'Invitation'}: ${title}`, text, { method: 'REQUEST', content: invitation(item, 'REQUEST'), replyTo });
+    this.send(now, `${before ? 'Changed' : 'Invitation'}: ${title}`, text, { method: 'REQUEST', content: invitation(item, 'REQUEST', at), replyTo });
     const gone = (before ?? []).filter((b) => !now.some((n) => n.email === b.email));
-    if (gone.length) this.send(gone, `Cancelled: ${title}`, `${me.name} has taken you off this event.\n\n${title}\n${whenText(span, zone)}`, { method: 'CANCEL', content: invitation(item, 'CANCEL'), replyTo });
+    if (gone.length) this.send(gone, `Cancelled: ${title}`, `${me.name} has taken you off this event.\n\n${title}\n${whenText(at, zone)}`, { method: 'CANCEL', content: invitation(item, 'CANCEL', at), replyTo });
   }
 
   private send(to: Array<{ email: string }>, subject: string, text: string, event: Parameters<MailService['send']>[3]): void {
@@ -247,8 +285,17 @@ export class CalendarService {
 
   async tasks(userId: string, zone: string): Promise<{ items: Task[]; incomplete: boolean }> {
     return this.turns.run(userId, async () => {
-      const entries = await this.collections.tasks(userId, new Date(Date.now() - 30 * DAY));
-      return { items: entries.slice(0, 3000).map((e) => this.taskOf(e, zone)), incomplete: entries.length > 3000 };
+      const items: Task[] = [];
+      let since = performance.now();
+      for await (const entry of this.collections.tasks(userId, new Date(Date.now() - 30 * DAY))) {
+        if (items.length === 3000) return { items, incomplete: true };
+        items.push(this.taskOf(entry, zone));
+        if (performance.now() - since > 20) {
+          await new Promise((next) => setImmediate(next));
+          since = performance.now();
+        }
+      }
+      return { items, incomplete: false };
     });
   }
 
@@ -262,8 +309,8 @@ export class CalendarService {
       id: entry.id,
       calendarId: entry.collectionId,
       version: entry.version,
-      title: textOf(part, 'SUMMARY').slice(0, 500),
-      notes: textOf(part, 'DESCRIPTION').slice(0, 20_000),
+      title: shown.line(part, 'SUMMARY', 500),
+      notes: shown.notes(part),
       due: due && (due.day ? day(due.wall) : iso(moment)),
       dueLocal: due && (due.day ? day(due.wall) : clock(toWall(moment, zone))),
       priority: priorityOf(part),
@@ -304,6 +351,8 @@ export class CalendarService {
 function mustBe(old: Entry, version: string): void {
   if (old.version !== version) conflict('CHANGED_MEANWHILE', 'This was changed in the meantime. Load it again, so that nothing gets lost.');
 }
+/** Only then mail goes out in this person's name. */
+const isHost = (me: { email: string | null }, part: Part) => me.email !== null && mailOf(line(part, 'ORGANIZER')) === me.email;
 const zoneFor = (input: { timeZone: string | null }) => input.timeZone ?? 'UTC';
 function whenText(span: { start: Time; end: Time }, zone: string): string {
   const { start, end } = span;

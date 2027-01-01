@@ -31,7 +31,7 @@ export function readRule(value: string | undefined): Rule | null {
   if (!value) return null;
   const has = new Map(value.toUpperCase().split(';').filter(Boolean).map((p) => p.split('=', 2) as [string, string]));
   const numbers = (key: string, low: number, high: number, negative = false) =>
-    (has.get(key) ?? '').split(',').filter(Boolean).map(Number).filter((n) => Number.isInteger(n) && ((n >= low && n <= high) || (negative && n <= -1 && n >= -high))).slice(0, 400);
+    [...new Set((has.get(key) ?? '').split(',').filter(Boolean).map(Number))].filter((n) => Number.isInteger(n) && ((n >= low && n <= high) || (negative && n <= -1 && n >= -high))).slice(0, 400);
   const freq = has.get('FREQ') as Frequency;
   const whole = (key: string) => (/^\d{1,9}$/.test(has.get(key) ?? '') ? Number(has.get(key)) : null);
   if (!FREQUENCIES.includes(freq)) return null;
@@ -87,7 +87,10 @@ export function expand(start: number, rule: Rule, from: number, to: number, budg
     if (t === last) return true;
     last = t;
     left -= 1;
-    if (t >= from) times.push(t);
+    if (t >= from) {
+      times.push(t);
+      budget.steps -= 1;
+    }
     return true;
   };
   const counts = budget.startCounts !== false;
@@ -131,6 +134,7 @@ export function expand(start: number, rule: Rule, from: number, to: number, budg
       const seconds = rule.freq === 'SECONDLY' ? [Math.floor(mod(begin, 60_000) / 1000)] : rule.second.length ? rule.second : [first.getUTCSeconds()];
       const fit = (list: number[], value: number) => !list.length || list.includes(value);
       const set = minutes.filter((m) => fit(rule.minute, m)).flatMap((m) => seconds.filter((s) => fit(rule.second, s)).map((s) => day + Math.floor(hour) * 3_600_000 + m * 60_000 + s * 1000));
+      if ((budget.steps -= Math.floor(set.length / 10)) < 0) return { times, cut: true };
       const sorted = pick(rule, [...new Set(set)].sort((a, b) => a - b));
       let on = begin <= end;
       for (const t of sorted) if (later(t) && !take(t)) on = false;
@@ -139,11 +143,12 @@ export function expand(start: number, rule: Rule, from: number, to: number, budg
     }
     if (begin > end) break;
     const [h, m, s] = [rule.hour, rule.minute, rule.second].map((l) => [...new Set(l)].sort((a, b) => a - b)) as [number[], number[], number[]];
+    // Before they are made: 86,400 times on each day are possible
+    budget.steps -= Math.floor((found.length * (h.length || 1) * (m.length || 1) * (s.length || 1)) / 10);
+    if (budget.steps < 0) return { times, cut: true };
     const clocks = h.length || m.length || s.length
       ? (h.length ? h : [first.getUTCHours()]).flatMap((a) => (m.length ? m : [first.getUTCMinutes()]).flatMap((b) => (s.length ? s : [first.getUTCSeconds()]).map((c) => ((a * 60 + b) * 60 + c) * 1000)))
       : [clock];
-    budget.steps -= Math.floor((found.length * clocks.length) / 50);
-    if (budget.steps < 0) return { times, cut: true };
     const set = pick(rule, [...new Set(found)].sort((a, b) => a - b).flatMap((d) => clocks.map((c) => d + c)));
     let on = true;
     for (const t of set) if (later(t) && !take(t)) on = false;

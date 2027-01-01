@@ -48,6 +48,7 @@ Steps 16 and 17. New tables: `collections`, `entries`, `gone_entries`, `pictures
 |---|---|
 | Calendar, zones, repeating, rights | `tests/server/calendar.test.ts`, `tests/unit/work.test.ts` |
 | CalDAV and CardDAV, four programs writing at the same moment | `tests/server/calendar-dav.test.ts`; with `vdirsyncer` only if `VDIRSYNCER` names it, so **not in the checks on GitHub** |
+| What other programs wrote stays after a change in the browser; moving whole series, also across summer time | `tests/server/calendar-kept.test.ts` |
 | Invitations by mail | `tests/server/invitations.test.ts` |
 | Contacts | `tests/server/contacts.test.ts` |
 | Notes, photos, media, activity on the server | `tests/server/library.test.ts` |

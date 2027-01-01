@@ -119,6 +119,14 @@ export function set(p: Part, name: string, next: Line | null): void {
     p.content.splice(first < 0 ? p.content.length : first, 0, next);
   }
 }
+/** Another value for the first line of this name. Its group and what it says about itself stay, and so do more lines of this name. */
+export function setFirst(p: Part, name: string, value: string | null): void {
+  const old = line(p, name);
+  if (!old) return value === null ? undefined : set(p, name, make(name, value));
+  // These would say how the old text was written, or where more of it is
+  const params = Object.fromEntries([...old.params].filter(([k]) => !['ENCODING', 'CHARSET', 'ALTREP'].includes(k)));
+  p.content = p.content.flatMap((c) => (c !== old ? [c] : value === null ? [] : [make(name, value, params, old.group)]));
+}
 export function setText(p: Part, name: string, text: string): void {
-  if (textOf(p, name) !== text) set(p, name, text ? make(name, escape(text)) : null);
+  if (textOf(p, name) !== text) setFirst(p, name, text ? escape(text) : null);
 }

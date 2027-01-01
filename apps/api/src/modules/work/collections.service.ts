@@ -27,6 +27,7 @@ export interface Entry {
   kind: 'event' | 'task' | 'contact';
   data: string;
   version: string;
+  updatedAt: Date;
 }
 /** A collection that is held until the end of the transaction. */
 export interface Held {
@@ -39,9 +40,24 @@ export interface Held {
 /** What somebody knows about the state that is replaced. Undefined: nothing. Null: there should be none. */
 export type Expected = string | null | undefined;
 
-const toEntry = (r: Row): Entry => ({ id: String(r['id']), collectionId: String(r['collection_id']), name: String(r['name']), kind: r['kind'] as Entry['kind'], data: String(r['data']), version: String(r['version']) });
+const toEntry = (r: Row): Entry => ({ id: String(r['id']), collectionId: String(r['collection_id']), name: String(r['name']), kind: r['kind'] as Entry['kind'], data: String(r['data']), version: String(r['version']), updatedAt: r['updated_at'] as Date });
 export const versionOf = (data: string) => crypto.createHash('sha256').update(data).digest('hex');
 const time = (ms: number | null | undefined) => (ms == null ? null : new Date(ms).toISOString());
+
+/** Up to 500 at once, and up to 8 MB. One that is larger comes alone. */
+export function* portions<T>(all: T[], bytesOf: (one: T) => number): Generator<T[]> {
+  let [some, bytes] = [[] as T[], 0];
+  for (const one of all) {
+    const more = bytesOf(one);
+    if (some.length && (some.length >= 500 || bytes + more > 8 * 1024 * 1024)) {
+      yield some;
+      [some, bytes] = [[], 0];
+    }
+    some.push(one);
+    bytes += more;
+  }
+  if (some.length) yield some;
+}
 
 /**
  * Calendars and address books. They belong to a space: what is in the personal one is private, and a workspace shares its
@@ -161,11 +177,19 @@ export class CollectionsService {
     return r ? toEntry(r) : null;
   }
 
-  async byNames(collectionId: string, names: string[]): Promise<Entry[]> {
-    return (await this.db.query('SELECT * FROM entries WHERE collection_id = $1 AND name = ANY($2::text[])', [collectionId, names])).map(toEntry);
+  /** Some at a time, so that a large calendar does not have to fit into memory. Null: there is none of this name. */
+  async *byNames(collectionId: string, names: string[]): AsyncGenerator<{ name: string; entry: Entry | null }> {
+    for (let i = 0; i < names.length; i += 500) {
+      const some = names.slice(i, i + 500);
+      const sizes = new Map((await this.db.query('SELECT name, octet_length(data) AS bytes FROM entries WHERE collection_id = $1 AND name = ANY($2::text[])', [collectionId, some])).map((r) => [String(r['name']), Number(r['bytes'])]));
+      for (const few of portions(some, (n) => sizes.get(n) ?? 0)) {
+        const found = new Map((await this.db.query('SELECT * FROM entries WHERE collection_id = $1 AND name = ANY($2::text[])', [collectionId, few])).map((r) => [String(r['name']), toEntry(r)]));
+        for (const name of few) yield { name, entry: found.get(name) ?? null };
+      }
+    }
   }
 
-  /** Name and version of all, or with `data` the entries between two names. */
+  /** Name and version of all. */
   async names(collectionId: string): Promise<Array<Pick<Entry, 'name' | 'version' | 'kind'> & { bytes: number; updatedAt: Date }>> {
     const rows = await this.db.query('SELECT name, version, kind, octet_length(data) AS bytes, updated_at FROM entries WHERE collection_id = $1 ORDER BY name', [collectionId]);
     return rows.map((r) => ({ name: String(r['name']), version: String(r['version']), kind: r['kind'] as Entry['kind'], bytes: Number(r['bytes']), updatedAt: r['updated_at'] as Date }));
@@ -187,23 +211,33 @@ export class CollectionsService {
   }
 
   /** Of calendars this person sees: those that may have a date in between. */
-  async between(userId: string, from: Date, to: Date): Promise<Entry[]> {
-    const rows = await this.db.query(
-      `SELECT e.* FROM entries e JOIN collections c ON c.id = e.collection_id JOIN memberships m ON m.space_id = c.space_id AND m.user_id = $1
-       WHERE c.kind = 'calendar' AND e.kind = 'event' AND e.starts_at < $3 AND (e.ends_at IS NULL OR e.ends_at > $2) ORDER BY e.starts_at, e.id LIMIT 5001`,
+  between(userId: string, from: Date, to: Date): AsyncGenerator<Entry> {
+    return this.inPortions(
+      `SELECT e.id, octet_length(e.data) AS bytes FROM entries e JOIN collections c ON c.id = e.collection_id JOIN memberships m ON m.space_id = c.space_id AND m.user_id = $1
+       WHERE c.kind = 'calendar' AND e.kind = 'event' AND e.starts_at < $3 AND (e.ends_at IS NULL OR e.ends_at > $2) ORDER BY e.starts_at, e.id`,
       [userId, from, to]
     );
-    return rows.map(toEntry);
   }
 
   /** All that are open, and those that were done not long ago. */
-  async tasks(userId: string, doneSince: Date): Promise<Entry[]> {
-    const rows = await this.db.query(
-      `SELECT e.* FROM entries e JOIN collections c ON c.id = e.collection_id JOIN memberships m ON m.space_id = c.space_id AND m.user_id = $1
+  tasks(userId: string, doneSince: Date): AsyncGenerator<Entry> {
+    return this.inPortions(
+      `SELECT e.id, octet_length(e.data) AS bytes FROM entries e JOIN collections c ON c.id = e.collection_id JOIN memberships m ON m.space_id = c.space_id AND m.user_id = $1
        WHERE c.kind = 'calendar' AND e.kind = 'task' AND (e.done_at IS NULL OR e.done_at > $2) ORDER BY e.done_at DESC NULLS FIRST, e.ends_at NULLS LAST, e.created_at, e.id LIMIT 3001`,
       [userId, doneSince]
     );
-    return rows.map(toEntry);
+  }
+
+  /** Entries can be large, so never all of them lie in memory. */
+  private async *inPortions(sql: string, params: unknown[]): AsyncGenerator<Entry> {
+    for (const ids of portions(await this.db.query(sql, params), (r) => Number(r['bytes']))) {
+      const found = new Map((await this.db.query('SELECT * FROM entries WHERE id = ANY($1::uuid[])', [ids.map((r) => r['id'])])).map((r) => [String(r['id']), toEntry(r)]));
+      for (const { id } of ids) {
+        const entry = found.get(String(id));
+        // Deleted in this moment
+        if (entry) yield entry;
+      }
+    }
   }
 
   async contacts(userId: string): Promise<{ items: ContactEntry[]; incomplete: boolean }> {

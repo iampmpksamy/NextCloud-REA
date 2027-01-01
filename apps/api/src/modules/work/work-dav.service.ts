@@ -25,7 +25,6 @@ const AREA_OF: Record<CollectionKind, string> = { calendar: 'calendars', contact
 const TOKEN = 'urn:6dainas:sync:';
 const MOST_ASKED = 100;
 const MOST_NAMES = 5000;
-const AT_ONCE = 200;
 
 type Listed = Collection & { revision: string };
 type Place =
@@ -257,8 +256,7 @@ export class WorkDavService {
     const wanted = this.wanted(body);
     if (place.kind === 'entry') {
       const e = place.entry!;
-      const [listed] = (await this.collections.names(place.collection.id)).filter((n) => n.name === e.name);
-      return this.send(res, [response(this.address(me, place), this.props(this.entryProperties(place.of, listed ?? notFound()), wanted))]);
+      return this.send(res, [response(this.address(me, place), this.props(this.entryProperties(place.of, { ...e, bytes: Buffer.byteLength(e.data) }), wanted))]);
     }
     const out = [response(this.address(me, place), this.props(this.properties(me, place), wanted))];
     const add = (p: Exclude<Place, { kind: 'free' | 'entry' }>) => out.push(response(this.address(me, p), this.props(this.properties(me, p), wanted)));
@@ -318,14 +316,18 @@ export class WorkDavService {
     }
   }
 
-  /** Some at a time, so that a large calendar does not have to fit into memory. */
   private async *pieces(id: string, names: string[], one: (e: Entry) => string, first: string[] = [], lost: (name: string) => string = () => ''): AsyncGenerator<string> {
     yield* first;
-    for (let i = 0; i < names.length; i += AT_ONCE) {
-      const some = names.slice(i, i + AT_ONCE);
-      const found = new Map((await this.collections.byNames(id, some)).map((e) => [e.name, e]));
-      yield some.map((n) => (found.has(n) ? one(found.get(n)!) : lost(n))).join('') || ' ';
+    let [text, since] = ['', performance.now()];
+    for await (const { name, entry } of this.collections.byNames(id, names)) {
+      text += entry ? one(entry) : lost(name);
+      // Others want to get an answer in between
+      if (text.length < 65_536 && performance.now() - since < 20) continue;
+      yield text || ' ';
+      await new Promise((next) => setImmediate(next));
+      [text, since] = ['', performance.now()];
     }
+    yield text;
   }
 
   private async changes(res: Response, me: Me, place: Place & { kind: 'collection' }, body: Element, one: (e: Entry) => string): Promise<void> {

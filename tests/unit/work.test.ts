@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { detailsOf, readCard } from '../../apps/api/src/modules/work/cards';
+import { portions } from '../../apps/api/src/modules/work/collections.service';
+import { boundsOf, occurrences, readItem } from '../../apps/api/src/modules/work/items';
 import { escape, line, param, read, split, textOf, unescape, write } from '../../apps/api/src/modules/work/lines';
 import { expand, readRule } from '../../apps/api/src/modules/work/rules';
 import { isZone, readDuration, readWall, toMoment, toWall, writeWall } from '../../apps/api/src/modules/work/zones';
@@ -77,4 +80,57 @@ describe('Dates of the calendar page', () => {
   it('go over the ends of months and years', () => {
     expect([plusDays('2026-12-31', 1), plusMonths('2027-01-31', 1), monday('2027-01-03'), monday('2027-01-04')]).toEqual(['2027-01-01', '2027-02-28', '2026-12-28', '2027-01-04']);
   });
+});
+
+describe('What somebody can write to hold up the server', () => {
+  const entry = (body: string, head = '') => `BEGIN:VCALENDAR\r\n${head}BEGIN:VEVENT\r\nUID:u\r\n${body}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+  const upTo = (n: number) => Array.from({ length: n }, (_, i) => i).join(',');
+  const all = (text: string) => {
+    const budget = { steps: 400_000, cut: false };
+    const item = readItem(text);
+    boundsOf(item);
+    return [occurrences(item, Date.UTC(2027, 0, 1), Date.UTC(2028, 1, 1), 'UTC', budget).length, budget.cut];
+  };
+  const berlin = 'DTSTART;TZID=Europe/Berlin:20270101T000000\r\nRRULE:';
+  const standard = (rule: string) => `BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETTO:+0100\r\nRRULE:${rule}\r\nEND:STANDARD\r\n`;
+  const own = (rule: string) => entry(`DTSTART;TZID=Own:20270101T000000\r\nRDATE;TZID=Own:${Array.from({ length: 5000 }, (_, i) => `${1970 + (i % 400)}0101T000000`).join(',')}`, `BEGIN:VTIMEZONE\r\nTZID:Own\r\n${standard(rule).repeat(300)}END:VTIMEZONE\r\n`);
+  it.each([
+    ['every minute', entry(`${berlin}FREQ=DAILY;BYHOUR=${upTo(24)};BYMINUTE=${upTo(60)}`)],
+    ['every second of each day', entry(`${berlin}FREQ=DAILY;BYHOUR=${upTo(24)};BYMINUTE=${upTo(60)};BYSECOND=${upTo(60)}`)],
+    ['every second', entry(`${berlin}FREQ=SECONDLY`)],
+    ['the same number again and again', entry(`${berlin}FREQ=HOURLY;BYMINUTE=${'1,'.repeat(5000)}1;BYSECOND=${'1,'.repeat(5000)}1`)],
+    ['a zone with many rules', own('FREQ=SECONDLY;BYMONTH=1')],
+    ['a zone with many rules for years', own(`FREQ=YEARLY;BYYEARDAY=${upTo(366)};BYHOUR=${upTo(24)}`)],
+    ['a zone with a long name', entry(`DTSTART;TZID=${'/a'.repeat(400_000)}1:20270101T000000`)]
+  ])('%s', (_, text) => {
+    const begun = performance.now();
+    const [n] = all(text);
+    expect(n).toBeLessThanOrEqual(5000);
+    expect(performance.now() - begun).toBeLessThan(2000);
+  });
+  it('a contact with thousands of names for numbers', () => {
+    const many = Array.from({ length: 10_000 }, (_, i) => `i${i}.TEL:1\r\ni${i}.X-ABLabel:a\r\n`).join('');
+    const begun = performance.now();
+    expect(detailsOf(readCard(`BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u\r\nFN:x\r\n${many}END:VCARD\r\n`)).phones[9999]!.label).toBe('a');
+    expect(performance.now() - begun).toBeLessThan(1000);
+  });
+  it('names more zones than there are in any event', () => {
+    expect(() => readItem(entry(`DTSTART:20270101T000000Z\r\n${Array.from({ length: 51 }, (_, i) => `EXDATE;TZID=Z${i}:20270101T000000`).join('\r\n')}`))).toThrow('too many time zones');
+  });
+  it('large entries come a few at a time', () => {
+    const MB = 1024 * 1024;
+    expect([...portions([1, 9 * MB, 1, 4 * MB, 4 * MB], (n) => n)]).toEqual([[1], [9 * MB], [1, 4 * MB], [4 * MB]]);
+    expect([...portions(Array.from({ length: 1001 }, () => 1), (n) => n)].map((p) => p.length)).toEqual([500, 500, 1]);
+  });
+});
+
+it('a country that gave up summer time, as its own zone says it', () => {
+  const part = (kind: string, start: string, from: string, to: string, rule: string) => `BEGIN:${kind}\r\nDTSTART:${start}\r\nTZOFFSETFROM:${from}\r\nTZOFFSETTO:${to}\r\n${rule && `RRULE:FREQ=YEARLY;${rule}\r\n`}END:${kind}\r\n`;
+  const zone = (last: string) => `BEGIN:VTIMEZONE\r\nTZID:Own time\r\n${part('STANDARD', '19701025T030000', '+0300', '+0200', 'BYMONTH=10;BYDAY=-1SU;UNTIL=20151025T000000Z')}${part('DAYLIGHT', '19700329T020000', '+0200', '+0300', 'BYMONTH=3;BYDAY=-1SU;UNTIL=20160327T000000Z')}${last}END:VTIMEZONE\r\n`;
+  const at = (head: string, time: string) => {
+    const { master, zoneOf } = readItem(`BEGIN:VCALENDAR\r\n${head}BEGIN:VEVENT\r\nUID:u\r\nDTSTART;TZID=Own time:${time}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`);
+    return new Date(zoneOf('Own time').toMoment(readWall(line(master!, 'DTSTART')!.value)!)).toISOString().slice(11, 16);
+  };
+  const law = part('STANDARD', '20160907T000000', '+0300', '+0300', '');
+  expect([at(zone(law), '20270110T120000'), at(zone(''), '20270110T120000'), at(zone(law), '20150110T120000'), at(zone(law), '20150710T120000')]).toEqual(['09:00', '09:00', '10:00', '09:00']);
 });

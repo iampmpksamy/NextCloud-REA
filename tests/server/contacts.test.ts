@@ -90,7 +90,7 @@ describe('Contacts', () => {
     expect(change((c) => (c.emails = [c.emails[1]!])).gone).toEqual(['item1.EMAIL;type=INTERNET;type=pref:lena@example.com', 'item1.X-ABLabel:_$!<Studio>!$_']);
     expect(change((c) => (c.phones[0]!.kind = 'work')).added).toEqual(['TEL;TYPE=VOICE,pref,WORK:+44 7700 900123']);
     expect(change((c) => (c.company = 'South')).added).toEqual(['ORG:South;Design']);
-    expect(change((c) => (c.family = 'Sato-Reis')).added).toEqual(['N:Sato-Reis;Lena;M.;Dr.;', 'FN:Lena M. Sato-Reis']);
+    expect(change((c) => (c.family = 'Sato-Reis')).added).toEqual(['N:Sato-Reis;Lena;M.;Dr.;', 'FN:Dr. Lena M. Sato-Reis']);
     expect(change((c) => (c.birthday = '1990-05-04')).added).toEqual(['BDAY:1990-05-04']);
   });
 });
