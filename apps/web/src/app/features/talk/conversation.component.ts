@@ -14,6 +14,7 @@ import { DialogComponent } from '../files/dialog.component';
 import { PickDialogComponent } from '../files/pick-dialog.component';
 import { type Viewable, ViewerComponent } from '../files/viewer.component';
 import { PeoplePickerComponent } from './people-picker.component';
+import { CallService } from './call.service';
 import { TalkService } from './talk.service';
 import { happened, initials, parts } from './words';
 
@@ -35,6 +36,8 @@ const NEAR = 60;
       @if (room(); as r) {
         <span class="face" aria-hidden="true">{{ initials(r.name) }}</span>
         <div class="title"><h2>{{ r.name }}</h2><small>{{ about() }}</small></div>
+        @if (call.room() === id()) { <a class="btn btn-primary btn-sm" [routerLink]="['/talk', id(), 'call']"><dainas-icon name="phone" [size]="18" /> Back to the call</a> }
+        @else if (r.active && r.people.length > 1) { <button type="button" class="btn btn-primary btn-sm" (click)="ring()"><dainas-icon name="phone" [size]="18" /> {{ call.calls()[id()] ? 'Join call' : 'Call' }}</button> }
         @if (r.group) { <button type="button" class="btn btn-secondary btn-sm" (click)="show({ kind: 'people' })"><dainas-icon name="users" [size]="18" /> People</button> }
         @else { <button type="button" class="btn btn-secondary btn-sm" title="Out of the list, until the next message" (click)="putAway()">Hide</button> }
       }
@@ -78,6 +81,7 @@ const NEAR = 60;
         }
       </div>
       @if (below()) { <button type="button" class="btn btn-primary btn-sm new" (click)="toEnd()">New messages</button> }
+      @if (call.over(); as o) { @if (o.room === id()) { <div class="alert-banner" data-tone="info" role="status"><span>{{ o.text }}</span><button type="button" class="btn btn-secondary btn-sm" (click)="call.over.set(null)">Close</button></div> } }
       @if (notOpened(); as text) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ text }}</span><button type="button" class="btn btn-secondary btn-sm" (click)="notOpened.set(null)">Close</button></div> }
       @if (notShared(); as name) { <div class="alert-banner" data-tone="warning" role="status"><span>“{{ name }}” could not be shared with everybody here. Perhaps not all of them can open it.</span><button type="button" class="btn btn-secondary btn-sm" (click)="talk.notShared.set(null)">Close</button></div> }
       @if (r.active) {
@@ -209,6 +213,7 @@ export class ConversationComponent {
   private readonly transfers = inject(TransfersService);
   private readonly office = inject(OfficeService);
   readonly talk = inject(TalkService);
+  readonly call = inject(CallService);
   readonly id = input.required<string>();
   readonly headings = HEADINGS;
   readonly buttons = BUTTONS;
@@ -350,7 +355,7 @@ export class ConversationComponent {
       void this.catchUp();
       return void this.again();
     }
-    if (news.type === 'alive') return;
+    if (news.type === 'alive' || news.type === 'call' || news.type === 'signal') return;
     if (news.type === 'online') return this.change((p) => (p.id === news.person ? { ...p, online: news.online } : p));
     if (news.room !== this.id()) return;
     if (news.type === 'seen') return this.change((p) => (p.id === news.person ? { ...p, seen: Math.max(p.seen, news.number) } : p));
@@ -560,6 +565,10 @@ export class ConversationComponent {
     this.chosen.set([]);
     this.name = this.room()!.name;
     this.dialog.set(d);
+  }
+  async ring(): Promise<void> {
+    void this.call.start(this.id());
+    await this.router.navigate(['/talk', this.id(), 'call']);
   }
   /** A conversation of two. It comes back with the next message, or when somebody begins it again. */
   async putAway(): Promise<void> {

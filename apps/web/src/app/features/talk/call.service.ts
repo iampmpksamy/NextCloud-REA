@@ -1,0 +1,450 @@
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Router } from '@angular/router';
+import { CloudApiError } from '@dainas/cloud-sdk';
+import type { TalkCall, TalkNews, TalkPart } from '@dainas/shared-types';
+import { CloudStateService } from '../../core/cloud-state.service';
+import { TalkService } from './talk.service';
+
+export type Reached = 'connecting' | 'connected' | 'lost';
+/** What two browsers tell each other through the server */
+type Told = { description: RTCSessionDescriptionInit } | { candidate: RTCIceCandidateInit } | { again: true };
+
+/** The way to one other browser. Of two, the one that came later begins. */
+interface Way {
+  pc: RTCPeerConnection;
+  place: number;
+  begins: boolean;
+  stream: MediaStream;
+  voice: HTMLAudioElement;
+  /** What arrives is worked on one after the other */
+  work: Promise<void>;
+  /** Parts of the address that came before the description */
+  early: RTCIceCandidateInit[];
+  lost: ReturnType<typeof setTimeout> | undefined;
+}
+/** Connecting anew goes on by itself. After this time the person is told that it does not work. */
+const LOST_MS = 30_000;
+const AGAIN_MS = 4000;
+const RING_MS = 2500;
+
+/** Calls, for every page: they go on while somebody looks at something else. Voices and pictures never touch the server. */
+@Injectable({ providedIn: 'root' })
+export class CallService {
+  private readonly state = inject(CloudStateService);
+  private readonly talk = inject(TalkService);
+  private readonly router = inject(Router);
+
+  readonly calls = signal<Record<string, TalkCall>>({});
+  /** The conversation whose call this page is in */
+  readonly room = signal<string | null>(null);
+  readonly current = computed(() => this.calls()[this.room() ?? ''] ?? null);
+  readonly peer = signal('');
+  readonly others = computed(() => this.current()?.people.filter((p) => p.peer !== this.peer()) ?? []);
+  readonly me = computed(() => this.state.user()?.id ?? '');
+  private readonly ignored = signal<string[]>([]);
+  /** The one that rings here */
+  readonly incoming = computed(() => Object.values(this.calls()).find((c) => c.ringing.includes(this.me()) && !this.ignored().includes(c.id)) ?? null);
+
+  readonly starting = signal(false);
+  readonly muted = signal(false);
+  readonly camera = signal(false);
+  readonly sharing = signal(false);
+  readonly hand = signal(false);
+  /** Without one this person only listens */
+  readonly microphone = signal(false);
+  /** What the others see of this person */
+  readonly own = signal<MediaStream | null>(null);
+  readonly pictures = signal<Record<string, MediaStream>>({});
+  readonly reached = signal<Record<string, Reached>>({});
+  readonly seconds = signal(0);
+  /** What does not work, in words */
+  readonly problem = signal<string | null>(null);
+  /** Why it is over, until the next one */
+  readonly over = signal<{ room: string; text: string } | null>(null);
+  /** No TURN server: then only people in the same network find each other */
+  readonly near = signal(false);
+
+  private readonly ways = new Map<string, Way>();
+  private ice: RTCIceServer[] = [];
+  private voice: MediaStreamTrack | null = null;
+  private film: MediaStreamTrack | null = null;
+  private screen: MediaStreamTrack | null = null;
+  private line: string | null = null;
+  private joining = false;
+  /** Counts the calls, so that what belongs to an old one is thrown away */
+  private turn = 0;
+  private clock: ReturnType<typeof setInterval> | undefined;
+
+  constructor() {
+    this.talk.listen((news) => this.hear(news));
+    effect(() => {
+      this.me();
+      untracked(() => {
+        this.stop();
+        this.calls.set({});
+        this.over.set(null);
+      });
+    });
+    effect((done) => {
+      if (!this.incoming() || this.starting()) return;
+      const end = ring();
+      done(end);
+    });
+    window.addEventListener('pagehide', () => {
+      const room = this.room();
+      if (room) void this.state.client.leaveTalkCall(room, this.peer()).catch(() => undefined);
+    });
+  }
+
+  // ── What the person does ──
+
+  /** Begins a call, or answers it. The camera stays off until it is turned on. */
+  async start(room: string): Promise<void> {
+    if (this.starting() || this.room() === room) return;
+    if (this.room()) this.leave();
+    const turn = (this.turn += 1);
+    this.starting.set(true);
+    this.over.set(null);
+    this.problem.set(null);
+    try {
+      await this.listenOnly(turn);
+      if (turn !== this.turn) return;
+      this.peer.set(crypto.randomUUID());
+      this.room.set(room);
+      await this.join(false);
+      if (turn !== this.turn) return;
+      const began = Date.now();
+      this.clock = setInterval(() => this.seconds.set(Math.floor((Date.now() - began) / 1000)), 1000);
+    } catch (err) {
+      if (turn !== this.turn) return;
+      this.stop();
+      this.over.set({ room, text: this.state.errorText(err) });
+    } finally {
+      if (turn === this.turn || !this.room()) this.starting.set(false);
+    }
+  }
+  /** Asks for the microphone. Without it the person can still listen. */
+  private async listenOnly(turn: number): Promise<void> {
+    if (!navigator.mediaDevices) {
+      this.problem.set('Browsers allow the microphone and the camera only at an address with https. You can listen.');
+      return;
+    }
+    try {
+      const [track] = (await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })).getAudioTracks();
+      if (turn !== this.turn) return void track!.stop();
+      this.voice = track!;
+      this.microphone.set(true);
+      track!.onended = () => {
+        if (this.voice !== track) return;
+        this.microphone.set(false);
+        this.problem.set('The microphone is gone. You can still listen.');
+      };
+    } catch (err) {
+      if (turn === this.turn) this.problem.set(`${(err as Error).name === 'NotAllowedError' ? 'The microphone is not allowed.' : 'No microphone was found.'} You can listen.`);
+    }
+  }
+
+  leave(): void {
+    const room = this.room();
+    if (room) void this.state.client.leaveTalkCall(room, this.peer()).catch(() => undefined);
+    this.stop();
+  }
+  /** After "Connection lost" */
+  async rejoin(): Promise<void> {
+    const room = this.room();
+    if (!room) return;
+    this.leave();
+    await this.start(room);
+  }
+  async decline(call: TalkCall): Promise<void> {
+    this.ignore(call);
+    await this.state.client.declineTalkCall(call.room).catch(() => undefined);
+  }
+  /** It goes on ringing on the other devices. */
+  ignore(call: TalkCall): void {
+    this.ignored.update((all) => [...all.slice(-50), call.id]);
+  }
+
+  toggleVoice(): void {
+    this.muted.update((m) => !m);
+    if (this.voice) this.voice.enabled = !this.muted();
+    this.say();
+  }
+  toggleHand(): void {
+    this.hand.update((h) => !h);
+    this.say();
+  }
+  async toggleCamera(): Promise<void> {
+    const turn = this.turn;
+    if (this.camera()) {
+      this.film?.stop();
+      this.film = null;
+    } else {
+      try {
+        // Small, because it goes out once for each of the others
+        const [track] = (await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 24 } } })).getVideoTracks();
+        if (turn !== this.turn) return void track!.stop();
+        this.film = track!;
+        track!.onended = () => this.film === track && void this.toggleCamera();
+      } catch (err) {
+        if (turn === this.turn) this.problem.set((err as Error).name === 'NotAllowedError' ? 'The camera is not allowed.' : 'No camera can be used.');
+        return;
+      }
+    }
+    this.camera.set(Boolean(this.film));
+    this.show();
+  }
+  async toggleScreen(): Promise<void> {
+    const turn = this.turn;
+    if (this.sharing()) {
+      this.screen?.stop();
+      this.screen = null;
+    } else {
+      try {
+        const [track] = (await navigator.mediaDevices.getDisplayMedia({ video: true })).getVideoTracks();
+        if (turn !== this.turn) return void track!.stop();
+        this.screen = track!;
+        // With the button of the browser
+        track!.onended = () => this.screen === track && void this.toggleScreen();
+      } catch (err) {
+        // Whoever closes the choice of the browser has changed their mind
+        if (turn === this.turn && (err as Error).name !== 'NotAllowedError') this.problem.set('The screen cannot be shared from this browser.');
+        return;
+      }
+    }
+    this.sharing.set(Boolean(this.screen));
+    this.show();
+  }
+  /** One picture goes out: the screen, or else the camera. */
+  private show(): void {
+    const track = this.screen ?? this.film;
+    this.own.set(track ? new MediaStream([track]) : null);
+    for (const way of this.ways.values()) void senderOf(way.pc, 'video')?.replaceTrack(track).catch(() => undefined);
+    this.say();
+  }
+  private say(): void {
+    const room = this.room();
+    if (room) this.talk.say({ type: 'me', room, muted: this.muted() || !this.microphone(), camera: this.camera(), sharing: this.sharing(), hand: this.hand() });
+  }
+
+  // ── What the server says ──
+
+  private hear(news: TalkNews): void {
+    if (news.type === 'ready' && news.line) {
+      this.line = news.line;
+      void this.refresh();
+      if (this.room() && !this.starting()) void this.join(true).catch(() => this.room() && this.end('The call was interrupted.'));
+    } else if (news.type === 'call') {
+      const { room, call, why } = news;
+      this.calls.update(({ [room]: _, ...all }) => (call ? { ...all, [room]: call } : all));
+      if (room === this.room() && !this.joining) this.follow(why);
+    } else if (news.type === 'signal' && news.room === this.room()) {
+      const way = this.ways.get(news.from) ?? this.open(news.from, news.place, false);
+      way.work = way.work.then(() => this.take(news.from, way, news.data as Told)).catch(() => undefined);
+    }
+  }
+  /** Those that began before this page was open */
+  private async refresh(): Promise<void> {
+    try {
+      const calls = await this.state.client.listTalkCalls();
+      this.calls.set(Object.fromEntries(calls.map((c) => [c.room, c])));
+    } catch {
+      // The next one is told on the line
+    }
+  }
+  private async join(again: boolean): Promise<void> {
+    const room = this.room()!;
+    const turn = this.turn;
+    const line = this.talk.ready() ? this.line : null;
+    if (!line) throw new CloudApiError(0, 'LINE_REQUIRED', 'There is no connection for calls. Load the page again, or ask the administrator whether a proxy is in the way.');
+    this.joining = true;
+    try {
+      const { call, ice } = await this.state.client.joinTalkCall(room, { peer: this.peer(), line, muted: this.muted() || !this.microphone(), camera: this.camera(), again });
+      if (turn !== this.turn) return void this.state.client.leaveTalkCall(room, this.peer());
+      this.ice = ice;
+      this.near.set(!ice.length);
+      if (call) this.calls.update((all) => ({ ...all, [room]: call }));
+    } finally {
+      if (turn === this.turn) this.joining = false;
+    }
+    this.follow('ended');
+    if (again) {
+      this.say();
+      for (const [peer, way] of this.ways) if (way.pc.connectionState !== 'connected') this.connectAnew(peer, way);
+    }
+  }
+  /** Connects to everybody who is there, and to nobody else. */
+  private follow(why: string): void {
+    const call = this.current();
+    const own = call?.people.find((p) => p.peer === this.peer());
+    if (!call || !own) {
+      const elsewhere = call?.people.some((p) => p.id === this.me());
+      return this.end(elsewhere ? 'You are in this call on another device.' : WHY[why] ?? 'The call has ended.');
+    }
+    const there = new Map(this.others().map((p) => [p.peer, p]));
+    for (const [peer, way] of this.ways) if (there.get(peer)?.place !== way.place) this.close(peer);
+    for (const p of there.values()) if (!this.ways.has(p.peer)) this.open(p.peer, p.place, own.place > p.place);
+  }
+
+  // ── From browser to browser ──
+
+  private open(peer: string, place: number, begins: boolean): Way {
+    this.close(peer);
+    const pc = new RTCPeerConnection({ iceServers: this.ice });
+    const way: Way = { pc, place, begins, stream: new MediaStream(), voice: new Audio(), work: Promise.resolve(), early: [], lost: undefined };
+    way.voice.autoplay = true;
+    this.ways.set(peer, way);
+    this.note(peer, 'connecting');
+    pc.ontrack = ({ track }) => {
+      if (track.kind === 'audio') {
+        way.voice.srcObject = new MediaStream([track]);
+        void way.voice.play().catch(() => this.problem.set('The browser does not play the sound. Choose any button here.'));
+      } else {
+        way.stream = new MediaStream([track]);
+        this.pictures.update((all) => ({ ...all, [peer]: way.stream }));
+      }
+    };
+    pc.onicecandidate = ({ candidate }) => candidate && this.tell(peer, { candidate: candidate.toJSON() });
+    pc.onconnectionstatechange = () => {
+      if (this.ways.get(peer) !== way) return;
+      if (pc.connectionState === 'connected') {
+        clearTimeout(way.lost);
+        way.lost = undefined;
+        this.note(peer, 'connected');
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        if (this.reached()[peer] === 'connected') this.note(peer, 'connecting');
+        this.watch(peer, way);
+        if (pc.connectionState === 'failed') setTimeout(() => this.connectAnew(peer, way), AGAIN_MS);
+      }
+    };
+    this.watch(peer, way);
+    if (begins) {
+      for (const kind of ['audio', 'video'] as const) pc.addTransceiver(kind, { direction: 'sendrecv' });
+      void this.offer(peer, way);
+    }
+    return way;
+  }
+  private watch(peer: string, way: Way): void {
+    way.lost ??= setTimeout(() => this.ways.get(peer) === way && this.note(peer, 'lost'), LOST_MS);
+  }
+  /** Only the one who begins offers, so the two never do it at once. The other one asks for it. */
+  private connectAnew(peer: string, way: Way): void {
+    if (this.ways.get(peer) !== way || way.pc.connectionState === 'connected') return;
+    if (way.begins) void this.offer(peer, way, true);
+    else this.tell(peer, { again: true });
+  }
+  private async offer(peer: string, way: Way, iceRestart = false): Promise<void> {
+    way.work = way.work
+      .then(async () => {
+        if (this.ways.get(peer) !== way) return;
+        await this.fill(way);
+        await way.pc.setLocalDescription(await way.pc.createOffer({ iceRestart }));
+        this.tell(peer, { description: way.pc.localDescription!.toJSON() as RTCSessionDescriptionInit });
+      })
+      .catch(() => undefined);
+    await way.work;
+  }
+  private async take(peer: string, way: Way, told: Told): Promise<void> {
+    if (this.ways.get(peer) !== way) return;
+    const { pc } = way;
+    if ('again' in told) {
+      if (way.begins && pc.connectionState !== 'connected') void this.offer(peer, way, true);
+    } else if ('candidate' in told) {
+      if (pc.remoteDescription) await pc.addIceCandidate(told.candidate).catch(() => undefined);
+      else way.early.push(told.candidate);
+    } else {
+      // An answer to an offer that was replaced by another one
+      if (told.description.type === 'answer' && pc.signalingState !== 'have-local-offer') return;
+      await pc.setRemoteDescription(told.description);
+      for (const candidate of way.early.splice(0)) await pc.addIceCandidate(candidate).catch(() => undefined);
+      if (told.description.type !== 'offer') return;
+      for (const t of pc.getTransceivers()) t.direction = 'sendrecv';
+      await this.fill(way);
+      await pc.setLocalDescription(await pc.createAnswer());
+      this.tell(peer, { description: pc.localDescription!.toJSON() as RTCSessionDescriptionInit });
+    }
+  }
+  private async fill(way: Way): Promise<void> {
+    await senderOf(way.pc, 'audio')?.replaceTrack(this.voice);
+    await senderOf(way.pc, 'video')?.replaceTrack(this.screen ?? this.film);
+  }
+  private tell(to: string, data: Told): void {
+    const room = this.room();
+    if (room) this.talk.say({ type: 'signal', room, to, data });
+  }
+  private note(peer: string, how: Reached): void {
+    this.reached.update((all) => ({ ...all, [peer]: how }));
+  }
+  private close(peer: string): void {
+    const way = this.ways.get(peer);
+    if (!way) return;
+    this.ways.delete(peer);
+    clearTimeout(way.lost);
+    way.pc.close();
+    way.voice.srcObject = null;
+    this.pictures.update(({ [peer]: _, ...all }) => all);
+    this.reached.update(({ [peer]: _, ...all }) => all);
+  }
+
+  /** The others ended it, or the server did. */
+  private end(text: string): void {
+    const room = this.room()!;
+    this.stop();
+    this.over.set({ room, text });
+    if (this.router.url === `/talk/${room}/call`) void this.router.navigate(['/talk', room]);
+  }
+  /** Nothing is heard or seen of this person any more. */
+  private stop(): void {
+    this.turn += 1;
+    for (const peer of [...this.ways.keys()]) this.close(peer);
+    for (const track of [this.voice, this.film, this.screen]) track?.stop();
+    this.voice = this.film = this.screen = null;
+    clearInterval(this.clock);
+    this.joining = false;
+    this.room.set(null);
+    this.own.set(null);
+    this.problem.set(null);
+    this.seconds.set(0);
+    for (const s of [this.muted, this.camera, this.sharing, this.hand, this.microphone, this.starting]) s.set(false);
+  }
+}
+
+const WHY: Record<string, string> = { declined: 'Declined.', missed: 'Nobody answered.' };
+
+const senderOf = (pc: RTCPeerConnection, kind: string) => pc.getTransceivers().find((t) => t.receiver.track.kind === kind)?.sender;
+
+/** Two soft tones, again and again. Browsers stay silent until somebody has used the page; the dialog is there all the same. */
+function ring(): () => void {
+  let audio: AudioContext;
+  try {
+    audio = new AudioContext();
+  } catch {
+    return () => undefined;
+  }
+  const once = () => {
+    for (const [at, tone] of [[0, 587], [0.35, 784]] as const) {
+      const [source, volume] = [audio.createOscillator(), audio.createGain()];
+      const from = audio.currentTime + at;
+      source.frequency.value = tone;
+      volume.gain.setValueAtTime(0, from);
+      volume.gain.linearRampToValueAtTime(0.15, from + 0.03);
+      volume.gain.linearRampToValueAtTime(0, from + 0.3);
+      source.connect(volume).connect(audio.destination);
+      source.start(from);
+      source.stop(from + 0.32);
+    }
+  };
+  once();
+  const timer = setInterval(once, RING_MS);
+  return () => {
+    clearInterval(timer);
+    void audio.close();
+  };
+}
+
+/** What is written on the picture of somebody */
+export function partOf(p: TalkPart, reached: Reached | undefined): string {
+  const what = [p.sharing ? 'sharing the screen' : '', p.muted ? 'muted' : '', p.hand ? 'hand raised' : '', p.away || reached === 'connecting' ? 'connecting…' : reached === 'lost' ? 'connection lost' : ''];
+  return [p.name, ...what].filter(Boolean).join(', ');
+}
+export const clock = (seconds: number): string => [...(seconds >= 3600 ? [Math.floor(seconds / 3600)] : []), Math.floor(seconds / 60) % 60, seconds % 60].map((n) => String(n).padStart(2, '0')).join(':');

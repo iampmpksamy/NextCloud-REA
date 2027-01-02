@@ -113,8 +113,8 @@ export type TalkSaid =
   | { type: 'me'; room: string; muted: boolean; camera: boolean; sharing: boolean; hand: boolean };
 /** What comes over the open line */
 export type TalkNews =
-  /** The name of this line, for calls */
-  | { type: 'ready'; line: string }
+  /** `line`: its name, for calls. Missing if the page asks by itself, because there is no line. */
+  | { type: 'ready'; line?: string }
   /** Every 25 seconds, so that the page notices when the line has died */
   | { type: 'alive' }
   | { type: 'message'; room: string; message: TalkMessage }

@@ -12,8 +12,15 @@ export function happened(m: TalkMessage, me: string): string {
   if (m.kind === 'named') return `${who} named the group “${m.text}”`;
   if (m.kind === 'added') return `${who} added ${whom}`;
   if (m.kind === 'removed') return `${who} removed ${whom}`;
+  if (m.kind === 'missed') return m.from?.id === me ? 'Nobody answered your call' : `Missed call from ${who}`;
+  if (m.kind === 'call') return `Call, ${took(Number(m.text))}`;
   return `${who} left the group`;
 }
+const took = (seconds: number): string => {
+  const minutes = Math.round(seconds / 60);
+  return minutes < 1 ? 'less than a minute' : minutes === 1 ? '1 minute' : minutes < 60 ? `${minutes} minutes` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+};
+
 /** One line for the list. */
 export function inWords(m: TalkMessage, me: string, group: boolean): string {
   if (m.kind !== 'text') return happened(m, me);

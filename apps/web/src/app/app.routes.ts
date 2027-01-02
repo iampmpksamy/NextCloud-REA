@@ -100,6 +100,7 @@ export const routes: Routes = [
       { path: 'office/:id', title: title('Document'), canDeactivate: [(page: OfficeComponent) => page.mayLeave()], loadComponent: () => import('./features/office/office.component').then((m) => m.OfficeComponent) },
       { path: 'notes', title: title('Notes'), loadComponent: () => import('./features/notes/notes.component').then((m) => m.NotesComponent) },
       { path: 'tasks', title: title('Tasks'), loadComponent: () => import('./features/calendar/tasks.component').then((m) => m.TasksComponent) },
+      { path: 'talk/:id/call', title: title('Call'), loadComponent: () => import('./features/talk/call.component').then((m) => m.CallComponent) },
       {
         path: 'talk',
         title: title('Talk'),

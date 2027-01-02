@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { isTemporary } from '@dainas/cloud-sdk';
-import type { TalkEntry, TalkNews, TalkSomebody } from '@dainas/shared-types';
+import type { TalkEntry, TalkNews, TalkSaid, TalkSomebody } from '@dainas/shared-types';
 import { CloudStateService } from '../../core/cloud-state.service';
 
 /** A message that is not stored on the server yet. */
@@ -42,7 +42,8 @@ export class TalkService {
   readonly drafts = new Map<string, Draft>();
   private readonly listeners = new Set<(news: TalkNews) => void>();
   private socket: WebSocket | null = null;
-  private ready = false;
+  /** What is said on the line arrives */
+  readonly ready = signal(false);
   private tries = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private looking: ReturnType<typeof setTimeout> | undefined;
@@ -72,7 +73,7 @@ export class TalkService {
     });
     setInterval(() => {
       if (this.who && this.dead()) this.connect();
-      if (!this.who || this.ready || document.hidden || this.state.isOffline() || this.state.sessionEnded()) return;
+      if (!this.who || this.ready() || document.hidden || this.state.isOffline() || this.state.sessionEnded()) return;
       void this.look();
       // Whoever shows a conversation asks for what is new there
       this.tell({ type: 'ready' });
@@ -107,6 +108,10 @@ export class TalkService {
     this.listeners.add(hear);
     return () => this.listeners.delete(hear);
   }
+  /** For calls. Without a line it is lost, and the page joins anew once there is one. */
+  say(what: TalkSaid): void {
+    if (this.ready()) this.socket!.send(JSON.stringify(what));
+  }
   private tell(news: TalkNews): void {
     for (const hear of this.listeners) hear(news);
   }
@@ -114,7 +119,7 @@ export class TalkService {
   private hangUp(): void {
     const socket = this.socket;
     this.socket = null;
-    this.ready = false;
+    this.ready.set(false);
     socket?.close();
   }
   /** Then it also ends. */
@@ -139,7 +144,7 @@ export class TalkService {
         socket.onclose = () => {
           if (socket !== this.socket) return;
           this.socket = null;
-          this.ready = false;
+          this.ready.set(false);
           this.again();
         };
       },
@@ -157,11 +162,11 @@ export class TalkService {
   private hear(news: TalkNews): void {
     if (news.type === 'alive') return;
     if (news.type === 'ready') {
-      this.ready = true;
+      this.ready.set(true);
       this.tries = 0;
       void this.look();
       void this.sendAll();
-    } else if (news.type !== 'seen' || news.person === this.who) this.soon();
+    } else if (news.type !== 'call' && news.type !== 'signal' && (news.type !== 'seen' || news.person === this.who)) this.soon();
     this.tell(news);
   }
   /** Many things at once are asked about once. */

@@ -87,7 +87,27 @@ describe('Every page follows the rules for accessibility that a program can chec
     await button('People').click();
     wrong.push(...(await look('talk, people')));
     await button('Close').click();
-    return [...wrong, ...(await visit(':id', new URL(page.url()).pathname))];
+    const room = new URL(page.url()).pathname;
+    wrong.push(...(await visit(':id', room)));
+    // Tom calls, and then it is the other way round
+    const other = await newPage();
+    await other.goto(web.url);
+    await signIn(other, 'tom');
+    await other.goto(web.url + room);
+    await button('Call', other).click();
+    await page.getByRole('dialog', { name: 'Incoming call' }).waitFor();
+    wrong.push(...(await look('an incoming call')));
+    await button('Answer').click();
+    await button('Start video').click();
+    await page.locator('.tile video').waitFor();
+    seen.add('talk/:id/call');
+    wrong.push(...(await look('talk/:id/call')));
+    await page.getByRole('link', { name: 'Chat' }).click();
+    await page.getByLabel('Your call').waitFor();
+    wrong.push(...(await look('a call while another page is open')));
+    await button('Leave').click();
+    await other.context().close();
+    return wrong;
   };
   const signIn = async (on: Page, username: string) => {
     await on.getByLabel('Username').fill(username);
@@ -120,7 +140,8 @@ describe('Every page follows the rules for accessibility that a program can chec
     const session = await fetch(`${web.url}/api/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: PASSWORD }) });
     const made = await fetch(`${web.url}/api/v1/mail/accounts`, { method: 'POST', headers: { Cookie: session.headers.getSetCookie()[0]!.split(';')[0]!, 'X-CSRF-Token': ((await session.json()) as { csrfToken: string }).csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify(box) });
     expect(made.status).toBe(201);
-    browser = await chromium.launch();
+    // With the camera and the microphone that Chromium brings for tests, for the calls
+    browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     // Something of everything, so that no list is empty
     const folder = async (p: Person, name: string, more: object = {}) => String((await call(p, 'post', '/files/folders', { parentId: null, name, ...more }).expect(201)).body.id);
     ids['team'] = String((await call(admin, 'post', '/workspaces', { name: 'Team', kind: 'business' }).expect(201)).body.id);

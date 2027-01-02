@@ -13,6 +13,7 @@ import { MailSendingComponent } from './features/mail/mail-sending.component';
 import { NotesService } from './features/notes/notes.service';
 import { DialogComponent } from './features/files/dialog.component';
 import { TransfersComponent } from './features/files/transfers.component';
+import { CallBarComponent } from './features/talk/call-bar.component';
 import { TalkService } from './features/talk/talk.service';
 import { NotificationsComponent } from './features/notifications/notifications.component';
 import { ConfirmComponent } from './features/start/confirm.component';
@@ -63,7 +64,8 @@ const ADMIN_NAV: NavItem[] = [
     SessionEndedComponent,
     StatusBadgeComponent,
     TransfersComponent,
-    MailSendingComponent
+    MailSendingComponent,
+    CallBarComponent
   ],
   template: `
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -229,6 +231,7 @@ const ADMIN_NAV: NavItem[] = [
               <button type="button" class="btn btn-secondary btn-sm" (click)="state.savePreferences()">Save again</button>
             </div>
           }
+          @if (state.isAuthenticated()) { <app-call-bar /> }
           <router-outlet />
         </main>
       </div>
