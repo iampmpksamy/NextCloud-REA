@@ -6,3 +6,4 @@ export * from './library';
 export * from './mail';
 export * from './office';
 export * from './boards';
+export * from './talk';

@@ -71,6 +71,24 @@ describe('Every page follows the rules for accessibility that a program can chec
     await page.locator('.late').waitFor();
     return visit('boards/:id', new URL(page.url()).pathname);
   };
+  /** A group with a message */
+  const talk = async () => {
+    await button('New').click();
+    for (const name of ['lena', 'mira']) {
+      await page.getByLabel('Person').fill(name);
+      await page.getByRole('list', { name: 'Found' }).getByRole('button', { name }).click();
+    }
+    await page.getByLabel('Name of the group').fill('Project team');
+    const wrong = await look('talk, new');
+    await button('Make group').click();
+    await page.locator('textarea').fill('See https://example.org/plan');
+    await page.locator('textarea').press('Enter');
+    await page.getByRole('log').getByText('Sent', { exact: true }).waitFor();
+    await button('People').click();
+    wrong.push(...(await look('talk, people')));
+    await button('Close').click();
+    return [...wrong, ...(await visit('talk/:id', new URL(page.url()).pathname))];
+  };
   const signIn = async (on: Page, username: string) => {
     await on.getByLabel('Username').fill(username);
     await on.getByLabel('Password', { exact: true }).fill(PASSWORD);
@@ -217,6 +235,8 @@ describe('Every page follows the rules for accessibility that a program can chec
       ...(await visit('tasks')),
       ...(await visit('boards')),
       ...(await board()),
+      ...(await visit('talk')),
+      ...(await talk()),
       ...(await visit('w/:space/files', `/w/${ids['team']}/files`)),
       ...(await visit('w/:space/files/:folder', `/w/${ids['team']}/files/${ids['plans']}`)),
       ...(await visit('w/:space/trash', `/w/${ids['team']}/trash`)),

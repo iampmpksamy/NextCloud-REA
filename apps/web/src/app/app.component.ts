@@ -13,6 +13,7 @@ import { MailSendingComponent } from './features/mail/mail-sending.component';
 import { NotesService } from './features/notes/notes.service';
 import { DialogComponent } from './features/files/dialog.component';
 import { TransfersComponent } from './features/files/transfers.component';
+import { TalkService } from './features/talk/talk.service';
 import { NotificationsComponent } from './features/notifications/notifications.component';
 import { ConfirmComponent } from './features/start/confirm.component';
 import { SessionEndedComponent } from './features/start/session-ended.component';
@@ -21,6 +22,8 @@ interface NavItem {
   icon: IconName;
   label: string;
   link: string;
+  /** How many new things wait there */
+  news?: number;
 }
 
 const SETTINGS_NAV: NavItem[] = [
@@ -190,6 +193,7 @@ const ADMIN_NAV: NavItem[] = [
                     (click)="closeMobileNav()"
                   >
                     <dainas-icon [name]="item.icon" /> {{ item.label }}
+                    @if (item.news) { <span class="news">{{ item.news > 99 ? '99+' : item.news }}<span class="hidden"> new</span></span> }
                   </a>
                 }
               }
@@ -509,6 +513,25 @@ const ADMIN_NAV: NavItem[] = [
         color: var(--dainas-danger);
         font-size: 0.8rem;
       }
+      .news {
+        margin-left: auto;
+        min-width: 20px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: var(--dainas-accent);
+        color: var(--dainas-text-on-accent);
+        font-size: 0.72rem;
+        font-weight: 700;
+        line-height: 20px;
+        text-align: center;
+      }
+      .hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
       .main-content {
         flex: 1;
         min-width: 0;
@@ -622,6 +645,7 @@ const ADMIN_NAV: NavItem[] = [
 export class AppComponent {
   readonly state = inject(CloudStateService);
   private readonly router = inject(Router);
+  private readonly talk = inject(TalkService);
   private readonly transfers = inject(TransfersService);
   private readonly notes = inject(NotesService);
   readonly leavesNotes = signal(false);
@@ -662,6 +686,7 @@ export class AppComponent {
       { icon: 'trash', label: 'Trash', link: this.state.linkTo(id, 'trash') }
     ];
     const work: NavItem[] = [
+      { icon: 'chat', label: 'Talk', link: '/talk', news: this.talk.unread() },
       { icon: 'mail', label: 'Mail', link: '/mail' },
       { icon: 'calendar', label: 'Calendar', link: '/calendar' },
       { icon: 'contact', label: 'Contacts', link: '/contacts' },

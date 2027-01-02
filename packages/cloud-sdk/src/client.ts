@@ -45,6 +45,7 @@ import type {
   MailPlace,
   MailAttached,
   OfficeKinds, OfficeSession, MailSending,
+  NewTalkMessage, NewTalkRoom, SentTalkMessage, TalkEntry, TalkMessage, TalkPage, TalkRoom,
   Board, BoardCard, BoardEntry, BoardList, ChangeCard, NewCard,
   MailSettings,
   MailSettingsInput,
@@ -734,6 +735,51 @@ export class DainasCloudClient {
   }
   removeCard(card: BoardCard): Promise<Board> {
     return this.request(`/cards/${encodeURIComponent(card.id)}?version=${card.version}`, 'DELETE');
+  }
+
+  // ── Talk ──
+  /** The one with the newest message first. `quietly`: asked by the page itself, see `listNotifications` */
+  async listTalkRooms(quietly = false): Promise<TalkEntry[]> {
+    return (await this.look<{ items: TalkEntry[] }>('/talk/rooms', quietly)).items;
+  }
+  getTalkRoom(id: string, quietly = false): Promise<TalkRoom> {
+    return this.look(`/talk/rooms/${encodeURIComponent(id)}`, quietly);
+  }
+  /** With one person there is only one: then it is that one. */
+  openTalkRoom(input: NewTalkRoom): Promise<TalkRoom> {
+    return this.request('/talk/rooms', 'POST', input);
+  }
+  renameTalkRoom(id: string, name: string): Promise<TalkRoom> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}`, 'PATCH', { name });
+  }
+  /** A group, for everybody, with everything that was written in it. */
+  removeTalkRoom(id: string): Promise<void> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  addToTalkRoom(id: string, people: string[]): Promise<TalkRoom> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/people`, 'POST', { people });
+  }
+  /** Oneself: leaves the group. */
+  removeFromTalkRoom(id: string, person: string): Promise<void> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/people/${encodeURIComponent(person)}`, 'DELETE');
+  }
+  /** The newest ones, those before a number, or what has changed since a mark. */
+  listTalkMessages(id: string, which: { before?: number; since?: number } = {}, quietly = false): Promise<TalkPage> {
+    const query = new URLSearchParams(Object.entries(which).map(([name, value]) => [name, String(value)]));
+    return this.look(`/talk/rooms/${encodeURIComponent(id)}/messages${query.size ? `?${query}` : ''}`, quietly);
+  }
+  sendTalkMessage(id: string, message: NewTalkMessage): Promise<SentTalkMessage> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/messages`, 'POST', message);
+  }
+  removeTalkMessage(id: string, message: string): Promise<TalkMessage> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/messages/${encodeURIComponent(message)}`, 'DELETE');
+  }
+  talkSeen(id: string, number: number): Promise<void> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/seen`, 'PUT', { number });
+  }
+  /** Opens one line to `/talk/signaling`, within half a minute. It is the first thing that is sent there. */
+  async talkTicket(): Promise<string> {
+    return (await this.look<{ ticket: string }>('/talk/ticket', true)).ticket;
   }
 
   // ── Office ──
