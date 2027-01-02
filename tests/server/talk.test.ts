@@ -1,0 +1,294 @@
+import type { AddressInfo } from 'node:net';
+import crypto from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { TalkMessage, TalkNews, TalkRoom } from '@dainas/shared-types';
+import { put } from '../helpers/machine';
+import { startServices, type TestServices } from '../helpers/services';
+import { startServer, type TestServer } from '../helpers/test-server';
+
+interface Who {
+  id: string;
+  cookie: string;
+  csrf: string;
+}
+const NAMES = ['tom', 'lena', 'mira', 'paul', 'nina', 'olaf'];
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe('Talk', () => {
+  let server: TestServer;
+  let services: TestServices;
+  const who: Record<string, Who> = {};
+  const lines: WebSocket[] = [];
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const api = async (name: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: any }> => {
+    const url = path.startsWith('/talk') ? services.url : `http://127.0.0.1:${(server.app.getHttpServer().address() as AddressInfo).port}`;
+    const { cookie, csrf } = who[name]!;
+    const answer = await fetch(`${url}/api/v1${path}`, { method, headers: { Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const text = await answer.text();
+    return { status: answer.status, body: text ? JSON.parse(text) : null };
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const good = async (...args: Parameters<typeof api>): Promise<any> => {
+    const answer = await api(...args);
+    expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+    return answer.body;
+  };
+  const code = async (...args: Parameters<typeof api>) => {
+    const { status, body } = await api(...args);
+    return [status, body?.code];
+  };
+  const id = (name: string) => who[name]!.id;
+  const two = (a: string, b: string): Promise<TalkRoom> => good(a, 'POST', '/talk/rooms', { person: id(b) });
+  const group = (a: string, name: string, ...people: string[]): Promise<TalkRoom> => good(a, 'POST', '/talk/rooms', { name, people: people.map(id) });
+  const say = async (name: string, room: string, text: string, more = {}): Promise<TalkMessage> => (await good(name, 'POST', `/talk/rooms/${room}/messages`, { id: crypto.randomUUID(), text, ...more })).message;
+  const read = async (name: string, room: string, query = '') => good(name, 'GET', `/talk/rooms/${room}/messages${query}`);
+  const words = (items: TalkMessage[]) => items.map((m) => (m.kind === 'text' ? m.text : [m.kind, m.about?.name ?? m.text].filter(Boolean).join(' ')));
+  const entry = async (name: string, room: string) => (await good(name, 'GET', '/talk/rooms')).items.find((r: { id: string }) => r.id === room);
+
+  const line = async (name: string) => {
+    const { ticket } = await good(name, 'GET', '/talk/ticket');
+    return open(ticket);
+  };
+  const open = async (first: string) => {
+    const socket = new WebSocket(`${services.url.replace('http', 'ws')}/api/v1/talk/signaling`);
+    lines.push(socket);
+    const news: TalkNews[] = [];
+    let closed: number | null = null;
+    socket.onmessage = (e) => news.push(JSON.parse(String(e.data)));
+    socket.onclose = (e) => (closed = e.code);
+    await new Promise((done, wrong) => ((socket.onopen = done), (socket.onerror = wrong)));
+    socket.send(first);
+    await expect.poll(() => news.length || closed).toBeTruthy();
+    return {
+      news,
+      closed: () => closed,
+      close: () => socket.close(),
+      of: <T extends TalkNews['type']>(type: T) => news.filter((n): n is Extract<TalkNews, { type: T }> => n.type === type)
+    };
+  };
+
+  beforeAll(async () => {
+    server = await startServer({ people: NAMES });
+    services = await startServices(server, { talkCheckMs: 300 });
+    for (const username of NAMES) {
+      const res = await server.http().post('/api/v1/auth/login').send({ username, password: 'correct horse battery' }).expect(200);
+      who[username] = { id: res.body.user.id, cookie: (res.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!, csrf: res.body.csrfToken };
+    }
+  }, 60_000);
+  afterAll(async () => {
+    for (const l of lines) l.close();
+    await services?.close();
+    await server?.close();
+  });
+
+  it('is one conversation for two people, whoever begins', async () => {
+    const [a, b] = await Promise.all([two('tom', 'lena'), two('lena', 'tom')]);
+    expect(a.id).toBe(b.id);
+    expect([a.name, b.name, a.group, a.active]).toEqual(['lena', 'tom', false, true]);
+    await say('tom', a.id, '\n  The survey is in Client projects.\n\n');
+    const answer = await say('lena', a.id, 'Looking now');
+    const page = await read('tom', a.id);
+    expect(words(page.items)).toEqual(['  The survey is in Client projects.', 'Looking now']);
+    expect([page.more, page.mark, page.items[1].from.name, page.items[1].id]).toEqual([false, answer.mark, 'lena', answer.id]);
+    expect(await entry('tom', a.id)).toMatchObject({ name: 'lena', unread: 1, group: false, last: { text: 'Looking now' } });
+    expect(await entry('lena', a.id)).toMatchObject({ unread: 0 });
+    expect(await api('tom', 'PUT', `/talk/rooms/${a.id}/seen`, { number: answer.number })).toMatchObject({ status: 204 });
+    expect(await entry('tom', a.id)).toMatchObject({ unread: 0 });
+    // A lower number does not make it unread again, and one from the future does not hide what comes
+    await good('tom', 'PUT', `/talk/rooms/${a.id}/seen`, { number: 1 });
+    await good('tom', 'PUT', `/talk/rooms/${a.id}/seen`, { number: 1e9 });
+    expect((await good('lena', 'GET', `/talk/rooms/${a.id}`)).people.find((p: { name: string }) => p.name === 'tom').seen).toBe(answer.number);
+    await say('lena', a.id, 'One more');
+    expect(await entry('tom', a.id)).toMatchObject({ unread: 1 });
+  });
+
+  it('is there for the people in it, and for nobody else', async () => {
+    const room = await two('tom', 'mira');
+    const message = await say('tom', room.id, 'Between us');
+    const none = [404, 'NOT_FOUND'];
+    for (const [method, path, body] of [
+      ['GET', ''], ['PATCH', '', { name: 'x' }], ['DELETE', ''], ['GET', '/messages'], ['POST', '/messages', { id: crypto.randomUUID(), text: 'x' }], ['DELETE', `/messages/${message.id}`],
+      ['PUT', '/seen', { number: 1 }], ['POST', '/people', { people: [id('lena')] }], ['DELETE', `/people/${id('mira')}`]
+    ] as const) expect(await code('lena', method, `/talk/rooms/${room.id}${path}`, body), `${method} ${path}`).toEqual(none);
+    expect(await entry('lena', room.id)).toBeUndefined();
+    // Not even with the address of another conversation
+    const own = await two('lena', 'paul');
+    expect(await code('lena', 'DELETE', `/talk/rooms/${own.id}/messages/${message.id}`)).toEqual([404, 'MESSAGE_NOT_FOUND']);
+    expect(await code('lena', 'POST', `/talk/rooms/${own.id}/messages`, { id: message.id, text: 'x' })).toEqual([409, 'ID_TAKEN']);
+    expect(words((await read('mira', room.id)).items)).toEqual(['Between us']);
+    // As for every other write: no cookie, and a foreign page
+    expect((await fetch(`${services.url}/api/v1/talk/rooms`)).status).toBe(401);
+    expect(await api('tom', 'POST', '/talk/rooms', { person: id('mira') }, { 'X-CSRF-Token': '' })).toMatchObject({ status: 403 });
+    expect((await fetch(`${services.url}/api/v1/talk/ticket`)).status).toBe(401);
+  });
+
+  it('stores a message once, however often it is sent', async () => {
+    const room = await two('tom', 'paul');
+    const wish = { id: crypto.randomUUID(), text: 'Once' };
+    const answers = await Promise.all([1, 2, 3, 4].map(() => api('tom', 'POST', `/talk/rooms/${room.id}/messages`, wish)));
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 200, 200, 201]);
+    expect(new Set(answers.map((a) => a.body.message.number)).size).toBe(1);
+    expect(words((await read('paul', room.id)).items)).toEqual(['Once']);
+    expect(await code('paul', 'POST', `/talk/rooms/${room.id}/messages`, wish)).toEqual([409, 'ID_TAKEN']);
+  });
+
+  it('refuses what is no message', async () => {
+    const room = await two('tom', 'paul');
+    const path = `/talk/rooms/${room.id}/messages`;
+    for (const body of [{}, { text: 'x' }, { id: 'x', text: 'x' }, { id: crypto.randomUUID(), text: ' \n ' }, { id: crypto.randomUUID(), text: 'a\u0000' }, { id: crypto.randomUUID(), text: 'x', from: id('paul') }]) {
+      expect(await code('tom', 'POST', path, body), JSON.stringify(body)).toEqual([400, 'VALIDATION_ERROR']);
+    }
+    expect(await code('tom', 'POST', path, { id: crypto.randomUUID(), text: 'x'.repeat(10_001) })).toEqual([400, 'TOO_LONG']);
+    expect(await code('tom', 'POST', '/talk/rooms', { person: id('tom') })).toEqual([400, 'VALIDATION_ERROR']);
+    expect(await code('tom', 'POST', '/talk/rooms', { person: crypto.randomUUID() })).toEqual([404, 'PERSON_NOT_FOUND']);
+    expect(await code('tom', 'POST', '/talk/rooms', { name: 'A', people: [id('lena'), crypto.randomUUID()] })).toEqual([404, 'PERSON_NOT_FOUND']);
+    expect(await code('tom', 'POST', '/talk/rooms', { name: 'A', people: [] })).toEqual([400, 'VALIDATION_ERROR']);
+    expect(await code('tom', 'POST', '/talk/rooms', { name: 'A', people: [id('tom')] })).toEqual([400, 'VALIDATION_ERROR']);
+    expect(await code('tom', 'POST', '/talk/rooms', { name: ' ', people: [id('lena')] })).toEqual([400, 'VALIDATION_ERROR']);
+    expect((await good('tom', 'GET', '/talk/rooms')).items.some((r: { group: boolean }) => r.group)).toBe(false);
+  });
+
+  it('is a group that those who manage it change', async () => {
+    const room = await group('tom', ' Project   team ', 'lena', 'mira');
+    expect([room.name, room.group, room.manages, room.people.map((p) => p.name)]).toEqual(['Project team', true, true, ['lena', 'mira', 'tom']]);
+    await say('tom', room.id, 'Before paul');
+    const path = `/talk/rooms/${room.id}`;
+    for (const args of [['PATCH', path, { name: 'x' }], ['DELETE', path], ['POST', `${path}/people`, { people: [id('paul')] }], ['DELETE', `${path}/people/${id('mira')}`]] as const) {
+      expect(await code('lena', ...args)).toEqual([403, 'MANAGERS_ONLY']);
+    }
+    await good('tom', 'POST', `${path}/people`, { people: [id('paul'), id('lena')] });
+    await good('tom', 'PATCH', path, { name: 'Access road' });
+    await say('lena', room.id, 'After paul');
+    expect(words((await read('mira', room.id)).items)).toEqual(['made Project team', 'Before paul', 'added paul', 'named Access road', 'After paul']);
+    // Whoever is added does not read what was written before, and is not told that there is anything
+    const page = await read('paul', room.id);
+    expect([words(page.items), page.more, (await entry('paul', room.id)).unread]).toEqual([['added paul', 'named Access road', 'After paul'], false, 1]);
+    expect(words((await read('paul', room.id, '?before=3')).items)).toEqual([]);
+    expect(words((await read('paul', room.id, '?since=0')).items)).toEqual(['added paul', 'named Access road', 'After paul']);
+    // Removed: nothing of it can be read any more
+    await good('tom', 'DELETE', `${path}/people/${id('paul')}`);
+    expect(await code('paul', 'GET', `${path}/messages`)).toEqual([404, 'NOT_FOUND']);
+    // The last one who manages it leaves, and then the last of all
+    await good('tom', 'DELETE', `${path}/people/${id('tom')}`);
+    expect((await good('lena', 'GET', path)).manages).toBe(true);
+    expect(words((await read('lena', room.id)).items).slice(-2)).toEqual(['removed paul', 'left tom']);
+    await good('mira', 'DELETE', `${path}/people/${id('mira')}`);
+    await good('lena', 'DELETE', `${path}/people/${id('lena')}`);
+    expect((await server.storage.pool.query('SELECT 1 FROM talk_messages WHERE room_id = $1', [room.id])).rowCount).toBe(0);
+    // Two people stay two people
+    const pair = await two('tom', 'lena');
+    expect(await code('tom', 'POST', `/talk/rooms/${pair.id}/people`, { people: [id('mira')] })).toEqual([409, 'NOT_A_GROUP']);
+    expect(await code('tom', 'DELETE', `/talk/rooms/${pair.id}/people/${id('tom')}`)).toEqual([409, 'NOT_A_GROUP']);
+  });
+
+  it('deletes a message for everybody, and only one’s own', async () => {
+    const room = await group('tom', 'Deleting', 'lena');
+    const message = await say('lena', room.id, 'A mistake');
+    const { mark } = await read('tom', room.id);
+    expect(await code('tom', 'DELETE', `/talk/rooms/${room.id}/messages/${message.id}`)).toEqual([403, 'NOT_YOURS']);
+    for (let i = 0; i < 2; i += 1) expect(await good('lena', 'DELETE', `/talk/rooms/${room.id}/messages/${message.id}`)).toMatchObject({ deleted: true, text: '', number: message.number, mark: mark + 1 });
+    const changes = await read('tom', room.id, `?since=${mark}`);
+    expect(changes).toMatchObject({ anew: false, mark: mark + 1, items: [{ id: message.id, deleted: true, text: '' }] });
+    expect((await server.storage.pool.query("SELECT 1 FROM talk_messages WHERE text LIKE '%mistake%'")).rowCount).toBe(0);
+    expect(await entry('tom', room.id)).toMatchObject({ unread: 0 });
+  });
+
+  it('gives older messages page by page, and begins anew for whoever has missed too much', async () => {
+    const room = await two('mira', 'paul');
+    await server.storage.pool.query("INSERT INTO talk_messages (room_id, number, mark, id, kind, user_id, text) SELECT $1, n, n, gen_random_uuid(), 'text', $2, 'm' || n FROM generate_series(1, 320) n", [room.id, id('paul')]);
+    await server.storage.pool.query('UPDATE talk_rooms SET clock = 320 WHERE id = $1', [room.id]);
+    const last = await read('mira', room.id);
+    expect([last.items.length, last.items[0].text, last.more, last.anew]).toEqual([50, 'm271', true, false]);
+    const before = await read('mira', room.id, '?before=40');
+    expect([before.items.length, before.items[0].text, before.more]).toEqual([39, 'm1', false]);
+    const some = await read('mira', room.id, '?since=300');
+    expect([some.items.length, some.items[0].text, some.anew]).toEqual([20, 'm301', false]);
+    const much = await read('mira', room.id, '?since=5');
+    expect([much.items.length, much.items[0].text, much.more, much.anew]).toEqual([50, 'm271', true, true]);
+    // The server was replaced by an older state of itself
+    expect((await read('mira', room.id, '?since=900')).anew).toBe(true);
+    expect((await entry('mira', room.id)).unread).toBe(100);
+  });
+
+  it('tells everybody who is there at once, and nobody else', async () => {
+    const room = await group('tom', 'Live', 'lena');
+    const [tom, lena, mira] = await Promise.all([line('tom'), line('lena'), line('mira')]);
+    expect(lena.news[0]).toEqual({ type: 'ready' });
+    await expect.poll(async () => (await good('tom', 'GET', `/talk/rooms/${room.id}`)).people.map((p: { online: boolean }) => p.online)).toEqual([true, true]);
+    const sent = await say('tom', room.id, 'Now');
+    await expect.poll(() => lena.of('message').map((n) => n.message)).toEqual([sent]);
+    await expect.poll(() => tom.of('message').length).toBe(1);
+    await good('lena', 'PUT', `/talk/rooms/${room.id}/seen`, { number: sent.number });
+    await expect.poll(() => tom.of('seen')).toEqual([{ type: 'seen', room: room.id, person: id('lena'), number: sent.number }]);
+    await good('tom', 'DELETE', `/talk/rooms/${room.id}/people/${id('lena')}`);
+    await expect.poll(() => lena.of('room').length).toBe(1);
+    await say('tom', room.id, 'Without lena');
+    await expect.poll(() => tom.of('message').length).toBe(3);
+    expect(lena.of('message').length).toBe(1);
+    expect(mira.of('message').length + mira.of('room').length + mira.of('seen').length).toBe(0);
+    for (const l of [tom, lena, mira]) l.close();
+  });
+
+  it('opens a line with a ticket only, and once', async () => {
+    const { ticket } = await good('tom', 'GET', '/talk/ticket');
+    const first = await open(ticket);
+    expect(first.news).toEqual([{ type: 'ready' }]);
+    for (const wrong of [ticket, '', 'x', who['tom']!.cookie]) {
+      const line = await open(wrong);
+      await expect.poll(line.closed).toBe(4401);
+      expect(line.news).toEqual([]);
+    }
+    first.close();
+  });
+
+  it('ends the line of whoever signs out', async () => {
+    const res = await server.http().post('/api/v1/auth/login').send({ username: 'nina', password: 'correct horse battery' }).expect(200);
+    who['nina-2'] = { id: res.body.user.id, cookie: (res.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!, csrf: res.body.csrfToken };
+    const [stays, goes] = [await line('nina'), await line('nina-2')];
+    await wait(700);
+    expect([stays.closed(), goes.closed()]).toEqual([null, null]);
+    await good('nina-2', 'POST', '/auth/logout');
+    await expect.poll(goes.closed, { timeout: 5000 }).toBe(4401);
+    const room = await two('tom', 'nina');
+    const sent = await say('tom', room.id, 'Still there?');
+    await expect.poll(() => stays.of('message').map((n) => n.message.id)).toEqual([sent.id]);
+    expect(goes.of('message')).toEqual([]);
+    stays.close();
+  });
+
+  const upload = async (name: string, file: string) => (await put(await server.signIn(name), file, 'content')).id;
+  it('lets the others open a file that is sent, with the rights of the sender', async () => {
+    const room = await group('tom', 'Files', 'lena', 'mira');
+    const file = await upload('tom', 'plan.txt');
+    expect((await api('lena', 'GET', `/files/${file}`)).status).toBe(404);
+    const path = `/talk/rooms/${room.id}/messages`;
+    for (let i = 0; i < 2; i += 1) {
+      const sent = await good('tom', 'POST', path, { id: crypto.randomUUID(), text: 'Look', file });
+      expect(sent).toMatchObject({ notShared: false, message: { text: 'Look', file: { id: file, name: 'plan.txt' } } });
+    }
+    expect((await api('lena', 'GET', `/files/${file}`)).body.name).toBe('plan.txt');
+    expect((await api('mira', 'GET', `/files/${file}/details`)).body.mayEdit).toBe(false);
+    expect((await api('paul', 'GET', `/files/${file}`)).status).toBe(404);
+    // Somebody else's: it can be named only by whoever sees it, and is not shared further
+    expect((await good('lena', 'POST', path, { id: crypto.randomUUID(), text: '', file })).notShared).toBe(true);
+    const own = await group('paul', 'Other', 'olaf');
+    expect(await code('paul', 'POST', `/talk/rooms/${own.id}/messages`, { id: crypto.randomUUID(), file })).toEqual([404, 'NOT_FOUND']);
+    const elsewhere = await group('lena', 'Further', 'olaf');
+    expect((await good('lena', 'POST', `/talk/rooms/${elsewhere.id}/messages`, { id: crypto.randomUUID(), file })).notShared).toBe(true);
+    expect((await api('olaf', 'GET', `/files/${file}`)).status).toBe(404);
+  });
+
+  it('keeps what was written when an account goes, and ends with the last one', async () => {
+    const room = await two('lena', 'olaf');
+    await say('olaf', room.id, 'Remember this');
+    const alone = await group('olaf', 'Alone', 'tom');
+    await good('tom', 'DELETE', `/talk/rooms/${alone.id}/people/${id('tom')}`);
+    await good('tom', 'PATCH', `/admin/users/${id('olaf')}`, { disabled: true });
+    expect(await good('lena', 'GET', `/talk/rooms/${room.id}`)).toMatchObject({ name: 'olaf', active: false });
+    expect(await code('lena', 'POST', `/talk/rooms/${room.id}/messages`, { id: crypto.randomUUID(), text: 'x' })).toEqual([409, 'NOBODY_THERE']);
+    await good('tom', 'DELETE', `/admin/users/${id('olaf')}`, { files: 'delete', confirm: 'olaf' });
+    expect(await entry('lena', room.id)).toMatchObject({ name: 'Removed account', last: { text: 'Remember this', from: null } });
+    expect((await server.storage.pool.query('SELECT 1 FROM talk_rooms WHERE id = $1', [alone.id])).rowCount).toBe(0);
+  });
+});

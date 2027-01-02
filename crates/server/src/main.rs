@@ -10,6 +10,7 @@ mod guard;
 mod key;
 mod mail;
 mod office;
+mod talk;
 mod time;
 mod turns;
 mod who;
@@ -38,7 +39,7 @@ async fn headers(mut response: Response) -> Response {
 }
 
 async fn health(State(db): State<deadpool_postgres::Pool>) -> StatusCode {
-    let ask = async { db.get().await.ok()?.query_opt("SELECT 1 FROM boards LIMIT 1", &[]).await.ok() };
+    let ask = async { db.get().await.ok()?.query_opt("SELECT 1 FROM talk_rooms LIMIT 1", &[]).await.ok() };
     match tokio::time::timeout(Duration::from_secs(4), ask).await {
         Ok(Some(_)) => StatusCode::NO_CONTENT,
         _ => StatusCode::SERVICE_UNAVAILABLE,
@@ -84,6 +85,7 @@ async fn run() -> Result<(), String> {
     let key = Arc::new(key::ServerKey::new(&config.data_dir));
     let office = office::Offices::new(config.office, db.clone(), key.clone(), api.clone())?;
     let boards = boards::routes(db.clone(), api.clone());
+    let talk = talk::routes(db.clone(), api.clone(), config.talk_check);
     let mail = mail::Mail::new(db.clone(), key, api, dialer, guard::Guard::new(&config.picture_hosts));
 
     let tidy = mail.clone();
@@ -98,6 +100,7 @@ async fn run() -> Result<(), String> {
         .route("/health", get(health).with_state(db))
         .nest("/api/v1/mail", mail::routes(mail.clone()))
         .nest("/api/v1/office", office::routes(office.clone()))
+        .nest("/api/v1/talk", talk)
         .nest("/api/v1", boards)
         // For the office server alone. nginx does not pass these addresses on.
         .nest("/wopi", office::wopi::routes(office.clone()))

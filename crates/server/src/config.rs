@@ -12,6 +12,8 @@ pub struct Config {
     pub picture_hosts: Vec<String>,
     /// The office server, as this part reaches it. Without it there is no editing.
     pub office: Option<Office>,
+    /// How often it is asked whether somebody with an open line in Talk is still signed in. Shorter only in tests.
+    pub talk_check: std::time::Duration,
     pub database: tokio_postgres::Config,
 }
 
@@ -40,6 +42,7 @@ impl Config {
             allowed_private_hosts: list("ALLOWED_PRIVATE_HOSTS"),
             picture_hosts: list("TEST_PICTURE_HOSTS"),
             office: office()?,
+            talk_check: std::time::Duration::from_millis(var("TEST_TALK_CHECK_MS").and_then(|t| t.parse().ok()).unwrap_or(30_000)),
             database: database()?,
         })
     }

@@ -25,7 +25,7 @@ const FILE_TABLES = ['blobs', 'node_tags', 'nodes', 'pictures', 'tags', 'texts',
 /** Never taken over by anybody: everyone signs in again, other apps get new passwords, begun uploads start again, and devices compare all files. */
 const SHORT_LIVED = ['app_passwords', 'departures', 'device_logins', 'locks', 'sessions', 'tickets', 'uploads'];
 /** Taken over from the running server with special care. All other tables are taken over whole. */
-const PEOPLE_TABLES = ['board_lists', 'boards', 'card_people', 'cards', 'collections', 'entries', 'favourites', 'gone_entries', 'users', 'spaces', 'memberships', 'notifications', 'shares'];
+const PEOPLE_TABLES = ['board_lists', 'boards', 'card_people', 'cards', 'collections', 'entries', 'favourites', 'gone_entries', 'users', 'spaces', 'memberships', 'notifications', 'shares', 'talk_members', 'talk_messages', 'talk_rooms'];
 
 export interface SideNote {
   /** 'making' and 'deleting' without a running job: it was interrupted. */
@@ -590,7 +590,9 @@ export class Copies {
     // Calendars, address books and boards as they are now. Those of the backup only for workspaces and people that come back with it.
     await tx.query(`DELETE FROM ${s}.collections c WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = c.space_id)`);
     await tx.query(`DELETE FROM ${s}.boards b WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = b.space_id)`);
-    for (const table of ['collections', 'entries', 'gone_entries', 'boards', 'board_lists', 'cards', 'card_people']) {
+    // Conversations as they are now, and none of the backup: whoever has left one does not read it again
+    await tx.query(`TRUNCATE ${s}.talk_rooms, ${s}.talk_members, ${s}.talk_messages`);
+    for (const table of ['collections', 'entries', 'gone_entries', 'boards', 'board_lists', 'cards', 'card_people', 'talk_rooms', 'talk_members', 'talk_messages']) {
       const all = (await columns(table)).join(', ');
       await tx.query(`INSERT INTO ${s}.${table} (${all}) SELECT ${all} FROM public.${table}`);
     }
