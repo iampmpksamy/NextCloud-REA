@@ -39,6 +39,7 @@ jobs:
           }
           build api server
           build web web
+          build services services
 
       - name: Try the package
         run: |
@@ -47,7 +48,7 @@ jobs:
 
       - name: Images as a file, for machines without the registry
         run: |
-          docker save "$REGISTRY-server:$VERSION" "$REGISTRY-web:$VERSION" | gzip -9 > "out/6dainas-cloud-$VERSION-images-amd64.tar.gz"
+          docker save "$REGISTRY-server:$VERSION" "$REGISTRY-web:$VERSION" "$REGISTRY-services:$VERSION" | gzip -9 > "out/6dainas-cloud-$VERSION-images-amd64.tar.gz"
           cd out && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS && ls -la
 
       - name: Give the images to the registry
@@ -55,9 +56,11 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for image in server web; do docker push -a "$REGISTRY-$image"; done
+          for image in server web services; do docker push -a "$REGISTRY-$image"; done
 
       - name: Draft of the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --prerelease --title "6DAiNAS Cloud $VERSION ($DAY), test version" --notes-file docs/RELEASE.md out/*.tar.gz out/SHA256SUMS
+        run: |
+          node scripts/release-sources.mjs "$GITHUB_REF_NAME" out/*.tar.gz | cat docs/RELEASE.md - > notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --prerelease --title "6DAiNAS Cloud $VERSION ($DAY), test version" --notes-file notes.md out/*.tar.gz out/SHA256SUMS

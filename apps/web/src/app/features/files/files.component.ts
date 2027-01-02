@@ -2,11 +2,13 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, HostListener, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { UploadMemory } from '@dainas/cloud-sdk';
 import type { FileItem, FolderListing } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
 import { iconOf, viewOf } from '../../core/kinds';
+import { OfficeService } from '../../core/office.service';
 import { droppedFiles, pickedFolder, type Place, TransfersService } from '../../core/transfers.service';
 import { TagDialogComponent } from './tag-dialog.component';
 import { TagsComponent } from './tags.component';
@@ -14,14 +16,21 @@ import { StarComponent } from './star.component';
 import { ThumbComponent } from './thumb.component';
 import { DetailsComponent } from './details.component';
 import { DialogComponent } from './dialog.component';
+import { LockDialogComponent } from './lock-dialog.component';
 import { MoveDialogComponent, items as countItems } from './move-dialog.component';
 import { ShareDialogComponent } from './share-dialog.component';
 import { ViewerComponent } from './viewer.component';
 
+const NEW_KINDS = [
+  { ending: 'docx', label: 'Text document (Word)' },
+  { ending: 'xlsx', label: 'Spreadsheet (Excel)' },
+  { ending: 'pptx', label: 'Presentation (PowerPoint)' }
+];
+
 @Component({
   selector: 'app-files',
   standalone: true,
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent, MoveDialogComponent, ShareDialogComponent, StarComponent, TagDialogComponent, TagsComponent, ThumbComponent, ViewerComponent],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, DainasIconComponent, DetailsComponent, DialogComponent, LockDialogComponent, MoveDialogComponent, ShareDialogComponent, StarComponent, TagDialogComponent, TagsComponent, ThumbComponent, ViewerComponent],
   template: `
     <div class="page-stack" (dragover)="onDrag($event, true)" (dragleave)="onDrag($event, false)" (drop)="onDrop($event)">
       <h1 class="sr-only">Files</h1>
@@ -40,6 +49,7 @@ import { ViewerComponent } from './viewer.component';
           </div>
         @if (canEdit()) {
           <button type="button" class="btn btn-secondary" (click)="open('new-folder')"><dainas-icon name="plus" [size]="18" /> New folder</button>
+          @if (newKinds().length) { <button type="button" class="btn btn-secondary" (click)="open('new-document')"><dainas-icon name="plus" [size]="18" /> New document</button> }
           <button type="button" class="btn btn-secondary for-folders" (click)="folderPicker.click()"><dainas-icon name="folder" [size]="18" /> Upload folder</button>
           <button type="button" class="btn btn-primary" (click)="picker.click()"><dainas-icon name="upload" [size]="18" /> Upload</button>
           <input #picker type="file" multiple hidden aria-label="Choose files to upload" (change)="onPicked(picker)" />
@@ -84,6 +94,8 @@ import { ViewerComponent } from './viewer.component';
           <a [routerLink]="[top(), item.id]">{{ item.name }}</a>
         } @else if (viewOf(item)) {
           <a [routerLink]="[]" [queryParams]="{ open: item.id }">{{ item.name }}</a>
+        } @else if (office.opens(item.name)) {
+          <a [routerLink]="['/office', item.id]">{{ item.name }}</a>
         } @else {
           <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
         }
@@ -93,6 +105,14 @@ import { ViewerComponent } from './viewer.component';
       </ng-template>
       <ng-template #pick let-item>
         <input type="checkbox" [attr.aria-label]="'Select ' + item.name" [checked]="isSelected(item.id)" (click)="select(item.id, $event)" />
+      </ng-template>
+      <ng-template #lockOf let-item>
+        @if (item.lock; as lock) {
+          <button type="button" class="lock" [title]="lock.mine ? 'You have locked this file' : lock.by.displayName + ' is changing this file'" [attr.aria-label]="'Locked: ' + item.name" (click)="locked.set(item)"><dainas-icon name="lock" [size]="16" /></button>
+        }
+        @if (item.secondVersion) {
+          <a class="btn btn-secondary btn-sm two" [routerLink]="['/files/conflicts', item.id]" title="Changed in two places at once. Choose a version" [attr.aria-label]="'Compare versions: ' + item.name">Compare</a>
+        }
       </ng-template>
       <ng-template #more let-item>
         <app-star [item]="item" (changed)="mark(item.id, $event)" (failed)="error.set($event)" />
@@ -113,6 +133,7 @@ import { ViewerComponent } from './viewer.component';
                 @if (item.tags?.length) { <app-tags class="one-line" [tags]="item.tags!" [most]="2" /> }
                 <div class="foot">
                   <ng-container [ngTemplateOutlet]="pick" [ngTemplateOutletContext]="{ $implicit: item }" />
+                  <ng-container [ngTemplateOutlet]="lockOf" [ngTemplateOutletContext]="{ $implicit: item }" />
                   <span class="space"></span>
                   <ng-container [ngTemplateOutlet]="more" [ngTemplateOutletContext]="{ $implicit: item }" />
                 </div>
@@ -145,6 +166,7 @@ import { ViewerComponent } from './viewer.component';
                       <ng-container [ngTemplateOutlet]="nameOf" [ngTemplateOutletContext]="{ $implicit: item }" />
                       @if (item.tags?.length) { <app-tags class="one-line" [tags]="item.tags!" [most]="3" /> }
                     </div>
+                    <ng-container [ngTemplateOutlet]="lockOf" [ngTemplateOutletContext]="{ $implicit: item }" />
                   </div>
                 </td>
                 @if (canShare()) { <td class="access">{{ accessOf(item) }}</td> }
@@ -179,7 +201,7 @@ import { ViewerComponent } from './viewer.component';
       </div>
       }
       @if (detailed(); as item) {
-        <app-details [item]="item" [access]="canShare() ? accessOf(item) : null" [withVersions]="!listing()?.share" (closed)="closeDetails()" (changed)="load()" (tagging)="tagging.set([item])" />
+        <app-details [item]="item" [access]="canShare() ? accessOf(item) : null" [withVersions]="!listing()?.share" [first]="withVersionsOf() === item.id ? 'versions' : 'details'" (closed)="closeDetails()" (changed)="load()" (tagging)="tagging.set([item])" />
       }
       </div>
     </div>
@@ -190,15 +212,26 @@ import { ViewerComponent } from './viewer.component';
     @if (tagging(); as chosen) {
       <app-tag-dialog [chosen]="chosen" [space]="space() ?? null" (closed)="tagging.set(null)" (changed)="load()" />
     }
+    @if (locked(); as item) {
+      <app-lock-dialog [item]="item" [manages]="canShare()" [readAt]="viewOf(item) ? null : state.client.downloadUrl(item.id)" (closed)="locked.set(null)" (read)="locked.set(null); view(item.id)" (copy)="locked.set(null); onlyCopy.set(true); moving.set([item])" (ended)="lockEnded(item)" />
+    }
     @if (moving(); as chosen) {
-      <app-move-dialog [chosen]="chosen" [from]="listing()!" [copyOnly]="!canEdit()" (closed)="moved()" (changed)="notice.set($event || null)" />
+      <app-move-dialog [chosen]="chosen" [from]="listing()!" [copyOnly]="!canEdit() || onlyCopy()" (closed)="moved()" (changed)="notice.set($event || null)" />
     }
     @if (viewing(); as file) {
       <app-viewer [files]="files()" [current]="file.id" [address]="contentOf" [pdfAddress]="pdfOf" (moved)="view($event)" (closed)="view(null)" />
     }
     @if (dialog(); as d) {
-      <app-dialog [heading]="d.kind === 'rename' ? 'Rename' : 'New folder'" (closed)="dialog.set(null)">
+      <app-dialog [heading]="d.kind === 'rename' ? 'Rename' : d.kind === 'new-folder' ? 'New folder' : 'New document'" (closed)="dialog.set(null)">
           <form (ngSubmit)="submitDialog()">
+            @if (d.kind === 'new-document') {
+              <div class="form-field">
+                <label for="item-kind">Kind</label>
+                <select id="item-kind" name="itemKind" class="form-input" [(ngModel)]="kindInput">
+                  @for (k of newKinds(); track k.ending) { <option [value]="k.ending">{{ k.label }}</option> }
+                </select>
+              </div>
+            }
             <div class="form-field">
               <label for="item-name">Name</label>
               <input id="item-name" name="itemName" class="form-input" autocomplete="off" [(ngModel)]="nameInput" required maxlength="255" />
@@ -206,7 +239,7 @@ import { ViewerComponent } from './viewer.component';
             @if (dialogError()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ dialogError() }}</span></div> }
             <div class="dialog-actions">
               <button type="button" class="btn btn-secondary" (click)="dialog.set(null)">Cancel</button>
-              <button type="submit" class="btn btn-primary">{{ d.kind === 'rename' ? 'Rename' : 'Create' }}</button>
+              <button type="submit" class="btn btn-primary" [disabled]="creating()">{{ d.kind === 'rename' ? 'Rename' : 'Create' }}</button>
             </div>
           </form>
       </app-dialog>
@@ -319,6 +352,8 @@ import { ViewerComponent } from './viewer.component';
         position: relative;
         z-index: 1;
         display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
         align-items: center;
         margin: auto -0.35rem -0.35rem 0;
         padding-top: 0.35rem;
@@ -366,6 +401,25 @@ import { ViewerComponent } from './viewer.component';
         min-width: 0;
         display: flex;
         flex-direction: column;
+      }
+      .lock {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 32px;
+        height: 32px;
+        border: 0;
+        border-radius: var(--dainas-radius-sm);
+        background: none;
+        color: var(--dainas-text-secondary);
+        cursor: pointer;
+      }
+      .two {
+        flex: none;
+      }
+      .lock:hover {
+        background: var(--dainas-bg-hover);
       }
       .words app-tags {
         margin-bottom: 0.2rem;
@@ -438,6 +492,7 @@ import { ViewerComponent } from './viewer.component';
       .all input,
       .foot input,
       .pick input {
+        flex: none;
         width: 18px;
         height: 18px;
         vertical-align: middle;
@@ -566,11 +621,13 @@ export class FilesComponent {
   });
   private lastPicked: string | null = null;
   readonly moving = signal<FileItem[] | null>(null);
+  readonly onlyCopy = signal(false);
+  readonly locked = signal<FileItem | null>(null);
   readonly tagging = signal<FileItem[] | null>(null);
   /** Several items are being deleted, or packed. */
   readonly busy = signal(false);
 
-  readonly dialog = signal<{ kind: 'new-folder' | 'rename'; item?: FileItem } | null>(null);
+  readonly dialog = signal<{ kind: 'new-folder' | 'new-document' | 'rename'; item?: FileItem } | null>(null);
   readonly dialogError = signal<string | null>(null);
   nameInput = '';
 
@@ -579,6 +636,10 @@ export class FilesComponent {
   /** Owners, in a workspace also managers. */
   readonly canShare = computed(() => Boolean(this.listing()?.space && this.listing()!.space!.role !== 'member'));
   readonly detailsOf = signal<string | null>(null);
+  /** From the address /item/…: what to show of which item, once it is in the list. */
+  readonly show = input<string>();
+  readonly item = input<string>();
+  readonly withVersionsOf = signal<string | null>(null);
   /** Always as the list shows it now. Gone from the list: gone from here. */
   readonly detailed = computed(() => this.items().find((i) => i.id === this.detailsOf()) ?? null);
 
@@ -589,6 +650,13 @@ export class FilesComponent {
   readonly when = formatWhen;
   readonly iconOf = iconOf;
   readonly viewOf = viewOf;
+  readonly office = inject(OfficeService);
+  /** Only what the office server can change */
+  readonly newKinds = computed(() => NEW_KINDS.filter((k) => this.office.opens(`x.${k.ending}`) === 'edit'));
+  kindInput = 'docx';
+  readonly creating = signal(false);
+  /** So that a second try after a lost answer does not make a second file */
+  private newDocument = { name: '', memory: new UploadMemory() };
   readonly countItems = countItems;
   private readonly router = inject(Router);
   private reload: ReturnType<typeof setTimeout> | null = null;
@@ -606,10 +674,16 @@ export class FilesComponent {
         this.sharing.set(null);
         this.selected.set([]);
         this.moving.set(null);
+        this.onlyCopy.set(false);
+        this.locked.set(null);
         this.tagging.set(null);
         this.dialog.set(null); // It belonged to the other folder
         void this.load();
       });
+    });
+    effect(() => {
+      const [show, id, listing] = [this.show(), this.item(), this.listing()];
+      if (show && id && listing) untracked(() => this.showNow(show, id));
     });
     const before = this.transfers.arrived(); // The first loading shows it already
     inject(DestroyRef).onDestroy(() => {
@@ -668,7 +742,22 @@ export class FilesComponent {
   closeDetails(): void {
     const id = this.detailsOf();
     this.detailsOf.set(null);
+    this.withVersionsOf.set(null);
     document.getElementById(`details-${id}`)?.focus();
+  }
+
+  private showNow(show: string, id: string): void {
+    const item = this.items().find((i) => i.id === id);
+    const open = show === 'open' && item?.kind === 'file' && viewOf(item) !== null;
+    // Once, not again with "back" or a reload
+    void this.router.navigate([], { queryParams: { show: null, item: null, ...(open ? { open: id } : {}) }, queryParamsHandling: 'merge', replaceUrl: true });
+    if (!item) return this.error.set('This item is not in this folder any more.');
+    if (open) return;
+    if (show === 'open' && this.office.opens(item.name)) return void this.router.navigate(['/office', id]);
+    if (show === 'share' && this.canShare()) return this.sharing.set(item);
+    this.withVersionsOf.set(show === 'versions' ? id : null);
+    this.detailsOf.set(id);
+    if (show === 'share') this.notice.set(`“${item.name}” can only be shared by its owner, or by whoever manages the workspace.`);
   }
 
   private marks = 0;
@@ -719,8 +808,15 @@ export class FilesComponent {
     void this.router.navigate([], { queryParams: { open: id }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
+  lockEnded(item: FileItem): void {
+    this.locked.set(null);
+    this.error.set(null);
+    void this.load().then(() => this.notice.set(`“${item.name}” is not locked any more.`)); // When the sign is gone
+  }
+
   moved(): void {
     this.moving.set(null);
+    this.onlyCopy.set(false);
     this.selected.set([]);
     void this.load();
   }
@@ -744,7 +840,8 @@ export class FilesComponent {
 
   // ── New folder, rename, move, delete ──
 
-  open(kind: 'new-folder' | 'rename', item?: FileItem): void {
+  open(kind: 'new-folder' | 'new-document' | 'rename', item?: FileItem): void {
+    this.newDocument = { name: '', memory: new UploadMemory() };
     this.nameInput = item?.name ?? '';
     this.dialogError.set(null);
     this.dialog.set({ kind, ...(item ? { item } : {}) });
@@ -753,9 +850,22 @@ export class FilesComponent {
   async submitDialog(): Promise<void> {
     const d = this.dialog();
     const place = this.place;
-    if (!d) return;
+    if (!d || this.creating()) return;
+    this.creating.set(true);
     try {
       const client = this.state.client;
+      if (d.kind === 'new-document') {
+        // The editor makes a new document out of an empty file
+        const typed = this.nameInput.trim();
+        if (!typed) return this.dialogError.set('Give it a name.');
+        const name = typed.toLowerCase().endsWith(`.${this.kindInput}`) ? typed : `${typed}.${this.kindInput}`;
+        if (this.newDocument.name !== name) this.newDocument = { name, memory: new UploadMemory() };
+        const made = await client.upload(new File([], name), { spaceId: place.spaceId, parentId: place.folderId, memory: this.newDocument.memory, onConflict: () => Promise.resolve(null) });
+        if (!made) return this.dialogError.set(`“${name}” is already here. Choose another name.`);
+        this.dialog.set(null);
+        await this.router.navigate(['/office', made.id]);
+        return;
+      }
       if (d.kind === 'new-folder') {
         const { spaceId, folderId } = place;
         await client.createFolder({ ...(spaceId ? { spaceId } : {}), parentId: folderId, name: this.nameInput });
@@ -766,6 +876,8 @@ export class FilesComponent {
       await this.load();
     } catch (err) {
       this.dialogError.set(this.state.errorText(err));
+    } finally {
+      this.creating.set(false);
     }
   }
 

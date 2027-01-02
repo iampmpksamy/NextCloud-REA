@@ -1,4 +1,4 @@
-import { Component, type OnDestroy, inject, signal } from '@angular/core';
+import { Component, type OnDestroy, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import type { BackupOverview } from '@dainas/shared-types';
@@ -12,7 +12,7 @@ import { whileRunning } from '../../core/jobs';
   template: `
     <div class="page-stack narrow">
       <a routerLink="/admin/backup">Back to Backup</a>
-      <h1>Disk and recovery key</h1>
+      <h1>{{ s3() ? 'Storage' : 'Disk' }} and recovery key</h1>
       <div aria-live="polite">
         @if (message(); as m) {
           <div class="alert-banner" [attr.data-tone]="m.tone"><span>{{ m.text }}</span></div>
@@ -20,17 +20,21 @@ import { whileRunning } from '../../core/jobs';
       </div>
       @if (state(); as b) {
         <section class="surface-card stack">
-          <h2>1. Backup disk</h2>
-          @if (b.disk) {
+          <h2>1. Backup {{ s3() ? 'storage' : 'disk' }}</h2>
+          @if (s3()) {
+            <p>S3 storage: <strong>{{ b.place?.label }}</strong>, as named in the file .env. The server encrypts everything before it sends it there.</p>
+            <p>{{ b.disk ? 'A place for backups is chosen. If another one is named in .env, backups stop until you choose it here.' : 'The server writes, reads and deletes a small file there first.' }}</p>
+            <p class="page-subtitle">Once a week the newest backup is read again, and once a month it is restored as a test. Some providers charge for reading.</p>
+          } @else if (b.disk) {
             <p>A backup disk is chosen. If another one is connected, backups stop until you choose it here.</p>
           } @else {
             <p>Connect another disk to the server and name it in the file .env, as described in docs/INSTALL.md under "Backup". A second folder on the same disk does not help when that disk fails.</p>
           }
           @if (b.previous) {
-            <label class="check"><input type="checkbox" name="continue-old" [(ngModel)]="continueOld" /> The old machine is gone for good: go on with its backups on this disk</label>
+            <label class="check"><input type="checkbox" name="continue-old" [(ngModel)]="continueOld" /> The old machine is gone for good: go on with its backups {{ s3() ? 'there' : 'on this disk' }}</label>
             <p class="page-subtitle">Leave this empty if you only try out a restore. This server then keeps its own backups, and those of the other one stay untouched.</p>
           }
-          <div><button type="button" class="btn" [class.btn-primary]="!b.disk" [class.btn-secondary]="b.disk" [disabled]="busy()" (click)="useDisk()">{{ b.disk ? 'Use the connected disk' : 'Use this disk' }}</button></div>
+          <div><button type="button" class="btn" [class.btn-primary]="!b.disk" [class.btn-secondary]="b.disk" [disabled]="busy()" (click)="useDisk()">{{ s3() ? 'Use this storage' : b.disk ? 'Use the connected disk' : 'Use this disk' }}</button></div>
         </section>
         <section class="surface-card stack">
           <h2>2. Recovery key</h2>
@@ -80,6 +84,7 @@ import { whileRunning } from '../../core/jobs';
 export class BackupSettingsComponent implements OnDestroy {
   private readonly cloud = inject(CloudStateService);
   readonly state = signal<BackupOverview | null>(null);
+  readonly s3 = computed(() => this.state()?.place?.kind === 's3');
   readonly key = signal<{ number: number; key: string } | null>(null);
   readonly busy = signal(false);
   readonly message = signal<{ tone: 'success' | 'error'; text: string } | null>(null);
@@ -114,7 +119,7 @@ export class BackupSettingsComponent implements OnDestroy {
         if (done.state === 'done') break;
       }
       this.state.set(await this.cloud.client.getBackups());
-      return 'This disk is used for backups now.';
+      return `This ${this.s3() ? 'storage' : 'disk'} is used for backups now.`;
     });
   }
 

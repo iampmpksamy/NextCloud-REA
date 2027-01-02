@@ -7,7 +7,7 @@ import { Pool, type PoolClient } from 'pg';
 import type { CopyChange, CopyConsequences, CopyDetails } from '@dainas/shared-types';
 import { hashPassword, newToken } from '../../common/crypto.util';
 import { syncDirectory } from '../../common/sync-directory';
-import { SERVER_GATE } from '../../database/database.service';
+import { SERVER_GATE, STILL_THERE } from '../../database/database.service';
 import { migrateUp } from '../../database/migrator';
 import { restoreRows, tablesInOrder } from '../../database/snapshot';
 import { previewPath } from '../files/blob-store';
@@ -21,11 +21,11 @@ export const SIDE_SETTING: Record<Side, string> = { copy: 'restored_copy', repla
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** The files of the server. They come from the copy. */
-const FILE_TABLES = ['blobs', 'node_tags', 'nodes', 'tags', 'texts', 'versions'];
-/** Never taken over by anybody: everyone signs in again, begun uploads start again, and devices compare all files. */
-const SHORT_LIVED = ['departures', 'device_logins', 'sessions', 'tickets', 'uploads'];
+const FILE_TABLES = ['blobs', 'node_tags', 'nodes', 'pictures', 'tags', 'texts', 'versions'];
+/** Never taken over by anybody: everyone signs in again, other apps get new passwords, begun uploads start again, and devices compare all files. */
+const SHORT_LIVED = ['app_passwords', 'departures', 'device_logins', 'locks', 'sessions', 'tickets', 'uploads'];
 /** Taken over from the running server with special care. All other tables are taken over whole. */
-const PEOPLE_TABLES = ['favourites', 'users', 'spaces', 'memberships', 'notifications', 'shares'];
+const PEOPLE_TABLES = ['board_lists', 'boards', 'card_people', 'cards', 'collections', 'entries', 'favourites', 'gone_entries', 'users', 'spaces', 'memberships', 'notifications', 'shares', 'talk_members', 'talk_messages', 'talk_rooms'];
 
 export interface SideNote {
   /** 'making' and 'deleting' without a running job: it was interrupted. */
@@ -91,7 +91,7 @@ export class Copies {
   private async within<T>(side: Side, work: (pool: Pool) => Promise<T>): Promise<T> {
     const { options } = this.pool as unknown as { options: Record<string, unknown> };
     // The password is hidden from being copied with the rest
-    const pool = new Pool({ ...options, password: options['password'] as string | undefined, max: 2, options: `-c search_path=${SCHEMA[side]}` });
+    const pool = new Pool({ ...options, password: options['password'] as string | undefined, max: 2, options: `${STILL_THERE} -c search_path=${SCHEMA[side]}` });
     pool.on('error', () => undefined);
     try {
       return await work(pool);
@@ -579,13 +579,23 @@ export class Copies {
     );
 
     // Notices as they are now, without those about shares that are not there any more
-    await tx.query(`INSERT INTO ${s}.notifications SELECT x.* FROM public.notifications x WHERE x.share_id IS NULL OR EXISTS (SELECT 1 FROM ${s}.shares h WHERE h.id = x.share_id)`);
+    await tx.query(`INSERT INTO ${s}.notifications SELECT x.* FROM public.notifications x WHERE (x.share_id IS NULL OR EXISTS (SELECT 1 FROM ${s}.shares h WHERE h.id = x.share_id)) AND (x.node_id IS NULL OR EXISTS (SELECT 1 FROM ${s}.nodes c WHERE c.id = x.node_id))`);
 
     // Favourites as they are now. Those of the backup only for items that come back with it. They give no access.
     await tx.query(`DELETE FROM ${s}.favourites f USING public.nodes l WHERE l.id = f.node_id AND l.purged_at IS NULL`);
     await tx.query(
       `INSERT INTO ${s}.favourites SELECT f.* FROM public.favourites f JOIN ${s}.nodes c ON c.id = f.node_id AND c.purged_at IS NULL ON CONFLICT DO NOTHING`
     );
+
+    // Calendars, address books and boards as they are now. Those of the backup only for workspaces and people that come back with it.
+    await tx.query(`DELETE FROM ${s}.collections c WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = c.space_id)`);
+    await tx.query(`DELETE FROM ${s}.boards b WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = b.space_id)`);
+    // Conversations as they are now, and none of the backup: whoever has left one does not read it again
+    await tx.query(`TRUNCATE ${s}.talk_rooms, ${s}.talk_members, ${s}.talk_messages`);
+    for (const table of ['collections', 'entries', 'gone_entries', 'boards', 'board_lists', 'cards', 'card_people', 'talk_rooms', 'talk_members', 'talk_messages']) {
+      const all = (await columns(table)).join(', ');
+      await tx.query(`INSERT INTO ${s}.${table} (${all}) SELECT ${all} FROM public.${table}`);
+    }
 
     // Settings, second factors, passkeys, the audit log and whatever else is not about files
     const others = live.filter((t) => t !== 'audit_events' && ![...FILE_TABLES, ...SHORT_LIVED, ...PEOPLE_TABLES].includes(t));

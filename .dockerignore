@@ -1,9 +1,10 @@
 node_modules/
 dist/
+build/
 .git/
 .angular/
 .pnpm-store/
-crates/*/target/
+**/target/
 coverage/
 playwright-report/
 test-results/

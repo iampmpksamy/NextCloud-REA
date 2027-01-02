@@ -2,6 +2,7 @@ import type {
   AccountSecurity,
   AddMember,
   AddPasskey,
+  AppPassword,
   AdminUpdateWorkspace,
   AdminUser,
   AdminWorkspace,
@@ -25,17 +26,34 @@ import type {
   DeviceKind,
   DeviceSummary,
   FileItem,
+  DecideVersions,
+  FileLock,
+  TwoVersions,
   FileVersion,
   FolderListing,
   FoundBackup,
   Job,
   LoginRequest,
+  Mailbox,
+  MailboxInput,
+  MailChange,
+  MailFolders,
+  MailLetter,
+  MailList,
+  MailMessage,
+  MailOpenSending,
+  MailPlace,
+  MailAttached,
+  OfficeKinds, OfficeSession, MailSending,
+  JoinedTalkCall, JoinTalkCall, NewTalkMessage, NewTalkRoom, SentTalkMessage, TalkCall, TalkEntry, TalkMessage, TalkPage, TalkRoom,
+  Board, BoardCard, BoardEntry, BoardList, ChangeCard, NewCard,
   MailSettings,
   MailSettingsInput,
   NewPassword,
   NewRecoveryCodes,
   OpenServer,
   OtherAccount,
+  NewAppPassword,
   Passkey,
   PasskeyRequest,
   PasskeySignIn,
@@ -89,7 +107,29 @@ import type {
   UploadState,
   UserPreferences,
   UserSummary,
-  Workspace
+  Workspace,
+  AppOpens,
+  ActivityList,
+  ActivityQuery,
+  NoteItem,
+  Timeline,
+  TimelineQuery,
+  ChangeCollection,
+  ChangeContact,
+  ContactDetails,
+  ContactEntry,
+  CreateContact,
+  ChangeEvent,
+  ChangeTask,
+  Collection,
+  CollectionKind,
+  CreateCollection,
+  CreateEvent,
+  CreateTask,
+  EventDetails,
+  EventList,
+  RemoveEvent,
+  Task
 } from '@dainas/shared-types';
 
 import { Sha256 } from './sha256';
@@ -164,7 +204,7 @@ export class UploadMemory {
 export class UploadError extends Error {}
 
 /** `crypto.randomUUID` does not exist on pages without HTTPS. */
-function newId(): string {
+export function newId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
@@ -204,6 +244,8 @@ export interface UploadOptions {
   /** Asked when the name is taken. Return how to settle it, or null to give up. */
   onConflict?: (existing: FileItem) => Promise<{ name?: string; replaces?: string } | null>;
 }
+
+const placeQuery = (p: MailPlace) => new URLSearchParams({ folder: p.folder, validity: String(p.validity), uid: String(p.uid) }).toString();
 
 export class DainasCloudClient {
   constructor(private readonly baseUrl = '/api/v1') {}
@@ -250,6 +292,10 @@ export class DainasCloudClient {
       this.csrfToken = now.csrfToken ?? this.csrfToken;
       return this.send<T>(path, method, body, signal);
     }
+  }
+
+  private look<T>(path: string, quietly = false): Promise<T> {
+    return quietly ? this.send(path, 'GET', undefined, undefined, true) : this.request(path);
   }
 
   private async send<T>(path: string, method: string, body?: unknown, signal?: AbortSignal, quietly = false): Promise<T> {
@@ -405,6 +451,16 @@ export class DainasCloudClient {
   removePasskey(id: string): Promise<void> {
     return this.request(`/account/passkeys/${encodeURIComponent(id)}`, 'DELETE');
   }
+  async listAppPasswords(): Promise<AppPassword[]> {
+    return (await this.request<{ items: AppPassword[] }>('/account/app-passwords')).items;
+  }
+  /** The password is in this answer only. */
+  createAppPassword(name: string, opens: AppOpens = 'files'): Promise<NewAppPassword> {
+    return this.request('/account/app-passwords', 'POST', { name, opens });
+  }
+  removeAppPassword(id: string): Promise<void> {
+    return this.request(`/account/app-passwords/${encodeURIComponent(id)}`, 'DELETE');
+  }
   /** Sends a code to the new address. Null removes the address at once. */
   changeEmail(email: string | null): Promise<void> {
     return this.request('/account/email', 'POST', { email });
@@ -502,6 +558,300 @@ export class DainasCloudClient {
   getDetails(id: string): Promise<ItemDetails> {
     return this.request(`/files/${encodeURIComponent(id)}/details`);
   }
+  // ── Calendars, tasks and contacts ──
+
+  async listCollections(kind: CollectionKind): Promise<Collection[]> {
+    return (await this.request<{ items: Collection[] }>(`/${kind}`)).items;
+  }
+  createCollection(kind: CollectionKind, input: CreateCollection): Promise<Collection> {
+    return this.request(`/${kind}`, 'POST', input);
+  }
+  changeCollection(kind: CollectionKind, id: string, input: ChangeCollection): Promise<Collection> {
+    return this.request(`/${kind}/${encodeURIComponent(id)}`, 'PATCH', input);
+  }
+  /** With everything that is inside. There is no trash for it. */
+  removeCollection(kind: CollectionKind, id: string): Promise<void> {
+    return this.request(`/${kind}/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  /** Every date of every event in this time, sorted. Moments in UTC; the zone says where a day begins. */
+  listEvents(from: string, to: string, zone: string): Promise<EventList> {
+    return this.request(`/events?${new URLSearchParams({ from, to, zone })}`);
+  }
+  getEvent(id: string, occurrence: string | null, zone: string): Promise<EventDetails> {
+    return this.request(`/events/${encodeURIComponent(id)}?${new URLSearchParams({ zone, ...(occurrence ? { occurrence } : {}) })}`);
+  }
+  createEvent(input: CreateEvent): Promise<EventDetails> {
+    return this.request('/events', 'POST', input);
+  }
+  changeEvent(id: string, input: ChangeEvent): Promise<EventDetails> {
+    return this.request(`/events/${encodeURIComponent(id)}`, 'PUT', input);
+  }
+  removeEvent(id: string, input: RemoveEvent): Promise<void> {
+    return this.request(`/events/${encodeURIComponent(id)}`, 'DELETE', input);
+  }
+  /** Everything that is open, and what was done in the last 30 days. */
+  listTasks(zone: string): Promise<{ items: Task[]; incomplete: boolean }> {
+    return this.request(`/tasks?${new URLSearchParams({ zone })}`);
+  }
+  createTask(input: CreateTask): Promise<Task> {
+    return this.request('/tasks', 'POST', input);
+  }
+  changeTask(id: string, input: ChangeTask): Promise<Task> {
+    return this.request(`/tasks/${encodeURIComponent(id)}`, 'PUT', input);
+  }
+  removeTask(id: string, version: string): Promise<void> {
+    return this.request(`/tasks/${encodeURIComponent(id)}`, 'DELETE', { version });
+  }
+
+  listContacts(): Promise<{ items: ContactEntry[]; incomplete: boolean }> {
+    return this.request('/contacts');
+  }
+  getContact(id: string): Promise<ContactDetails> {
+    return this.request(`/contacts/${encodeURIComponent(id)}`);
+  }
+  createContact(input: CreateContact): Promise<ContactDetails> {
+    return this.request('/contacts', 'POST', input);
+  }
+  changeContact(id: string, input: ChangeContact): Promise<ContactDetails> {
+    return this.request(`/contacts/${encodeURIComponent(id)}`, 'PUT', input);
+  }
+  removeContact(id: string, version: string): Promise<void> {
+    return this.request(`/contacts/${encodeURIComponent(id)}`, 'DELETE', { version });
+  }
+
+  // ── Mail ──
+
+  listMailboxes(): Promise<Mailbox[]> {
+    return this.request('/mail/accounts');
+  }
+  /** Asks both servers, and stores nothing. With an id: with the stored password, if none is given. */
+  testMailbox(input: MailboxInput, id?: string): Promise<void> {
+    return this.request(id ? `/mail/accounts/${encodeURIComponent(id)}/test` : '/mail/accounts/test', 'POST', input);
+  }
+  connectMailbox(input: MailboxInput): Promise<{ id: string }> {
+    return this.request('/mail/accounts', 'POST', input);
+  }
+  changeMailbox(id: string, input: MailboxInput): Promise<void> {
+    return this.request(`/mail/accounts/${encodeURIComponent(id)}`, 'PUT', input);
+  }
+  removeMailbox(id: string): Promise<void> {
+    return this.request(`/mail/accounts/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  /** `quietly`: asked by the page itself, see `listNotifications` */
+  mailFolders(box: string, quietly = false): Promise<MailFolders> {
+    return this.look(`/mail/accounts/${encodeURIComponent(box)}/folders`, quietly);
+  }
+  /** The newest mails, or those before the one with the number `before`. */
+  listMail(box: string, folder: string, options: { search?: string; before?: number; validity?: number; quietly?: boolean } = {}): Promise<MailList> {
+    const query = new URLSearchParams({ folder });
+    for (const [name, value] of Object.entries(options)) if (value) query.set(name, String(value));
+    return this.look(`/mail/accounts/${encodeURIComponent(box)}/messages?${query}`, options.quietly);
+  }
+  readMail(box: string, place: MailPlace, images = false): Promise<MailMessage> {
+    return this.request(`/mail/accounts/${encodeURIComponent(box)}/message?${placeQuery(place)}${images ? '&images=1' : ''}`);
+  }
+  mailPartUrl(box: string, place: MailPlace, part: number): string {
+    return `${this.baseUrl}/mail/accounts/${encodeURIComponent(box)}/part?${placeQuery(place)}&part=${part}`;
+  }
+  async readMailPart(box: string, place: MailPlace, part: number): Promise<Blob> {
+    const res = await fetch(this.mailPartUrl(box, place, part), { credentials: 'same-origin', headers: this.accountId ? { 'X-Account': this.accountId } : {} });
+    if (res.ok) return res.blob();
+    const err = (await res.json().catch(() => undefined)) as Partial<StructuredErrorResponse> | undefined;
+    throw new CloudApiError(res.status, err?.code ?? `HTTP_${res.status}`, err?.message ?? 'This attachment could not be loaded.');
+  }
+  /** `erased`: it did not go to the trash, but is gone. */
+  changeMail(box: string, change: MailChange): Promise<{ erased: boolean }> {
+    return this.request(`/mail/accounts/${encodeURIComponent(box)}/change`, 'POST', change);
+  }
+  saveMailDraft(box: string, letter: MailLetter): Promise<{ place: MailPlace; attachments: MailAttached[]; savedAt: string }> {
+    return this.request(`/mail/accounts/${encodeURIComponent(box)}/drafts`, 'POST', letter);
+  }
+  /** It leaves after some seconds. Until then it can be called back. Without `place` the server had it already. */
+  /** Refused if the draft was changed elsewhere, see `MailLetter.form`. */
+  discardMailDraft(box: string, draft: { id: string; form: string; known: MailPlace | null }): Promise<void> {
+    return this.request(`/mail/accounts/${encodeURIComponent(box)}/discard`, 'POST', draft);
+  }
+  sendMail(box: string, letter: MailLetter): Promise<{ sending: MailSending; place?: MailPlace; attachments?: MailAttached[] }> {
+    return this.request(`/mail/accounts/${encodeURIComponent(box)}/send`, 'POST', letter);
+  }
+  /** Everything of this person that is on its way or did not arrive, also from before the page was loaded */
+  async openMailSendings(): Promise<MailOpenSending[]> {
+    return (await this.request<{ sendings: MailOpenSending[] }>('/mail/sending')).sendings;
+  }
+  mailSending(id: string): Promise<{ sending: MailSending; place: MailPlace | null }> {
+    return this.request(`/mail/sending/${encodeURIComponent(id)}`);
+  }
+  /** How it ended is not listed any more. A mail that is still on its way is not touched. */
+  mailHeard(id: string): Promise<void> {
+    return this.request(`/mail/sending/${encodeURIComponent(id)}/heard`, 'POST');
+  }
+  /** Says what became of it: it may have left a moment before. */
+  async callBackMail(id: string): Promise<MailSending> {
+    return (await this.request<{ sending: MailSending }>(`/mail/sending/${encodeURIComponent(id)}`, 'DELETE')).sending;
+  }
+
+  // ── Boards ── Every change gives back the whole board, as it is then.
+  async listBoards(): Promise<BoardEntry[]> {
+    return (await this.request<{ items: BoardEntry[] }>('/boards')).items;
+  }
+  /** Without `spaceId`: in the personal space. */
+  createBoard(input: { name: string; spaceId?: string }): Promise<Board> {
+    return this.request('/boards', 'POST', input);
+  }
+  /** `state`: what the page has. Undefined: nothing has changed since. `quietly`: asked by the page itself, see `listNotifications` */
+  async getBoard(id: string, state?: string, quietly = false): Promise<Board | undefined> {
+    return this.look(`/boards/${encodeURIComponent(id)}${state ? `?state=${encodeURIComponent(state)}` : ''}`, quietly);
+  }
+  renameBoard(id: string, name: string): Promise<Board> {
+    return this.request(`/boards/${encodeURIComponent(id)}`, 'PATCH', { name });
+  }
+  /** With everything on it. There is no trash for it. */
+  removeBoard(id: string): Promise<void> {
+    return this.request(`/boards/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  createBoardList(board: string, name: string): Promise<Board> {
+    return this.request(`/boards/${encodeURIComponent(board)}/lists`, 'POST', { name });
+  }
+  /** `before`: another list, or null for the end. */
+  changeBoardList(board: string, id: string, input: { name?: string; done?: boolean; before?: string | null }): Promise<Board> {
+    return this.request(`/boards/${encodeURIComponent(board)}/lists/${encodeURIComponent(id)}`, 'PATCH', input);
+  }
+  /** With the cards that the person knows about. If there are others by now, nothing is deleted. */
+  removeBoardList(board: string, list: BoardList): Promise<Board> {
+    return this.request(`/boards/${encodeURIComponent(board)}/lists/${encodeURIComponent(list.id)}`, 'DELETE', { versions: list.cards.map((c) => c.version) });
+  }
+  createCard(board: string, input: NewCard): Promise<Board> {
+    return this.request(`/boards/${encodeURIComponent(board)}/cards`, 'POST', input);
+  }
+  getCard(id: string): Promise<{ id: string; notes: string; version: string }> {
+    return this.request(`/cards/${encodeURIComponent(id)}`);
+  }
+  changeCard(id: string, input: ChangeCard): Promise<Board> {
+    return this.request(`/cards/${encodeURIComponent(id)}`, 'PATCH', input);
+  }
+  /** `before`: another card of that list, or null for the end. */
+  moveCard(id: string, list: string, before: string | null): Promise<Board> {
+    return this.request(`/cards/${encodeURIComponent(id)}`, 'PATCH', { list, before });
+  }
+  removeCard(card: BoardCard): Promise<Board> {
+    return this.request(`/cards/${encodeURIComponent(card.id)}?version=${card.version}`, 'DELETE');
+  }
+
+  // ── Talk ──
+  /** The one with the newest message first. `quietly`: asked by the page itself, see `listNotifications` */
+  async listTalkRooms(quietly = false): Promise<TalkEntry[]> {
+    return (await this.look<{ items: TalkEntry[] }>('/talk/rooms', quietly)).items;
+  }
+  getTalkRoom(id: string, quietly = false): Promise<TalkRoom> {
+    return this.look(`/talk/rooms/${encodeURIComponent(id)}`, quietly);
+  }
+  /** With one person there is only one: then it is that one. */
+  openTalkRoom(input: NewTalkRoom): Promise<TalkRoom> {
+    return this.request('/talk/rooms', 'POST', input);
+  }
+  renameTalkRoom(id: string, name: string): Promise<TalkRoom> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}`, 'PATCH', { name });
+  }
+  /** A group, for everybody, with everything that was written in it. */
+  removeTalkRoom(id: string): Promise<void> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  addToTalkRoom(id: string, people: string[]): Promise<TalkRoom> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/people`, 'POST', { people });
+  }
+  /** Oneself: leaves the group. */
+  /** Oneself: leaves the group, or puts a conversation of two away until the next message */
+  removeFromTalkRoom(id: string, person: string): Promise<void> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/people/${encodeURIComponent(person)}`, 'DELETE');
+  }
+  /** The newest ones, those before a number, or what has changed since a mark. */
+  listTalkMessages(id: string, which: { before?: number; since?: number } = {}, quietly = false): Promise<TalkPage> {
+    const query = new URLSearchParams(Object.entries(which).map(([name, value]) => [name, String(value)]));
+    return this.look(`/talk/rooms/${encodeURIComponent(id)}/messages${query.size ? `?${query}` : ''}`, quietly);
+  }
+  sendTalkMessage(id: string, message: NewTalkMessage): Promise<SentTalkMessage> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/messages`, 'POST', message);
+  }
+  removeTalkMessage(id: string, message: string): Promise<TalkMessage> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/messages/${encodeURIComponent(message)}`, 'DELETE');
+  }
+  talkSeen(id: string, number: number): Promise<void> {
+    // Said by the page itself, so it is no sign that somebody is using it
+    return this.send(`/talk/rooms/${encodeURIComponent(id)}/seen`, 'PUT', { number }, undefined, true);
+  }
+  /** Calls in the conversations of this person, also those that ring. */
+  async listTalkCalls(): Promise<TalkCall[]> {
+    return (await this.look<{ items: TalkCall[] }>('/talk/calls', true)).items;
+  }
+  /** Begins a call, or joins the one that is there. */
+  joinTalkCall(id: string, input: JoinTalkCall): Promise<JoinedTalkCall> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/call`, 'POST', input);
+  }
+  /** Also while the page is being closed. */
+  async leaveTalkCall(id: string, peer: string): Promise<void> {
+    await fetch(`${this.baseUrl}/talk/rooms/${encodeURIComponent(id)}/call/people/${encodeURIComponent(peer)}`, {
+      method: 'DELETE',
+      keepalive: true,
+      credentials: 'same-origin',
+      headers: { ...(this.csrfToken ? { 'X-CSRF-Token': this.csrfToken } : {}), ...(this.accountId ? { 'X-Account': this.accountId } : {}) }
+    });
+  }
+  declineTalkCall(id: string): Promise<void> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/call/decline`, 'POST');
+  }
+
+  /** Opens one line to `/talk/signaling`, within half a minute: shown there as the second protocol, after `dainas-talk`. */
+  async talkTicket(): Promise<string> {
+    return (await this.look<{ ticket: string }>('/talk/ticket', true)).ticket;
+  }
+
+  // ── Office ──
+  /** `quietly`: asked by the page itself, see `listNotifications` */
+  async officeKinds(quietly = false): Promise<OfficeKinds['kinds']> {
+    return (await this.look<OfficeKinds>('/office', quietly)).kinds;
+  }
+  openInOffice(file: string): Promise<OfficeSession> {
+    return this.request('/office/session', 'POST', { file });
+  }
+
+  // ── Other views of the files ──
+
+  listNotes(): Promise<{ items: NoteItem[]; incomplete: boolean }> {
+    return this.request('/notes');
+  }
+  /** Photos and videos, the newest first. `after` is `next` of the part before. */
+  photoTimeline(query: TimelineQuery): Promise<Timeline> {
+    return this.request(`/photos/timeline?${new URLSearchParams(query as Record<string, string>)}`);
+  }
+  listMedia(type: 'audio' | 'video', offset = 0): Promise<{ items: SearchHit[]; hasMore: boolean }> {
+    return this.request(`/media?${new URLSearchParams({ type, offset: String(offset) })}`);
+  }
+  listActivity(query: ActivityQuery): Promise<ActivityList> {
+    return this.request(`/activity?${new URLSearchParams(query as Record<string, string>)}`);
+  }
+  getItem(id: string): Promise<FileItem> {
+    return this.request(`/files/${encodeURIComponent(id)}`);
+  }
+  /** The text of a small file, with the state that it belongs to. Null: it is no text in UTF-8. */
+  async readText(id: string): Promise<{ item: FileItem; text: string | null }> {
+    for (let tries = 0; ; tries += 1) {
+      const item = await this.getItem(id);
+      const res = await fetch(this.downloadUrl(id), { credentials: 'same-origin', cache: 'no-cache', headers: this.accountId ? { 'X-Account': this.accountId } : {} });
+      if (!res.ok) throw new CloudApiError(res.status, 'NOT_READ', 'This file could not be loaded.');
+      const data = await res.arrayBuffer();
+      // Changed between the two requests: once more, or a later save would go over what nobody has seen
+      if (!res.headers.get('etag')?.includes(item.sha256!)) {
+        if (tries < 3) continue;
+        throw new CloudApiError(409, 'NOT_READ', 'This file is being changed at the moment. Try again.');
+      }
+      try {
+        return { item, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data) };
+      } catch {
+        return { item, text: null };
+      }
+    }
+  }
+
   async listFavourites(): Promise<SearchHit[]> {
     return (await this.request<{ items: SearchHit[] }>('/favourites')).items;
   }
@@ -518,6 +868,25 @@ export class DainasCloudClient {
   }
   downloadUrl(id: string): string {
     return `${this.baseUrl}/files/${encodeURIComponent(id)}/content`;
+  }
+  /** Files with two versions side by side, where somebody has to choose. */
+  listConflicts(): Promise<{ items: TwoVersions[]; total: number }> {
+    return this.request('/conflicts');
+  }
+  getConflict(id: string): Promise<TwoVersions> {
+    return this.request(`/conflicts/${encodeURIComponent(id)}`);
+  }
+  /** Answers with what lies there now: one file, or both. */
+  async decideVersions(id: string, decision: DecideVersions): Promise<FileItem[]> {
+    return (await this.request<{ items: FileItem[] }>(`/conflicts/${encodeURIComponent(id)}/resolve`, 'POST', decision)).items;
+  }
+  /** Nobody else can write until the lock ends. Again: it lasts longer. */
+  lockFile(id: string, minutes: number): Promise<FileLock> {
+    return this.request(`/files/${encodeURIComponent(id)}/lock`, 'PUT', { minutes });
+  }
+  /** The lock of somebody else needs a reason, which that person reads. */
+  endLock(id: string, reason?: string): Promise<void> {
+    return this.request(`/files/${encodeURIComponent(id)}/lock`, 'DELETE', reason ? { reason } : {});
   }
   async listVersions(id: string): Promise<FileVersion[]> {
     return (await this.request<{ items: FileVersion[] }>(`/files/${encodeURIComponent(id)}/versions`)).items;
@@ -798,7 +1167,7 @@ export class DainasCloudClient {
   // ── Notifications ──
   /** `quietly`: asked by the page itself. It does not count as use, and nobody is asked to sign in for it. */
   listNotifications(quietly = false): Promise<NotificationList> {
-    return quietly ? this.send('/notifications', 'GET', undefined, undefined, true) : this.request('/notifications');
+    return this.look('/notifications', quietly);
   }
   readNotifications(which: ReadNotifications): Promise<void> {
     return this.request('/notifications/read', 'POST', which);

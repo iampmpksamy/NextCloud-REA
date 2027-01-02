@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "6DAiNAS" }],
+        "Icon": "com.sixdainas.cloud",
+        "License": "AGPL-3.0-only",
+        "MimeTypes": ["application/octet-stream", "inode/directory"],
+        "Name": "6DAiNAS Cloud"
+    },
+    "MimeType": "application/octet-stream;inode/directory;",
+    "X-KDE-Show-In-Submenu": false
+}

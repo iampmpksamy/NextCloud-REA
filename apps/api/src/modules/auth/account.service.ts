@@ -117,7 +117,7 @@ export class AccountService {
     );
   }
 
-  /** Ends every session and removes passkeys, because a stranger may have added one. The second factor stays. */
+  /** Ends every session and removes passkeys and app passwords, because a stranger may have added one. The second factor stays. */
   async completeReset(body: unknown): Promise<void> {
     const { token, password } = NewPasswordSchema.parse(body);
     const expired = () => fail(HttpStatus.FORBIDDEN, 'LINK_EXPIRED', 'This link was used already or has expired. If you have just changed your password, sign in with the new one. Otherwise ask for a new link.');
@@ -130,6 +130,7 @@ export class AccountService {
       if (!rowCount || !(await this.tickets.take(tx, 'password_reset', token))) return expired();
       await tx.query('UPDATE users SET password_hash = $2, password_given = FALSE WHERE id = $1', [userId, hash]);
       await tx.query('DELETE FROM passkeys WHERE user_id = $1', [userId]);
+      await tx.query('DELETE FROM app_passwords WHERE user_id = $1', [userId]);
       await this.sessions.endOthers(tx, userId, null);
       // Locked codes stay locked: whoever reads the mail could otherwise go on guessing without end
       await this.audit.record(userId, 'account.password_reset', undefined, tx);

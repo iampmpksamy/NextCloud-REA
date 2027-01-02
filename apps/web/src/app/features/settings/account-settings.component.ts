@@ -43,6 +43,7 @@ import { CloudStateService } from '../../core/cloud-state.service';
             <span class="field-hint" id="new-password-hint">At least 10 characters.</span>
           </div>
           <label class="check"><input type="checkbox" name="remove-passkeys" [(ngModel)]="removePasskeys" /> Also remove my passkeys, in case a stranger added one</label>
+          <label class="check"><input type="checkbox" name="remove-app-passwords" [(ngModel)]="removeAppPasswords" /> Also remove my app passwords. Other apps have to be set up again</label>
           @if (hasEmail()) {
             <label class="check"><input type="checkbox" name="remove-email" [(ngModel)]="removeEmail" /> Also remove the mail address {{ email() }}, if it is not yours</label>
           }
@@ -64,6 +65,7 @@ export class AccountSettingsComponent {
   current = '';
   next = '';
   removePasskeys = false;
+  removeAppPasswords = false;
   removeEmail = false;
   readonly email = signal('');
   readonly hasEmail = signal(false);
@@ -95,9 +97,10 @@ export class AccountSettingsComponent {
     this.error.set(null);
     this.done.set(false);
     try {
-      await this.state.client.changePassword({ current: this.current, next: this.next, removePasskeys: this.removePasskeys, removeEmail: this.removeEmail });
+      await this.state.client.changePassword({ current: this.current, next: this.next, removePasskeys: this.removePasskeys, removeAppPasswords: this.removeAppPasswords, removeEmail: this.removeEmail });
       this.done.set(true);
       this.removePasskeys = false;
+      this.removeAppPasswords = false;
       this.removeEmail = false;
       await this.loadEmail();
       this.next = '';

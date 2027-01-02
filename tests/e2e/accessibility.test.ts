@@ -5,13 +5,19 @@ import path from 'node:path';
 import type { AxeResults } from 'axe-core';
 import { type Browser, chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { dovecot, ImapClient } from '../helpers/imap';
 import { call, type Machine, machine, newest, put } from '../helpers/machine';
+import { type MailServer, startMailServer } from '../helpers/mail-server';
+import { startServices, type TestServices } from '../helpers/services';
 import { PASSWORD, type Person, startServer, type TestServer } from '../helpers/test-server';
 import { root, startWeb, type TestWeb } from '../helpers/web';
 
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 /** What can be checked by a program. Whether it is good to use with a screen reader, only a person can say. */
 const RULES = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+/** One second of a WAV file. All bytes are below 128, so it can be a text. */
+const SOUND = `RIFF\x24\x20\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\0\x20\0\0${'\x7f'.repeat(0x2000)}`;
 
 /** Each page of the web app, and where it was looked at. */
 const seen = new Set<string>();
@@ -20,6 +26,8 @@ const routes = [...fs.readFileSync(path.join(root, 'apps/web/src/app/app.routes.
 describe('Every page follows the rules for accessibility that a program can check', () => {
   let m: Machine;
   let web: TestWeb;
+  let services: TestServices;
+  let smtp: MailServer;
   let browser: Browser;
   let page: Page;
   let tom: Person;
@@ -50,6 +58,62 @@ describe('Every page follows the rules for accessibility that a program can chec
     seen.add(route);
     return look(address.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'ID'), on);
   };
+  /** One with a card on it */
+  const board = async () => {
+    await button('New board').click();
+    await page.getByLabel('Name', { exact: true }).fill('Access road');
+    await button('Create').click();
+    await button('Add card to To do').click();
+    await page.getByLabel('Title').fill('Order gate parts');
+    await page.getByLabel('Label').fill('Site');
+    await page.getByLabel('Due').fill('2026-01-08');
+    await button('Add').click();
+    await page.locator('.late').waitFor();
+    return visit('boards/:id', new URL(page.url()).pathname);
+  };
+  /** A group with a message. Its route lies inside `talk`. */
+  const talk = async () => {
+    await button('New').click();
+    for (const name of ['lena', 'tom']) {
+      await page.getByLabel('Person').fill(name);
+      await page.getByRole('list', { name: 'Found' }).getByRole('button', { name }).click();
+    }
+    await page.getByLabel('Name of the group').fill('Project team');
+    const wrong = await look('talk, new');
+    await button('Make group').click();
+    await page.locator('textarea').fill('See https://example.org/plan');
+    await page.locator('textarea').press('Enter');
+    await page.getByRole('log').getByText('Sent', { exact: true }).waitFor();
+    await button('People').click();
+    wrong.push(...(await look('talk, people')));
+    await button('Close').click();
+    await button('Plan a meeting').click();
+    await page.getByLabel('Title').fill('Drawing review');
+    wrong.push(...(await look('talk, a meeting')));
+    await button('Plan meeting').click();
+    await page.getByRole('region', { name: 'Next meeting' }).waitFor();
+    const room = new URL(page.url()).pathname;
+    wrong.push(...(await visit(':id', room)));
+    // Tom calls, and then it is the other way round
+    const other = await newPage();
+    await other.goto(web.url);
+    await signIn(other, 'tom');
+    await other.goto(web.url + room);
+    await button('Call', other).click();
+    await page.getByRole('dialog', { name: 'Incoming call' }).waitFor();
+    wrong.push(...(await look('an incoming call')));
+    await button('Answer').click();
+    await button('Start video').click();
+    await page.locator('.tile video').waitFor();
+    seen.add('talk/:id/call');
+    wrong.push(...(await look('talk/:id/call')));
+    await page.getByRole('link', { name: 'Chat' }).click();
+    await page.getByLabel('Your call').waitFor();
+    wrong.push(...(await look('a call while another page is open')));
+    await button('Leave').click();
+    await other.context().close();
+    return wrong;
+  };
   const signIn = async (on: Page, username: string) => {
     await on.getByLabel('Username').fill(username);
     await on.getByLabel('Password', { exact: true }).fill(PASSWORD);
@@ -68,8 +132,21 @@ describe('Every page follows the rules for accessibility that a program can chec
     tom = await server.signIn('tom');
     const lena = await server.signIn('lena');
     await server.app.listen(0, '127.0.0.1');
-    web = await startWeb((server.app.getHttpServer().address() as AddressInfo).port);
-    browser = await chromium.launch();
+    const imap = dovecot();
+    smtp = await startMailServer({ password: imap.password });
+    services = await startServices(server, { certificates: [imap.certificate, smtp.certificate] });
+    web = await startWeb((server.app.getHttpServer().address() as AddressInfo).port, '127.0.0.1', 0, services.port);
+    const username = `admin-${crypto.randomUUID()}`;
+    const other = await ImapClient.open(username);
+    for (const name of ['Sent', 'Drafts', 'Trash']) await other.say(`CREATE ${name}`);
+    await other.add('INBOX', `From: Anna <anna@example.org>\r\nTo: admin@example.com, lena@example.com\r\nSubject: Plan\r\nDate: Fri, 1 Jan 2027 10:00:00 +0000\r\nContent-Type: text/html\r\n\r\n<p>Hello <a href="https://example.org">there</a></p><img src="https://example.org/a.png" alt="Logo">\r\n`);
+    other.close();
+    const box = { address: 'admin@example.com', name: 'Admin', username, password: imap.password, imap: { host: 'localhost', port: imap.port, security: 'tls' }, smtp: { host: 'localhost', port: smtp.port, security: 'tls' } };
+    const session = await fetch(`${web.url}/api/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: PASSWORD }) });
+    const made = await fetch(`${web.url}/api/v1/mail/accounts`, { method: 'POST', headers: { Cookie: session.headers.getSetCookie()[0]!.split(';')[0]!, 'X-CSRF-Token': ((await session.json()) as { csrfToken: string }).csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify(box) });
+    expect(made.status).toBe(201);
+    // With the camera and the microphone that Chromium brings for tests, for the calls
+    browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     // Something of everything, so that no list is empty
     const folder = async (p: Person, name: string, more: object = {}) => String((await call(p, 'post', '/files/folders', { parentId: null, name, ...more }).expect(201)).body.id);
     ids['team'] = String((await call(admin, 'post', '/workspaces', { name: 'Team', kind: 'business' }).expect(201)).body.id);
@@ -77,6 +154,8 @@ describe('Every page follows the rules for accessibility that a program can chec
     ids['plans'] = await folder(admin, 'Plans', { spaceId: ids['team'] });
     await put(admin, 'agenda.txt', 'one, two', { parentId: ids['plans'] });
     ids['box'] = await folder(admin, 'Box');
+    await put(admin, 'plan.txt', 'one', { parentId: ids['box'] });
+    ids['two'] = (await put(admin, 'plan (conflicted copy laptop 2026-12-28 101500).txt', 'two', { parentId: ids['box'] })).id;
     const file = await put(admin, 'letter.txt', 'dear all', { parentId: ids['box'] });
     await put(admin, 'letter.txt', 'dear all, again', { parentId: ids['box'], replaces: file.versionId });
     ids['file'] = file.id;
@@ -91,6 +170,17 @@ describe('Every page follows the rules for accessibility that a program can chec
     await call(admin, 'post', '/tags/assign', { ids: [ids['box'], file.id], add: [tag] }).expect(204);
     for (const [p, more] of [[admin, {}], [admin, { spaceId: ids['team'] }]] as const) await call(p, 'delete', `/files/${(await put(p, 'thrown away.txt', 'x', more)).id}`).expect(204);
     ids['tom'] = tom.id;
+    const first = async (url: string) => String((await call(admin, 'get', url).expect(200)).body.items[0].id);
+    const [calendar, book] = [await first('/calendars'), await first('/address-books')];
+    const day = new Date().toISOString().slice(0, 10);
+    await call(admin, 'post', '/events', { calendarId: calendar, title: 'Site visit', start: `${day}T10:00`, end: `${day}T11:30`, allDay: false, timeZone: 'UTC' }).expect(201);
+    for (const more of [{ priority: 'high', due: day }, {}]) await call(admin, 'post', '/tasks', { calendarId: calendar, title: 'Call Lena', timeZone: 'UTC', ...more }).expect(201);
+    ids['contact'] = String((await call(admin, 'post', '/contacts', { bookId: book, given: 'Lena', family: 'Sato', job: 'Architect', emails: [{ key: null, kind: 'work', value: 'lena@example.org' }] }).expect(201)).body.id);
+    const notes = await folder(admin, 'Notes');
+    ids['note'] = (await put(admin, 'Kick-off.md', '# Decisions\n\nThe **survey** and `code`, [link](https://example.org)\n\n> said\n\n- [x] Done\n- [ ] Open\n\n```\ncode\n```', { parentId: notes })).id;
+    await put(admin, 'photo.jpg', 'no picture', { parentId: ids['box'] });
+    ids['song'] = (await put(admin, 'song.wav', SOUND, { parentId: ids['box'] })).id;
+    await put(admin, 'tour.webm', 'no video', { parentId: ids['box'] });
     await m.job(admin, 'post', '/admin/backups');
     await m.job(admin, 'post', '/admin/restores', { name: await newest(m) });
     page = await newPage();
@@ -98,6 +188,8 @@ describe('Every page follows the rules for accessibility that a program can chec
   afterAll(async () => {
     await browser?.close();
     await web?.close();
+    await services?.close();
+    await smtp?.close();
     await m?.close();
   });
 
@@ -142,13 +234,35 @@ describe('Every page follows the rules for accessibility that a program can chec
       ...(await visit('home')),
       ...(await visit('files')),
       ...(await visit('files/:folder', `/files/${ids['box']}`)),
+      ...(await visit('files/conflicts')),
+      ...(await visit('files/conflicts/:id', `/files/conflicts/${ids['two']}`)),
+      // Without an office server, so what it says then; an open document is looked at in office.test.ts
+      ...(await visit('office/:id', `/office/${ids['file']}`)),
       ...(await visit('shared')),
       ...(await visit('shared', '/shared?view=by-me')),
       ...(await visit('shared', '/shared?view=links')),
       ...(await visit('shared/:folder', `/shared/${ids['lent']}`)),
+      ...(await visit('item/:id', '/item/00000000-0000-4000-8000-000000000000')),
       ...(await visit('favourites')),
       ...(await visit('search', '/search?q=letter')),
       ...(await visit('trash')),
+      ...(await visit('activity')),
+      ...(await visit('photos')),
+      ...(await visit('media')),
+      ...(await visit('media/:id', `/media/${ids['song']}`)),
+      ...(await visit('calendar')),
+      ...(await visit('calendar', '/calendar?view=month')),
+      ...(await visit('contacts')),
+      ...(await visit('contacts', `/contacts?id=${ids['contact']}`)),
+      ...(await visit('mail')),
+      ...(await visit('new', '/mail/new')),
+      ...(await visit('notes')),
+      ...(await visit('notes', `/notes?id=${ids['note']}`)),
+      ...(await visit('tasks')),
+      ...(await visit('boards')),
+      ...(await board()),
+      ...(await visit('talk')),
+      ...(await talk()),
       ...(await visit('w/:space/files', `/w/${ids['team']}/files`)),
       ...(await visit('w/:space/files/:folder', `/w/${ids['team']}/files/${ids['plans']}`)),
       ...(await visit('w/:space/trash', `/w/${ids['team']}/trash`)),
@@ -183,6 +297,28 @@ describe('Every page follows the rules for accessibility that a program can chec
       await back();
       if (back === escape) await expect.poll(() => page.locator('dialog[open]').count(), { message: `${what}: Escape closes it` }).toBe(0);
     };
+    await open('/mail');
+    await step('a mail', async () => {
+      await page.getByRole('list', { name: 'Mails' }).getByRole('link').click();
+      await page.getByRole('link', { name: 'Reply to all' }).waitFor();
+    }, async () => undefined);
+    await step('answer', async () => {
+      await page.getByRole('link', { name: 'Reply', exact: true }).click();
+      await button('Attach from files').click();
+    }, async () => {
+      await button('Cancel').click();
+      await button('Close').click();
+    });
+    await open('/settings/mail');
+    await step('change a mailbox', () => button('Change admin@example.com').click(), () => button('Cancel').click());
+    await open('/calendar');
+    await step('new event', () => button('New event').click());
+    await open('/tasks');
+    await step('new task', () => button('Add task').click());
+    await open(`/contacts?id=${ids['contact']}`);
+    await step('edit contact', () => button('Edit').click(), () => button('Cancel').click());
+    await open(`/notes?id=${ids['note']}`);
+    await step('write a note', () => button('Write').click(), async () => undefined);
     await open(`/files/${ids['box']}`);
     await step('account menu', () => button(/^Account menu/).click());
     await step('notifications', () => button(/^Notifications/).click());

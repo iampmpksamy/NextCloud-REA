@@ -6,8 +6,10 @@ import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
 import { viewOf } from '../../core/kinds';
+import { OfficeService } from '../../core/office.service';
 import { TransfersService } from '../../core/transfers.service';
-import { ShareDialogComponent } from './share-dialog.component';
+import { AskComponent } from './ask.component';
+import { ShareDialogComponent, stopping } from './share-dialog.component';
 import { type Viewable, ViewerComponent } from './viewer.component';
 
 type View = 'with-me' | 'by-me' | 'links';
@@ -20,7 +22,7 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
 @Component({
   selector: 'app-shared',
   standalone: true,
-  imports: [RouterLink, DainasIconComponent, ShareDialogComponent, ViewerComponent],
+  imports: [RouterLink, DainasIconComponent, AskComponent, ShareDialogComponent, ViewerComponent],
   template: `
     <div class="page-stack">
       <h1>Shared</h1>
@@ -42,6 +44,8 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
                 <a [routerLink]="view() === 'with-me' ? ['/shared', s.item.id] : ['/files', s.item.id]"><strong>{{ s.item.name }}</strong></a>
               } @else if (viewOf(s.item)) {
                 <button type="button" class="as-link" (click)="viewing.set(s.item)"><strong>{{ s.item.name }}</strong></button>
+              } @else if (office.opens(s.item.name)) {
+                <a [routerLink]="['/office', s.item.id]"><strong>{{ s.item.name }}</strong></a>
               } @else {
                 <a [href]="state.client.downloadUrl(s.item.id)" [attr.download]="s.item.name"><strong>{{ s.item.name }}</strong></a>
               }
@@ -56,11 +60,11 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
                 <input #picker type="file" hidden [attr.aria-label]="'Choose the new version of ' + s.item.name" (change)="replace(s, picker)" />
               }
               @if (s.kind === 'person') {
-                <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Leave ' + s.item.name" (click)="end(s)">Leave</button>
+                <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Leave ' + s.item.name" (click)="asking.set(s)">Leave</button>
               }
             } @else {
               <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Change how ' + s.item.name + ' is shared'" (click)="sharing.set(s.item)">Change</button>
-              <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Stop sharing ' + s.item.name + (s.to ? ' with ' + s.to.name : ' by link')" (click)="end(s)">Stop</button>
+              <button type="button" class="btn btn-secondary btn-sm" [attr.aria-label]="'Stop sharing ' + s.item.name + (s.to ? ' with ' + s.to.name : ' by link')" (click)="asking.set(s)">Stop</button>
             }
           </li>
         } @empty {
@@ -70,6 +74,13 @@ const VIEWS: Array<{ id: View; label: string; empty: string }> = [
     </div>
     @if (viewing(); as file) {
       <app-viewer [files]="[file]" [current]="file.id" [address]="contentOf" [pdfAddress]="pdfOf" (closed)="viewing.set(null)" />
+    }
+    @if (asking(); as s) {
+      @if (view() === 'with-me') {
+        <app-ask [heading]="'Leave “' + s.item.name + '”?'" text="You lose access at once. Only the person who shared it can give it back." action="Leave" [work]="ending" (closed)="asking.set(null)" />
+      } @else {
+        <app-ask heading="Stop sharing?" [text]="stopping(s, s.item.name)" action="Stop sharing" [work]="ending" (closed)="asking.set(null)" />
+      }
     }
     @if (sharing(); as item) {
       <app-share-dialog [item]="item" (closed)="sharing.set(null)" (changed)="load(view())" />
@@ -105,8 +116,12 @@ export class SharedComponent {
   readonly notice = signal<string | null>(null);
   readonly viewing = signal<Viewable | null>(null);
   readonly viewOf = viewOf;
+  readonly office = inject(OfficeService);
   readonly contentOf = (id: string) => this.state.client.downloadUrl(id);
   readonly pdfOf = (id: string) => this.state.client.pdfUrl(id);
+  /** Whose end has to be confirmed. */
+  readonly asking = signal<Share | null>(null);
+  readonly stopping = stopping;
   readonly sharing = signal<{ id: string; name: string } | null>(null);
 
   constructor() {
@@ -116,10 +131,18 @@ export class SharedComponent {
       untracked(() => {
         this.notice.set(null);
         void this.load(view).then(() => {
+          this.whyNot();
           if (meant && meant === this.meant()) this.point(meant);
         });
       });
     });
+  }
+
+  /** Somebody came from a menu for one file, which has no such page if only that file was shared. */
+  private whyNot(): void {
+    const show = this.params()?.get('show');
+    if (show === 'share') this.notice.set('What others have shared with you can only be shared by them.');
+    if (show === 'versions') this.notice.set('Older versions are not shown for a single file that somebody shared with you.');
   }
 
   private point(id: string): void {
@@ -163,15 +186,17 @@ export class SharedComponent {
     }
   }
 
-  async end(s: Share): Promise<void> {
+  readonly ending = async (): Promise<string | null> => {
+    const s = this.asking()!;
     try {
       await this.state.client.endShare(s.id);
       await this.load(this.view());
       this.notice.set(this.view() === 'with-me' ? `“${s.item.name}” is no longer in your list.` : s.to ? `“${s.item.name}” is no longer shared with ${s.to.name}.` : `The link to “${s.item.name}” no longer works.`);
+      return null;
     } catch (err) {
-      this.error.set(this.state.errorText(err));
+      return this.state.errorText(err);
     }
-  }
+  };
 
   replace(s: Share, picker: HTMLInputElement): void {
     const files = [...(picker.files ?? [])];

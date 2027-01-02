@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.4.0] - Milestones 04, 06 and 07, test version, January 2027
+Sync, calendar, contacts, mail, documents, boards, photos and Talk. A database of 0.3.0 or 0.2.0 is brought up to date at the first start; how to update and go back is in `docs/INSTALL.md`.
+
+### Added
+- Other apps can open the files over WebDAV, each with an app password of its own: Settings, Other apps. See `docs/WEBDAV.md`.
+- File locks: a program can lock a file while somebody works on it. Others can read it, see who has it, and work on a copy. Owners and managers can end a lock with a reason.
+- Library `saxes` 6.0.0 (ISC) with `xmlchars` 2.2.0 (MIT) for reading the XML of WebDAV requests.
+- Two versions of one file, after a change in two places at once, can be compared and settled in the browser. The version that is not kept stays as an older version.
+- An app for Windows 10 and 11, with a window, an icon beside the clock and an installer, and the sync program for the terminal. See `docs/WINDOWS.md`. It is not signed and not part of the release yet. Libraries `windows-sys` 0.61 and `tauri-winrt-notification` 0.7 (both MIT or Apache-2.0).
+- On Windows, files can come only when somebody opens them, and give their space back. `dainas-sync on-demand` and `dainas-sync free`. See `docs/WINDOWS.md`.
+- The app can limit its uploads, lets files over 10 MB wait on metered networks, and tells about new shares and workspaces. `dainas-sync run --upload-limit`.
+- Signs and a menu in Nautilus and Dolphin, a menu in the Windows Explorer, and the same actions in the app. See `docs/FILE-MANAGERS.md`. New address `/item/<id>` in the web app, which finds an item wherever it lies; with `?show=share` or `?show=versions`.
+- Packages for Linux (`.deb`, `.rpm`, Flatpak, AppImage) and a signed folder for their updates can be built. See `docs/LINUX-PACKAGES.md`. They are not part of the release yet.
+- Backup to S3 storage instead of a disk, encrypted like there: `BACKUP_S3_URL` and its companions in `.env`. See `docs/INSTALL.md`, Backup.
+- Calendar, tasks and contacts in the browser, for oneself and for workspaces, with repeating events, time zones and invitations by mail. Other programs use them over CalDAV and CardDAV. See `docs/CALENDAR.md`.
+- Notes: Markdown files in the folder "Notes", stored while you type.
+- Photos by the time at which they were taken, and a page for music and videos.
+- Activity: who added, changed or shared what.
+- Mail: connect mailboxes of any provider with IMAP and SMTP, read, search, answer and send in the browser, with 10 seconds to undo. See `docs/MAIL.md`. Microsoft is not possible.
+- A second part of the server, written in Rust, in a container of its own: `services`. Nothing has to be set up for it. Libraries `axum` 0.8, `tokio` 1, `tokio-postgres` 0.7, `deadpool-postgres` 0.15, `async-imap` 0.12, `lettre` 0.11, `reqwest` 0.12, `rustls` 0.23, `mail-parser` 0.11, `mail-builder` 0.4, `ammonia` 4 and smaller ones, all under MIT, Apache-2.0 or ISC. Two that `ammonia` needs are under the MPL-2.0, see `docs/LICENSE-AUDIT.md`.
+- Word, Excel and PowerPoint files in the browser, also several people at once, if the administrator turns on an office server (Collabora Online, MPL-2.0, a container of its own). New settings `OFFICE_ADDRESS`, `OFFICE_HTTPS`, `OFFICE_PORT`, `OFFICE_MEMORY`, `OFFICE_HOME`. Libraries `hyper` 1 and `hyper-util` 0.1 (both MIT), which `axum` has used already. See `docs/OFFICE.md`.
+- Boards: lists with cards, for oneself or a workspace, moved with the mouse, the keyboard or a button. See `docs/BOARDS.md`.
+- App passwords open either files, or calendars, tasks and contacts. Those that exist open files, as before.
+- Desktop app: the settings show the licence and where the source code is. Each download of a release names the source of exactly that version.
+- Talk: messages between two people and in groups, with files, who has seen them and who is online. See `docs/TALK.md`. Library `tokio-tungstenite` 0.29 (MIT) for WebSocket, used through `axum`.
+- Talk: meetings can be planned in a conversation, and put into the own calendar.
+- Talk: calls for up to 8 people with voice, camera and a shared screen, from browser to browser. For calls between different networks there is a TURN server to turn on, `infrastructure/docker/calls.yml` (coturn, BSD-3-Clause). See `docs/TALK.md` and ADR-029. Libraries `hmac` and `sha1` (MIT or Apache-2.0), which were there already through others.
+### Changed
+- A file that takes the name of the deleted folder it came out of no longer leaves an empty folder behind.
+- Changing the own password asks whether app passwords should go too. A password that an administrator sets, and going back to a backup, always remove them.
+- Deleting a workspace also deletes its calendars, address books and boards. Giving the files of a deleted account to somebody else does not give calendars, contacts and boards.
+- Going back to an earlier state on the running server leaves calendars, contacts and boards as they are now.
+### Fixed
+- If the worker was killed so suddenly that the database did not hear of it, no backup ran any more for up to two hours. The database now notices within half a minute.
+- The package that people download holds the files and guides for the office server and for calls.
+
 ## [0.3.0] - Milestone 03, test version, 27 December 2026
 First release, under the AGPL-3.0. Backup with a tested restore, sharing, older versions and search. A database of 0.2.0 is brought up to date at the first start; how to update and go back is in `docs/INSTALL.md`.
 

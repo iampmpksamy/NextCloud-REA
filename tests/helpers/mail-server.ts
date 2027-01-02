@@ -8,9 +8,14 @@ import tls from 'node:tls';
 export interface Mail {
   to: string;
   text: string;
+  /** Everybody it goes to, as said on the envelope */
+  recipients: string[];
+  /** As it arrived */
+  raw: string;
 }
 export interface MailServer {
   port: number;
+  certificate: string;
   mails: Mail[];
   logins: string[];
   /** Everything that arrived without encryption. */
@@ -20,12 +25,12 @@ export interface MailServer {
 
 /** A small mail server on localhost with its own certificate, which this process trusts from then on. */
 export async function startMailServer(
-  options: { startTls?: boolean; offerStartTls?: boolean; trusted?: boolean; password?: string } = {}
+  options: { startTls?: boolean; offerStartTls?: boolean; trusted?: boolean; password?: string; refuses?: string; /** Ends the connection after a mail has arrived, without a word */ vanishes?: boolean } = {}
 ): Promise<MailServer> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dainas-mail-'));
   const [key, cert] = [path.join(dir, 'key.pem'), path.join(dir, 'cert.pem')];
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2',
-    '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+    '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-addext', 'basicConstraints=critical,CA:FALSE', '-keyout', key, '-out', cert], { stdio: 'ignore' });
   const secure = { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
   fs.rmSync(dir, { recursive: true });
   if (options.trusted !== false) tls.setDefaultCACertificates([...tls.getCACertificates('default'), secure.cert.toString()]);
@@ -38,6 +43,7 @@ export async function startMailServer(
   const talk = (socket: net.Socket, encrypted: boolean, greet = true) => {
     let buffer = '';
     let to = '';
+    let recipients: string[] = [];
     let inData = false;
     const say = (text: string) => socket.write(`${text}\r\n`);
     const onData = (chunk: Buffer) => {
@@ -55,7 +61,9 @@ export async function startMailServer(
           const text = quoted
             ? body.replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (_m, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
             : body;
-          mails.push({ to, text: `${/^Subject: .*(?:\r\n[ \t].*)*/m.exec(line)?.[0] ?? ''}\n${text}` });
+          mails.push({ to, recipients, raw: line, text: `${/^Subject: .*(?:\r\n[ \t].*)*/m.exec(line)?.[0] ?? ''}\n${text}` });
+          recipients = [];
+          if (options.vanishes) return void socket.destroy();
           say('250 stored');
         } else if (/^EHLO/i.test(line)) {
           socket.write(`250-localhost\r\n${encrypted ? '250-AUTH PLAIN\r\n' : options.offerStartTls === false ? '' : '250-STARTTLS\r\n'}250 8BITMIME\r\n`);
@@ -74,7 +82,11 @@ export async function startMailServer(
           say(options.password !== undefined && options.password !== password ? '535 no' : '235 yes');
         } else if (/^RCPT TO:/i.test(line)) {
           to = /<(.*?)>/.exec(line)![1]!;
-          say('250 ok');
+          if (to === options.refuses) say('550 5.1.1 No such person here');
+          else {
+            recipients.push(to);
+            say('250 ok');
+          }
         } else if (/^DATA/i.test(line)) {
           inData = true;
           say('354 go');
@@ -102,6 +114,7 @@ export async function startMailServer(
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
     port: (server.address() as net.AddressInfo).port,
+    certificate: secure.cert.toString(),
     mails,
     logins,
     plain,

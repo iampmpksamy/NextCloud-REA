@@ -39,6 +39,15 @@ import { type CodeCheck, refuseCode, SecurityService } from './security.service'
 import { type ActiveSession, CLOSED_SETTING, SessionsService } from './sessions.service';
 import { TicketsService } from './tickets.service';
 
+/** Who a request comes from, for the parts of the server that are written in Rust. */
+interface SessionCheck {
+  userId: string;
+  kind: DeviceKind;
+  sessionId: string;
+  /** For the audit log */
+  address: string | null;
+}
+
 const DEVICE_LOGIN_LIFETIME = "INTERVAL '10 minutes'";
 /** The server decides when a session ends; the cookie only has to outlive it. */
 const COOKIE_LIFETIME_MS = 400 * 24 * 60 * 60 * 1000;
@@ -525,6 +534,24 @@ export class AuthController {
   @Get('auth/session')
   session(@Req() req: Request): Promise<SessionStatus> {
     return this.auth.status(req);
+  }
+
+  /**
+   * For the parts of the server that are written in Rust (ADR-027): they pass the headers of a request on, and
+   * everything that protects a request here protects theirs too. A write is asked about with POST.
+   */
+  @Get('auth/check')
+  @UseGuards(SessionGuard)
+  check(@Req() req: AuthenticatedRequest): SessionCheck {
+    const { userId, kind, sessionId } = req.auth!;
+    return { userId, kind, sessionId, address: req.ip ?? null };
+  }
+
+  @Post('auth/check')
+  @HttpCode(200)
+  @UseGuards(SessionGuard)
+  checkWrite(@Req() req: AuthenticatedRequest): SessionCheck {
+    return this.check(req);
   }
 
   @Post('auth/logout')

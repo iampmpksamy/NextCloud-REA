@@ -75,6 +75,14 @@ export class SecurityService {
       !net.isIP(url.hostname.replace(/^\[|\]$/g, '')) && (url.protocol === 'https:' || url.hostname === 'localhost');
   }
 
+  /** For actions that could give somebody else lasting access: in a browser, and confirmed a short time ago. */
+  async mustBeRecent(auth: ActiveSession | undefined): Promise<void> {
+    if (auth?.kind !== 'web') fail(HttpStatus.FORBIDDEN, 'BROWSER_ONLY', 'Do this in the browser.');
+    if (auth.recent) return;
+    const { secondFactor, passkeys } = await this.overview(auth.userId);
+    fail(HttpStatus.FORBIDDEN, 'CONFIRM_SIGN_IN', 'Confirm that it is you.', { secondFactor, passkey: passkeys > 0 });
+  }
+
   async overview(userId: string): Promise<AccountSecurity> {
     const [r] = await this.db.query(
       `SELECT u.email, EXISTS (SELECT 1 FROM second_factors WHERE user_id = u.id) AS factor,

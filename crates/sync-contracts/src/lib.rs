@@ -1,143 +1,181 @@
-//! 6DAiNAS Cloud synchronization contracts (Milestone 01 foundation).
-//! Full Tauri 2 + filesystem watcher + SQLite runtime arrives in Milestone 04.
+//! Rules for names that the server and all sync programs share (ADR-024).
+//! The server has the same ones in TypeScript; both run the examples in `name-cases.json`.
 
-/// SQLite DDL for the desktop synchronization journal (ADR-006).
-pub const SYNC_JOURNAL_SCHEMA_SQL: &str = r#"
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
+use unicode_normalization::UnicodeNormalization;
 
-CREATE TABLE IF NOT EXISTS sync_accounts (
-    account_id TEXT PRIMARY KEY,
-    server_origin TEXT NOT NULL,
-    login_name TEXT NOT NULL,
-    local_root_path TEXT NOT NULL,
-    created_at_ms INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS sync_journal (
-    entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    account_id TEXT NOT NULL REFERENCES sync_accounts(account_id) ON DELETE CASCADE,
-    relative_path TEXT NOT NULL,
-    is_directory INTEGER NOT NULL CHECK (is_directory IN (0, 1)),
-    remote_file_id TEXT,
-    etag TEXT,
-    content_sha256 TEXT,
-    size_bytes INTEGER NOT NULL DEFAULT 0,
-    mtime_unix_ms INTEGER NOT NULL DEFAULT 0,
-    permissions TEXT NOT NULL DEFAULT '',
-    sync_state TEXT NOT NULL CHECK (sync_state IN ('synced', 'pending_upload', 'pending_download', 'conflict', 'excluded')),
-    updated_at_ms INTEGER NOT NULL,
-    UNIQUE(account_id, relative_path)
-);
-
-CREATE INDEX IF NOT EXISTS idx_sync_journal_state ON sync_journal(account_id, sync_state);
-"#;
+/// The longest name on the server and on all systems, in bytes.
+pub const LONGEST_NAME: usize = 255;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SyncState {
-    Synced,
-    PendingUpload,
-    PendingDownload,
-    Conflict,
-    Excluded,
-}
-
-impl SyncState {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            SyncState::Synced => "synced",
-            SyncState::PendingUpload => "pending_upload",
-            SyncState::PendingDownload => "pending_download",
-            SyncState::Conflict => "conflict",
-            SyncState::Excluded => "excluded",
-        }
-    }
+pub enum System {
+    Linux,
+    Windows,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SyncJournalEntry {
-    pub account_id: String,
-    pub relative_path: String,
-    pub is_directory: bool,
-    pub remote_file_id: Option<String>,
-    pub etag: Option<String>,
-    pub content_sha256: Option<String>,
-    pub size_bytes: u64,
-    pub mtime_unix_ms: i64,
-    pub permissions: String,
-    pub sync_state: SyncState,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PathValidationError {
+pub enum NameError {
     Empty,
-    TraversalAttempt,
-    NullByte,
-    WindowsReservedName(String),
-    TrailingDotOrSpace,
+    TooLong,
+    Reserved,
+    Forbidden(char),
 }
 
-const WINDOWS_RESERVED: &[&str] = &[
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-];
-
-/// Validates and normalizes a WebDAV/sync relative path across Windows and Linux clients.
-pub fn normalize_sync_relative_path(raw: &str) -> Result<String, PathValidationError> {
-    if raw.contains('\0') {
-        return Err(PathValidationError::NullByte);
-    }
-
-    let replaced = raw.replace('\\', "/");
-    let trimmed = replaced.trim_matches('/');
-    if trimmed.is_empty() {
-        return Err(PathValidationError::Empty);
-    }
-
-    let mut segments = Vec::new();
-    for seg in trimmed.split('/') {
-        if seg.is_empty() || seg == "." {
-            continue;
+impl std::fmt::Display for NameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NameError::Empty => write!(f, "it has no name"),
+            NameError::TooLong => write!(f, "its name is longer than {LONGEST_NAME} bytes"),
+            NameError::Reserved => write!(f, "its name is reserved"),
+            NameError::Forbidden(c) => write!(f, "its name contains {}", c.escape_debug()),
         }
-        if seg == ".." {
-            return Err(PathValidationError::TraversalAttempt);
-        }
-        if seg.ends_with('.') || seg.ends_with(' ') {
-            return Err(PathValidationError::TrailingDotOrSpace);
-        }
-        let stem = seg.split('.').next().unwrap_or(seg).to_ascii_uppercase();
-        if WINDOWS_RESERVED.contains(&stem.as_str()) {
-            return Err(PathValidationError::WindowsReservedName(seg.to_string()));
-        }
-        segments.push(seg);
     }
-
-    if segments.is_empty() {
-        return Err(PathValidationError::Empty);
-    }
-    Ok(segments.join("/"))
 }
 
-/// Generates a non-destructive conflict filename preserving extension and device label.
-pub fn build_conflict_filename(original_name: &str, device_label: &str, utc_stamp: &str) -> String {
-    let clean_device: String = device_label
+/// Names with the same key are one name on Windows, so they cannot lie side by side on the server.
+pub fn name_key(name: &str) -> String {
+    let lower = name.to_lowercase();
+    let short = lower.trim_end_matches(['.', ' ']);
+    if short.is_empty() {
+        lower
+    } else {
+        short.to_string()
+    }
+}
+
+/// The name as the server stores it, or why it cannot store it. Also the check of a name that came from the server:
+/// it must never lead out of its folder.
+pub fn server_name(name: &str) -> Result<String, NameError> {
+    let name: String = name.nfc().collect();
+    if name.is_empty() {
+        return Err(NameError::Empty);
+    }
+    if name.len() > LONGEST_NAME {
+        return Err(NameError::TooLong);
+    }
+    if name == "." || name == ".." {
+        return Err(NameError::Reserved);
+    }
+    match name
         .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .find(|c| matches!(c, '/' | '\\' | '\0'..='\u{1f}' | '\u{7f}'))
+    {
+        Some(c) => Err(NameError::Forbidden(c)),
+        None => Ok(name),
+    }
+}
+
+/// Names that Windows keeps for devices, also with an ending.
+fn is_device(stem: &str) -> bool {
+    let stem = stem.to_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    let mut chars = stem.chars();
+    let port: String = chars.by_ref().take(3).collect();
+    matches!(port.as_str(), "COM" | "LPT")
+        && matches!(chars.next(), Some('1'..='9' | '¹' | '²' | '³'))
+        && chars.next().is_none()
+}
+
+/// How a name from the server is written on this system. The journal remembers the real one.
+pub fn local_name(name: &str, system: System) -> String {
+    if system == System::Linux {
+        return name.to_string();
+    }
+    let mut out: String = name
+        .chars()
+        .map(|c| {
+            if matches!(
+                c,
+                ':' | '*' | '?' | '"' | '<' | '>' | '|' | '/' | '\\' | '\0'..='\u{1f}'
+            ) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if out.ends_with(['.', ' ']) {
+        out.pop();
+        out.push('_');
+    }
+    let stem = out.split('.').next().unwrap_or("").to_string();
+    if is_device(stem.trim_end()) {
+        out.insert(stem.len(), '_');
+    }
+    out
+}
+
+/// Splits off a short ending such as `.txt`.
+fn split_ending(name: &str) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(at) if at > 0 && name.len() - at <= 32 => name.split_at(at),
+        _ => (name, ""),
+    }
+}
+
+/// Puts something between a name and its ending, and shortens the name if it gets too long.
+fn with_note(name: &str, note: &str) -> String {
+    let (stem, ending) = split_ending(name);
+    let room = LONGEST_NAME.saturating_sub(note.len() + ending.len());
+    let mut cut = stem.len().min(room);
+    while !stem.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}{note}{ending}", &stem[..cut])
+}
+
+/// Windows cannot write every name of the server, and two of them may become one there. Then the second gets a number.
+pub fn numbered_name(name: &str, n: u32) -> String {
+    with_note(name, &format!(" ({n})"))
+}
+
+/// The name for the second version when two people changed the same file.
+/// `n`: 1 for the first try, more if that name is taken as well.
+pub fn conflict_name(name: &str, device: &str, day_and_time: &str, n: u32) -> String {
+    let device: String = device
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
         .take(24)
         .collect();
-    let device = if clean_device.is_empty() {
-        "device"
-    } else {
-        clean_device.as_str()
+    let device = match device.trim() {
+        "" => "device",
+        d => d,
     };
+    let more = if n > 1 {
+        format!(" {n}")
+    } else {
+        String::new()
+    };
+    with_note(
+        name,
+        &format!(" (conflicted copy {device} {day_and_time}{more})"),
+    )
+}
 
-    if let Some(dot_idx) = original_name.rfind('.') {
-        if dot_idx > 0 {
-            let (stem, ext) = original_name.split_at(dot_idx);
-            return format!("{stem} (conflicted copy {device} {utc_stamp}){ext}");
-        }
-    }
-    format!("{original_name} (conflicted copy {device} {utc_stamp})")
+/// The name of the first version and the device, if this is the name of a second one.
+pub fn split_conflict_name(name: &str) -> Option<(String, String)> {
+    let (stem, ending) = split_ending(name);
+    let (first, note) = stem.rsplit_once(" (conflicted copy ")?;
+    let note = note.strip_suffix(')')?;
+    // The day, the time, and perhaps a number behind the device
+    let is_number = |t: &str, n: usize| t.len() == n && t.bytes().all(|b| b.is_ascii_digit());
+    let is_day = |t: &str| {
+        let parts: Vec<&str> = t.split('-').collect();
+        parts.len() == 3 && parts.iter().zip([4, 2, 2]).all(|(p, n)| is_number(p, n))
+    };
+    let words: Vec<&str> = note.split(' ').collect();
+    let at = words
+        .windows(2)
+        .rposition(|w| is_day(w[0]) && is_number(w[1], 6))?;
+    let rest = &words[at + 2..];
+    let ends = rest.is_empty()
+        || (rest.len() == 1 && is_number(rest[0], rest[0].len()) && !rest[0].is_empty());
+    (at > 0 && ends && !first.is_empty())
+        .then(|| (format!("{first}{ending}"), words[..at].join(" ")))
 }
 
 #[cfg(test)]
@@ -145,44 +183,93 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normalizes_cross_platform_paths() {
-        assert_eq!(
-            normalize_sync_relative_path("/Documents\\Invoices/2026/inv.pdf").unwrap(),
-            "Documents/Invoices/2026/inv.pdf"
-        );
+    fn second_versions_are_recognised() {
+        for (name, device, n) in [
+            ("a.txt", "my laptop", 1),
+            ("b", "x", 3),
+            ("c (1).tar.gz", "y-1", 1),
+        ] {
+            let second = conflict_name(name, device, "2026-12-28 101500", n);
+            assert_eq!(
+                split_conflict_name(&second),
+                Some((name.into(), device.into()))
+            );
+        }
+        // The same ones as in the server
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../name-cases.json")).unwrap();
+        for case in all["secondVersion"].as_array().unwrap() {
+            let name = case[0].as_str().unwrap();
+            let parts = case[1].as_array().map(|p| {
+                let text = |n: usize| p[n].as_str().unwrap().to_string();
+                (text(0), text(1))
+            });
+            assert_eq!(split_conflict_name(name), parts, "{name}");
+        }
+    }
+
+    fn cases(kind: &str) -> Vec<(String, String)> {
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../name-cases.json")).unwrap();
+        all[kind]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                (
+                    p[0].as_str().unwrap().to_string(),
+                    p[1].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
     }
 
     #[test]
-    fn rejects_traversal_and_windows_reserved_names() {
-        assert_eq!(
-            normalize_sync_relative_path("../etc/passwd"),
-            Err(PathValidationError::TraversalAttempt)
-        );
-        assert_eq!(
-            normalize_sync_relative_path("folder/CON.txt"),
-            Err(PathValidationError::WindowsReservedName("CON.txt".to_string()))
-        );
-        assert_eq!(
-            normalize_sync_relative_path("folder/bad."),
-            Err(PathValidationError::TrailingDotOrSpace)
-        );
+    fn compares_names_as_the_server_does() {
+        for (a, b) in cases("sameKey") {
+            assert_eq!(name_key(&a), name_key(&b), "{a} | {b}");
+        }
+        for (a, b) in cases("otherKey") {
+            assert_ne!(name_key(&a), name_key(&b), "{a} | {b}");
+        }
     }
 
     #[test]
-    fn builds_non_destructive_conflict_names() {
+    fn finds_a_name_that_windows_can_write() {
+        for (name, here) in cases("onWindows") {
+            assert_eq!(local_name(&name, System::Windows), here, "{name}");
+            assert_eq!(local_name(&name, System::Linux), name);
+        }
+    }
+
+    #[test]
+    fn refuses_names_that_lead_somewhere_else() {
+        for bad in ["", ".", "..", "a/b", "a\\b", "a\0b", "new\nline"] {
+            assert!(server_name(bad).is_err(), "{bad:?}");
+        }
         assert_eq!(
-            build_conflict_filename("budget.xlsx", "Laptop-01", "2026-11-28 103000"),
+            server_name(&"ä".repeat(128)),
+            Err(NameError::TooLong),
+            "256 bytes"
+        );
+        assert_eq!(server_name("u\u{308}bung").unwrap(), "übung");
+    }
+
+    #[test]
+    fn names_the_second_version() {
+        assert_eq!(
+            conflict_name("budget.xlsx", "Laptop-01", "2026-11-28 103000", 1),
             "budget (conflicted copy Laptop-01 2026-11-28 103000).xlsx"
         );
         assert_eq!(
-            build_conflict_filename("README", "Linux/Box", "2026-11-28"),
-            "README (conflicted copy LinuxBox 2026-11-28)"
+            conflict_name("README", "Linux/Box", "2026-11-28", 2),
+            "README (conflicted copy LinuxBox 2026-11-28 2)"
         );
-    }
-
-    #[test]
-    fn schema_contains_journal_table() {
-        assert!(SYNC_JOURNAL_SCHEMA_SQL.contains("CREATE TABLE IF NOT EXISTS sync_journal"));
-        assert!(SYNC_JOURNAL_SCHEMA_SQL.contains("PRAGMA journal_mode = WAL;"));
+        assert_eq!(
+            conflict_name(".profile", "/", "x", 1),
+            ".profile (conflicted copy device x)"
+        );
+        let long = conflict_name(&format!("{}.txt", "அ".repeat(80)), "d", "x", 1);
+        assert!(long.len() <= LONGEST_NAME && long.ends_with(".txt"));
     }
 }

@@ -6,6 +6,7 @@ import type { INestApplicationContext } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { ServerKey } from '../../apps/api/src/common/server-key';
 import { loadConfig } from '../../apps/api/src/config';
+import { DiskPlace } from '../../apps/api/src/modules/backup/place';
 import { listBackups } from '../../apps/api/src/modules/backup/repository';
 import { Backup, LIST_LOST } from '../../apps/api/src/modules/backup/backup';
 import { BackupsService } from '../../apps/api/src/modules/backup/backups.service';
@@ -214,6 +215,8 @@ describe('The history of backups', () => {
       const byHand = new Backup(s.pool, s.server.storage.dataDir, s.disk);
       expect((await byHand.check(name)).damaged).toHaveLength(1);
       await fs.chmod(path.dirname(copy), 0o755);
+      // Of two backups in one second, chance decides which one is kept for this day
+      await new Promise((done) => setTimeout(done, 1000));
       const next = (await s.run()).result!;
       expect((await byHand.check(next.name)).damaged).toEqual([]);
     } finally {
@@ -286,7 +289,7 @@ describe('The history of backups', () => {
       await call(s.admin, 'post', '/admin/backups').expect(409);
       await s.newKey();
       for (let i = 0; i < 2; i += 1) expect(await s.run()).toMatchObject({ state: 'done', error: null });
-      const there = await listBackups(s.disk);
+      const there = await listBackups(new DiskPlace(s.disk));
       expect(there.map((b) => b.name)).toContain(before);
       expect(new Set(there.map((b) => b.keyNumber))).toEqual(new Set([1, 2]));
       await call(s.admin, 'post', '/admin/restores', { name: there[0]!.name }).expect(202);

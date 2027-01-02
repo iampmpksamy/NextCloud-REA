@@ -103,7 +103,7 @@ export class MoveDialogComponent implements OnInit {
   readonly chosen = input.required<FileItem[]>();
   /** The folder they lie in now. */
   readonly from = input.required<FolderListing>();
-  /** For what was shared for viewing. */
+  /** For what was shared for viewing, or is locked. */
   readonly copyOnly = input(false);
   readonly closed = output<void>();
   /** Something has happened: the list has to be read again. The text is for the page. */
@@ -144,8 +144,9 @@ export class MoveDialogComponent implements OnInit {
   ngOnInit(): void {
     if (this.copyOnly()) {
       this.copying.set(true);
-      this.chooseSpace();
-    } else void this.browse(this.from().space?.id ?? null, this.from().path.at(-1)?.id ?? null);
+      if (this.from().share?.rights === 'view') return this.chooseSpace();
+    }
+    void this.browse(this.from().space?.id ?? null, this.from().path.at(-1)?.id ?? null);
   }
 
   nameOf(id: string): string {

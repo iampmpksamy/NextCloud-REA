@@ -1,0 +1,4 @@
+# Filled in when the container starts
+map "" $office {
+  default "${OFFICE_ADDRESS}";
+}

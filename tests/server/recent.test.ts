@@ -48,7 +48,7 @@ describe('Recent files, details and the trash', () => {
     expect(await short(mira!)).toEqual(['box: shared by tom', 'inside.txt: changed by -', 'of mira.txt: changed by mira']);
     const seen = JSON.stringify([await recent(mira!), await details(mira!, inside.id), await details(mira!, box)]);
     expect(seen).not.toMatch(/secret above|lena|Team/);
-    expect(await details(mira!, inside.id)).toEqual({ folders: [{ id: box, name: 'box' }], space: null, owner: { id: tom!.id, displayName: 'tom' }, changedBy: null, contents: null });
+    expect(await details(mira!, inside.id)).toEqual({ folders: [{ id: box, name: 'box' }], space: null, owner: { id: tom!.id, displayName: 'tom' }, changedBy: null, contents: null, mayEdit: true });
     await put(mira!, 'from mira.txt', 'x', { parentId: box });
     expect((await short(mira!))[0]).toBe('from mira.txt: changed by mira');
     await call(tom!, 'delete', `/shares/${id}`).expect(204);

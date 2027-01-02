@@ -16,6 +16,12 @@ const START_ATTEMPTS = 15;
 /** Shared by every transaction. Whoever replaces the whole server holds it alone, after all others have finished. */
 export const SERVER_GATE = 620_114_008;
 
+/**
+ * A program whose container or machine is gone may not say goodbye. Without these, the database would believe for two
+ * hours that it is still there, and keep its locks: no new worker could begin. So the database asks, and gives up after 25 seconds.
+ */
+export const STILL_THERE = '-c tcp_keepalives_idle=10 -c tcp_keepalives_interval=5 -c tcp_keepalives_count=3';
+
 /** Pool or open transaction. */
 export type Queryable = Pick<PoolClient, 'query'>;
 
@@ -33,7 +39,7 @@ export class Database implements OnApplicationShutdown {
   private readonly pool: Pool;
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
-    this.pool = new Pool({ ...(config.databaseUrl ? { connectionString: config.databaseUrl } : {}), connectionTimeoutMillis: 4000, max: 15 });
+    this.pool = new Pool({ ...(config.databaseUrl ? { connectionString: config.databaseUrl } : {}), connectionTimeoutMillis: 4000, max: 15, options: STILL_THERE });
     this.pool.on('error', (err) => this.logger.error(`Connection lost: ${redactString(err.message)}`));
   }
 

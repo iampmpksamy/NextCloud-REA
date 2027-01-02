@@ -9,8 +9,12 @@ import { CloudStateService } from './core/cloud-state.service';
 import { formatBytes } from './core/format';
 import { SOURCE_URL } from './core/source';
 import { TransfersService } from './core/transfers.service';
+import { MailSendingComponent } from './features/mail/mail-sending.component';
+import { NotesService } from './features/notes/notes.service';
 import { DialogComponent } from './features/files/dialog.component';
 import { TransfersComponent } from './features/files/transfers.component';
+import { CallBarComponent } from './features/talk/call-bar.component';
+import { TalkService } from './features/talk/talk.service';
 import { NotificationsComponent } from './features/notifications/notifications.component';
 import { ConfirmComponent } from './features/start/confirm.component';
 import { SessionEndedComponent } from './features/start/session-ended.component';
@@ -19,12 +23,16 @@ interface NavItem {
   icon: IconName;
   label: string;
   link: string;
+  /** How many new things wait there */
+  news?: number;
 }
 
 const SETTINGS_NAV: NavItem[] = [
   { icon: 'user', label: 'Account', link: '/settings/account' },
   { icon: 'sun', label: 'Appearance', link: '/settings/appearance' },
   { icon: 'shield', label: 'Security and devices', link: '/settings/devices' },
+  { icon: 'link', label: 'Other apps', link: '/settings/apps' },
+  { icon: 'mail', label: 'Mailboxes', link: '/settings/mail' },
   { icon: 'users', label: 'Workspaces', link: '/settings/workspaces' },
   { icon: 'bell', label: 'Notifications', link: '/settings/notifications' },
   { icon: 'activity', label: 'Connection check', link: '/diagnostics' },
@@ -55,13 +63,15 @@ const ADMIN_NAV: NavItem[] = [
     ConfirmComponent,
     SessionEndedComponent,
     StatusBadgeComponent,
-    TransfersComponent
+    TransfersComponent,
+    MailSendingComponent,
+    CallBarComponent
   ],
   template: `
-    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <a class="skip-link" [attr.inert]="covered()" href="#main-content">Skip to main content</a>
 
     <div class="app-shell">
-      <header class="topbar">
+      <header class="topbar" [attr.inert]="covered()">
         <div class="topbar-left">
           @if (state.isAuthenticated()) {
             <button
@@ -148,7 +158,7 @@ const ADMIN_NAV: NavItem[] = [
                       <dainas-icon name="server" /> Administration
                     </a>
                   }
-                  <button type="button" (click)="signOut()"><dainas-icon name="logout" /> Sign out of this browser</button>
+                  <button type="button" (click)="signOut()"><dainas-icon name="logout" /> {{ leavesNotes() ? 'Sign out anyway' : 'Sign out of this browser' }}</button>
                 </div>
               }
             </div>
@@ -164,6 +174,7 @@ const ADMIN_NAV: NavItem[] = [
         @if (state.user(); as user) {
           <aside
             id="primary-sidebar"
+            [attr.inert]="covered()"
             class="sidebar"
             [class.open]="mobileNavOpen()"
             aria-label="Primary navigation"
@@ -175,18 +186,19 @@ const ADMIN_NAV: NavItem[] = [
                 </a>
                 <div class="nav-label">{{ section().label }}</div>
               }
-              @if (section().label === 'Workspace' && state.workspaceId() && state.space(); as s) {
-                <div class="nav-label space-name">{{ s.name }}</div>
-              }
-              @for (item of section().items; track item.link) {
-                <a
-                  [routerLink]="item.link"
-                  routerLinkActive="active"
-                  ariaCurrentWhenActive="page"
-                  (click)="closeMobileNav()"
-                >
-                  <dainas-icon [name]="item.icon" /> {{ item.label }}
-                </a>
+              @for (group of section().groups; track $index) {
+                @if (group.label) { <div class="nav-label space-name">{{ group.label }}</div> }
+                @for (item of group.items; track item.link) {
+                  <a
+                    [routerLink]="item.link"
+                    routerLinkActive="active"
+                    ariaCurrentWhenActive="page"
+                    (click)="closeMobileNav()"
+                  >
+                    <dainas-icon [name]="item.icon" /> {{ item.label }}
+                    @if (item.news) { <span class="news">{{ item.news > 99 ? '99+' : item.news }}<span class="hidden"> new</span></span> }
+                  </a>
+                }
               }
             </nav>
 
@@ -214,16 +226,24 @@ const ADMIN_NAV: NavItem[] = [
               <button type="button" class="btn btn-secondary btn-sm" (click)="reload()">Load again</button>
             </div>
           }
+          @if (state.choiceLost()) {
+            <div class="alert-banner" data-tone="warning" role="alert">
+              <span>Your choice is shown here, but it could not be saved to your account.</span>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="state.savePreferences()">Save again</button>
+            </div>
+          }
+          @if (state.isAuthenticated()) { <app-call-bar /> }
           <router-outlet />
         </main>
       </div>
 
-      <footer class="app-footer" aria-label="Application footer">
+      <footer class="app-footer" [attr.inert]="covered()" aria-label="Application footer">
         <span>6DAiNAS Cloud</span>
         <span>Your Data. Your AI. Your Cloud.</span>
         <a [href]="source" target="_blank" rel="noopener noreferrer">Source code (AGPL-3.0)</a>
       </footer>
       <app-transfers />
+      <app-mail-sending />
       @if (state.confirming()) {
       <app-confirm />
     }
@@ -497,6 +517,25 @@ const ADMIN_NAV: NavItem[] = [
         color: var(--dainas-danger);
         font-size: 0.8rem;
       }
+      .news {
+        margin-left: auto;
+        min-width: 20px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: var(--dainas-accent);
+        color: var(--dainas-text-on-accent);
+        font-size: 0.72rem;
+        font-weight: 700;
+        line-height: 20px;
+        text-align: center;
+      }
+      .hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
       .main-content {
         flex: 1;
         min-width: 0;
@@ -610,7 +649,10 @@ const ADMIN_NAV: NavItem[] = [
 export class AppComponent {
   readonly state = inject(CloudStateService);
   private readonly router = inject(Router);
+  private readonly talk = inject(TalkService);
   private readonly transfers = inject(TransfersService);
+  private readonly notes = inject(NotesService);
+  readonly leavesNotes = signal(false);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly source = SOURCE_URL;
@@ -627,6 +669,8 @@ export class AppComponent {
   readonly menuError = signal<string | null>(null);
   readonly bytes = formatBytes;
 
+  /** The page of a call lies over everything else. Then nobody gets into what is behind it with the keyboard. */
+  readonly covered = computed(() => (/^\/talk\/[^/]+\/call$/.test(this.url()) ? '' : null));
   private readonly url = toSignal(
     this.router.events.pipe(
       filter((e) => e instanceof NavigationEnd),
@@ -635,18 +679,31 @@ export class AppComponent {
     ),
     { initialValue: this.router.url }
   );
-  readonly section = computed(() => {
-    if (/^\/(settings|diagnostics)/.test(this.url())) return { label: 'Settings', items: SETTINGS_NAV };
-    if (this.url().startsWith('/admin')) return { label: 'Administration', items: ADMIN_NAV };
+  readonly section = computed((): { label: string; groups: Array<{ label?: string; items: NavItem[] }> } => {
+    if (/^\/(settings|diagnostics)/.test(this.url())) return { label: 'Settings', groups: [{ items: SETTINGS_NAV }] };
+    if (this.url().startsWith('/admin')) return { label: 'Administration', groups: [{ items: ADMIN_NAV }] };
     const id = this.state.workspaceId();
-    const items: NavItem[] = [
-      { icon: 'home', label: 'Home', link: '/home' },
+    const drive: NavItem[] = [
       { icon: 'files', label: 'Files', link: this.state.linkTo(id) },
       { icon: 'share', label: 'Shared', link: '/shared' },
       { icon: 'star', label: 'Favourites', link: '/favourites' },
+      { icon: 'image', label: 'Photos', link: '/photos' },
+      { icon: 'music', label: 'Media', link: '/media' },
       { icon: 'trash', label: 'Trash', link: this.state.linkTo(id, 'trash') }
     ];
-    return { label: 'Workspace', items };
+    const work: NavItem[] = [
+      { icon: 'chat', label: 'Talk', link: '/talk', news: this.talk.unread() },
+      { icon: 'mail', label: 'Mail', link: '/mail' },
+      { icon: 'calendar', label: 'Calendar', link: '/calendar' },
+      { icon: 'contact', label: 'Contacts', link: '/contacts' },
+      { icon: 'note', label: 'Notes', link: '/notes' },
+      { icon: 'tasks', label: 'Tasks', link: '/tasks' },
+      { icon: 'board', label: 'Boards', link: '/boards' }
+    ];
+    return {
+      label: 'Workspace',
+      groups: [{ items: [{ icon: 'home', label: 'Home', link: '/home' }] }, { label: (id && this.state.space()?.name) || 'Drive', items: drive }, { label: 'Work', items: work }]
+    };
   });
 
   find(): void {
@@ -685,6 +742,7 @@ export class AppComponent {
   toggleAccountMenu(): void {
     this.accountMenuOpen.update((open) => !open);
     this.menuError.set(null);
+    this.leavesNotes.set(false);
     if (this.accountMenuOpen()) void this.state.client.listOtherAccounts().then((a) => this.others.set(a), () => undefined);
   }
 
@@ -701,7 +759,13 @@ export class AppComponent {
 
   async signOut(): Promise<void> {
     if (this.transfers.busy()) return this.menuError.set('Wait until your uploads are finished, or cancel them.');
+    const warned = this.leavesNotes();
     this.menuError.set(null);
+    if (!(await this.notes.settle()) && !warned) {
+      this.leavesNotes.set(true);
+      return this.menuError.set('A note is not stored on the server yet. If you sign out now, its text stays in this browser, where others who use it could read it. It is sent when you sign in here and open Notes.');
+    }
+    this.leavesNotes.set(false);
     try {
       await this.state.logout();
       this.accountMenuOpen.set(false);

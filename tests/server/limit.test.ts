@@ -103,6 +103,7 @@ describe('Without a working backup the server stores only a little', () => {
     expect((await sql(`SELECT target FROM audit_events WHERE action = 'backup.unreadable'`)).rows).toEqual([{ target: 'tom: broken.txt' }]);
     expect(await ask()).toBe(true);
     await put(tom, 'broken.txt', 'soon broken', { replaces: broken.versionId });
+    await age(1); // The time of a backup has whole seconds, and two within one have no order
     await m.job(m.admin, 'post', '/admin/backups');
     expect(await problem()).toBe('null');
   });

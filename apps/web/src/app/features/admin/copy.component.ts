@@ -42,7 +42,7 @@ const WHAT: Record<CopyChange['what'], string> = { new: 'New', changed: 'Changed
             <section class="surface-card"><h2>Files</h2><p class="big">{{ c.files }}</p><p class="page-subtitle">{{ bytes(c.bytes) }}</p></section>
             <section class="surface-card"><h2>People</h2><p class="big">{{ c.people }}</p><p class="page-subtitle">At that time</p></section>
             @if (side === 'copy') {
-              <section class="surface-card"><h2>Took</h2><p class="big">{{ duration(c.seconds) }}</p><p class="page-subtitle">From the backup disk</p></section>
+              <section class="surface-card"><h2>Took</h2><p class="big">{{ duration(c.seconds) }}</p><p class="page-subtitle">From the backup</p></section>
             }
           </div>
           @if (c.consequences; as k) {
@@ -127,7 +127,7 @@ const WHAT: Record<CopyChange['what'], string> = { new: 'New', changed: 'Changed
         }
         @if (deleting() || c.state !== 'ready') {
           <section class="surface-card stack">
-            <p>{{ side === 'copy' ? 'The backup itself stays on the backup disk.' : 'Changes that exist only there are gone for good.' }}</p>
+            <p>{{ side === 'copy' ? 'The backup itself stays where it is.' : 'Changes that exist only there are gone for good.' }}</p>
             <div class="buttons">
               <button type="button" class="btn btn-danger" [disabled]="blocked()" (click)="remove()">Delete now</button>
               @if (c.state === 'ready') {

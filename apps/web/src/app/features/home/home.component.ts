@@ -5,6 +5,7 @@ import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
 import { iconOf, viewOf } from '../../core/kinds';
+import { OfficeService } from '../../core/office.service';
 import { folderLink, hasFolder, placeOf } from '../../core/places';
 
 @Component({
@@ -49,6 +50,18 @@ import { folderLink, hasFolder, placeOf } from '../../core/places';
           <a routerLink="/admin/backup" class="btn btn-secondary btn-sm">Open backup</a>
         </div>
       }
+      @if (conflictsUnknown()) {
+        <div class="alert-banner" data-tone="error" role="status">
+          <span>Whether files have two versions could not be checked.</span>
+          <a routerLink="/files/conflicts" class="btn btn-secondary btn-sm">Look again</a>
+        </div>
+      }
+      @if (conflicts(); as n) {
+        <div class="alert-banner" data-tone="warning" role="status">
+          <span>{{ n === 1 ? '1 file was' : n + ' files were' }} changed in two places at once. Both versions are safe until you choose.</span>
+          <a routerLink="/files/conflicts" class="btn btn-secondary btn-sm">Compare</a>
+        </div>
+      }
       @if (nearlyFull()) {
         <div class="alert-banner" data-tone="warning" role="status">
           <span>Your storage is almost full. Emptying the trash frees space.</span>
@@ -63,7 +76,7 @@ import { folderLink, hasFolder, placeOf } from '../../core/places';
           @if (oldNumbers()) { <p class="page-subtitle" role="status">These numbers could not be updated just now.</p> }
         </section>
         <section class="surface-card">
-          <div class="head"><h2>Continue where you left off</h2><a routerLink="/files">All files</a></div>
+          <div class="head"><h2>Continue where you left off</h2><span><a routerLink="/activity">All activity</a> <a routerLink="/files">All files</a></span></div>
           @if (items().length) {
             <ul aria-label="Recent files">
               @for (item of items(); track item.id) {
@@ -74,6 +87,8 @@ import { folderLink, hasFolder, placeOf } from '../../core/places';
                       <a [routerLink]="folderLink(item, item.id)">{{ item.name }}</a>
                     } @else if (viewOf(item) && hasFolder(item)) {
                       <a [routerLink]="folderLink(item, item.parentId)" [queryParams]="{ open: item.id }">{{ item.name }}</a>
+                    } @else if (office.opens(item.name)) {
+                      <a [routerLink]="['/office', item.id]">{{ item.name }}</a>
                     } @else {
                       <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
                     }
@@ -162,6 +177,8 @@ export class HomeComponent {
   readonly oldNumbers = signal(false);
   readonly backupUnknown = signal(false);
   readonly unknownFiles = signal(0);
+  readonly conflicts = signal(0);
+  readonly conflictsUnknown = signal(false);
   readonly setupOpen = signal(false);
   readonly noBackup = signal(false);
   readonly backupProblem = signal<string | null>(null);
@@ -172,6 +189,7 @@ export class HomeComponent {
   readonly bytes = formatBytes;
   readonly iconOf = iconOf;
   readonly viewOf = viewOf;
+  readonly office = inject(OfficeService);
   readonly folderLink = folderLink;
   readonly hasFolder = hasFolder;
   readonly place = placeOf;
@@ -195,6 +213,7 @@ export class HomeComponent {
         () => this.backupUnknown.set(true)
       );
     }
+    void this.state.client.listConflicts().then(({ total }) => this.conflicts.set(total), () => this.conflictsUnknown.set(true));
     void this.load();
   }
 

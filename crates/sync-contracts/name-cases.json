@@ -1,0 +1,163 @@
+{
+  "about": "The same rules in the server (TypeScript) and in the sync program (Rust). Both read this file in their tests. See ADR-024.",
+  "sameKey": [
+    [
+      "report.txt",
+      "REPORT.TXT"
+    ],
+    [
+      "report.txt",
+      "report.txt."
+    ],
+    [
+      "report.txt",
+      "report.txt . ."
+    ],
+    [
+      "Übung",
+      "übung "
+    ],
+    [
+      "ΟΔΟΣ",
+      "οδος"
+    ],
+    [
+      "தமிழ்.txt",
+      "தமிழ்.txt."
+    ]
+  ],
+  "otherKey": [
+    [
+      "report.txt",
+      "report .txt"
+    ],
+    [
+      "report.txt",
+      "report.txt.1"
+    ],
+    [
+      "...",
+      "...."
+    ],
+    [
+      " ",
+      "."
+    ],
+    [
+      "a:b",
+      "a_b"
+    ]
+  ],
+  "onWindows": [
+    [
+      "report.txt",
+      "report.txt"
+    ],
+    [
+      "a:b?.txt",
+      "a_b_.txt"
+    ],
+    [
+      "<x>|\"*",
+      "_x____"
+    ],
+    [
+      "CON",
+      "CON_"
+    ],
+    [
+      "con.tar.gz",
+      "con_.tar.gz"
+    ],
+    [
+      "Com1.txt",
+      "Com1_.txt"
+    ],
+    [
+      "COM¹",
+      "COM¹_"
+    ],
+    [
+      "contents",
+      "contents"
+    ],
+    [
+      "name.",
+      "name_"
+    ],
+    [
+      "name. ",
+      "name._"
+    ],
+    [
+      "...",
+      ".._"
+    ],
+    [
+      "தமிழ்: 1",
+      "தமிழ்_ 1"
+    ]
+  ],
+  "secondVersion": [
+    [
+      "a (conflicted copy my laptop 2026-12-28 101500).txt",
+      [
+        "a.txt",
+        "my laptop"
+      ]
+    ],
+    [
+      "b (conflicted copy x 2026-12-28 101500 3)",
+      [
+        "b",
+        "x"
+      ]
+    ],
+    [
+      "c (1).tar (conflicted copy y-1 2026-12-28 101500).gz",
+      [
+        "c (1).tar.gz",
+        "y-1"
+      ]
+    ],
+    [
+      "a (conflicted copy one 2026-12-28 101500) (conflicted copy two 2026-12-29 101500).txt",
+      [
+        "a (conflicted copy one 2026-12-28 101500).txt",
+        "two"
+      ]
+    ],
+    [
+      "a.txt",
+      null
+    ],
+    [
+      "a (conflicted copy).txt",
+      null
+    ],
+    [
+      "a (conflicted copy x 2026).txt",
+      null
+    ],
+    [
+      "a (conflicted copy 2026-12-28 101500).txt",
+      null
+    ],
+    [
+      "a (conflicted copy x 2026-12-28 101500) (2).txt",
+      null
+    ],
+    [
+      "a (conflicted copy x 2026-12-28 101500 draft).txt",
+      null
+    ],
+    [
+      "a (conflicted copy x abcd-12-28 101500).txt",
+      null
+    ],
+    [
+      "a (conflicted copy x 2026-12-28 101500 1 2).txt",
+      null
+    ]
+  ]
+}

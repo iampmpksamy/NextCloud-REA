@@ -114,7 +114,7 @@ type Dialog = 'password' | 'factor' | 'disable' | 'remove';
                       <option [value]="u.username">{{ u.displayName }} ({{ u.username }})</option>
                     }
                   </select>
-                  <span class="field-hint" id="receiver-hint">They become the workspace "Files of {{ p.displayName }}", with older versions and trash. That person can read all of it.</span>
+                  <span class="field-hint" id="receiver-hint">They become the workspace "Files of {{ p.displayName }}", with older versions and trash. That person can read all of it. Calendars, tasks and contacts are not given to anybody: they are deleted.</span>
                 </div>
                 <div class="form-field">
                   <label for="given-quota">Storage limit of this workspace in GB</label>
@@ -122,7 +122,7 @@ type Dialog = 'password' | 'factor' | 'disable' | 'remove';
                   <span class="field-hint" id="given-quota-hint">Empty means no limit.</span>
                 </div>
               }
-              <label class="check"><input type="radio" name="files" value="delete" [(ngModel)]="files" /> Delete them for good</label>
+              <label class="check"><input type="radio" name="files" value="delete" [(ngModel)]="files" /> Delete them for good, with calendars and contacts</label>
               @if (files === 'delete') {
                 <div class="form-field">
                   <label for="remove-confirm">Type {{ p.username }} to confirm</label>

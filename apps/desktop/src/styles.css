@@ -1,0 +1,105 @@
+/* What differs from a page in the browser: this is a window, and only its middle scrolls. */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  font-size: 15px;
+  user-select: none;
+}
+
+input,
+.text-to-copy {
+  user-select: text;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+p {
+  margin: 0;
+}
+
+.muted {
+  color: var(--dainas-text-muted);
+  font-size: 0.85rem;
+}
+
+.btn-secondary {
+  background: var(--dainas-bg-surface);
+  border-color: var(--dainas-border-control);
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--dainas-radius-md);
+  background: var(--dainas-accent-tint);
+  font-size: 0.9rem;
+}
+
+.notice dainas-icon {
+  color: var(--dainas-accent);
+  margin-top: 0.1rem;
+}
+
+.notice[data-tone='warning'] {
+  background: var(--dainas-warning-tint);
+}
+
+.notice[data-tone='warning'] dainas-icon {
+  color: var(--dainas-warning);
+}
+
+.notice[data-tone='error'] {
+  background: var(--dainas-danger-tint);
+}
+
+.notice[data-tone='error'] dainas-icon {
+  color: var(--dainas-danger);
+}
+
+.notice .words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.actions.end {
+  justify-content: flex-end;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dainas-accent);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.notice .link {
+  color: inherit;
+  text-decoration: underline;
+}

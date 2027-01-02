@@ -1,6 +1,6 @@
 const TYPES: Record<string, string> = Object.fromEntries(
   `txt text/plain|log text/plain|ini text/plain|conf text/plain|cfg text/plain|toml text/plain|yml text/plain|yaml text/plain|sh text/plain|py text/plain|sql text/plain|srt text/plain
-md text/markdown|csv text/csv|html text/html|htm text/html|tsv text/tab-separated-values|css text/css|js text/javascript|json application/json|xml application/xml
+md text/markdown|vtt text/vtt|csv text/csv|html text/html|htm text/html|tsv text/tab-separated-values|css text/css|js text/javascript|json application/json|xml application/xml
 pdf application/pdf|zip application/zip|gz application/gzip|7z application/x-7z-compressed|tar application/x-tar
 doc application/msword|xls application/vnd.ms-excel|ppt application/vnd.ms-powerpoint
 docx application/vnd.openxmlformats-officedocument.wordprocessingml.document|xlsx application/vnd.openxmlformats-officedocument.spreadsheetml.sheet

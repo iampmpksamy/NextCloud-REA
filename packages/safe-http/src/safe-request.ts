@@ -133,3 +133,102 @@ export async function safeRequest(request: SafeRequest): Promise<SafeResponse> {
     current = { ...current, url: next.href, ...(keepMethod ? {} : { method: 'GET' as const, body: undefined }) };
   }
 }
+
+export interface StreamRequest {
+  method: 'GET' | 'PUT' | 'POST' | 'DELETE' | 'HEAD';
+  url: string;
+  headers?: Record<string, string>;
+  body?: Buffer;
+  /** Called whenever bytes move, in either direction. */
+  moved?: () => void;
+  /** For work that the other side does in silence. */
+  timeoutMs?: number;
+}
+export interface StreamResponse {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  /** Read it to its end or destroy it: until then its connection is taken. */
+  body: http.IncomingMessage;
+}
+
+const SLICE = 256 * 1024;
+
+/**
+ * For many and large requests to one place. The same rules as `safeRequest`, but connections are used
+ * again, answers are not held in memory, and only silence ends a request, not its length. Redirects
+ * are given back to the caller, never followed.
+ */
+export class SafeClient {
+  private readonly agents: { 'http:': http.Agent; 'https:': https.Agent };
+
+  constructor(
+    private readonly policy: OutgoingPolicy,
+    private readonly lookupAll?: LookupAllFn
+  ) {
+    // Only of this client, so each of its connections was opened under these rules
+    const options = { keepAlive: true, maxFreeSockets: 4 };
+    this.agents = { 'http:': new http.Agent(options), 'https:': new https.Agent(options) };
+  }
+
+  async send(request: StreamRequest): Promise<StreamResponse> {
+    const quiet = request.timeoutMs ?? this.policy.timeoutMs ?? 60_000;
+    const url = await inTime(checkUrl(request.url, this.policy, this.lookupAll), Date.now() + quiet);
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    const secure = url.protocol === 'https:';
+    return new Promise((resolve, reject) => {
+      const silence = () => req.destroy(new OutgoingRequestError('TIMEOUT', `Nothing came for ${quiet} ms.`));
+      let timer: NodeJS.Timeout | undefined;
+      const moved = () => {
+        clearTimeout(timer);
+        timer = setTimeout(silence, quiet);
+        request.moved?.();
+      };
+      const req = (secure ? https : http).request(
+        url,
+        {
+          method: request.method,
+          headers: { ...request.headers, ...(request.body ? { 'Content-Length': String(request.body.length) } : {}) },
+          agent: this.agents[url.protocol as 'http:' | 'https:'],
+          lookup: (name, options, done) => {
+            resolveHost(name, this.policy, this.lookupAll).then(
+              (records) => (options.all ? done(null, records) : done(null, records[0]!.address, records[0]!.family)),
+              (err: NodeJS.ErrnoException) => done(err, '')
+            );
+          },
+          ...(secure ? { rejectUnauthorized: true, servername: net.isIP(host) ? '' : host } : {})
+        },
+        (res) => {
+          moved();
+          res.on('data', moved);
+          res.pause(); // Until somebody reads
+          res.on('error', () => undefined); // Whoever reads hears it too
+          res.once('close', () => clearTimeout(timer));
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: res });
+        }
+      );
+      req.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err instanceof OutgoingRequestError ? err : translate(err));
+      });
+      // Only now: with a wrong character in a header there is no request at all
+      timer = setTimeout(silence, quiet);
+      const body = request.body;
+      if (!body) return void req.end();
+      // In slices, so that a slow line can be told from a dead one
+      const next = (at: number): void => {
+        if (at >= body.length) return void req.end();
+        req.write(body.subarray(at, at + SLICE), (err) => {
+          if (err) return; // 'error' says it
+          moved();
+          next(at + SLICE);
+        });
+      };
+      next(0);
+    });
+  }
+
+  close(): void {
+    this.agents['http:'].destroy();
+    this.agents['https:'].destroy();
+  }
+}

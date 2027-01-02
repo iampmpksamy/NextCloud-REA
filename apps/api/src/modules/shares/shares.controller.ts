@@ -26,12 +26,12 @@ export class SharesController {
 
   @Post('shares')
   create(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<CreatedShare> {
-    return this.shares.create(req.auth!.userId, body);
+    return this.shares.create(req.auth!, body);
   }
 
   @Patch('shares/:id')
   update(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<Share> {
-    return this.shares.update(req.auth!.userId, id, body);
+    return this.shares.update(req.auth!, id, body);
   }
 
   @Delete('shares/:id')

@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import type { Archive, BatchResult, FileItem, FileVersion, FolderListing, ItemDetails, RecentItem, SearchHit, SearchResults, SyncChanges, SyncScope, Tag, TagRef, TrashItem, UnfinishedUpload, UploadState } from '@dainas/shared-types';
+import type { ActivityList, Archive, BatchResult, FileItem, FileLock, FileVersion, FolderListing, ItemDetails, NoteItem, RecentItem, SearchHit, SearchResults, SyncChanges, SyncScope, Tag, TagRef, Timeline, TrashItem, TwoVersions, UnfinishedUpload, UploadState } from '@dainas/shared-types';
 import { fail } from '../../common/errors';
 import { IdPipe } from '../../common/id.pipe';
 import { RateLimit } from '../../common/rate-limit.guard';
@@ -28,6 +28,7 @@ import { BatchService } from './batch.service';
 import { sendContent } from './content';
 import { FavouritesService } from './favourites.service';
 import { FilesService } from './files.service';
+import { LocksService } from './locks.service';
 import { PreviewsService } from './previews.service';
 import { SearchService } from './search.service';
 import { SyncService } from './sync.service';
@@ -55,7 +56,8 @@ export class FilesController {
     @Inject(ArchiveService) private readonly archives: ArchiveService,
     @Inject(PreviewsService) private readonly previews: PreviewsService,
     @Inject(FavouritesService) private readonly favourites: FavouritesService,
-    @Inject(SearchService) private readonly finder: SearchService
+    @Inject(SearchService) private readonly finder: SearchService,
+    @Inject(LocksService) private readonly locks: LocksService
   ) {}
 
   @Get()
@@ -93,8 +95,22 @@ export class FilesController {
   }
 
   @Get(':id')
-  get(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<FileItem> {
-    return this.files.get(req.auth!.userId, id);
+  async get(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<FileItem> {
+    const item = await this.files.get(req.auth!.userId, id);
+    await this.locks.show([item]);
+    return item;
+  }
+
+  /** Takes the lock or renews one's own. 423 names who has it. */
+  @Put(':id/lock')
+  lock(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<FileLock> {
+    return this.locks.take(req.auth!.userId, id, body);
+  }
+
+  @Delete(':id/lock')
+  @HttpCode(204)
+  unlock(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<void> {
+    return this.locks.end(req.auth!.userId, id, body);
   }
 
   @Get(':id/content')
@@ -319,6 +335,33 @@ export class RecentController {
   }
 }
 
+@ApiTags('Files')
+@UseGuards(SessionGuard)
+@Controller('api/v1/conflicts')
+export class ConflictsController {
+  constructor(
+    @Inject(SearchService) private readonly finder: SearchService,
+    @Inject(FilesService) private readonly files: FilesService
+  ) {}
+
+  @Get()
+  list(@Req() req: AuthenticatedRequest): Promise<{ items: TwoVersions[]; total: number }> {
+    return this.finder.conflicts(req.auth!.userId);
+  }
+
+  @Get(':id')
+  get(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<TwoVersions> {
+    return this.finder.conflict(req.auth!.userId, id);
+  }
+
+  /** Answers with what lies there now: one file, or both. */
+  @Post(':id/resolve')
+  @HttpCode(200)
+  async resolve(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string, @Body() body: unknown): Promise<{ items: FileItem[] }> {
+    return { items: await this.files.decideVersions(req.auth!.userId, id, body) };
+  }
+}
+
 @ApiTags('Favourites')
 @UseGuards(SessionGuard)
 @Controller('api/v1/favourites')
@@ -363,5 +406,31 @@ export class TagsController {
   @HttpCode(204)
   remove(@Req() req: AuthenticatedRequest, @Param('id', IdPipe) id: string): Promise<void> {
     return this.tags.remove(req.auth!.userId, id);
+  }
+}
+
+/** Other views of the files. */
+@ApiTags('Library')
+@UseGuards(SessionGuard)
+@Controller('api/v1')
+export class LibraryController {
+  constructor(@Inject(SearchService) private readonly finder: SearchService) {}
+
+  @Get('notes')
+  notes(@Req() req: AuthenticatedRequest): Promise<{ items: NoteItem[]; incomplete: boolean }> {
+    return this.finder.notes(req.auth!.userId);
+  }
+  @Get('photos/timeline')
+  timeline(@Req() req: AuthenticatedRequest, @Query() query: unknown): Promise<Timeline> {
+    return this.finder.timeline(req.auth!.userId, query);
+  }
+  @Get('media')
+  media(@Req() req: AuthenticatedRequest, @Query() query: unknown): Promise<{ items: SearchHit[]; hasMore: boolean }> {
+    return this.finder.media(req.auth!.userId, query);
+  }
+  @Get('activity')
+  @RateLimit({ max: 120, windowSeconds: 60 })
+  activity(@Req() req: AuthenticatedRequest, @Query() query: unknown): Promise<ActivityList> {
+    return this.finder.activity(req.auth!.userId, query);
   }
 }

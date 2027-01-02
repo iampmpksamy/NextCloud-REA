@@ -14,7 +14,7 @@ export const FilesViewSchema = z.enum(['list', 'grid']);
 export type FilesView = z.infer<typeof FilesViewSchema>;
 
 /** What somebody can be told about. More kinds come together with what they are about. */
-export const NOTICE_KINDS = ['share', 'workspace', 'backup'] as const;
+export const NOTICE_KINDS = ['share', 'workspace', 'lock', 'backup'] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 interface NotificationBase {
   id: string;
@@ -33,7 +33,9 @@ export type Notification =
       through: string | null;
     })
   | (NotificationBase & { kind: 'workspace'; workspace: { id: string; name: string } })
-  | (NotificationBase & { kind: 'backup'; title: string; text: string });
+  | (NotificationBase & { kind: 'backup'; title: string; text: string })
+  /** Somebody ended the lock that this person had on a file. */
+  | (NotificationBase & { kind: 'lock'; item: { id: string; name: string }; reason: string });
 export interface NotificationList {
   items: Notification[];
   unread: number;
@@ -129,6 +131,7 @@ export const ChangePasswordSchema = z.object({
   next: PasswordSchema,
   /** For somebody who suspects that a stranger was in the account. */
   removePasskeys: z.boolean().default(false),
+  removeAppPasswords: z.boolean().default(false),
   removeEmail: z.boolean().default(false)
 });
 export type ChangePassword = z.input<typeof ChangePasswordSchema>;
@@ -290,6 +293,8 @@ export interface BackupOverview {
   timeZone: string | null;
   next: string | null;
   disk: boolean;
+  /** Where backups go, or would go. The label names S3 storage. Null: the worker has never run. */
+  place: { kind: 'disk' | 's3'; label: string } | null;
   key: { number: number; confirmed: boolean } | null;
   lastGood: string | null;
   lastError: string | null;
@@ -670,6 +675,36 @@ export interface RecentItem extends SearchHit {
     who: { id: string; displayName: string } | null;
   };
 }
+
+const LONGEST_ENDING = 32;
+/**
+ * "Plan (conflicted copy my laptop 2026-12-28 101500).txt": the name of the first version and the device, or null.
+ * The sync program gives these names; the rule is the same in crates/sync-contracts.
+ */
+export function splitConflictName(name: string): { name: string; device: string } | null {
+  const dot = name.lastIndexOf('.');
+  const at = dot > 0 && new TextEncoder().encode(name.slice(dot)).length <= LONGEST_ENDING ? dot : name.length;
+  const m = /^(.+) \(conflicted copy (.+) \d{4}-\d{2}-\d{2} \d{6}(?: \d+)?\)$/su.exec(name.slice(0, at));
+  return m && { name: m[1] + name.slice(at), device: m[2]! };
+}
+/** With who wrote it. Null: unknown, or nobody that a guest should hear about. */
+export type OneVersion = SearchHit & { author: string | null };
+/** One file was changed in two places at once, and both versions lie side by side. */
+export interface TwoVersions {
+  /** Of the second version. */
+  id: string;
+  name: string;
+  /** Where the second version comes from. */
+  device: string;
+  copy: OneVersion;
+  original: OneVersion;
+}
+/** The version that is not kept becomes an older version of the same file. `seen`: the versionId of both. */
+export const DecideVersionsSchema = z.strictObject({
+  keep: z.enum(['copy', 'original', 'both']),
+  seen: z.strictObject({ copy: z.uuid(), original: z.uuid() })
+});
+export type DecideVersions = z.infer<typeof DecideVersionsSchema>;
 export interface ItemDetails {
   /** From the top down, as far as this person may see. Without the item itself. */
   folders: Array<{ id: string; name: string }>;
@@ -680,6 +715,8 @@ export interface ItemDetails {
   changedBy: { id: string; displayName: string } | null;
   /** Of a folder: what lies inside, without older versions. */
   contents: { files: number; folders: number; bytes: number } | null;
+  /** False: shared for viewing only. */
+  mayEdit: boolean;
 }
 export interface SearchResults {
   /** First those whose name fits. */
@@ -795,6 +832,41 @@ export interface FileItem {
   favourite?: boolean;
   /** Only in lists, for members of the space. */
   tags?: TagRef[];
+  /** Only in lists: somebody is changing the content. */
+  lock?: FileLock;
+  /** Only in lists, for those who may change it: the second version of a file beside it. Nobody has decided yet. */
+  secondVersion?: boolean;
+}
+
+/** Against writing only. It ends by itself unless it is renewed, and together with the session or app password it belongs to. */
+export interface FileLock {
+  by: { id: string; displayName: string };
+  /** The browser, device or app password. */
+  with: string;
+  since: string;
+  until: string;
+  /** Taken by whoever asks, with the same browser, device or app password. */
+  mine: boolean;
+}
+export const MOST_LOCK_MINUTES = 30;
+export const TakeLockSchema = z.strictObject({ minutes: z.number().int().min(1).max(MOST_LOCK_MINUTES).default(MOST_LOCK_MINUTES) });
+/** The reason is needed for the lock of somebody else. That person reads it. */
+export const EndLockSchema = z.strictObject({ reason: line(300).optional() });
+
+/** For programs that use an open standard. Each works for one app, opens only the files, and is shown once. */
+/** `files`: everything in the drive. `work`: calendars, tasks and contacts. */
+export const AppOpensSchema = z.enum(['files', 'work']);
+export type AppOpens = z.infer<typeof AppOpensSchema>;
+export const CreateAppPasswordSchema = z.strictObject({ name: line(100), opens: AppOpensSchema.default('files') });
+export interface AppPassword {
+  id: string;
+  name: string;
+  opens: AppOpens;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+export interface NewAppPassword extends AppPassword {
+  password: string;
 }
 
 const PREVIEW_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
@@ -818,10 +890,11 @@ export const ShareRightsSchema = z.enum(['view', 'edit']);
 export type ShareRights = z.infer<typeof ShareRightsSchema>;
 const LinkPasswordSchema = z.string().min(8, 'Use at least 8 characters.').max(200);
 const EndSchema = z.iso.datetime().refine((s) => Date.parse(s) > Date.now(), 'Choose a date in the future.');
+/** `replace`: a link that is there ends in the same moment. */
 export const CreateShareSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('person'), itemId: IdSchema, userId: IdSchema, rights: ShareRightsSchema, expiresAt: EndSchema.optional() }),
   z.strictObject({ kind: z.literal('space'), itemId: IdSchema, spaceId: IdSchema, rights: ShareRightsSchema, expiresAt: EndSchema.optional() }),
-  z.strictObject({ kind: z.literal('link'), itemId: IdSchema, expiresAt: EndSchema.optional(), password: LinkPasswordSchema.optional() })
+  z.strictObject({ kind: z.literal('link'), itemId: IdSchema, expiresAt: EndSchema.optional(), password: LinkPasswordSchema.optional(), replace: z.boolean().optional() })
 ]);
 export type CreateShare = z.input<typeof CreateShareSchema>;
 /** Null takes the end date or the password away. */

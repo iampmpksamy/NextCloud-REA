@@ -11,11 +11,14 @@ import { type SideNote, SIDE_SETTING } from './copies';
 import { JobsService } from './jobs.service';
 import { FEW_LEFTOVERS } from './leftovers';
 import { backupWorks } from './limit';
+import { inWords } from './place-from-env';
 import { DAY, isPast, nextSlot, type RestoreTest, type Schedule, SCHEDULE_SETTING, TEST_LATE, TESTED_SETTING, WARN_AFTER } from './schedule';
 
 /** When the worker last did something. */
 export const ALIVE_SETTING = 'worker_alive';
 export const EVERY_JOB: JobKind[] = ['use_disk', 'list', 'create', 'check', 'restore', 'copy', 'test_copy', 'delete_copy', 'replace'];
+/** Where the worker puts backups. Only it knows. */
+const PLACE_SETTING = 'backup_place';
 const WARNED_SETTING = 'backup_warned';
 /** Nothing heals it if the file is gone from the server too, and it may stay for months. So it is said last, and rarely. */
 const OLD_DAMAGE = 'An older backup is damaged';
@@ -56,6 +59,14 @@ export class BackupsService {
     return r ? (JSON.parse(String(r['value'])) as T) : null;
   }
 
+  async notePlace(place: NonNullable<BackupOverview['place']>): Promise<void> {
+    await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [PLACE_SETTING, JSON.stringify(place)]);
+  }
+
+  private place(): Promise<BackupOverview['place']> {
+    return this.read(PLACE_SETTING);
+  }
+
   private engine(): Backup {
     return new Backup(this.db.connections, this.config.dataDir, '/no-disk-here');
   }
@@ -63,7 +74,7 @@ export class BackupsService {
   /** Mistakes of the person, not of the server. */
   private explained<T>(work: Promise<T>): Promise<T> {
     return work.catch((err: unknown) => {
-      if (err instanceof BackupError) conflict('BACKUP_NOT_READY', err.message);
+      if (err instanceof BackupError) return this.place().then((p) => conflict('BACKUP_NOT_READY', inWords(p?.kind, err.message)));
       throw err;
     });
   }
@@ -118,6 +129,7 @@ export class BackupsService {
     const [full] = schedule?.enabled && !(await backupWorks(this.db, now))
       ? await this.db.query('SELECT 1 FROM (SELECT SUM(size) AS stored FROM blobs) b WHERE stored >= $1', [this.config.storageLimitBytes * 0.8])
       : [];
+    const place = await this.place();
     const problem = full
       ? `${trouble && !trouble.startsWith(OLD_DAMAGE) ? trouble : 'The daily backup is on, but there is no recent one that is complete and was tested.'} Until then the server takes only a few new files, or none. "Back up now" is the fastest way.`
       : trouble;
@@ -130,7 +142,8 @@ export class BackupsService {
       key: key && (key.current ?? key.pending) ? { number: (key.current ?? key.pending)!.number, confirmed: key.current !== null } : null,
       previous: previous !== null,
       unknownFiles: Number(unknown!['n']) > FEW_LEFTOVERS ? Number(unknown!['n']) : 0,
-      problem,
+      place,
+      problem: problem && inWords(place?.kind, problem),
       lastGood: good?.createdAt ?? null,
       lastError,
       late,
@@ -143,8 +156,8 @@ export class BackupsService {
   }
 
   async start(admin: ActiveSession): Promise<Job> {
-    const { key, disk } = await this.overview();
-    if (!disk || !key?.confirmed) conflict('BACKUP_NOT_READY', 'Choose the backup disk and save the recovery key first.');
+    const { key, disk, place } = await this.overview();
+    if (!disk || !key?.confirmed) conflict('BACKUP_NOT_READY', inWords(place?.kind, 'Choose the backup disk and save the recovery key first.'));
     return this.jobs.add('create', {}, admin.userId);
   }
 
@@ -195,7 +208,8 @@ export class BackupsService {
     const told = (await this.read<Record<string, string>>(WARNED_SETTING)) ?? {};
     const before = Date.parse(told[kind] ?? '');
     if (before <= now.getTime() && now.getTime() - before < every) return;
-    await this.notifications.administrators(kind, subject, text);
+    const place = await this.place();
+    await this.notifications.administrators(kind, inWords(place?.kind, subject), inWords(place?.kind, text));
     told[kind] = now.toISOString();
     await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [WARNED_SETTING, JSON.stringify(told)]);
   }
@@ -207,8 +221,8 @@ export class BackupsService {
 
   async save(admin: ActiveSession, body: unknown): Promise<BackupOverview> {
     const input = BackupSettingsSchema.parse(body);
-    const { key, disk } = await this.overview();
-    if (input.enabled && (!disk || !key?.confirmed)) conflict('BACKUP_NOT_READY', 'Choose the backup disk and save the recovery key first.');
+    const { key, disk, place } = await this.overview();
+    if (input.enabled && (!disk || !key?.confirmed)) conflict('BACKUP_NOT_READY', inWords(place?.kind, 'Choose the backup disk and save the recovery key first.'));
     await this.db.tx(async (tx) => {
       await this.sessions.holdAdmin(tx, admin);
       const { rows } = await tx.query('SELECT value FROM settings WHERE key = $1 FOR UPDATE', [SCHEDULE_SETTING]);

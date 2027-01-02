@@ -45,6 +45,7 @@ async function resetWithin(tx: Queryable, username: string, hash: string): Promi
   await tx.query('UPDATE users SET password_hash = $2, password_given = TRUE, disabled_at = NULL, email = NULL WHERE id = $1', [user.id, hash]);
   await tx.query('DELETE FROM second_factors WHERE user_id = $1', [user.id]);
   await tx.query('DELETE FROM passkeys WHERE user_id = $1', [user.id]);
+  await tx.query('DELETE FROM app_passwords WHERE user_id = $1', [user.id]);
   await tx.query('DELETE FROM device_logins WHERE approved_by = $1', [user.id]);
   await tx.query('DELETE FROM tickets WHERE user_id = $1', [user.id]);
   await tx.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
@@ -69,6 +70,8 @@ export async function forgetServerKey(pool: Pool, dataDir: string): Promise<{ se
     if (key && rows[0]?.['value'] === serverKeyId(key)) throw new Error('The server key is there and fits. Nothing was changed.');
     const { rowCount } = await tx.query('DELETE FROM second_factors');
     await tx.query('DELETE FROM tickets');
+    // The mailboxes stay. Their passwords have to be entered again.
+    await tx.query('UPDATE mailboxes SET password = NULL');
     await tx.query(`DELETE FROM settings WHERE key IN ('mail', $1)`, [SERVER_KEY_SETTING]);
     // The recovery key was kept for the nightly run. On paper it still opens its backups, and its number stays taken.
     const backup = await tx.query('SELECT value FROM settings WHERE key = $1 FOR UPDATE', [KEY_SETTING]);

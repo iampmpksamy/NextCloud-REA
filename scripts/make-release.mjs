@@ -22,19 +22,26 @@ const write = (file, text, mode) => {
 };
 
 let compose = fs.readFileSync('docker-compose.yml', 'utf8');
-for (const [file, image] of [['api', 'server'], ['web', 'web']]) {
+for (const [file, image] of [['api', 'server'], ['web', 'web'], ['services', 'services']]) {
   compose = replace(compose, `    build:\n      context: .\n      dockerfile: infrastructure/docker/${file}.Dockerfile\n`, `    image: ${REGISTRY}-${image}:${tag}\n`);
 }
 if (/^\s+build:/m.test(compose)) throw new Error('Something would still be built.');
 write('docker-compose.yml', replace(compose, 'docker compose up -d --build', 'docker compose up -d'));
 
-let install = fs.readFileSync('docs/INSTALL.md', 'utf8');
-install = replace(install, 'docker compose up -d --build', 'docker compose up -d');
-install = replace(install, 'docker compose build --pull', 'docker compose pull');
-install = replace(install, 'docker compose build', 'docker compose pull');
-write('INSTALL.md', install);
+// The guides lie in "docs" as in the source: the pages and the comments in the settings name them there
+const GUIDES = ['INSTALL.md', 'MAIL.md', 'OFFICE.md', 'TALK.md', 'CALENDAR.md', 'WEBDAV.md', 'BOARDS.md'];
+for (const guide of GUIDES) {
+  let text = fs.readFileSync(`docs/${guide}`, 'utf8');
+  if (guide === 'INSTALL.md') for (const [from, to] of [['docker compose build --pull', 'docker compose pull'], ['docker compose build', 'docker compose pull']]) text = replace(text, from, to);
+  text = text.replaceAll('docker compose up -d --build', 'docker compose up -d');
+  // What is not in the package is read at the source of this version
+  text = text.replace(/\]\(([\w./-]+\.md)(#[^)]*)?\)/g, (all, file, place = '') => (GUIDES.includes(file) ? all : `](https://github.com/iampmpksamy/NextCloud-REA/blob/v${tag}/${path.posix.join('docs', file)}${place})`));
+  write(`docs/${guide}`, text);
+}
 
-for (const file of ['.env.example', 'LICENSE', 'CHANGELOG.md', 'SECURITY.md', 'infrastructure/docker/backup.yml', 'infrastructure/docker/subnet.yml']) write(file, fs.readFileSync(file));
+for (const file of ['.env.example', 'LICENSE', 'CHANGELOG.md', 'SECURITY.md']) write(file, fs.readFileSync(file));
+// Everything that .env can turn on
+for (const file of fs.readdirSync('infrastructure/docker').filter((f) => f.endsWith('.yml'))) write(`infrastructure/docker/${file}`, fs.readFileSync(`infrastructure/docker/${file}`));
 write('scripts/get-files-out.sh', fs.readFileSync('scripts/get-files-out.sh'), 0o755);
 fs.cpSync('licenses', path.join(dir, 'licenses'), { recursive: true });
 
@@ -61,13 +68,14 @@ and Docker with Compose ("docker compose version" prints a version).
 
 Then set up the backup in Administration, Backup. Until it works, the server stores at most 5 GB.
 
-Other devices, HTTPS, mail, backup, updates and help: INSTALL.md
+Update from an earlier version, other devices, HTTPS, mail, backup and help: docs/INSTALL.md
+Word and Excel files in the browser: docs/OFFICE.md     Calls between networks: docs/TALK.md
 NEVER use "docker compose down -v": it deletes all files.
 
 Phones, tablets and computers use the web page in the browser. There are no apps for them yet.
 
 Licence: GNU AGPL, version 3, see LICENSE. No warranty.
-Source: https://github.com/iampmpksamy/NextCloud-REA
+Source of this version: https://github.com/iampmpksamy/NextCloud-REA/tree/v${tag}
 What else is inside: licenses/README.md
 `
 );

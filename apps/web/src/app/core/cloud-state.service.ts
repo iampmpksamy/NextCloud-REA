@@ -1,6 +1,7 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { CloudApiError, DainasCloudClient } from '@dainas/cloud-sdk';
 import type { DensityMode, FilesView, Region, SessionStatus, Space, ThemeMode, UserSummary } from '@dainas/shared-types';
+import { recall, remember } from './browser-store';
 import { setRegion } from './format';
 
 const THEME_STORAGE_KEY = 'dainas_theme';
@@ -29,6 +30,9 @@ export class CloudStateService {
   });
   readonly isAuthenticated = computed(() => this.user() !== null);
   readonly isAdmin = computed(() => this.user()?.role === 'admin');
+
+  /** A choice about the look of the pages did not reach the account. */
+  readonly choiceLost = signal(false);
 
   private waiting: Promise<boolean> | null = null;
   private resume: ((signedIn: boolean) => void) | null = null;
@@ -154,10 +158,15 @@ export class CloudStateService {
     this.savePreferences();
   }
 
-  private savePreferences(): void {
+  private saves = 0;
+  /** The page already shows the choice. All of them are sent, so the last answer counts for all. */
+  savePreferences(): void {
     if (!this.user()) return;
-    // The page already shows the choice; if saving fails it is simply asked again next time.
-    this.client.savePreferences({ theme: this.theme(), density: this.density(), region: this.region(), filesView: this.filesView() }).catch(() => undefined);
+    const save = (this.saves += 1);
+    this.client.savePreferences({ theme: this.theme(), density: this.density(), region: this.region(), filesView: this.filesView() }).then(
+      () => save === this.saves && this.choiceLost.set(false),
+      () => save === this.saves && this.choiceLost.set(true)
+    );
   }
 
   errorText(err: unknown): string {
@@ -169,13 +178,13 @@ export class CloudStateService {
   }
 
   private readStoredTheme(): ThemeMode {
-    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    const raw = recall(THEME_STORAGE_KEY);
     return raw === 'light' || raw === 'dark' ? raw : 'system';
   }
 
   private showTheme(theme: ThemeMode): void {
     this.theme.set(theme);
-    localStorage.setItem(THEME_STORAGE_KEY, theme); // So that the next start does not flash
+    remember(THEME_STORAGE_KEY, theme); // So that the next start does not flash
     this.applyTheme();
   }
 

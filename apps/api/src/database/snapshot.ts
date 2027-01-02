@@ -23,8 +23,8 @@ const KEEP = 5;
 /** Marks the copy of an upgrade that has not succeeded yet. */
 const PENDING = '.pending';
 const BATCH = 2000;
-/** Can be made again from the files. Without them a backup is much smaller. */
-const DERIVED = ['leftovers', 'texts'];
+/** Can be made again from the files, or means nothing half an hour later. Without them a backup is much smaller. */
+const DERIVED = ['leftovers', 'locks', 'pictures', 'texts'];
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** Tables of the schema this connection works in, in an order in which rows can be inserted. Deferred references do not matter here. */
@@ -205,6 +205,7 @@ export async function restoreRows(
     await client.query('DELETE FROM device_logins');
     await client.query('DELETE FROM tickets');
     await client.query('DELETE FROM sessions');
+    if ((await tablesInOrder(client)).includes('app_passwords')) await client.query('DELETE FROM app_passwords'); // Older copies have none
     // What was beside that server is not part of a copy of its database
     await client.query(`DELETE FROM settings WHERE key IN ('restored_copy', 'replaced_server', 'restore_tested')`);
     await after?.(client);

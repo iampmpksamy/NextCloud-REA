@@ -3,6 +3,7 @@ import type { DeviceKind, DeviceSummary, UserRole } from '@dainas/shared-types';
 import { hashToken, newToken } from '../../common/crypto.util';
 import { fail } from '../../common/errors';
 import type { CredentialSource } from '../../common/session-credential';
+import { ServerKey } from '../../common/server-key';
 import { Database, type Queryable } from '../../database/database.service';
 
 /** Set by a restore. Until it is gone, nobody gets a session: rights may have been withdrawn since the backup. */
@@ -37,7 +38,10 @@ export interface BrowserSession {
 /** Signed-in browsers and devices. Ending one deletes its row, and with it the only trace of its token. */
 @Injectable()
 export class SessionsService {
-  constructor(@Inject(Database) private readonly db: Database) {}
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(ServerKey) private readonly key: ServerKey
+  ) {}
 
   async create(tx: Queryable, userId: string, kind: DeviceKind, name: string, browserId: string | null = null): Promise<string> {
     const { rowCount } = await tx.query('SELECT 1 FROM settings WHERE key = $1', [CLOSED_SETTING]);
@@ -80,6 +84,27 @@ export class SessionsService {
       kind: r['kind'] as DeviceKind,
       recent: Boolean(r['recent'])
     };
+  }
+
+  /**
+   * For a document that is open in the office server. The part in Rust names the session, sealed with the key of the
+   * server and only for some minutes. So saving goes on while another account of the browser is in front, and the
+   * token of the session is in no address. It ends with the session.
+   */
+  async findForOffice(sealed: string): Promise<ActiveSession | undefined> {
+    let said: { session?: unknown; until?: unknown };
+    try {
+      said = JSON.parse(this.key.open('office-session', sealed)) as typeof said;
+    } catch {
+      return undefined;
+    }
+    if (typeof said.session !== 'string' || !UUID.test(said.session) || !(Number(said.until) > Date.now() / 1000)) return undefined;
+    const [r] = await this.db.query(
+      `SELECT s.id, s.kind, u.id AS user_id, u.username, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.id = $1 AND s.kind = 'web' AND s.expires_at > NOW() AND u.disabled_at IS NULL`,
+      [said.session]
+    );
+    return r && { sessionId: String(r['id']), userId: String(r['user_id']), username: String(r['username']), role: r['role'] as UserRole, kind: 'web', recent: false };
   }
 
   async list(current: ActiveSession): Promise<DeviceSummary[]> {

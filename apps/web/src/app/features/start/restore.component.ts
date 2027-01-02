@@ -18,7 +18,7 @@ type Step = 'loading' | 'code' | 'choose' | 'running' | 'other-browser' | 'acces
       <h1>{{ step() === 'access' ? 'Who may still have access?' : 'Restore from a backup' }}</h1>
       @switch (step()) {
         @case ('code') {
-          <p class="page-subtitle">For an empty server. Connect the backup disk to this machine first, as described in docs/INSTALL.md under "Backup".</p>
+          <p class="page-subtitle">For an empty server. Connect the backup disk to this machine first, or name the S3 storage, as described in docs/INSTALL.md under "Backup".</p>
           <form class="surface-card stack" (ngSubmit)="look()">
             <div class="form-field">
               <label for="restore-code">Setup code of this machine</label>
@@ -190,7 +190,7 @@ export class RestoreComponent implements OnDestroy {
   look(): Promise<void> {
     return this.run(async () => {
       const found = await this.cloud.client.lookForBackups(this.code);
-      if (!found.length) return this.error.set('No backup was found. Is the backup disk connected and named in the file .env?');
+      if (!found.length) return this.error.set('No backup was found. Is the backup disk connected, or the S3 storage named, in the file .env?');
       this.found.set(found);
       this.name = found[0]!.name;
       this.step.set('choose');

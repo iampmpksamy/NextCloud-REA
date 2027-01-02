@@ -144,6 +144,12 @@ describe('Versions and sharing in the browser', () => {
     await lena.getByText('15 B · from tom').waitFor();
     expect(await downloaded(lena, 'plan.txt')).toBe('written by lena');
     await button(lena, 'Leave plan.txt').click();
+    const leaving = lena.getByRole('dialog', { name: 'Leave “plan.txt”?' });
+    await leaving.getByRole('button', { name: 'Cancel' }).click();
+    await leaving.waitFor({ state: 'detached' });
+    await lena.reload();
+    await button(lena, 'Leave plan.txt').click(); // Still there
+    await leaving.getByRole('button', { name: 'Leave' }).click();
     await lena.getByText('is no longer in your list').waitFor();
     await lena.context().close();
   });
@@ -184,10 +190,66 @@ describe('Versions and sharing in the browser', () => {
     await tom.getByText('with a password').waitFor();
     await shot(tom, 'shared-links');
     await button(tom, 'Stop sharing Holiday by link').click();
+    const stopping = tom.getByRole('dialog', { name: 'Stop sharing?' });
+    await stopping.getByText('It cannot be brought back').waitFor();
+    await shot(tom, 'stop-sharing');
+    await stopping.getByRole('button', { name: 'Stop sharing' }).click();
     await tom.getByText('no longer works').waitFor();
     await guest.reload();
     await guest.getByRole('heading', { name: 'This link does not work' }).waitFor();
     await guest.context().close();
+  });
+
+  it('asks before the switch turns a link off, and confirms the person before a new one', async () => {
+    await tom.goto(`${web.url}/files`);
+    await button(tom, 'Share plan.txt').click();
+    const dialog = tom.getByRole('dialog', { name: 'Share “plan.txt”' });
+    await dialog.getByRole('switch').check();
+    await button(tom, 'Create link').click();
+    const first = await dialog.getByLabel('Link', { exact: true }).inputValue();
+    await button(tom, 'Done').click();
+    const works = async (address: string) => (await fetch(address.replace('/s/', '/api/v1/public/'))).status;
+    expect(await works(first)).toBe(200);
+
+    await server.storage.pool.query(`UPDATE sessions SET confirmed_at = NOW() - INTERVAL '11 minutes'`);
+    await button(tom, 'Share plan.txt').click();
+    await button(tom, 'New link').click();
+    const renewing = tom.getByRole('dialog', { name: 'Make a new link?' });
+    await renewing.getByRole('button', { name: 'New link' }).click();
+    const who = tom.getByRole('dialog', { name: 'Confirm it is you' });
+    await who.waitFor();
+    await tom.keyboard.press('Escape');
+    await renewing.getByRole('alert').waitFor();
+    expect(await works(first)).toBe(200); // Nothing has ended without a new one
+    await renewing.getByRole('button', { name: 'New link' }).click();
+    await who.getByLabel('Password').fill(PASSWORD);
+    await who.getByRole('button', { name: 'Confirm' }).click();
+    await dialog.getByText('The new link is ready').waitFor();
+    const second = await dialog.getByLabel('Link', { exact: true }).inputValue();
+    expect([await works(first), await works(second)]).toEqual([404, 200]);
+
+    await dialog.getByRole('switch').click();
+    const stopping = tom.getByRole('dialog', { name: 'Stop sharing?' });
+    await stopping.getByRole('button', { name: 'Cancel' }).click();
+    expect(await dialog.getByRole('switch').isChecked()).toBe(true);
+    await dialog.getByRole('switch').click();
+    await stopping.getByRole('button', { name: 'Stop sharing' }).click();
+    await dialog.getByText('The link no longer works.').waitFor();
+    expect(await dialog.getByRole('switch').isChecked()).toBe(false);
+    expect(await works(second)).toBe(404);
+  });
+
+  it('says so when a choice about the look could not be saved', async () => {
+    const said = 'it could not be saved to your account';
+    await tom.goto(`${web.url}/settings/appearance`);
+    const works = web.fail(/account\/preferences/);
+    await tom.getByRole('radio', { name: /^Compact/ }).click();
+    await tom.getByText(said).waitFor();
+    works();
+    await button(tom, 'Save again').click();
+    await tom.getByText(said).waitFor({ state: 'detached' });
+    await tom.reload();
+    expect(await tom.getByRole('radio', { name: /^Compact/ }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('follows the rules an administrator sets', async () => {
@@ -212,6 +274,42 @@ describe('Versions and sharing in the browser', () => {
     await button(tom, 'Share plan.txt').click();
     await dialog.getByText('Turned off on this server').waitFor();
     await admin.context().close();
+  });
+
+  it('finds an item by an address that fits wherever it lies, for the app and for file managers', async () => {
+    const all = await tom.evaluate(async () => (await (await fetch('/api/v1/files')).json()).items as Array<{ id: string; name: string }>);
+    const id = (name: string) => all.find((i) => i.name === name)!.id;
+    const inside = await tom.evaluate(async (folder) => (await (await fetch(`/api/v1/files?folder=${folder}`)).json()).items[0].id as string, id('Holiday'));
+    await tom.goto(`${web.url}/item/${id('plan.txt')}?show=versions`);
+    await tom.getByRole('list', { name: 'Versions' }).getByRole('listitem').first().waitFor();
+    expect(new URL(tom.url()).pathname + new URL(tom.url()).search).toBe('/files');
+    await tom.goto(`${web.url}/item/${id('plan.txt')}?show=share`);
+    await tom.getByRole('dialog', { name: 'Share “plan.txt”' }).waitFor();
+    await tom.goto(`${web.url}/item/${id('Holiday')}`);
+    await tom.waitForURL(`**/files/${id('Holiday')}`);
+    await tom.goto(`${web.url}/item/${inside}`);
+    await tom.getByRole('dialog', { name: /beach.txt/ }).getByText('sand').waitFor();
+    await tom.goto(`${web.url}/item/00000000-0000-4000-8000-000000000000`);
+    await tom.getByRole('alert').waitFor();
+
+    // The same address for somebody it is shared with, and nothing for somebody else
+    const lena = await visit('lena');
+    await lena.goto(`${web.url}/item/${inside}?show=share`);
+    await lena.getByText('can only be shared by its owner').waitFor();
+    expect(new URL(lena.url()).pathname).toBe(`/shared/${id('Holiday')}`);
+    await lena.goto(`${web.url}/item/${id('plan.txt')}?show=versions`);
+    await lena.getByRole('alert').waitFor();
+    expect(await lena.getByText('plan.txt').count()).toBe(0);
+    // Only the file itself is shared, so there is no folder that could be opened
+    await tom.goto(`${web.url}/item/${id('plan.txt')}?show=share`);
+    const single = tom.getByRole('dialog', { name: 'Share “plan.txt”' });
+    await single.getByLabel('Name or workspace').fill('lena');
+    await single.getByRole('button', { name: /lena/ }).click();
+    await single.getByText('Shared with lena.').waitFor();
+    await lena.goto(`${web.url}/item/${id('plan.txt')}?show=share`);
+    await lena.getByText('can only be shared by them').waitFor();
+    await lena.getByRole('list', { name: 'Shared items' }).getByText('plan.txt').waitFor();
+    await lena.context().close();
   });
 
   it('fits on a phone', async () => {

@@ -1,4 +1,6 @@
+import { fork } from 'node:child_process';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import zlib from 'node:zlib';
 import type { INestApplicationContext } from '@nestjs/common';
 import { chromium } from 'playwright';
@@ -114,6 +116,23 @@ describe('Search inside files', () => {
     }
     for (const q of ['removed', '914400', 'withdrawn', '70001', 'sumformula', 'stylish', 'scripted']) expect([q, await found(tom, q)]).toEqual([q, []]);
   }, 120_000); // Reads 60 MB of text, which takes long on a busy machine
+
+  it.runIf(process.platform === 'linux')('reads a large text in Tamil with room to spare', async () => {
+    // The real limit is 600 MB. It was reached by chance on machines with more processors, and the file was left out.
+    const file = path.join(m.server.storage.dataDir, 'large.txt');
+    await fs.writeFile(file, `பெரிய ${'ன'.repeat(7_100_000)}`);
+    const child = fork(path.resolve(import.meta.dirname, '../../apps/api/src/modules/files/text-process.ts'), [], {
+      env: {}, serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      execPath: '/bin/sh', execArgv: ['-c', 'ulimit -c 0 && ulimit -d 450000 && exec "$0" "$@"', process.execPath, '--no-warnings', '--max-old-space-size=400']
+    });
+    const said = await new Promise((done) => {
+      child.on('message', (message: { ready?: boolean }) => (message.ready ? child.send({ file }) : done(message)));
+      child.on('exit', (code, signal) => done(`ended: ${signal ?? code}`));
+    });
+    child.kill('SIGKILL');
+    await fs.rm(file);
+    expect(said).toMatchObject({ words: expect.arrayContaining(['பெரிய']) as string[] });
+  }, 60_000);
 
   it('reads PDF files in many scripts, as somebody would type the words', async () => {
     const all: Record<string, string> = {

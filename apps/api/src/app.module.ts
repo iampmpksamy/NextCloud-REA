@@ -34,9 +34,12 @@ import { RestoresController, RestoresService } from './modules/backup/restores.c
 import { BlobStore } from './modules/files/blob-store';
 import { ArchiveService } from './modules/files/archive.service';
 import { BatchService } from './modules/files/batch.service';
-import { FavouritesController, RecentController, FilesController, SearchController, SyncController, TagsController, TrashController, UploadsController } from './modules/files/files.controller';
+import { ConflictsController, FavouritesController, RecentController, FilesController, LibraryController, SearchController, SyncController, TagsController, TrashController, UploadsController } from './modules/files/files.controller';
 import { FavouritesService } from './modules/files/favourites.service';
 import { FilesService } from './modules/files/files.service';
+import { LocksService } from './modules/files/locks.service';
+import { DavService } from './modules/dav/dav.service';
+import { AppPasswordsService } from './modules/auth/app-passwords.service';
 import { PreviewsService } from './modules/files/previews.service';
 import { SearchService } from './modules/files/search.service';
 import { SyncService } from './modules/files/sync.service';
@@ -53,6 +56,11 @@ import { SpacesService } from './modules/spaces/spaces.service';
 import { AuditService } from './modules/system/audit.service';
 import { SetupStepsController } from './modules/system/setup-steps.controller';
 import { SystemController } from './modules/system/system.controller';
+import { AddressBooksController, CalendarsController, ContactsController, EventsController, TasksController } from './modules/work/work.controller';
+import { ContactsService } from './modules/work/contacts.service';
+import { CalendarService } from './modules/work/calendar.service';
+import { CollectionsService } from './modules/work/collections.service';
+import { WorkDavService } from './modules/work/work-dav.service';
 import { AccountController, AdminController } from './modules/users/users.controller';
 import { UsersService } from './modules/users/users.service';
 
@@ -75,13 +83,15 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(FilesService) private readonly files: FilesService,
+    @Inject(LocksService) private readonly locks: LocksService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ServerKey) private readonly key: ServerKey,
     @Inject(TicketsService) private readonly tickets: TicketsService,
     @Inject(MailService) private readonly mail: MailService,
     @Inject(RestoreService) private readonly restore: RestoreService,
     @Inject(BackupsService) private readonly backups: BackupsService,
-    @Inject(NotificationsService) private readonly notifications: NotificationsService
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(CollectionsService) private readonly collections: CollectionsService
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -145,6 +155,8 @@ export class Lifecycle implements OnApplicationBootstrap, BeforeApplicationShutd
         await this.tickets.cleanUp();
         await this.audit.cleanUp();
         await this.notifications.cleanUp();
+        await this.locks.cleanUp();
+        await this.collections.cleanUp();
         await this.files.cleanUp();
         await this.backups.warn();
       } catch (err) {
@@ -186,10 +198,17 @@ export class AppModule {
         UploadsController,
         TrashController,
         SyncController,
+        LibraryController,
         SearchController,
+        ConflictsController,
         FavouritesController,
         RecentController,
         TagsController,
+        AddressBooksController,
+        ContactsController,
+        CalendarsController,
+        EventsController,
+        TasksController,
         SpacesController,
         AdminSpacesController,
         SharesController,
@@ -214,10 +233,17 @@ export class AppModule {
         SecurityService,
         AccountService,
         SessionsService,
+        AppPasswordsService,
         SpacesService,
         UsersService,
         AuthService,
+        LocksService,
         FilesService,
+        DavService,
+        WorkDavService,
+        CollectionsService,
+        CalendarService,
+        ContactsService,
         BatchService,
         ArchiveService,
         PreviewsService,

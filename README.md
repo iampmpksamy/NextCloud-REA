@@ -4,7 +4,7 @@
 
 A cloud server of your own: accounts, files and devices on your own machine, without any other cloud server.
 
-**State:** 0.3.0, a test version. **Keep a copy of your files somewhere else as well.** Until a daily backup works, the server refuses to store more than 5 GB in total. What works and what is planned: [release notes](docs/RELEASE.md), [progress](docs/MILESTONE-03-PROGRESS.md), [roadmap](design/07-implementation-plan/MASTER-ROADMAP.md).
+**State:** 0.4.0, a test version. **Keep a copy of your files somewhere else as well.** Until a daily backup works, the server refuses to store more than 5 GB in total. What works and what is planned: [release notes](docs/RELEASE.md), [progress](docs/MILESTONE-07-PROGRESS.md), [roadmap](design/07-implementation-plan/MASTER-ROADMAP.md).
 
 ## Install
 
@@ -30,6 +30,7 @@ Files lie in the volume `dainas_files`, everything else in `dainas_database`. Th
 | `packages/cloud-sdk` | Client for the API |
 | `packages/safe-http` | The only way to call an address that somebody typed in |
 | `packages/ui`, `packages/design-tokens` | Components, colours |
+| `crates/server` | The part of the server in Rust: mail, documents, boards and Talk ([ADR-027](docs/adr/ADR-027-the-server-in-rust-beside-the-one-in-typescript.md)) |
 | `crates/sync-contracts` | Path rules for the desktop sync of milestone 04 |
 | `design` | Approved design, M01-R2 |
 | `docs/adr` | Decisions |
@@ -43,13 +44,14 @@ npm run build
 npm run typecheck && npm run lint
 
 npm run test:unit && npm run test:security && npm run test:rust
-TEST_DATABASE_URL=postgresql://… npm run test:server    # a PostgreSQL 17 that may be filled and emptied
+TEST_DATABASE_URL=postgresql://… npm run test:server    # a PostgreSQL 17 that may be filled and emptied; for mail also tests/helpers/dovecot.sh, for documents tests/helpers/collabora.sh
 TEST_DATABASE_URL=postgresql://… npm run test:e2e       # browser tests, after npm run build
 npm run test:stack                                      # real containers, killed at bad moments
-npm run test:upgrade                                    # version 0.2.0 updated to this one, and back
+npm run test:upgrade                                    # version 0.3.0 updated to this one, and back
 TEST_DATABASE_URL=postgresql://… npm run test:protections   # switches protections off, tests have to notice
 
 DATABASE_URL=… DATA_DIR=./data npm run dev:api
+DATABASE_URL=… DATA_DIR=./data API_URL=http://127.0.0.1:3000 npm run dev:services   # mail, documents, boards and Talk, needs Rust
 npm run dev:web
 ```
 

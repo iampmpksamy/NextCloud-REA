@@ -6,6 +6,7 @@ build/
 /out/
 .angular/
 target/
+apps/desktop/shell/gen/
 coverage/
 playwright-report/
 test-results/
@@ -51,3 +52,4 @@ reference/
 !tests/fixtures/*.zip
 .DS_Store
 Thumbs.db
+infrastructure/linux/extra-ca*

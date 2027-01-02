@@ -140,7 +140,7 @@ describe('Notifications', () => {
     await clear();
     const settings = async (p: Person) => (await call(p, 'get', '/notifications/settings').expect(200)).body as NotificationSettings;
     const save = (p: Person, kind: string, inApp: boolean, byMail: boolean) => call(p, 'put', '/notifications/settings', { kind, inApp, mail: byMail }).expect(200);
-    expect(await settings(lena)).toEqual({ mailWorks: true, hasAddress: true, kinds: [{ kind: 'share', inApp: true, mail: false }, { kind: 'workspace', inApp: true, mail: false }] });
+    expect(await settings(lena)).toEqual({ mailWorks: true, hasAddress: true, kinds: [{ kind: 'share', inApp: true, mail: false }, { kind: 'workspace', inApp: true, mail: false }, { kind: 'lock', inApp: true, mail: false }] });
     expect((await settings(m.admin)).kinds).toContainEqual({ kind: 'backup', inApp: true, mail: true });
     await call(lena, 'put', '/notifications/settings', { kind: 'share', inApp: false }).expect(200);
     await call(lena, 'put', '/notifications/settings', { kind: 'share', mail: true }).expect(200); // From another page

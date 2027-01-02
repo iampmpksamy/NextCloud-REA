@@ -172,12 +172,12 @@ export class TransfersService {
     while (!this.away() && this.running < PARALLEL_UPLOADS && this.queue.length) void this.work();
   }
 
-  add(files: File[], place: Place, done?: () => void): void {
+  add(files: File[], place: Place, done?: (stored: FileItem | null) => void): void {
     this.addTree({ files: files.map((file) => ({ file, folders: [] })), folders: [] }, place, done);
   }
 
-  /** Makes the folders that are missing, and goes on in those that are there. */
-  addTree(tree: Tree, place: Place, done?: () => void, memory?: UploadMemory): void {
+  /** Makes the folders that are missing, and goes on in those that are there. `done` gets the file, or nothing if it was left out or failed. */
+  addTree(tree: Tree, place: Place, done?: (stored: FileItem | null) => void, memory?: UploadMemory): void {
     const batch: Batch = { always: null };
     const made = new Map<string, Promise<Place>>();
     const folder = (path: string[]): Promise<Place> => {
@@ -446,7 +446,7 @@ export class TransfersService {
     this.transfers.update((all) => all.map((t) => (t.id === id ? { ...t, ...change } : t)));
   }
 
-  private async send(file: File, id: number, signal: AbortSignal, batch: Batch, where: () => Promise<Place>): Promise<void> {
+  private async send(file: File, id: number, signal: AbortSignal, batch: Batch, where: () => Promise<Place>): Promise<FileItem | null> {
     const job = this.jobs.get(id)!;
     this.set(id, { state: 'sending' });
     const seen: Array<{ at: number; sent: number }> = [];
@@ -488,8 +488,10 @@ export class TransfersService {
       if (done) this.stored = true;
       this.set(id, { state: done ? 'done' : 'skipped', message: undefined, secondsLeft: undefined, ...(done && place.link ? { link: place.link } : {}) });
       if (done && !place.file) this.arrived.set({ ...place });
+      return done;
     } catch (err) {
       if (!signal.aborted) await this.fail(id, err, signal);
+      return null;
     }
   }
 

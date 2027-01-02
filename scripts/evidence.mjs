@@ -1,5 +1,5 @@
 // Runs every check of the plan on this checkout and writes commit, date, commands and results.
-// Usage, in a fresh clone: TEST_DATABASE_URL=… node scripts/evidence.mjs docs/evidence/0.3.0.md
+// Usage, in a fresh clone: TEST_DATABASE_URL=… node scripts/evidence.mjs docs/evidence/0.4.0.md
 import { exec, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,6 +19,8 @@ const GROUPS = [
     ['Security tests', 'npm run test:security'], ['Rust tests', 'npm run test:rust'], ['Known problems in delivered libraries', 'npm audit --omit=dev']
   ],
   [['Server and database tests', 'npm run test:server']],
+  [['Sync program: two and three computers, ended at bad moments', 'npm run test:sync']],
+  [['Desktop app: everything behind the window, and its pages', 'npm run test:desktop']],
   [['Browser tests, and content policy without violations', 'npm run test:e2e']],
   [
     ['Contrast of both themes', test('tests/unit/token-contrast.test.ts')],
@@ -35,7 +37,7 @@ const GROUPS = [
   ],
   [
     ['Real containers: all files out, without the server', 'STACK_SUBNET=10.213.84.0/28 node tests/stack/crash.mjs out'],
-    ['Real containers: updated from 0.2.0, back, and again', 'STACK_SUBNET=10.213.85.0/28 node tests/stack/crash.mjs upgrade'],
+    ['Real containers: updated from 0.3.0, back, and again', 'STACK_SUBNET=10.213.85.0/28 node tests/stack/crash.mjs upgrade'],
     ['Real containers: 2 GB, interrupted at every part', 'STACK_SUBNET=10.213.86.0/28 node tests/stack/crash.mjs uploads']
   ]
 ];

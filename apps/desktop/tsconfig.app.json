@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "paths": {
+      "@dainas/design-tokens": ["../../packages/design-tokens/src/index.ts"],
+      "@dainas/shared-types": ["../../packages/shared-types/src/index.ts"],
+      "@dainas/cloud-sdk": ["../../packages/cloud-sdk/src/index.ts"],
+      "@dainas/ui": ["../../packages/ui/src/index.ts"]
+    }
+  },
+  "angularCompilerOptions": {
+    "strictInjectionParameters": true,
+    "strictInputAccessModifiers": true,
+    "strictTemplates": true
+  },
+  "files": ["src/main.ts"],
+  "include": ["src/**/*.d.ts", "src/**/*.ts"]
+}

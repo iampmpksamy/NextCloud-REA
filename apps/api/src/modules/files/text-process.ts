@@ -83,7 +83,16 @@ function withoutScripts(html: string): string {
   return kept.join('');
 }
 
-const count = (text: string, what: RegExp) => text.match(what)?.length ?? 0;
+/** More broken places than letters outside of English? One by one: a list of millions of letters alone would nearly fill the memory. */
+function mostlyBroken(text: string): boolean {
+  let more = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code === 0xfffd) more += 1;
+    else if (code > 0x7f) more -= 1;
+  }
+  return more > 0;
+}
 function textOf(data: Buffer, cut: boolean): string {
   const as = (encoding: string) => new TextDecoder(encoding).decode(data, { stream: cut }); // A letter may be cut in half
   if (data[0] === 0xff && data[1] === 0xfe) return as('utf-16le');
@@ -91,7 +100,7 @@ function textOf(data: Buffer, cut: boolean): string {
   if (data.includes(0)) return ''; // Something else with the name of a text
   const text = as('utf-8');
   // Old Windows programs. A few broken places in a large file are something else.
-  return count(text, /\ufffd/g) > count(text, /[^\0-\x7f\ufffd]/g) ? as('windows-1252') : text;
+  return mostlyBroken(text) ? as('windows-1252') : text;
 }
 
 function readText(data: Buffer, cut: boolean, words: Words): void {
