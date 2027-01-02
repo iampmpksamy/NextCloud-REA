@@ -2,8 +2,10 @@
 //! plain requests, so a message is either stored or the page knows that it is not. The open line (`line`) only tells
 //! the others at once; whoever was away asks for what has changed. See docs/TALK.md.
 
+pub mod call;
 pub mod line;
 
+use crate::config::Turn;
 use crate::error::{fail, internal, invalid, Failure, Result};
 use crate::who::{shown, Api, Person};
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
@@ -37,8 +39,12 @@ pub struct Talk {
     db: Pool,
     api: Arc<Api>,
     hub: line::Hub,
+    calls: call::Calls,
     /// How often an open line is asked about at the API. Shorter only in tests.
     check: Duration,
+    /// How long a call rings. Shorter only in tests.
+    rings: Duration,
+    turn: Option<Turn>,
 }
 
 pub struct Who(Person, HeaderMap);
@@ -61,7 +67,7 @@ type Body<T> = std::result::Result<Json<T>, JsonRejection>;
 type Id<T = Uuid> = std::result::Result<Path<T>, PathRejection>;
 type Asked<T> = std::result::Result<Query<T>, QueryRejection>;
 
-pub fn routes(db: Pool, api: Arc<Api>, check: Duration) -> Router {
+pub fn routes(db: Pool, api: Arc<Api>, check: Duration, rings: Duration, turn: Option<Turn>) -> Router {
     Router::new()
         .route("/rooms", get(rooms).post(create))
         .route("/rooms/{id}", get(room).patch(rename).delete(remove))
@@ -70,10 +76,14 @@ pub fn routes(db: Pool, api: Arc<Api>, check: Duration) -> Router {
         .route("/rooms/{id}/messages", get(messages).post(send))
         .route("/rooms/{id}/messages/{message}", delete(remove_message))
         .route("/rooms/{id}/seen", put(seen))
+        .route("/rooms/{id}/call", post(call::join))
+        .route("/rooms/{id}/call/decline", post(call::decline))
+        .route("/rooms/{id}/call/people/{peer}", delete(call::leave))
+        .route("/calls", get(call::all))
         .route("/ticket", get(line::ticket))
         .route("/signaling", get(line::open))
         .layer(from_fn(finish))
-        .with_state(Arc::new(Talk { db, api, hub: line::Hub::default(), check }))
+        .with_state(Arc::new(Talk { db, api, hub: line::Hub::default(), calls: call::Calls::default(), check, rings, turn }))
 }
 
 /// A page that goes away stops what it has asked for. Here it goes on, so that nothing is stored without telling the others.
@@ -151,7 +161,7 @@ struct Message {
     id: Uuid,
     number: i64,
     mark: i64,
-    /// `text`, or what happened: `made`, `added`, `left`, `removed`, `named`
+    /// `text`, or what happened: `made`, `added`, `left`, `removed`, `named`, `call` (with its seconds), `missed`
     kind: String,
     /// Nobody: the account is gone
     from: Option<Somebody>,
@@ -314,8 +324,9 @@ async fn write(tx: &Transaction<'_>, room: Uuid, user: Uuid, draft: Draft<'_>) -
     .await?;
     // Of two people also the one who did not know of it yet, or had put it away
     tx.execute("UPDATE talk_members SET shown = TRUE WHERE room_id = $1 AND NOT shown", &[&room]).await?;
-    // Whoever writes has read what was there
-    tx.execute("UPDATE talk_members SET seen = $3 WHERE room_id = $1 AND user_id = $2", &[&room, &user, &number]).await?;
+    // Whoever writes has read what was there. A call only ends by itself.
+    let only_this = matches!(draft.kind, "call" | "missed");
+    tx.execute("UPDATE talk_members SET seen = $3 WHERE room_id = $1 AND user_id = $2 AND (NOT $4 OR seen = $3::bigint - 1)", &[&room, &user, &number, &only_this]).await?;
     one(tx, room, number).await
 }
 async fn note(tx: &Transaction<'_>, room: Uuid, user: Uuid, kind: &str, about: Option<Uuid>, text: &str) -> Result<Message> {
@@ -344,7 +355,7 @@ async fn rooms(State(talk): App, Who(who, _): Who) -> Result<Json<Value>> {
         .query(
             &format!(
                 "SELECT r.id, r.name IS NOT NULL, COALESCE(r.name, o.display_name, '{NOBODY}'), CASE WHEN r.name IS NULL AND o.disabled_at IS NULL THEN o.id END,
-                   (SELECT COUNT(*) FROM (SELECT 1 FROM talk_messages n WHERE n.room_id = r.id AND n.number > m.seen AND n.number >= m.since AND n.kind = 'text' AND n.deleted_at IS NULL
+                   (SELECT COUNT(*) FROM (SELECT 1 FROM talk_messages n WHERE n.room_id = r.id AND n.number > m.seen AND n.number >= m.since AND n.kind IN ('text', 'missed') AND n.deleted_at IS NULL
                       AND n.user_id IS DISTINCT FROM $1 LIMIT {MOST_UNREAD}) n), x.id IS NOT NULL, {MESSAGE}
                  {MINE}
                  LEFT JOIN talk_members p ON r.name IS NULL AND p.room_id = r.id AND p.user_id <> $1 LEFT JOIN users o ON o.id = p.user_id
@@ -501,6 +512,8 @@ async fn remove(State(talk): App, Who(who, _): Who, id: Id) -> Result<StatusCode
     let people = people_of(&tx, id, i64::MAX).await?;
     tx.execute("DELETE FROM talk_rooms WHERE id = $1", &[&id]).await?;
     tx.commit().await?;
+    talk.no_call(id);
+    talk.tell(&people, &json!({ "type": "call", "room": id, "call": null, "why": "ended" }));
     talk.tell(&people, &changed(id));
     Ok(StatusCode::NO_CONTENT)
 }
@@ -564,6 +577,9 @@ async fn remove_person(State(talk): App, Who(who, _): Who, path: Id<(Uuid, Uuid)
     tx.commit().await?;
     talk.tell(&after, &news(id, &said));
     talk.tell(&before, &changed(id));
+    talk.out_of_call(id, person).await;
+    // Nobody who is out is told how it goes on
+    talk.tell(&[person], &json!({ "type": "call", "room": id, "call": null, "why": "ended" }));
     Ok(StatusCode::NO_CONTENT)
 }
 

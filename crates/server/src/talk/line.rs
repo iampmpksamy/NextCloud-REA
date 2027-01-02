@@ -26,6 +26,9 @@ const MOST_LINES: usize = 50;
 /// What may wait for one page. One that reads more slowly is cut off, and then asks for what it has missed.
 const WAITING: usize = 200;
 const LARGEST: usize = 64 * 1024;
+/// So much a page may say in such a time
+const MOST_SAID: usize = 1000;
+const SAID_IN: Duration = Duration::from_secs(10);
 const PING: Duration = Duration::from_secs(25);
 /// Loading a page anew takes a moment. Nobody needs to see that as coming and going.
 const AWAY_AFTER: Duration = Duration::from_secs(8);
@@ -87,6 +90,15 @@ impl Hub {
     pub fn is_there(&self, user: Uuid) -> bool {
         self.lines.lock().expect("lines").contains_key(&user)
     }
+    pub fn has(&self, user: Uuid, line: Uuid) -> bool {
+        self.lines.lock().expect("lines").get(&user).is_some_and(|own| own.iter().any(|l| l.id == line))
+    }
+    /// To one page only. If it reads too slowly, it is cut off by the next message for everybody.
+    pub fn send_line(&self, user: Uuid, line: Uuid, what: &Value) {
+        if let Some(line) = self.lines.lock().expect("lines").get(&user).and_then(|own| own.iter().find(|l| l.id == line)) {
+            let _ = line.to.try_send(Utf8Bytes::from(what.to_string()));
+        }
+    }
     pub fn send(&self, people: &[Uuid], what: &Value) {
         let text = Utf8Bytes::from(what.to_string());
         let mut lines = self.lines.lock().expect("lines");
@@ -132,8 +144,9 @@ async fn serve(talk: Arc<Talk>, mut socket: WebSocket, ticket: Ticket) {
     }
     // An open page is no sign that somebody is using it
     headers.insert("x-quiet", HeaderValue::from_static("1"));
-    let code = converse(&talk, &mut socket, &mut from, user, &headers).await;
+    let code = converse(&talk, &mut socket, &mut from, (user, id), &headers).await;
     talk.hub.part(user, id);
+    talk.line_ended(user, id, code == 4401).await;
     tokio::spawn(async move {
         tokio::time::sleep(AWAY_AFTER).await;
         if !talk.hub.is_there(user) {
@@ -143,8 +156,8 @@ async fn serve(talk: Arc<Talk>, mut socket: WebSocket, ticket: Ticket) {
     end(socket, code).await;
 }
 
-async fn converse(talk: &Talk, socket: &mut WebSocket, from: &mut mpsc::Receiver<Utf8Bytes>, user: Uuid, headers: &HeaderMap) -> u16 {
-    if socket.send(Message::Text(Utf8Bytes::from_static(r#"{"type":"ready"}"#))).await.is_err() {
+async fn converse(talk: &Talk, socket: &mut WebSocket, from: &mut mpsc::Receiver<Utf8Bytes>, (user, line): (Uuid, Uuid), headers: &HeaderMap) -> u16 {
+    if socket.send(Message::Text(json!({ "type": "ready", "line": line }).to_string().into())).await.is_err() {
         return 1000;
     }
     let mut ping = tokio::time::interval(PING);
@@ -152,6 +165,8 @@ async fn converse(talk: &Talk, socket: &mut WebSocket, from: &mut mpsc::Receiver
     let mut check = tokio::time::interval(talk.check);
     check.reset();
     let mut heard = Instant::now();
+    // Who begins a call says much at once. Nobody says so much all the time.
+    let (mut said, mut counted) = (0, Instant::now());
     loop {
         let out = tokio::select! {
             what = from.recv() => match what {
@@ -161,8 +176,18 @@ async fn converse(talk: &Talk, socket: &mut WebSocket, from: &mut mpsc::Receiver
             },
             what = socket.recv() => match what {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return 1000,
-                Some(Ok(_)) => {
+                Some(Ok(what)) => {
                     heard = Instant::now();
+                    if let Message::Text(text) = what {
+                        if counted.elapsed() > SAID_IN {
+                            (said, counted) = (0, heard);
+                        }
+                        said += 1;
+                        if said > MOST_SAID {
+                            return 4408;
+                        }
+                        talk.said(line, &text).await;
+                    }
                     continue;
                 }
             },

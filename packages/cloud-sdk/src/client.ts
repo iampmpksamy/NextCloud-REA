@@ -45,7 +45,7 @@ import type {
   MailPlace,
   MailAttached,
   OfficeKinds, OfficeSession, MailSending,
-  NewTalkMessage, NewTalkRoom, SentTalkMessage, TalkEntry, TalkMessage, TalkPage, TalkRoom,
+  JoinedTalkCall, JoinTalkCall, NewTalkMessage, NewTalkRoom, SentTalkMessage, TalkCall, TalkEntry, TalkMessage, TalkPage, TalkRoom,
   Board, BoardCard, BoardEntry, BoardList, ChangeCard, NewCard,
   MailSettings,
   MailSettingsInput,
@@ -779,6 +779,27 @@ export class DainasCloudClient {
     // Said by the page itself, so it is no sign that somebody is using it
     return this.send(`/talk/rooms/${encodeURIComponent(id)}/seen`, 'PUT', { number }, undefined, true);
   }
+  /** Calls in the conversations of this person, also those that ring. */
+  async listTalkCalls(): Promise<TalkCall[]> {
+    return (await this.look<{ items: TalkCall[] }>('/talk/calls', true)).items;
+  }
+  /** Begins a call, or joins the one that is there. */
+  joinTalkCall(id: string, input: JoinTalkCall): Promise<JoinedTalkCall> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/call`, 'POST', input);
+  }
+  /** Also while the page is being closed. */
+  async leaveTalkCall(id: string, peer: string): Promise<void> {
+    await fetch(`${this.baseUrl}/talk/rooms/${encodeURIComponent(id)}/call/people/${encodeURIComponent(peer)}`, {
+      method: 'DELETE',
+      keepalive: true,
+      credentials: 'same-origin',
+      headers: { ...(this.csrfToken ? { 'X-CSRF-Token': this.csrfToken } : {}), ...(this.accountId ? { 'X-Account': this.accountId } : {}) }
+    });
+  }
+  declineTalkCall(id: string): Promise<void> {
+    return this.request(`/talk/rooms/${encodeURIComponent(id)}/call/decline`, 'POST');
+  }
+
   /** Opens one line to `/talk/signaling`, within half a minute: shown there as the second protocol, after `dainas-talk`. */
   async talkTicket(): Promise<string> {
     return (await this.look<{ ticket: string }>('/talk/ticket', true)).ticket;

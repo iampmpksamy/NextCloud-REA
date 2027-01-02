@@ -10,10 +10,11 @@ export interface TalkMessage {
   /** Counts up with every change in the conversation. See `TalkPage.mark`. */
   mark: number;
   /** `text`, or what happened */
-  kind: 'text' | 'made' | 'added' | 'left' | 'removed' | 'named';
+  kind: 'text' | 'made' | 'added' | 'left' | 'removed' | 'named' | 'call' | 'missed';
   /** Null: the account was removed */
   from: TalkSomebody | null;
   about: TalkSomebody | null;
+  /** Of a `call`: how many seconds it took */
   text: string;
   file: TalkSomebody | null;
   at: string;
@@ -68,13 +69,60 @@ export interface SentTalkMessage {
   /** The file could not be shared with everybody, so perhaps not all of them can open it */
   notShared: boolean;
 }
+/** Somebody in a call, with one page */
+export interface TalkPart extends TalkSomebody {
+  peer: string;
+  /** Grows with everybody who joins. Of two, the one with the higher number begins to connect. */
+  place: number;
+  muted: boolean;
+  camera: boolean;
+  sharing: boolean;
+  hand: boolean;
+  /** Its line is lost. It has half a minute to come back. */
+  away: boolean;
+}
+export interface TalkCall {
+  room: string;
+  id: string;
+  by: TalkSomebody;
+  since: string;
+  /** Somebody else is or was there */
+  answered: boolean;
+  people: TalkPart[];
+  /** The ids of the people for whom it rings */
+  ringing: string[];
+}
+export interface JoinTalkCall {
+  /** Chosen by the page */
+  peer: string;
+  /** From `ready` */
+  line: string;
+  muted: boolean;
+  camera: boolean;
+  /** The page was in this call already */
+  again?: boolean;
+}
+export interface JoinedTalkCall {
+  call: TalkCall;
+  /** For RTCPeerConnection. Empty without a TURN server. */
+  ice: Array<{ urls: string[]; username: string; credential: string }>;
+}
+/** What a page says on the line */
+export type TalkSaid =
+  | { type: 'signal'; room: string; to: string; data: unknown }
+  | { type: 'me'; room: string; muted: boolean; camera: boolean; sharing: boolean; hand: boolean };
 /** What comes over the open line */
 export type TalkNews =
-  | { type: 'ready' }
+  /** The name of this line, for calls */
+  | { type: 'ready'; line: string }
   /** Every 25 seconds, so that the page notices when the line has died */
   | { type: 'alive' }
   | { type: 'message'; room: string; message: TalkMessage }
   /** Its name or its people have changed, or the person is not in it any more */
   | { type: 'room'; room: string }
   | { type: 'seen'; room: string; person: string; number: number }
+  /** How the call in a conversation is now. Null: it is over. `why`: `missed`, `declined` or `ended`. */
+  | { type: 'call'; room: string; call: TalkCall | null; why: string }
+  /** From another browser in the same call */
+  | { type: 'signal'; room: string; from: string; place: number; data: unknown }
   | { type: 'online'; person: string; online: boolean };

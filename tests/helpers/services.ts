@@ -18,7 +18,7 @@ export interface TestServices {
 }
 
 /** The part of the server that is written in Rust, beside a running API. Built with `npm run build:services`. */
-export async function startServices(server: TestServer, options: { certificates?: string[]; allowed?: string[]; pictures?: string[]; port?: number; talkCheckMs?: number; office?: { url: string; address: string; callback?: string; checkMs?: number } } = {}): Promise<TestServices> {
+export async function startServices(server: TestServer, options: { certificates?: string[]; allowed?: string[]; pictures?: string[]; port?: number; talkCheckMs?: number; talkRingsMs?: number; turn?: { urls: string; secret: string }; office?: { url: string; address: string; callback?: string; checkMs?: number } } = {}): Promise<TestServices> {
   if (!fs.existsSync(program)) throw new Error('Run "npm run build:services" first.');
   const http = server.app.getHttpServer() as { listening: boolean; address(): AddressInfo };
   if (!http.listening) await server.app.listen(0, '127.0.0.1');
@@ -36,6 +36,8 @@ export async function startServices(server: TestServer, options: { certificates?
       TEST_PICTURE_HOSTS: (options.pictures ?? ['localhost']).join(','),
       ...(options.office ? { OFFICE_URL: options.office.url, OFFICE_ADDRESS: options.office.address, OFFICE_CALLBACK: options.office.callback ?? `http://127.0.0.1:${port}`, TEST_OFFICE_CHECK_MS: String(options.office.checkMs ?? 1000) } : {}),
       TEST_TALK_CHECK_MS: String(options.talkCheckMs ?? 1000),
+      ...(options.talkRingsMs ? { TEST_TALK_RINGS_MS: String(options.talkRingsMs) } : {}),
+      ...(options.turn ? { TALK_TURN_URLS: options.turn.urls, TALK_TURN_SECRET: options.turn.secret } : {}),
       // Instead of those of the system, so that nothing else is trusted
       ...(options.certificates ? { SSL_CERT_FILE: trusted } : {})
     },

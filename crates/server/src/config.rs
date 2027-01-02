@@ -14,6 +14,10 @@ pub struct Config {
     pub office: Option<Office>,
     /// How often it is asked whether somebody with an open line in Talk is still signed in. Shorter only in tests.
     pub talk_check: std::time::Duration,
+    /// How long a call rings. Shorter only in tests.
+    pub talk_rings: std::time::Duration,
+    /// Helps calls between two networks. Without it they work only inside one.
+    pub turn: Option<Turn>,
     pub database: tokio_postgres::Config,
 }
 
@@ -43,9 +47,33 @@ impl Config {
             picture_hosts: list("TEST_PICTURE_HOSTS"),
             office: office()?,
             talk_check: std::time::Duration::from_millis(var("TEST_TALK_CHECK_MS").and_then(|t| t.parse().ok()).unwrap_or(30_000)),
+            talk_rings: std::time::Duration::from_millis(var("TEST_TALK_RINGS_MS").and_then(|t| t.parse().ok()).unwrap_or(45_000)),
+            turn: turn()?,
             database: database()?,
         })
     }
+}
+
+pub struct Turn {
+    /// As browsers reach it
+    pub urls: Vec<String>,
+    /// The same as in the TURN server. It never goes to a browser.
+    pub secret: String,
+}
+
+fn turn() -> Result<Option<Turn>, String> {
+    let urls = list("TALK_TURN_URLS");
+    if urls.is_empty() {
+        return Ok(None);
+    }
+    if urls.iter().any(|u| !(u.starts_with("turn:") || u.starts_with("turns:")) || u.len() > 300 || u.contains(char::is_whitespace)) {
+        return Err("FATAL: TALK_TURN_URLS must be like turn:talk.example.com:3478, several with commas.".into());
+    }
+    let secret = needed("TALK_TURN_SECRET")?;
+    if secret.len() < 32 {
+        return Err("FATAL: TALK_TURN_SECRET must have at least 32 characters.".into());
+    }
+    Ok(Some(Turn { urls, secret }))
 }
 
 pub struct Office {
