@@ -545,9 +545,11 @@ describe('Talk', () => {
       expect(await join('lena', room, lena, { call: call.id })).toMatchObject({ status: 409, body: { code: 'CALL_OVER' } });
       const next = (await join('tom', room, tom)).body.call;
       expect(await join('lena', room, lena, { call: call.id })).toMatchObject({ status: 409, body: { code: 'CALL_OVER' } });
-      expect((await join('lena', room, lena, { call: next.id })).body.call.people).toHaveLength(2);
+      // From the answer, because the line can be slower
+      const { people } = (await join('lena', room, lena, { call: next.id })).body.call;
+      expect(people).toHaveLength(2);
       // The tablet takes its place, and the first page does not take it back
-      const first = last(lena)!.call!.people[1]!.peer;
+      const first = people[1].peer;
       await join('lena', room, tablet, { call: next.id });
       expect(await join('lena', room, lena, { call: next.id, peer: first, again: true })).toMatchObject({ status: 409, body: { code: 'CALL_LEFT' } });
       // Somebody is in one call at a time

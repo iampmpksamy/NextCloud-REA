@@ -398,12 +398,19 @@ describe('Mail', () => {
       await box.other.add('INBOX', mail('Fonts', Array.from({ length: 3000 }, (_, i) => `<font color=${i}>`).join('') + '<p>x'.repeat(200_000), 'Content-Type: text/html\r\n'));
       await box.other.add('INBOX', mail('Fine'));
       const { messages, validity } = (await list(tom, box.at)).body;
+      const other = await mailbox(lena);
+      await other.other.add('INBOX', mail('Hers'));
+      const hers = (await list(lena, other.at)).body;
       const bad = [open(tom, box.at, messages[2].uid, validity), open(tom, box.at, messages[1].uid, validity)];
       const begun = Date.now();
-      expect((await open(tom, box.at, messages[0].uid, validity)).body.subject).toBe('Fine');
+      // Two at once are read for one person. Nobody else waits for them, and the next one of this person comes after
+      const next = open(tom, box.at, messages[0].uid, validity);
+      expect((await open(lena, other.at, hers.messages[0].uid, hers.validity)).body.subject).toBe('Hers');
       expect(Date.now() - begun).toBeLessThan(4000);
+      expect((await next).body.subject).toBe('Fine');
       for (const answer of await Promise.all(bad)) expect(answer.status === 200 ? answer.body.html.length : 0).toBeLessThan(20_000_000);
       expect((await tom.call('GET', '/accounts')).status).toBe(200);
+      other.other.close();
       box.other.close();
     }, 60_000);
 
