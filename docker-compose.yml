@@ -112,6 +112,9 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       DATA_DIR: /data
       ALLOWED_PRIVATE_HOSTS: ${ALLOWED_PRIVATE_HOSTS:-}
+      # A TURN server of your own for calls, see docs/TALK.md
+      TALK_TURN_URLS: ${TALK_TURN_URLS:-}
+      TALK_TURN_SECRET: ${TALK_TURN_SECRET:-}
     volumes:
       # Only for the key that opens stored passwords
       - dainas_files:/data:ro

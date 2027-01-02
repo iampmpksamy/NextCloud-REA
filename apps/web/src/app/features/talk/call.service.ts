@@ -66,6 +66,7 @@ export class CallService {
 
   private readonly ways = new Map<string, Way>();
   private ice: RTCIceServer[] = [];
+  private place = 0;
   private voice: MediaStreamTrack | null = null;
   private film: MediaStreamTrack | null = null;
   private screen: MediaStreamTrack | null = null;
@@ -219,7 +220,10 @@ export class CallService {
   private show(): void {
     const track = this.screen ?? this.film;
     this.own.set(track ? new MediaStream([track]) : null);
-    for (const way of this.ways.values()) void senderOf(way.pc, 'video')?.replaceTrack(track).catch(() => undefined);
+    for (const way of this.ways.values()) {
+      void senderOf(way.pc, 'video')?.replaceTrack(track).catch(() => undefined);
+      this.limit(way);
+    }
     this.say();
   }
   private say(): void {
@@ -258,6 +262,7 @@ export class CallService {
     const line = this.talk.ready() ? this.line : null;
     if (!line) throw new CloudApiError(0, 'LINE_REQUIRED', 'There is no connection for calls. Load the page again, or ask the administrator whether a proxy is in the way.');
     this.joining = true;
+    const before = new Set(this.ways.values());
     try {
       const { call, ice } = await this.state.client.joinTalkCall(room, { peer: this.peer(), line, muted: this.muted() || !this.microphone(), camera: this.camera(), again });
       if (turn !== this.turn) return void this.state.client.leaveTalkCall(room, this.peer());
@@ -270,7 +275,7 @@ export class CallService {
     this.follow('ended');
     if (again) {
       this.say();
-      for (const [peer, way] of this.ways) if (way.pc.connectionState !== 'connected') this.connectAnew(peer, way);
+      for (const [peer, way] of this.ways) if (before.has(way)) this.connectAnew(peer, way);
     }
   }
   /** Connects to everybody who is there, and to nobody else. */
@@ -281,6 +286,9 @@ export class CallService {
       const elsewhere = call?.people.some((p) => p.id === this.me());
       return this.end(elsewhere ? 'You are in this call on another device.' : WHY[why] ?? 'The call has ended.');
     }
+    // Was taken out meanwhile, or the server started anew: the others have let go of their ends
+    if (own.place !== this.place) for (const peer of [...this.ways.keys()]) this.close(peer);
+    this.place = own.place;
     const there = new Map(this.others().map((p) => [p.peer, p]));
     for (const [peer, way] of this.ways) if (there.get(peer)?.place !== way.place) this.close(peer);
     for (const p of there.values()) if (!this.ways.has(p.peer)) this.open(p.peer, p.place, own.place > p.place);
@@ -311,6 +319,7 @@ export class CallService {
         clearTimeout(way.lost);
         way.lost = undefined;
         this.note(peer, 'connected');
+        this.limit(way);
       } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
         if (this.reached()[peer] === 'connected') this.note(peer, 'connecting');
         this.watch(peer, way);
@@ -367,6 +376,14 @@ export class CallService {
   private async fill(way: Way): Promise<void> {
     await senderOf(way.pc, 'audio')?.replaceTrack(this.voice);
     await senderOf(way.pc, 'video')?.replaceTrack(this.screen ?? this.film);
+  }
+  /** Everybody gets a copy of their own, so a browser would take all of a home connection. Letters on a screen need more. */
+  private limit(way: Way): void {
+    const sender = senderOf(way.pc, 'video');
+    const how = sender?.getParameters();
+    if (!how?.encodings?.length) return;
+    how.encodings[0]!.maxBitrate = this.screen ? 2_500_000 : 1_000_000;
+    void sender!.setParameters(how).catch(() => undefined);
   }
   private tell(to: string, data: Told): void {
     const room = this.room();

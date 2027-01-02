@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright';
@@ -10,6 +11,7 @@ import { startWeb, type TestWeb } from '../helpers/web';
 describe('Calls in the browser', () => {
   let server: TestServer;
   let services: TestServices;
+  let settings: Parameters<typeof startServices>[1];
   let web: TestWeb;
   let browser: Browser;
   let tom: Page;
@@ -17,6 +19,8 @@ describe('Calls in the browser', () => {
   let pair: string;
   let group: string;
   const problems: string[] = [];
+  /** A real coturn, see tests/helpers/coturn.sh */
+  const turn = process.env['TEST_TURN_ADDRESS'];
   const shot = async (name: string, on: Page) => {
     const dir = process.env['E2E_SCREENSHOTS'];
     if (dir) await on.screenshot({ path: path.join(dir, `${name}.png`) });
@@ -34,7 +38,14 @@ describe('Calls in the browser', () => {
           voices.push(this);
         }
       } as typeof Audio;
-      Object.assign(window, { voices });
+      const calls: RTCPeerConnection[] = [];
+      window.RTCPeerConnection = class extends RTCPeerConnection {
+        constructor(settings?: RTCConfiguration) {
+          super(settings);
+          calls.push(this);
+        }
+      };
+      Object.assign(window, { voices, calls });
     });
     p.on('console', (m) => void (/Content Security Policy|Permissions policy/i.test(m.text()) && problems.push(m.text())));
     p.on('pageerror', (e) => problems.push(e.message));
@@ -79,9 +90,10 @@ describe('Calls in the browser', () => {
 
   beforeAll(async () => {
     server = await startServer({ people: ['tom', 'lena', 'mira'] });
-    services = await startServices(server, { talkRingsMs: 6000 });
+    settings = { talkRingsMs: 6000, ...(turn ? { turn: { urls: `turn:${turn}:3478?transport=udp,turn:${turn}:3478?transport=tcp`, secret: process.env['TEST_TURN_SECRET']! } } : {}) };
+    services = await startServices(server, settings);
     web = await startWeb((server.app.getHttpServer().address() as AddressInfo).port, '127.0.0.1', 0, services.port);
-    browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--auto-select-desktop-capture-source=Entire screen'] });
+    browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--auto-select-desktop-capture-source=Entire screen', '--no-proxy-server'] });
     const people = Object.fromEntries((await server.storage.pool.query('SELECT username, id FROM users')).rows.map((r) => [r.username, r.id]));
     const room = async (body: string) => {
       await tom.reload();
@@ -156,6 +168,20 @@ describe('Calls in the browser', () => {
     await lena.getByText('tom, muted').waitFor({ timeout: 15_000 });
     await tom.getByRole('link', { name: 'Back to the call' }).click();
     await expect.poll(() => moves(tom, 'Picture of lena').catch(() => false)).toBe(true);
+    // The server starts anew, and knows nothing of this call
+    const { port } = services;
+    const made = (on: Page) => on.evaluate(() => (window as unknown as { calls: unknown[] }).calls.length);
+    const before = await Promise.all([tom, lena].map(made));
+    await services.close();
+    services = await startServices(server, { ...settings, port });
+    for (const [i, on] of [tom, lena].entries()) await expect.poll(() => made(on), { timeout: 20_000 }).toBeGreaterThan(before[i]!);
+    for (const [on, name] of [[tom, 'lena'], [lena, 'tom']] as const) await expect.poll(() => on.locator('.tile p').first().innerText(), { timeout: 20_000 }).toMatch(new RegExp(`^${name}, muted(, hand raised)?$`));
+    await expect.poll(() => moves(tom, 'Picture of lena').catch(() => false), { timeout: 15_000 }).toBe(true);
+    const sent = () => lena.evaluate(async () => {
+      for (const pc of (window as unknown as { calls: RTCPeerConnection[] }).calls) if (pc.connectionState === 'connected') return pc.getSenders().find((s) => s.track?.kind === 'video')?.getParameters().encodings[0]?.maxBitrate;
+      return 0;
+    });
+    await expect.poll(sent).toBe(1_000_000);
     await button('Leave', lena).click();
     // Over for both, and both are at the messages
     await tom.getByText('The call has ended.').waitFor();
@@ -203,6 +229,37 @@ describe('Calls in the browser', () => {
     await tom.getByText('lena', { exact: true }).and(tom.locator('.tile p')).waitFor();
     for (const on of [tom, lena]) await button('Leave', on).click();
     await expect.poll(() => notes(tom).then((n) => n.at(-1))).toMatch(/^Call, /);
+  });
+
+  it.skipIf(!turn)('goes over a TURN server if there is no other way, and nobody gets into the network through it', async () => {
+    for (const on of [tom, lena]) {
+      await on.addInitScript(() => {
+        // As if the two could not reach each other
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          constructor(settings?: RTCConfiguration) {
+            super({ ...settings, iceTransportPolicy: 'relay' });
+            Object.assign(window, { ice: settings?.iceServers });
+          }
+        };
+      });
+    }
+    await lena.goto(`${web.url}/files`);
+    await begin(tom, pair);
+    await button('Answer', lena).click();
+    await button('Start video', tom).click();
+    await expect.poll(() => moves(lena, 'Picture of tom').catch(() => false), { timeout: 10_000 }).toBe(true);
+    const [{ username, credential }] = await tom.evaluate(() => (window as unknown as { ice: [{ username: string; credential: string }] }).ice);
+    const passOn = (to: string, password = credential) => {
+      try {
+        return execFileSync('docker', ['exec', 'dainas-test-turn-turn-1', 'timeout', '3', 'turnutils_uclient', '-v', '-u', username, '-w', password, '-e', to, '-n', '1', '-m', '1', turn!], { encoding: 'utf8', stdio: 'pipe' });
+      } catch (err) {
+        return String((err as { stdout: string }).stdout) + String((err as { stderr: string }).stderr);
+      }
+    };
+    for (const inside of ['127.0.0.1', '10.1.2.3', '172.17.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1']) expect(passOn(inside), inside).toContain('Forbidden IP');
+    expect(passOn(turn!)).not.toContain('Forbidden IP');
+    expect(passOn(turn!, 'something else')).toContain('Cannot complete Allocation');
+    await button('Leave', tom).click();
   });
 
   it('ends the call of whoever signs out', async () => {

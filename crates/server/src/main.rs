@@ -85,7 +85,7 @@ async fn run() -> Result<(), String> {
     let key = Arc::new(key::ServerKey::new(&config.data_dir));
     let office = office::Offices::new(config.office, db.clone(), key.clone(), api.clone())?;
     let boards = boards::routes(db.clone(), api.clone());
-    let talk = talk::routes(db.clone(), api.clone(), config.talk_check, config.talk_rings, config.turn);
+    let talk = talk::routes(db.clone(), api.clone(), config.talk_check, config.talk_rings, config.talk_away, config.turn);
     let mail = mail::Mail::new(db.clone(), key, api, dialer, guard::Guard::new(&config.picture_hosts));
 
     let tidy = mail.clone();

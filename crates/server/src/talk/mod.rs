@@ -44,6 +44,8 @@ pub struct Talk {
     check: Duration,
     /// How long a call rings. Shorter only in tests.
     rings: Duration,
+    /// And how long it waits for a page that has lost its line
+    away: Duration,
     turn: Option<Turn>,
 }
 
@@ -67,7 +69,7 @@ type Body<T> = std::result::Result<Json<T>, JsonRejection>;
 type Id<T = Uuid> = std::result::Result<Path<T>, PathRejection>;
 type Asked<T> = std::result::Result<Query<T>, QueryRejection>;
 
-pub fn routes(db: Pool, api: Arc<Api>, check: Duration, rings: Duration, turn: Option<Turn>) -> Router {
+pub fn routes(db: Pool, api: Arc<Api>, check: Duration, rings: Duration, away: Duration, turn: Option<Turn>) -> Router {
     Router::new()
         .route("/rooms", get(rooms).post(create))
         .route("/rooms/{id}", get(room).patch(rename).delete(remove))
@@ -83,7 +85,7 @@ pub fn routes(db: Pool, api: Arc<Api>, check: Duration, rings: Duration, turn: O
         .route("/ticket", get(line::ticket))
         .route("/signaling", get(line::open))
         .layer(from_fn(finish))
-        .with_state(Arc::new(Talk { db, api, hub: line::Hub::default(), calls: call::Calls::default(), check, rings, turn }))
+        .with_state(Arc::new(Talk { db, api, hub: line::Hub::default(), calls: call::Calls::default(), check, rings, away, turn }))
 }
 
 /// A page that goes away stops what it has asked for. Here it goes on, so that nothing is stored without telling the others.

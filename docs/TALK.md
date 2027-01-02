@@ -1,6 +1,6 @@
 # Talk
 
-Messages between people on this server, two at a time or in groups. In the browser under Talk. **Voice and video calls are not built yet.**
+Messages and calls between people on this server, two at a time or in groups. In the browser under Talk.
 
 ## Conversations
 
@@ -28,6 +28,19 @@ The other person hears of a conversation of two with the first message. Administ
 - **Deleting the message does not end the sharing**, and neither does leaving the group. End it under Shared.
 - Somebody who is added to a group later cannot open files that were sent before.
 
+## Calls
+
+- **Call** rings on every open page of everybody in the conversation, for 45 seconds. They can answer, decline, or reply with a message. Without an open page nobody hears it: closed browsers and phones do not ring.
+- Your camera is off until you turn it on. You can also mute yourself, share your screen or one window, and raise your hand. Without a microphone you can listen.
+- A call goes on while you open other pages here. A bar above the page leads back. Closing or reloading the page ends it for you.
+- If the connection breaks for a moment, the call goes on by itself. Whoever stays away for longer than 30 seconds is taken out, and can join again.
+- Answering on one device stops the ringing on the others. You are in a call with one device at a time.
+- What stays is one line in the conversation: how long the call was, or that it was missed. **Calls are not recorded.**
+
+**Up to 8 people.** Each browser sends its voice and picture to each of the others. With many cameras, the upload of a home connection is often the limit: up to 1 Mbit/s for each other person, and 2.5 Mbit/s for a shared screen. Then turn cameras off.
+
+Voices and pictures are encrypted from browser to browser and do not go through this cloud. The cloud knows who was in a call and when. The browsers find each other through this cloud, so whoever controls the server could put themselves in between. In a call the others can find out the internet address of your connection.
+
 ## Who is online
 
 A green dot: this person has a page of this cloud open right now. Only people who share a conversation with them see it, and only after something was written there. It cannot be turned off yet.
@@ -41,6 +54,33 @@ What a removed person has written stays for the others, as "Removed account". No
 100 people in a group, 500 conversations in the list of a person, 10,000 characters in a message, one file with it.
 
 ## For administrators
+
+### Calls from outside your network
+
+Browsers allow microphone and camera only over HTTPS, or on `localhost`.
+
+Inside one network, calls work at once. Between two networks, for example a phone network and your home, most need a **TURN server**, which passes on what the browsers cannot send directly. It sees only encrypted data. The page says so if a call does not connect and there is none. It is in this project, turned off:
+
+1. Write this into `.env`. Join it with other files for Docker with ":", if you have any.
+   ```
+   COMPOSE_FILE=docker-compose.yml:infrastructure/docker/calls.yml
+   # The public address (IPv4) of your connection or of this machine
+   TURN_ADDRESS=203.0.113.5
+   # Only behind a router: the address of this machine in your own network
+   TURN_BIND=192.168.1.20
+   # Make one with: openssl rand -hex 32
+   TALK_TURN_SECRET=
+   ```
+2. Open port 3478 (UDP and TCP) and the ports 49160 to 49999 (UDP) in the firewall. In a router, forward them to this machine.
+3. Run `docker compose up -d`.
+
+- Only whoever joins a call gets access to it, for 6 hours. It passes nothing on to private addresses, so nobody gets into your network through it.
+- If your public address changes, `TURN_ADDRESS` has to change too. IPv6 is not used for it.
+- Behind a router, two people who are both in networks that allow nothing but web pages cannot reach each other. Where even port 3478 is closed, there is no call.
+- A call of two over it takes about 2 Mbit/s of your upload with cameras on, and up to 5 with a shared screen. With more people it grows fast.
+- You have another TURN server already? Leave the file out and set `TALK_TURN_URLS` and `TALK_TURN_SECRET`. It has to know `use-auth-secret`, as coturn does.
+
+### Everything else
 
 - Messages come at once over a line that stays open (WebSocket, `/api/v1/talk/signaling`). A proxy of your own in front has to let it through: in nginx `proxy_http_version 1.1`, `Upgrade` and `Connection`; Caddy and Traefik do it by themselves. Without it Talk still works, and new messages show up after up to 15 seconds.
 - Signing out, blocking an account or taking away a device ends its line within about 30 seconds.

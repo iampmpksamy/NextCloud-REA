@@ -307,5 +307,11 @@ export const CASES = [
   ['the line stays open after signing out', 'crates/server/src/talk/line.rs', '_ => return 4401,', '_ => continue,', talk],
   ['a line is opened without a ticket', 'crates/server/src/talk/line.rs', 'find_map(|name| talk.hub.take(name));', 'find_map(|name| talk.hub.take(name)).or_else(|| talk.hub.tickets.lock().ok()?.drain().next().map(|(_, t)| t));', talk],
   ['a page that goes away stores something without telling the others', 'crates/server/src/talk/mod.rs', 'tokio::spawn(next.run(request)).await.unwrap_or_else(|err| internal(format!("Stopped: {err}")).into_response())', 'next.run(request).await', talk],
+  ['whoever is not in a call reaches those who are', 'crates/server/src/talk/call.rs', 'call.people.iter().find(|p| p.line == line)', 'call.people.iter().find(|p| p.line == line || true)', talk],
+  ['somebody else throws people out of a call', 'crates/server/src/talk/call.rs', 'c.people.retain(|p| p.peer != peer || p.id != who.user_id)', 'c.people.retain(|p| p.peer != peer)', talk],
+  ['whoever is removed from a group stays in its call', 'crates/server/src/talk/mod.rs', 'talk.out_of_call(id, person).await;', '', talk],
+  ['a call is taken over with the id of somebody else', 'crates/server/src/talk/call.rs', 'if call.people.iter().any(|p| p.peer == input.peer) {', 'if false && call.people.iter().any(|p| p.peer == input.peer) {', talk],
+  ['the calls of others are listed', 'crates/server/src/talk/call.rs', 'SELECT room_id FROM talk_members WHERE user_id = $1', 'SELECT room_id FROM talk_members WHERE $1::uuid IS NOT NULL', talk],
+  ['signing out leaves somebody in a call', 'crates/server/src/talk/call.rs', 'if out {', 'if false && out {', talk],
   ['going back to a backup brings deleted conversations back', 'apps/api/src/modules/backup/copies.ts', 'await tx.query(`TRUNCATE ${s}.talk_rooms, ${s}.talk_members, ${s}.talk_messages`);', "await tx.query(`DELETE FROM ${s}.talk_rooms r WHERE EXISTS (SELECT 1 FROM public.talk_rooms l WHERE l.id = r.id)`);", 'tests/server/copies.test.ts']
 ];

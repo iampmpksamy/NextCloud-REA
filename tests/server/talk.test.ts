@@ -71,7 +71,7 @@ describe('Talk', () => {
 
   beforeAll(async () => {
     server = await startServer({ people: NAMES });
-    services = await startServices(server, { talkCheckMs: 300, talkRingsMs: 1500, turn: { urls: 'turn:talk.example.com:3478,turns:talk.example.com:5349', secret: TURN } });
+    services = await startServices(server, { talkCheckMs: 300, talkRingsMs: 1500, talkAwayMs: 3000, turn: { urls: 'turn:talk.example.com:3478,turns:talk.example.com:5349', secret: TURN } });
     for (const username of NAMES) {
       const res = await server.http().post('/api/v1/auth/login').send({ username, password: 'correct horse battery' }).expect(200);
       who[username] = { id: res.body.user.id, cookie: (res.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!, csrf: res.body.csrfToken };
@@ -394,12 +394,14 @@ describe('Talk', () => {
       expect((await good('lena', 'GET', '/talk/calls')).items).toMatchObject([{ room, ringing: [id('lena')] }]);
       expect((await good('mira', 'GET', '/talk/calls')).items).toEqual([]);
       const answered = await join('lena', room, lena, { muted: true });
-      expect(answered.body.call).toMatchObject({ answered: true, ringing: [], people: [{ name: 'tom', place: 1 }, { name: 'lena', place: 2, muted: true }] });
+      expect(answered.body.call).toMatchObject({ answered: true, ringing: [], people: [{ name: 'tom' }, { name: 'lena', muted: true }] });
+      const [first, second] = answered.body.call.people.map((p: { place: number }) => p.place);
+      expect(second).toBe(first + 1);
       await expect.poll(() => last(tablet)?.call?.ringing).toEqual([]);
       // What two browsers tell each other goes to this one page only
       const [a, b] = answered.body.call.people.map((p: { peer: string }) => p.peer);
       lena.say({ type: 'signal', room, to: a, data: { hello: 1 } });
-      await expect.poll(() => tom.of('signal')).toEqual([{ type: 'signal', room, from: b, place: 2, data: { hello: 1 } }]);
+      await expect.poll(() => tom.of('signal')).toEqual([{ type: 'signal', room, from: b, place: second, data: { hello: 1 } }]);
       for (const l of [tablet, mira]) l.say({ type: 'signal', room, to: a, data: 'no' });
       mira.say({ type: 'me', room, muted: true, camera: true, sharing: true, hand: true });
       tom.say({ type: 'me', room, muted: true, camera: false, sharing: false, hand: true });
@@ -474,20 +476,41 @@ describe('Talk', () => {
       const [tom, lena, nina] = await Promise.all([line('tom'), line('lena'), line('nina-3')]);
       await join('tom', room, tom);
       const peer = crypto.randomUUID();
-      await join('lena', room, lena, { peer });
+      const { place } = (await join('lena', room, lena, { peer })).body.call.people[1];
       await join('nina-3', room, nina);
       lena.close();
       const state = () => last(tom)?.call?.people.map((p) => [p.name, p.away]);
       await expect.poll(state).toEqual([['tom', false], ['lena', true], ['nina', false]]);
       const anew = await line('lena');
-      expect((await join('lena', room, anew, { peer, again: true })).body.call.people[1]).toMatchObject({ peer, place: 2, away: false });
+      expect((await join('lena', room, anew, { peer, again: true })).body.call.people[1]).toMatchObject({ peer, place, away: false });
+      // At once, and not only as if the line were lost
       await good('nina-3', 'POST', '/auth/logout');
-      await expect.poll(state, { timeout: 5000 }).toEqual([['tom', false], ['lena', false]]);
+      await expect.poll(state, { timeout: 2000 }).toEqual([['tom', false], ['lena', false]]);
       // On another device: the first one is out
       const other = await line('lena');
       await join('lena', room, other);
       await expect.poll(() => last(anew)?.call?.people.map((p) => [p.name, p.peer === peer])).toEqual([['tom', false], ['lena', false]]);
-      for (const l of [tom, anew, other]) l.close();
+      // Nobody waits longer than that. Whoever comes back then has another number, so that the others notice.
+      const before = last(tom)!.call!.people[1]!;
+      other.close();
+      await expect.poll(state, { timeout: 5000 }).toEqual([['tom', false]]);
+      const late = await line('lena');
+      const back = (await join('lena', room, late, { peer: before.peer, again: true })).body.call.people[1];
+      expect(back.place).toBeGreaterThan(before.place);
+      for (const l of [tom, anew, late]) l.close();
+    });
+
+    it('ends a call of two if only one comes back after the server started anew', async () => {
+      const room = (await two('tom', 'lena')).id;
+      const [tom, lena] = await Promise.all([line('tom'), line('lena')]);
+      expect((await join('tom', room, tom, { again: true })).body.call).toMatchObject({ answered: true, ringing: [], people: [{ name: 'tom' }] });
+      await expect.poll(() => last(tom), { timeout: 5000 }).toMatchObject({ call: null, why: 'ended' });
+      // Both are back: it goes on
+      await join('tom', room, tom, { again: true });
+      await join('lena', room, lena, { again: true });
+      await new Promise((r) => setTimeout(r, 3300));
+      expect(last(tom)?.call?.people).toHaveLength(2);
+      for (const l of [tom, lena]) l.close();
     });
   });
 });

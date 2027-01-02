@@ -20,8 +20,6 @@ use uuid::Uuid;
 
 /// Everybody sends to everybody, so the line of each of them sets a limit long before this one
 const MOST: usize = 8;
-/// So long a page may be without its line before it counts as gone. Voices go on meanwhile.
-const AWAY: Duration = Duration::from_secs(30);
 /// A browser can use the access to the TURN server for so long. It gets a new one each time it joins.
 const TURN_LASTS: Duration = Duration::from_secs(6 * 3600);
 
@@ -118,7 +116,7 @@ pub(super) async fn join(State(talk): App, Who(who, _): Who, id: Id, input: Body
     if others.is_empty() {
         return Err(fail(StatusCode::CONFLICT, "NOBODY_THERE", "Nobody else is in this conversation."));
     }
-    let (call, rings) = {
+    let (call, rings, goes_on) = {
         let mut calls = talk.calls.lock().expect("calls");
         let new = !calls.contains_key(&room);
         let call = calls.entry(room).or_insert_with(|| Call {
@@ -128,7 +126,8 @@ pub(super) async fn join(State(talk): App, Who(who, _): Who, id: Id, input: Body
             talks: input.again.then(Instant::now),
             people: Vec::new(),
             ringing: if input.again { Vec::new() } else { others },
-            places: 0,
+            // Never a number from before this program started anew, so that the pages notice
+            places: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
             group: found.group,
         });
         if let Some(own) = call.people.iter_mut().find(|p| p.peer == input.peer && p.id == who.user_id) {
@@ -150,7 +149,7 @@ pub(super) async fn join(State(talk): App, Who(who, _): Who, id: Id, input: Body
         if call.talks.is_none() && call.people.len() > 1 {
             call.talks = Some(Instant::now());
         }
-        (call.id, new && !input.again)
+        (call.id, new && !input.again, new && input.again && !call.group)
     };
     // Whoever was removed from the conversation at this moment was not found in the call
     if let Err(err) = talk.must_be_in(room, who.user_id).await {
@@ -167,6 +166,19 @@ pub(super) async fn join(State(talk): App, Who(who, _): Who, id: Id, input: Body
         tokio::spawn(async move {
             tokio::time::sleep(talk.rings).await;
             talk.change_call(room, Some(call), "missed", |c| c.ringing.clear()).await;
+        });
+    }
+    if goes_on {
+        // This program started anew. If the other one of two does not come back, the call is over.
+        let talk = talk.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(talk.away).await;
+            let alone = |c: &mut Call| {
+                if c.people.len() < 2 {
+                    c.people.clear();
+                }
+            };
+            talk.change_call(room, Some(call), "ended", alone).await;
         });
     }
     let ice = talk.turn.as_ref().map_or_else(|| json!([]), |turn| access(turn, SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()));
@@ -274,7 +286,7 @@ impl Talk {
             self.tell_call(room, "").await;
             let talk = self.clone();
             tokio::spawn(async move {
-                tokio::time::sleep(AWAY).await;
+                tokio::time::sleep(talk.away).await;
                 talk.change_call(room, None, "ended", |c| c.people.retain(|p| p.line != line || p.lost != Some(lost))).await;
             });
         }

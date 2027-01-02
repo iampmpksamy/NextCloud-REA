@@ -16,6 +16,8 @@ pub struct Config {
     pub talk_check: std::time::Duration,
     /// How long a call rings. Shorter only in tests.
     pub talk_rings: std::time::Duration,
+    /// So long a page in a call may be without its line before it counts as gone. Voices go on meanwhile.
+    pub talk_away: std::time::Duration,
     /// Helps calls between two networks. Without it they work only inside one.
     pub turn: Option<Turn>,
     pub database: tokio_postgres::Config,
@@ -48,6 +50,7 @@ impl Config {
             office: office()?,
             talk_check: std::time::Duration::from_millis(var("TEST_TALK_CHECK_MS").and_then(|t| t.parse().ok()).unwrap_or(30_000)),
             talk_rings: std::time::Duration::from_millis(var("TEST_TALK_RINGS_MS").and_then(|t| t.parse().ok()).unwrap_or(45_000)),
+            talk_away: std::time::Duration::from_millis(var("TEST_TALK_AWAY_MS").and_then(|t| t.parse().ok()).unwrap_or(30_000)),
             turn: turn()?,
             database: database()?,
         })
