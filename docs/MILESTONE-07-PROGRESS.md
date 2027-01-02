@@ -13,6 +13,28 @@ The server part is `crates/server/src/talk`, in Rust. Everything is stored with 
 
 **Different from the design:** no mute for a conversation, and no blocking of a person yet. Recording belongs to M08.
 
+## Independent review
+
+Somebody who had not written it read the code of messages and groups and tried it, on 2 January 2027. No P0, four P1 and nine P2. All are changed, and nobody has looked at these last changes again.
+
+| Found | Now |
+|---|---|
+| P1: a group whose only manager had lost the account could never be changed again | Whoever was there first manages it, as long as nobody else does |
+| P1: "Try again" could leave a message on "Sending…" for ever | It is sent, or says why not |
+| P1: after an error a later message could go out before an earlier one | They wait for each other |
+| P1: when the connection died without a word, for example after sleep, nothing new was shown | The server gives a sign of life, and the page opens another line when it is missing |
+| A message that failed waited until the line was opened anew | It is tried again by itself |
+| The other person saw an empty conversation before anything was written, and both saw who was online | Neither, before the first message |
+| A file that was shared 100 times already kept the message from being sent | It goes out, and says so |
+| People without an account could take all places for new lines | Nobody gets a line without a ticket |
+| Signs that nobody sees, copied from other programs, made a message that could not be sent | They become line breaks or are left out |
+| Others could fill the list of a person up to the limit, and a conversation of two never left it | Only who begins one is counted, and it can be hidden |
+| A deleted message could show its text again if older ones were loaded at that moment | It stays deleted |
+| A page that was closed at the wrong moment stored a message without telling the others at once | They are told |
+| An open page kept its session alive when others wrote | It does not |
+
+Left: anybody can add a person to groups, as often as they like. That person can leave.
+
 ## Database
 
 Step 21. New tables: `talk_rooms`, `talk_members`, `talk_messages`.
@@ -24,6 +46,6 @@ Step 21. New tables: `talk_rooms`, `talk_members`, `talk_messages`.
 | Rights, groups, files, sending once and only once, missed messages, the open line, limits | `tests/server/talk.test.ts`, `cargo test -p dainas-server` |
 | Going back to a backup leaves conversations as they are | `tests/server/copies.test.ts` |
 | The pages with two and three people, without a connection, in a narrow window | `tests/e2e/talk.test.ts`, `accessibility` |
-| Seven protections switched off one by one | `tests/protections.cases.mjs` |
+| Nine protections switched off one by one | `tests/protections.cases.mjs` |
 
 **Not tested:** Firefox and Safari, a real phone, many people at the same time.

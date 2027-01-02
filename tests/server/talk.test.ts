@@ -11,7 +11,7 @@ interface Who {
   cookie: string;
   csrf: string;
 }
-const NAMES = ['tom', 'lena', 'mira', 'paul', 'nina', 'olaf'];
+const NAMES = ['tom', 'lena', 'mira', 'paul', 'nina', 'olaf', 'rita'];
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('Talk', () => {
@@ -50,15 +50,13 @@ describe('Talk', () => {
     const { ticket } = await good(name, 'GET', '/talk/ticket');
     return open(ticket);
   };
-  const open = async (first: string) => {
-    const socket = new WebSocket(`${services.url.replace('http', 'ws')}/api/v1/talk/signaling`);
+  const open = async (...shown: string[]) => {
+    const socket = new WebSocket(`${services.url.replace('http', 'ws')}/api/v1/talk/signaling`, ['dainas-talk', ...shown]);
     lines.push(socket);
     const news: TalkNews[] = [];
     let closed: number | null = null;
     socket.onmessage = (e) => news.push(JSON.parse(String(e.data)));
     socket.onclose = (e) => (closed = e.code);
-    await new Promise((done, wrong) => ((socket.onopen = done), (socket.onerror = wrong)));
-    socket.send(first);
     await expect.poll(() => news.length || closed).toBeTruthy();
     return {
       news,
@@ -136,7 +134,7 @@ describe('Talk', () => {
   it('refuses what is no message', async () => {
     const room = await two('tom', 'paul');
     const path = `/talk/rooms/${room.id}/messages`;
-    for (const body of [{}, { text: 'x' }, { id: 'x', text: 'x' }, { id: crypto.randomUUID(), text: ' \n ' }, { id: crypto.randomUUID(), text: 'a\u0000' }, { id: crypto.randomUUID(), text: 'x', from: id('paul') }]) {
+    for (const body of [{}, { text: 'x' }, { id: 'x', text: 'x' }, { id: crypto.randomUUID(), text: ' \n ' }, { id: crypto.randomUUID(), text: 'x', from: id('paul') }]) {
       expect(await code('tom', 'POST', path, body), JSON.stringify(body)).toEqual([400, 'VALIDATION_ERROR']);
     }
     expect(await code('tom', 'POST', path, { id: crypto.randomUUID(), text: 'x'.repeat(10_001) })).toEqual([400, 'TOO_LONG']);
@@ -147,6 +145,8 @@ describe('Talk', () => {
     expect(await code('tom', 'POST', '/talk/rooms', { name: 'A', people: [id('tom')] })).toEqual([400, 'VALIDATION_ERROR']);
     expect(await code('tom', 'POST', '/talk/rooms', { name: ' ', people: [id('lena')] })).toEqual([400, 'VALIDATION_ERROR']);
     expect((await good('tom', 'GET', '/talk/rooms')).items.some((r: { group: boolean }) => r.group)).toBe(false);
+    // Signs that nobody sees are left out, and those that begin a line in other programs do so here
+    expect((await say('tom', room.id, 'a\u0000\u000bb\u2028c')).text).toBe('a\nb\nc');
   });
 
   it('is a group that those who manage it change', async () => {
@@ -179,7 +179,41 @@ describe('Talk', () => {
     // Two people stay two people
     const pair = await two('tom', 'lena');
     expect(await code('tom', 'POST', `/talk/rooms/${pair.id}/people`, { people: [id('mira')] })).toEqual([409, 'NOT_A_GROUP']);
-    expect(await code('tom', 'DELETE', `/talk/rooms/${pair.id}/people/${id('tom')}`)).toEqual([409, 'NOT_A_GROUP']);
+    expect(await code('tom', 'DELETE', `/talk/rooms/${pair.id}/people/${id('lena')}`)).toEqual([409, 'NOT_A_GROUP']);
+  });
+
+  it('tells the other one of a conversation with the first message, and can be put away', async () => {
+    const path = `/talk/rooms/${(await two('nina', 'paul')).id}`;
+    const room = path.split('/').at(-1)!;
+    const line1 = await line('nina');
+    const online = async (name: string) => (await good(name, 'GET', path)).people.find((p: { name: string }) => p.name === 'nina').online;
+    expect([(await entry('nina', room)).last, await entry('paul', room), await online('paul')]).toEqual([null, undefined, false]);
+    await say('nina', room, 'Hello');
+    expect(await entry('paul', room)).toMatchObject({ name: 'nina', unread: 1, online: true });
+    await expect.poll(() => line1.of('room').map((n) => n.room)).toEqual([room]);
+    line1.close();
+    await good('paul', 'DELETE', `${path}/people/${id('paul')}`);
+    expect([await entry('paul', room), (await entry('nina', room)).last.text]).toEqual([undefined, 'Hello']);
+    await say('nina', room, 'Are you there?');
+    expect(await entry('paul', room)).toMatchObject({ unread: 2 });
+    await good('paul', 'DELETE', `${path}/people/${id('paul')}`);
+    expect((await two('paul', 'nina')).id).toBe(room);
+    expect(await entry('paul', room)).toMatchObject({ unread: 2 });
+  });
+
+  it('always has somebody who manages a group', async () => {
+    const path = `/talk/rooms/${(await group('rita', 'Managed', 'mira', 'lena', 'paul')).id}`;
+    const manage = async (name: string) => [(await good(name, 'GET', path)).manages, (await good('lena', 'GET', path)).people.filter((p: { manages: boolean }) => p.manages).map((p: { name: string }) => p.name)];
+    expect(await manage('mira')).toEqual([false, ['rita']]);
+    await good('tom', 'PATCH', `/admin/users/${id('rita')}`, { disabled: true });
+    const first = (await manage('lena'))[1][0] as string;
+    expect([first, (await manage(first))[0]]).toEqual([expect.stringMatching(/lena|mira|paul/), true]);
+    await good(first, 'PATCH', path, { name: 'Still managed' });
+    const other = ['mira', 'paul'].find((n) => n !== first)!;
+    expect(await code(other, 'PATCH', path, { name: 'x' })).toEqual([403, 'MANAGERS_ONLY']);
+    // Back again, and with them their right
+    await good('tom', 'PATCH', `/admin/users/${id('rita')}`, { disabled: false });
+    expect(await manage(other)).toEqual([false, ['rita']]);
   });
 
   it('deletes a message for everybody, and only one’s own', async () => {
@@ -234,11 +268,14 @@ describe('Talk', () => {
     const { ticket } = await good('tom', 'GET', '/talk/ticket');
     const first = await open(ticket);
     expect(first.news).toEqual([{ type: 'ready' }]);
-    for (const wrong of [ticket, '', 'x', who['tom']!.cookie]) {
-      const line = await open(wrong);
-      await expect.poll(line.closed).toBe(4401);
+    // It is not even opened
+    for (const wrong of [[ticket], [], ['x'], ['a', 'b']]) {
+      const line = await open(...wrong);
+      await expect.poll(line.closed).toBe(1006);
       expect(line.news).toEqual([]);
     }
+    const plain = await fetch(`${services.url}/api/v1/talk/signaling`, { headers: { Cookie: who['tom']!.cookie } });
+    expect(plain.ok).toBe(false);
     first.close();
   });
 
@@ -277,6 +314,45 @@ describe('Talk', () => {
     const elsewhere = await group('lena', 'Further', 'olaf');
     expect((await good('lena', 'POST', `/talk/rooms/${elsewhere.id}/messages`, { id: crypto.randomUUID(), file })).notShared).toBe(true);
     expect((await api('olaf', 'GET', `/files/${file}`)).status).toBe(404);
+    // Shared as often as it can be: the message goes out all the same
+    const many = await upload('tom', 'many.txt');
+    await server.storage.pool.query("WITH s AS (INSERT INTO spaces (id, kind, name) SELECT gen_random_uuid(), 'family', 'Many ' || n FROM generate_series(1, 100) n RETURNING id) INSERT INTO shares (node_id, kind, space_id, rights, created_by) SELECT $1, 'space', id, 'view', $2 FROM s", [many, id('tom')]);
+    expect(await good('tom', 'POST', path, { id: crypto.randomUUID(), text: 'Many', file: many })).toMatchObject({ notShared: true, message: { text: 'Many' } });
+  });
+
+  it('stores nothing without telling, also when the page goes away meanwhile', async () => {
+    const room = await two('tom', 'lena');
+    const there = await line('lena');
+    // The request waits for the conversation, and the page does not wait for the answer
+    const held = await server.storage.pool.connect();
+    await held.query('BEGIN');
+    await held.query('SELECT 1 FROM talk_rooms WHERE id = $1 FOR UPDATE', [room.id]);
+    const gone = new AbortController();
+    const { cookie, csrf } = who['tom']!;
+    const sent = fetch(`${services.url}/api/v1/talk/rooms/${room.id}/messages`, { method: 'POST', signal: gone.signal, headers: { Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: crypto.randomUUID(), text: 'On the way out' }) }).catch(() => null);
+    await wait(500);
+    gone.abort();
+    await sent;
+    await wait(200);
+    await held.query('COMMIT');
+    held.release();
+    await expect.poll(() => there.of('message').map((n) => n.message.text)).toEqual(['On the way out']);
+    there.close();
+  });
+
+  it('does not keep a session alive that only an open page uses', async () => {
+    const room = await two('tom', 'lena');
+    const seen = async () => String((await server.storage.pool.query('SELECT MAX(last_seen_at) AS at FROM sessions WHERE user_id = $1', [id('mira')])).rows[0].at);
+    const own = await two('mira', 'lena');
+    await server.storage.pool.query("UPDATE sessions SET last_seen_at = NOW() - INTERVAL '1 hour' WHERE user_id = $1", [id('mira')]);
+    const before = await seen();
+    await good('mira', 'PUT', `/talk/rooms/${own.id}/seen`, { number: 0 }, { 'X-Quiet': '1' });
+    await good('mira', 'GET', '/talk/rooms', undefined, { 'X-Quiet': '1' });
+    expect(await seen()).toBe(before);
+    expect(await code('mira', 'PUT', `/talk/rooms/${own.id}/seen`, { number: 0 }, { 'X-Quiet': '1', 'X-CSRF-Token': '' })).toEqual([403, 'CSRF_INVALID']);
+    await good('mira', 'GET', '/talk/rooms');
+    expect(await seen()).not.toBe(before);
+    expect(room.active).toBe(true);
   });
 
   it('keeps what was written when an account goes, and ends with the last one', async () => {

@@ -31,7 +31,8 @@ export class SessionGuard implements CanActivate {
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const credential = readSessionCredential(req, this.config);
     // Only for these two questions, so that nothing else can be done unseen. The second one is asked for the lists of mails.
-    const quietly = req.headers['x-quiet'] === '1' && req.method === 'GET' && ['/api/v1/notifications', '/api/v1/auth/check'].includes(req.path);
+    // That one also with a write, because a page says by itself that a message was in sight.
+    const quietly = req.headers['x-quiet'] === '1' && (req.path === '/api/v1/auth/check' || (req.method === 'GET' && req.path === '/api/v1/notifications'));
     const office = req.headers['x-office-session'];
     // Only for what a document needs
     const session = typeof office === 'string' && /^\/api\/v1\/(files|uploads)(\/|$)/.test(req.path) ? await this.sessions.findForOffice(office) : credential && (await this.sessions.find(credential.token, credential.source, quietly));

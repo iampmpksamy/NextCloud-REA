@@ -14,6 +14,8 @@ export interface Outgoing {
   wrong: string | null;
   /** It is tried again by itself as soon as the server answers */
   later: boolean;
+  /** The person wants it gone. Because it may have arrived all the same, it is deleted on the server too. */
+  discarded?: true;
 }
 export interface Draft {
   text: string;
@@ -24,6 +26,8 @@ export interface Draft {
 const TRIES_MS = [1000, 2000, 5000, 15_000, 30_000, 60_000];
 /** Without a line, for example behind a proxy that does not let it through */
 const ASK_MS = 15_000;
+/** The server says something every 25 seconds. A line that is silent for longer has died, and nobody has told the browser. */
+const SILENT_MS = 60_000;
 const KEY = 'dainas_talk_outgoing';
 
 /** The line to the server, for every page: it says what is new. And what is on its way there. */
@@ -44,7 +48,11 @@ export class TalkService {
   private looking: ReturnType<typeof setTimeout> | undefined;
   private looked = 0;
   private request = 0;
+  private heard = 0;
   private sending = false;
+  private anew = false;
+  private resends = 0;
+  private resending: ReturnType<typeof setTimeout> | undefined;
   private who: string | null = null;
 
   constructor() {
@@ -52,13 +60,18 @@ export class TalkService {
       const user = this.state.user()?.id ?? null;
       untracked(() => this.change(user));
     });
-    const now = () => {
-      if (!this.who || document.visibilityState !== 'visible') return;
-      if (!this.socket) this.connect();
-    };
-    window.addEventListener('online', now);
-    document.addEventListener('visibilitychange', now);
+    // Another network: what was open there is gone
+    window.addEventListener('online', () => {
+      if (!this.who) return;
+      this.hangUp();
+      this.connect();
+      void this.sendAll();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (this.who && document.visibilityState === 'visible' && (!this.socket || this.dead())) this.connect();
+    });
     setInterval(() => {
+      if (this.who && this.dead()) this.connect();
       if (!this.who || this.ready || document.hidden || this.state.isOffline() || this.state.sessionEnded()) return;
       void this.look();
       // Whoever shows a conversation asks for what is new there
@@ -75,10 +88,9 @@ export class TalkService {
     clearTimeout(this.timer);
     clearTimeout(this.looking);
     this.looking = undefined;
-    this.socket?.close();
-    this.socket = null;
-    this.ready = false;
-    this.tries = 0;
+    clearTimeout(this.resending);
+    this.hangUp();
+    this.tries = this.resends = 0;
     this.rooms.set(null);
     this.error.set(null);
     this.drafts.clear();
@@ -99,16 +111,30 @@ export class TalkService {
     for (const hear of this.listeners) hear(news);
   }
 
+  private hangUp(): void {
+    const socket = this.socket;
+    this.socket = null;
+    this.ready = false;
+    socket?.close();
+  }
+  /** Then it also ends. */
+  private dead(): boolean {
+    if (!this.socket || Date.now() - this.heard < SILENT_MS) return false;
+    this.hangUp();
+    return true;
+  }
   private connect(): void {
     clearTimeout(this.timer);
     const who = this.who;
     void this.state.client.talkTicket().then(
       (ticket) => {
         if (who !== this.who || this.socket) return;
-        const socket = (this.socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/v1/talk/signaling`));
-        socket.onopen = () => socket.send(ticket);
+        const socket = (this.socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/v1/talk/signaling`, ['dainas-talk', ticket]));
+        this.heard = Date.now();
         socket.onmessage = (event) => {
-          if (socket === this.socket) this.hear(JSON.parse(String(event.data)) as TalkNews);
+          if (socket !== this.socket) return;
+          this.heard = Date.now();
+          this.hear(JSON.parse(String(event.data)) as TalkNews);
         };
         socket.onclose = () => {
           if (socket !== this.socket) return;
@@ -129,6 +155,7 @@ export class TalkService {
   }
 
   private hear(news: TalkNews): void {
+    if (news.type === 'alive') return;
     if (news.type === 'ready') {
       this.ready = true;
       this.tries = 0;
@@ -170,16 +197,18 @@ export class TalkService {
   /** Until the server has it, it stays in `outgoing`. */
   send(room: string, text: string, file: TalkSomebody | null): Promise<void> {
     this.keep([...this.outgoing(), { id: crypto.randomUUID(), room, text, file, at: new Date().toISOString(), wrong: null, later: false }]);
+    this.resends = 0;
     return this.sendAll();
   }
   retry(id: string): Promise<void> {
     this.note(id, { wrong: null, later: false });
+    this.resends = 0;
     return this.sendAll();
   }
-  /** It may have arrived all the same, if only the answer got lost. Then it is deleted there. */
   discard(o: Outgoing): void {
-    this.forget(o.id);
-    if (o.later) void this.state.client.removeTalkMessage(o.room, o.id).catch(() => undefined);
+    if (!o.later) return this.forget(o.id);
+    this.note(o.id, { discarded: true });
+    void this.sendAll();
   }
   private forget(id: string): void {
     this.keep(this.outgoing().filter((o) => o.id !== id));
@@ -187,32 +216,54 @@ export class TalkService {
   /** What the last message with a file could not do. Shown until the next one. */
   readonly notShared = signal<{ room: string; name: string } | null>(null);
 
-  /** One after the other, so that they arrive in the order in which they were written. */
+  /**
+   * One after the other, so that they arrive in the order in which they were written. If one cannot go out now, those
+   * after it in the same conversation wait too. Then it is tried again after a while.
+   */
   private async sendAll(): Promise<void> {
-    if (this.sending) return;
+    if (this.sending) return void (this.anew = true);
     this.sending = true;
+    clearTimeout(this.resending);
     try {
-      const tried = new Set<string>();
-      for (;;) {
-        const o = this.outgoing().find((x) => !tried.has(x.id) && (!x.wrong || x.later));
-        if (!o) return;
-        tried.add(o.id);
-        this.note(o.id, { wrong: null, later: false });
-        const who = this.who;
-        try {
-          const sent = await this.state.client.sendTalkMessage(o.room, { id: o.id, text: o.text, ...(o.file ? { file: o.file.id } : {}) });
-          if (who !== this.who) return;
-          this.tell({ type: 'message', room: o.room, message: sent.message });
-          this.forget(o.id);
-          if (o.file) this.notShared.set(sent.notShared ? { room: o.room, name: o.file.name } : null);
-          this.soon();
-        } catch (err) {
-          if (who !== this.who) return;
-          this.note(o.id, { wrong: this.state.errorText(err), later: isTemporary(err) });
+      do {
+        this.anew = false;
+        const waits = new Set<string>();
+        for (let o; (o = this.outgoing().find((x) => !waits.has(x.room) && (!x.wrong || x.later))); ) {
+          if (await this.sendOne(o)) this.resends = 0;
+          else waits.add(o.room);
         }
-      }
+      } while (this.anew);
     } finally {
       this.sending = false;
+    }
+    if (!this.outgoing().some((o) => o.later)) return;
+    this.resending = setTimeout(() => void this.sendAll(), TRIES_MS[Math.min(this.resends, TRIES_MS.length - 1)]!);
+    this.resends += 1;
+  }
+  /** False: it has to wait. */
+  private async sendOne(o: Outgoing): Promise<boolean> {
+    const who = this.who;
+    if (!o.discarded) this.note(o.id, { wrong: null, later: false });
+    try {
+      if (o.discarded) await this.state.client.removeTalkMessage(o.room, o.id);
+      else {
+        const sent = await this.state.client.sendTalkMessage(o.room, { id: o.id, text: o.text, ...(o.file ? { file: o.file.id } : {}) });
+        if (who !== this.who) return true;
+        this.tell({ type: 'message', room: o.room, message: sent.message });
+        if (o.file) this.notShared.set(sent.notShared ? { room: o.room, name: o.file.name } : null);
+      }
+      if (who !== this.who) return true;
+      this.forget(o.id);
+      this.soon();
+      return true;
+    } catch (err) {
+      if (who !== this.who) return true;
+      const later = isTemporary(err);
+      // It never arrived, or is gone already
+      if (o.discarded && !later) this.forget(o.id);
+      else if (!later) this.note(o.id, { wrong: this.state.errorText(err) });
+      else this.keep(this.outgoing().map((x) => (x.room === o.room && (!x.wrong || x.later) ? { ...x, wrong: this.state.errorText(err), later } : x)));
+      return !later;
     }
   }
   private note(id: string, change: Partial<Outgoing>): void {

@@ -7,8 +7,9 @@ pub mod line;
 use crate::error::{fail, internal, invalid, Failure, Result};
 use crate::who::{shown, Api, Person};
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::extract::{FromRequestParts, Path, Query, Request, State};
 use axum::http::{request::Parts, HeaderMap, Method, StatusCode};
+use axum::middleware::{from_fn, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -71,7 +72,13 @@ pub fn routes(db: Pool, api: Arc<Api>, check: Duration) -> Router {
         .route("/rooms/{id}/seen", put(seen))
         .route("/ticket", get(line::ticket))
         .route("/signaling", get(line::open))
+        .layer(from_fn(finish))
         .with_state(Arc::new(Talk { db, api, hub: line::Hub::default(), check }))
+}
+
+/// A page that goes away stops what it has asked for. Here it goes on, so that nothing is stored without telling the others.
+async fn finish(request: Request, next: Next) -> Response {
+    tokio::spawn(next.run(request)).await.unwrap_or_else(|err| internal(format!("Stopped: {err}")).into_response())
 }
 
 fn gone() -> Failure {
@@ -99,14 +106,17 @@ fn name_of(text: &str) -> Result<String> {
 }
 /// Without empty lines around it. Empty is fine here; a message then needs a file.
 fn text_of(text: &str) -> Result<String> {
-    let text = text.replace("\r\n", "\n");
+    // Some programs put signs into what is copied that nobody sees. Those that begin a new line do so here too.
+    let text: String = text
+        .replace("\r\n", "\n")
+        .chars()
+        .map(|c| if matches!(c, '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}') { '\n' } else { c })
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect();
     let text = text.trim_matches('\n').trim_end();
     let text = if text.trim().is_empty() { "" } else { text };
     if text.chars().count() > TEXT {
         return Err(fail(StatusCode::BAD_REQUEST, "TOO_LONG", format!("A message may have up to {TEXT} characters.")));
-    }
-    if text.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
-        return Err(invalid("text: Not as expected"));
     }
     Ok(text.to_owned())
 }
@@ -190,6 +200,9 @@ const MESSAGE: &str = "x.id, x.number, x.mark, x.kind, f.id, f.display_name, a.i
 const PEOPLE_OF_IT: &str = "LEFT JOIN users f ON f.id = x.user_id LEFT JOIN users a ON a.id = x.about";
 /// `$1` is the person
 const MINE: &str = "FROM talk_rooms r JOIN talk_members m ON m.room_id = r.id AND m.user_id = $1 JOIN users me ON me.id = m.user_id AND me.disabled_at IS NULL";
+/// Whether `m` manages the group. If nobody is left who was given that, it is whoever was there first.
+const MANAGES: &str = "(r.name IS NOT NULL AND m.user_id IS NOT DISTINCT FROM (CASE WHEN m.manages THEN m.user_id ELSE
+  (SELECT f.user_id FROM talk_members f JOIN users u ON u.id = f.user_id AND u.disabled_at IS NULL WHERE f.room_id = r.id ORDER BY f.manages DESC, f.joined_at, f.user_id LIMIT 1) END))";
 /// What is left of a person whose account was removed
 const NOBODY: &str = "Removed account";
 
@@ -216,15 +229,17 @@ impl Talk {
     }
 
     async fn read(&self, db: &impl GenericClient, user: Uuid, id: Uuid) -> Result<Room> {
-        let row = db.query_opt(&format!("SELECT r.name, m.manages {MINE} WHERE r.id = $2"), &[&user, &id]).await?.ok_or_else(gone)?;
+        let row = db.query_opt(&format!("SELECT r.name, {MANAGES}, r.clock > 0 {MINE} WHERE r.id = $2"), &[&user, &id]).await?.ok_or_else(gone)?;
+        // Before the first message the other one knows of nothing, and is not watched either
+        let begun: bool = row.get(2);
         let people: Vec<Member> = db
             .query(
-                "SELECT u.id, u.display_name, m.manages, m.seen FROM talk_members m JOIN users u ON u.id = m.user_id AND u.disabled_at IS NULL WHERE m.room_id = $1 ORDER BY LOWER(u.display_name), u.id",
+                &format!("SELECT u.id, u.display_name, {MANAGES}, m.seen FROM talk_rooms r JOIN talk_members m ON m.room_id = r.id JOIN users u ON u.id = m.user_id AND u.disabled_at IS NULL WHERE r.id = $1 ORDER BY LOWER(u.display_name), u.id"),
                 &[&id],
             )
             .await?
             .iter()
-            .map(|r| Member { id: r.get(0), name: r.get(1), manages: r.get(2), seen: r.get(3), online: self.hub.is_there(r.get(0)) })
+            .map(|r| Member { id: r.get(0), name: r.get(1), manages: r.get(2), seen: r.get(3), online: begun && self.hub.is_there(r.get(0)) })
             .collect();
         let name: Option<String> = row.get(0);
         let other = people.iter().find(|p| p.id != user);
@@ -259,7 +274,7 @@ impl Talk {
 /// Holds a conversation until the end, so that its messages have one order. The membership is held too: whoever is removed
 /// at this moment cannot write anything afterwards.
 async fn hold(tx: &Transaction<'_>, user: Uuid, id: Uuid) -> Result<Held> {
-    let row = tx.query_opt(&format!("SELECT r.name IS NOT NULL, m.manages {MINE} WHERE r.id = $2 FOR NO KEY UPDATE OF r FOR SHARE OF m"), &[&user, &id]).await?.ok_or_else(gone)?;
+    let row = tx.query_opt(&format!("SELECT r.name IS NOT NULL, {MANAGES} {MINE} WHERE r.id = $2 FOR NO KEY UPDATE OF r FOR SHARE OF m"), &[&user, &id]).await?.ok_or_else(gone)?;
     Ok(Held { group: row.get(0), manages: row.get(1) })
 }
 struct Held {
@@ -297,6 +312,8 @@ async fn write(tx: &Transaction<'_>, room: Uuid, user: Uuid, draft: Draft<'_>) -
         &[&room, &number, &draft.id, &draft.kind, &user, &draft.about, &draft.text, &file, &file_name],
     )
     .await?;
+    // Of two people also the one who did not know of it yet, or had put it away
+    tx.execute("UPDATE talk_members SET shown = TRUE WHERE room_id = $1 AND NOT shown", &[&room]).await?;
     // Whoever writes has read what was there
     tx.execute("UPDATE talk_members SET seen = $3 WHERE room_id = $1 AND user_id = $2", &[&room, &user, &number]).await?;
     one(tx, room, number).await
@@ -332,6 +349,7 @@ async fn rooms(State(talk): App, Who(who, _): Who) -> Result<Json<Value>> {
                  {MINE}
                  LEFT JOIN talk_members p ON r.name IS NULL AND p.room_id = r.id AND p.user_id <> $1 LEFT JOIN users o ON o.id = p.user_id
                  LEFT JOIN LATERAL (SELECT * FROM talk_messages l WHERE l.room_id = r.id AND l.number >= m.since ORDER BY l.number DESC LIMIT 1) x ON TRUE {PEOPLE_OF_IT}
+                 WHERE m.shown
                  ORDER BY COALESCE(x.created_at, r.created_at) DESC, r.id"
             ),
             &[&who.user_id],
@@ -343,7 +361,7 @@ async fn rooms(State(talk): App, Who(who, _): Who) -> Result<Json<Value>> {
             id: r.get(0),
             group: r.get(1),
             name: r.get(2),
-            online: r.get::<_, Option<Uuid>>(3).is_some_and(|id| talk.hub.is_there(id)),
+            online: r.get(5) && r.get::<_, Option<Uuid>>(3).is_some_and(|id| talk.hub.is_there(id)),
             unread: r.get(4),
             last: r.get::<_, bool>(5).then(|| message(r, 6)),
         })
@@ -366,7 +384,7 @@ enum New {
 
 async fn not_too_many(tx: &Transaction<'_>, people: &[Uuid]) -> Result<()> {
     let full = tx
-        .query_opt("SELECT u.display_name FROM users u WHERE u.id = ANY($1) AND (SELECT COUNT(*) FROM talk_members m WHERE m.user_id = u.id) >= $2 LIMIT 1", &[&people, &MOST_ROOMS])
+        .query_opt("SELECT u.display_name FROM users u WHERE u.id = ANY($1) AND (SELECT COUNT(*) FROM talk_members m WHERE m.user_id = u.id AND m.shown) >= $2 LIMIT 1", &[&people, &MOST_ROOMS])
         .await?;
     match full {
         Some(row) => Err(fail(StatusCode::UNPROCESSABLE_ENTITY, "TOO_MANY", format!("{} is in {MOST_ROOMS} conversations already. Somebody has to leave some first.", row.get::<_, String>(0)))),
@@ -422,12 +440,13 @@ async fn create(State(talk): App, Who(who, _): Who, input: Body<New>) -> Result<
             let made = tx.execute("INSERT INTO talk_rooms (id, pair) VALUES ($1, $2) ON CONFLICT (pair) DO NOTHING", &[&id, &pair]).await? == 1;
             let room: Uuid = tx.query_one("SELECT id FROM talk_rooms WHERE pair = $1", &[&pair]).await?.get(0);
             if made {
-                not_too_many(&tx, &[who.user_id, person]).await?;
-                tx.execute("INSERT INTO talk_members (room_id, user_id) VALUES ($1, $2), ($1, $3)", &[&room, &who.user_id, &person]).await?;
+                not_too_many(&tx, &[who.user_id]).await?;
+                // The other one hears of it with the first message
+                tx.execute("INSERT INTO talk_members (room_id, user_id, shown) VALUES ($1, $2, TRUE), ($1, $3, FALSE)", &[&room, &who.user_id, &person]).await?;
             } else {
+                tx.execute("UPDATE talk_members SET shown = TRUE WHERE room_id = $1 AND user_id = $2 AND NOT shown", &[&room, &who.user_id]).await?;
                 status = StatusCode::OK;
             }
-            // The other one hears of it with the first message
             (room, vec![who.user_id])
         }
         New::Group { name, people } => {
@@ -515,14 +534,22 @@ async fn add_people(State(talk): App, Who(who, _): Who, id: Id, input: Body<Peop
     Ok(Json(room))
 }
 
-/// Somebody leaves, or is removed by those who manage the group.
+/// Somebody leaves, or is removed by those who manage the group. A conversation of two is only put away, until the next message.
 async fn remove_person(State(talk): App, Who(who, _): Who, path: Id<(Uuid, Uuid)>) -> Result<StatusCode> {
     let (id, person) = path.map_err(|_| gone())?.0;
     let mut client = talk.client().await?;
     let tx = crate::db::begin(&mut client).await?;
     let held = hold(&tx, who.user_id, id).await?;
     let leaves = person == who.user_id;
-    if leaves { held.must_be_group()? } else { held.must_manage()? }
+    if leaves && !held.group {
+        tx.execute("UPDATE talk_members SET shown = FALSE WHERE room_id = $1 AND user_id = $2", &[&id, &person]).await?;
+        tx.commit().await?;
+        talk.tell(&[person], &changed(id));
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    if !leaves {
+        held.must_manage()?;
+    }
     let before = people_of(&tx, id, i64::MAX).await?;
     // Somebody else did it a moment ago
     if !before.contains(&person) {
@@ -530,13 +557,6 @@ async fn remove_person(State(talk): App, Who(who, _): Who, path: Id<(Uuid, Uuid)
     }
     let said = note(&tx, id, who.user_id, if leaves { "left" } else { "removed" }, Some(person), "").await?;
     tx.execute("DELETE FROM talk_members WHERE room_id = $1 AND user_id = $2", &[&id, &person]).await?;
-    // A group is never left without somebody who can add people: then it is whoever was there first
-    tx.execute(
-        "UPDATE talk_members SET manages = TRUE WHERE room_id = $1 AND NOT EXISTS (SELECT 1 FROM talk_members WHERE room_id = $1 AND manages)
-           AND user_id = (SELECT m.user_id FROM talk_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = $1 ORDER BY u.disabled_at IS NOT NULL, m.joined_at, m.user_id LIMIT 1)",
-        &[&id],
-    )
-    .await?;
     let after = people_of(&tx, id, said.number).await?;
     if after.is_empty() {
         tx.execute("DELETE FROM talk_rooms WHERE id = $1", &[&id]).await?;
@@ -602,24 +622,27 @@ struct NewMessage {
 #[serde(rename_all = "camelCase")]
 struct Sent {
     message: Message,
-    /// The file is none that this person may share, so perhaps not everybody can open it
+    /// The file could not be shared with everybody, so perhaps not all of them can open it
     not_shared: bool,
 }
 
 impl Talk {
-    /// Lets everybody in the conversation open the file, with the rights of the person who sends it. False: they may not share it.
+    /// Lets everybody in the conversation open the file, with the rights of the person who sends it. False: not with all of them.
     async fn share(&self, headers: &HeaderMap, file: Uuid, with: &[Uuid]) -> Result<bool> {
+        let mut all = true;
         for person in with {
             let wish = json!({ "kind": "person", "itemId": file, "userId": person, "rights": "view" });
             if let Err(err) = self.api.ask(Method::POST, "/api/v1/shares", headers, |r| r.json(&wish)).await {
                 match &*err.code {
                     "ALREADY_SHARED" | "ALREADY_MEMBER" => {}
-                    "CANNOT_SHARE" => return Ok(false),
+                    "CANNOT_SHARE" | "TOO_MANY_SHARES" => return Ok(false),
+                    // Their account was disabled a moment ago
+                    _ if err.status == StatusCode::NOT_FOUND => all = false,
                     _ => return Err(err),
                 }
             }
         }
-        Ok(true)
+        Ok(all)
     }
 }
 
@@ -679,6 +702,10 @@ async fn send(State(talk): App, Who(who, headers): Who, id: Id, input: Body<NewM
     let people = people_of(&tx, id, message.number).await?;
     tx.commit().await?;
     talk.tell(&people, &news(id, &message));
+    if message.number == 1 {
+        // From now on each sees whether the other one is there
+        talk.tell(&people, &changed(id));
+    }
     Ok((StatusCode::CREATED, Json(Sent { message, not_shared })).into_response())
 }
 
@@ -750,7 +777,8 @@ mod tests {
     fn checks_what_is_typed() {
         assert_eq!(text_of("\n  a\r\n\tb  \n\n").unwrap(), "  a\n\tb");
         assert_eq!(text_of(" \n ").unwrap(), "");
-        assert!(text_of("\u{1b}").is_err());
+        assert_eq!(text_of("\u{1b}a\u{b}b\rc\0").unwrap(), "a\nb\nc");
+        assert_eq!(text_of("\0").unwrap(), "");
         assert!(text_of(&"ä".repeat(10_000)).is_ok());
         assert!(text_of(&"a".repeat(10_001)).is_err());
         assert_eq!(name_of("  Project \n team ").unwrap(), "Project team");

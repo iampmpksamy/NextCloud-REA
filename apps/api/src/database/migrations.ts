@@ -817,6 +817,8 @@ CREATE TABLE talk_members (
   -- Whoever is added later does not read what was written before
   since BIGINT NOT NULL DEFAULT 1,
   seen BIGINT NOT NULL DEFAULT 0,
+  -- In the list of this person. A conversation of two is not, before the first message and after it was put away.
+  shown BOOLEAN NOT NULL DEFAULT TRUE,
   joined_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (room_id, user_id)
 );

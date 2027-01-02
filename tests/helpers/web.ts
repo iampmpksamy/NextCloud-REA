@@ -28,27 +28,35 @@ export interface TestWeb {
   /** Matching requests wait so long, until the returned function is called. */
   slow(address: RegExp, ms: number): () => void;
   /** Ends the open lines of Talk, as a lost connection does. */
-  cut(): void;
+  cut(silently?: boolean): void;
   /** Ends all of these. */
   release(): void;
   close(): Promise<void>;
 }
 
 /** Passes an open line on, like nginx. The answer: closes it. */
-function passLine(req: http.IncomingMessage, socket: Duplex, head: Buffer, port: number, address: string): () => void {
+function passLine(req: http.IncomingMessage, socket: Duplex, head: Buffer, port: number, address: string): (silently?: boolean) => void {
+  let line: Duplex | undefined;
   const to = http.request({ port, path: address, headers: req.headers });
   to.on('response', (answer) => socket.end(`HTTP/1.1 ${answer.statusCode} No\r\nConnection: close\r\n\r\n`));
   to.on('error', () => socket.destroy());
-  to.on('upgrade', (answer, line, first) => {
+  to.on('upgrade', (answer, other, first) => {
+    line = other;
     const headers = Object.entries(answer.headers).map(([name, value]) => `${name}: ${String(value)}\r\n`).join('');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\n${headers}\r\n`);
     socket.write(first);
-    line.write(head);
-    socket.pipe(line).pipe(socket);
-    for (const [one, other] of [[socket, line], [line, socket]] as const) one.on('close', () => other.destroy()).on('error', () => other.destroy());
+    other.write(head);
+    socket.pipe(other).pipe(socket);
+    for (const [one, end] of [[socket, other], [other, socket]] as const) one.on('close', () => end.destroy()).on('error', () => end.destroy());
   });
   to.end();
-  return () => socket.destroy();
+  return (silently) => {
+    if (!silently) return void socket.destroy();
+    // Both sides believe that it is still open, and nothing arrives any more
+    line?.unpipe(socket);
+    socket.unpipe(line).resume();
+    line?.resume();
+  };
 }
 
 /** Serves the built pages with the headers of nginx, and passes /api on. Mail and documents go to the part in Rust, as in nginx. */
@@ -100,7 +108,7 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, services
     fs.createReadStream(file).pipe(res);
   });
   // Of Talk
-  const lines = new Set<() => void>();
+  const lines = new Set<(silently?: boolean) => void>();
   web.on('upgrade', (req, socket, head) => {
     if ([...fails.keys()].some((f) => f.test(req.url ?? ''))) return void socket.destroy();
     const cut = passLine(req, socket, head, servicesPort, req.url ?? '/');
@@ -136,8 +144,8 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, services
           fails.set(address, status);
           return () => void fails.delete(address);
         },
-        cut() {
-          for (const cut of lines) cut();
+        cut(silently) {
+          for (const cut of lines) cut(silently);
         },
         close: () => new Promise((done) => {
           for (const cut of lines) cut();

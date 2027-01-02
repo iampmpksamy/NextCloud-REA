@@ -232,7 +232,7 @@ export const CASES = [
   ['mails that nobody has asked for', 'apps/api/src/modules/notifications/notifications.service.ts', 'AND p.kind = $2 AND p.mail AND', 'AND p.kind = $2 AND', notifications],
   ['an open page keeps a forgotten session alive', 'apps/api/src/modules/auth/sessions.service.ts', 'r[\'stale\'] && !quietly', 'r[\'stale\']', notifications],
   ['going back to a backup loses the notices', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`INSERT INTO ${s}.notifications SELECT', '    if (!s) await tx.query(`INSERT INTO ${s}.notifications SELECT', notifications],
-  ['quiet requests hide what somebody does', 'apps/api/src/modules/auth/session.guard.ts', ' && req.method === \'GET\' && [\'/api/v1/notifications\', \'/api/v1/auth/check\'].includes(req.path)', '', notifications],
+  ['quiet requests hide what somebody does', 'apps/api/src/modules/auth/session.guard.ts', ' && (req.path === \'/api/v1/auth/check\' || (req.method === \'GET\' && req.path === \'/api/v1/notifications\'))', '', notifications],
   ['a mail tells about a share that has ended', 'apps/api/src/modules/notifications/notifications.service.ts', '${JOINED} WHERE ${holds(\'FALSE\')}', '${JOINED} WHERE $1::uuid IS NOT NULL', notifications],
   ['links of others in mails of the server', 'apps/api/src/modules/notifications/notifications.service.ts', 'const by = harmless(r[\'by_name\'], \'Somebody\');', 'const by = String(r[\'by_name\']);', notifications],
   ['unfinished uploads of others are listed', 'apps/api/src/modules/files/files.service.ts', 'WHERE u.user_id = $1 AND u.by_browser', 'WHERE $1::uuid IS NOT NULL AND u.by_browser', uploads],
@@ -305,5 +305,7 @@ export const CASES = [
   ['everybody in a group removes others', 'crates/server/src/talk/mod.rs', 'if self.manages { Ok(()) }', 'if self.manages || true { Ok(()) }', talk],
   ['messages are told to people who are not in the conversation', 'crates/server/src/talk/mod.rs', 'FROM talk_members WHERE room_id = $1 AND since <= $2"', 'FROM talk_members WHERE $1::uuid IS NOT NULL AND since <= $2"', talk],
   ['the line stays open after signing out', 'crates/server/src/talk/line.rs', '_ => return 4401,', '_ => continue,', talk],
+  ['a line is opened without a ticket', 'crates/server/src/talk/line.rs', 'find_map(|name| talk.hub.take(name));', 'find_map(|name| talk.hub.take(name)).or_else(|| talk.hub.tickets.lock().ok()?.drain().next().map(|(_, t)| t));', talk],
+  ['a page that goes away stores something without telling the others', 'crates/server/src/talk/mod.rs', 'tokio::spawn(next.run(request)).await.unwrap_or_else(|err| internal(format!("Stopped: {err}")).into_response())', 'next.run(request).await', talk],
   ['going back to a backup brings deleted conversations back', 'apps/api/src/modules/backup/copies.ts', 'await tx.query(`TRUNCATE ${s}.talk_rooms, ${s}.talk_members, ${s}.talk_messages`);', "await tx.query(`DELETE FROM ${s}.talk_rooms r WHERE EXISTS (SELECT 1 FROM public.talk_rooms l WHERE l.id = r.id)`);", 'tests/server/copies.test.ts']
 ];

@@ -114,6 +114,69 @@ describe('Talk in the browser', () => {
     await expect.poll(() => tom.getByText('Not sent.').count()).toBe(0);
   });
 
+  it('sends in the order in which it was written, as soon as the server answers', async () => {
+    // The line stays open meanwhile
+    const open = web.fail(/\/messages$/, 503);
+    await say('First of three', tom);
+    await tom.getByText('Not sent.').first().waitFor();
+    await say('Second of three', tom);
+    await expect.poll(() => tom.getByText('Not sent.').count()).toBe(2);
+    await say('Thrown away', tom);
+    await expect.poll(() => tom.getByText('Not sent.').count()).toBe(3);
+    await button('Discard', tom).last().click();
+    await expect.poll(() => tom.getByText('Thrown away').count()).toBe(0);
+    await button('Try again', tom).last().click();
+    open();
+    await expect.poll(() => texts(lena).then((t) => t.slice(-2)), { timeout: 12_000 }).toEqual(['First of three', 'Second of three']);
+    await expect.poll(() => tom.getByText('Not sent.').count()).toBe(0);
+    // Tried again while another one is on its way
+    const fail = web.fail(/\/messages$/, 503);
+    await say('Before', tom);
+    await tom.getByText('Not sent.').waitFor();
+    const held = web.hold(/\/messages$/);
+    await button('Try again', tom).click();
+    await say('After', tom);
+    fail();
+    held();
+    await expect.poll(() => texts(lena).then((t) => t.slice(-2)), { timeout: 12_000 }).toEqual(['Before', 'After']);
+    await expect.poll(() => tom.getByText('Sending…').count()).toBe(0);
+    web.release();
+  });
+
+  it('deletes what was thrown away, if it had arrived all the same', async () => {
+    // Without the line, which would tell that it has
+    const closed = web.fail(/talk\/(ticket|signaling)/);
+    web.cut();
+    const find = web.lose(/\/messages$/);
+    await say('Regretted', tom);
+    const stored = async () => (await server.storage.pool.query("SELECT 1 FROM talk_messages WHERE text = 'Regretted'")).rowCount;
+    await expect.poll(stored).toBe(1);
+    await button('Discard', tom).click();
+    find();
+    await expect.poll(stored, { timeout: 12_000 }).toBe(0);
+    closed();
+    await expect.poll(() => log(lena).getByText('Message deleted').count(), { timeout: 15_000 }).toBe(1);
+    expect(await log(tom).getByText('Regretted').count()).toBe(0);
+  });
+
+  it('notices a line that died without a word', async () => {
+    const p = await (await browser.newContext({ storageState: await lena.context().storageState() })).newPage();
+    await p.clock.install();
+    await p.goto(lena.url());
+    await field(p).waitFor();
+    await say('Heard', tom);
+    await log(p).getByText('Heard').waitFor();
+    web.cut(true);
+    await say('Not heard', tom);
+    await p.waitForTimeout(500);
+    expect(await log(p).getByText('Not heard').count()).toBe(0);
+    await p.clock.fastForward(75_000);
+    await log(p).getByText('Not heard').waitFor();
+    await p.context().close();
+    web.cut();
+    for (const on of [tom, lena]) await log(on).getByText('Not heard').waitFor();
+  });
+
   it('finds what was written while the line was gone', async () => {
     const room = tom.url().split('/').at(-1)!;
     const closed = web.fail(/talk\/(ticket|signaling)/);
@@ -156,7 +219,7 @@ describe('Talk in the browser', () => {
     await log(lena).getByText('A mistake').waitFor();
     await tom.getByRole('button', { name: /^Delete message of/ }).last().click();
     await button('Delete', tom).click();
-    await expect.poll(() => log(lena).getByText('Message deleted').count()).toBe(1);
+    await expect.poll(() => log(lena).getByText('Message deleted').count()).toBe(2);
     await expect.poll(() => log(tom).getByText('A mistake').count()).toBe(0);
     expect(await lena.getByRole('button', { name: /^Delete message of/ }).count()).toBe((await texts(lena)).filter((t) => t.startsWith('Looking')).length);
   });
@@ -210,6 +273,14 @@ describe('Talk in the browser', () => {
     await log(tom).getByText('Sent', { exact: true }).waitFor();
     await button('New messages', lena).click();
     await log(tom).getByText('Read', { exact: true }).waitFor();
+  });
+
+  it('puts a conversation of two away until the next message', async () => {
+    await button('Hide', lena).click();
+    await expect.poll(() => lena.url()).toBe(`${web.url}/talk`);
+    await expect.poll(() => entry('tom', lena).count()).toBe(0);
+    await say('Back again', tom);
+    await entry('tom', lena).getByText('1 new').waitFor();
   });
 
   it('fits a phone', async () => {

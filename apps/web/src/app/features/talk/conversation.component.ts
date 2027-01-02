@@ -36,6 +36,7 @@ const NEAR = 60;
         <span class="face" aria-hidden="true">{{ initials(r.name) }}</span>
         <div class="title"><h2>{{ r.name }}</h2><small>{{ about() }}</small></div>
         @if (r.group) { <button type="button" class="btn btn-secondary btn-sm" (click)="show({ kind: 'people' })"><dainas-icon name="users" [size]="18" /> People</button> }
+        @else { <button type="button" class="btn btn-secondary btn-sm" title="Out of the list, until the next message" (click)="putAway()">Hide</button> }
       }
     </header>
     @if (error()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span><button type="button" class="btn btn-secondary btn-sm" (click)="begin()">Try again</button></div> }
@@ -78,7 +79,7 @@ const NEAR = 60;
       </div>
       @if (below()) { <button type="button" class="btn btn-primary btn-sm new" (click)="toEnd()">New messages</button> }
       @if (notOpened(); as text) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ text }}</span><button type="button" class="btn btn-secondary btn-sm" (click)="notOpened.set(null)">Close</button></div> }
-      @if (notShared(); as name) { <div class="alert-banner" data-tone="warning" role="status"><span>You may not share “{{ name }}”. Only those who can open it already will see it.</span><button type="button" class="btn btn-secondary btn-sm" (click)="talk.notShared.set(null)">Close</button></div> }
+      @if (notShared(); as name) { <div class="alert-banner" data-tone="warning" role="status"><span>“{{ name }}” could not be shared with everybody here. Perhaps not all of them can open it.</span><button type="button" class="btn btn-secondary btn-sm" (click)="talk.notShared.set(null)">Close</button></div> }
       @if (r.active) {
         <form (ngSubmit)="send()">
           @if (files().length) {
@@ -226,7 +227,7 @@ export class ConversationComponent {
   readonly below = signal(false);
   readonly days = computed(() => byDay(this.messages()));
   /** Without what has arrived: that can be known from the line before the answer comes */
-  readonly waiting = computed(() => this.talk.outgoing().filter((o) => o.room === this.id() && !this.messages().some((m) => m.id === o.id)));
+  readonly waiting = computed(() => this.talk.outgoing().filter((o) => o.room === this.id() && !o.discarded && !this.messages().some((m) => m.id === o.id)));
   readonly notShared = computed(() => (this.talk.notShared()?.room === this.id() ? this.talk.notShared()!.name : null));
   readonly there = computed(() => this.room()?.people.map((p) => p.id) ?? []);
   readonly about = computed(() => {
@@ -267,6 +268,8 @@ export class ConversationComponent {
   private catching = false;
   private missed = false;
   private seen = 0;
+  /** What has changed in older messages while these were on their way here */
+  private late: TalkMessage[] | null = null;
   /** The person looks at the newest message */
   private atEnd = true;
 
@@ -322,7 +325,7 @@ export class ConversationComponent {
     this.error.set(null);
     this.below.set(false);
     this.loading.set(true);
-    [this.mark, this.seen, this.atEnd, this.catching, this.missed] = [0, 0, true, false, false];
+    [this.mark, this.seen, this.atEnd, this.catching, this.missed, this.late] = [0, 0, true, false, false, null];
     try {
       const [room, page] = await Promise.all([this.state.client.getTalkRoom(id), this.state.client.listTalkMessages(id)]);
       if (request !== this.request) return;
@@ -347,6 +350,7 @@ export class ConversationComponent {
       void this.catchUp();
       return void this.again();
     }
+    if (news.type === 'alive') return;
     if (news.type === 'online') return this.change((p) => (p.id === news.person ? { ...p, online: news.online } : p));
     if (news.room !== this.id()) return;
     if (news.type === 'seen') return this.change((p) => (p.id === news.person ? { ...p, seen: Math.max(p.seen, news.number) } : p));
@@ -405,7 +409,8 @@ export class ConversationComponent {
     const last = this.messages().at(-1)?.number ?? 0;
     for (const m of news) {
       // A change of something older than what is shown comes with the older ones
-      if (m.number >= first && (all.get(m.number)?.mark ?? 0) <= m.mark) all.set(m.number, m);
+      if (m.number < first) this.late?.push(m);
+      else if ((all.get(m.number)?.mark ?? 0) <= m.mark) all.set(m.number, m);
     }
     this.messages.set([...all.values()].sort((a, b) => a.number - b.number));
     const added = this.messages().filter((m) => m.number > last);
@@ -420,11 +425,13 @@ export class ConversationComponent {
     const box = this.log()!.nativeElement;
     const request = this.request;
     this.loading.set(true);
+    const late: TalkMessage[] = (this.late = []);
     try {
       const page = await this.state.client.listTalkMessages(this.id(), { before: this.messages()[0]!.number });
       if (request !== this.request) return;
       const [height, top] = [box.scrollHeight, box.scrollTop];
-      this.messages.update((all) => [...page.items, ...all]);
+      this.late = null;
+      this.messages.update((all) => [...page.items.map((m) => late.findLast((l) => l.number === m.number && l.mark > m.mark) ?? m), ...all]);
       this.more.set(page.more);
       // What was in sight stays there
       afterNextRender({ write: () => {
@@ -554,6 +561,18 @@ export class ConversationComponent {
     this.name = this.room()!.name;
     this.dialog.set(d);
   }
+  /** A conversation of two. It comes back with the next message, or when somebody begins it again. */
+  async putAway(): Promise<void> {
+    const id = this.id();
+    this.error.set(null);
+    try {
+      await this.state.client.removeFromTalkRoom(id, this.me);
+      void this.talk.load(true);
+      if (id === this.id()) await this.router.navigate(['/talk']);
+    } catch (err) {
+      if (id === this.id()) this.error.set(this.state.errorText(err));
+    }
+  }
   back(d: Open): void {
     if (d.kind === 'people' || d.kind === 'message') this.dialog.set(null);
     else this.show({ kind: 'people' });
@@ -565,22 +584,29 @@ export class ConversationComponent {
     this.busy.set(true);
     this.wrong.set(null);
     try {
-      if (d.kind === 'add') this.room.set(await client.addToTalkRoom(id, this.chosen().map((p) => p.id)));
-      if (d.kind === 'name') this.room.set(await client.renameTalkRoom(id, this.name));
+      if (d.kind === 'add' || d.kind === 'name') {
+        const room = await (d.kind === 'add' ? client.addToTalkRoom(id, this.chosen().map((p) => p.id)) : client.renameTalkRoom(id, this.name));
+        if (id === this.id()) this.room.set(room);
+      }
       if (d.kind === 'remove') await client.removeFromTalkRoom(id, d.who.id).then(() => this.again());
-      if (d.kind === 'message') this.hear({ type: 'message', room: id, message: await client.removeTalkMessage(id, d.message.id) });
+      if (d.kind === 'message') {
+        const message = await client.removeTalkMessage(id, d.message.id);
+        this.hear({ type: 'message', room: id, message });
+      }
       if (d.kind === 'leave' || d.kind === 'delete') {
         this.request += 1; // What the line says about it is no news here
         await (d.kind === 'leave' ? client.removeFromTalkRoom(id, this.me) : client.removeTalkRoom(id));
         void this.talk.load(true);
         this.dialog.set(null);
-        await this.router.navigate(['/talk']);
+        if (id === this.id()) await this.router.navigate(['/talk']);
         return;
       }
+      // With the button of the browser another one may be open by now
+      if (id !== this.id()) return;
       if (d.kind === 'message') this.dialog.set(null);
       else this.show({ kind: 'people' });
     } catch (err) {
-      this.wrong.set(this.state.errorText(err));
+      if (id === this.id()) this.wrong.set(this.state.errorText(err));
     } finally {
       this.busy.set(false);
     }

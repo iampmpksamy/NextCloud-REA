@@ -760,6 +760,7 @@ export class DainasCloudClient {
     return this.request(`/talk/rooms/${encodeURIComponent(id)}/people`, 'POST', { people });
   }
   /** Oneself: leaves the group. */
+  /** Oneself: leaves the group, or puts a conversation of two away until the next message */
   removeFromTalkRoom(id: string, person: string): Promise<void> {
     return this.request(`/talk/rooms/${encodeURIComponent(id)}/people/${encodeURIComponent(person)}`, 'DELETE');
   }
@@ -775,9 +776,10 @@ export class DainasCloudClient {
     return this.request(`/talk/rooms/${encodeURIComponent(id)}/messages/${encodeURIComponent(message)}`, 'DELETE');
   }
   talkSeen(id: string, number: number): Promise<void> {
-    return this.request(`/talk/rooms/${encodeURIComponent(id)}/seen`, 'PUT', { number });
+    // Said by the page itself, so it is no sign that somebody is using it
+    return this.send(`/talk/rooms/${encodeURIComponent(id)}/seen`, 'PUT', { number }, undefined, true);
   }
-  /** Opens one line to `/talk/signaling`, within half a minute. It is the first thing that is sent there. */
+  /** Opens one line to `/talk/signaling`, within half a minute: shown there as the second protocol, after `dainas-talk`. */
   async talkTicket(): Promise<string> {
     return (await this.look<{ ticket: string }>('/talk/ticket', true)).ticket;
   }

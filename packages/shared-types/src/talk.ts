@@ -65,12 +65,14 @@ export interface NewTalkMessage {
 }
 export interface SentTalkMessage {
   message: TalkMessage;
-  /** The sender may not share the file, so perhaps not everybody can open it */
+  /** The file could not be shared with everybody, so perhaps not all of them can open it */
   notShared: boolean;
 }
 /** What comes over the open line */
 export type TalkNews =
   | { type: 'ready' }
+  /** Every 25 seconds, so that the page notices when the line has died */
+  | { type: 'alive' }
   | { type: 'message'; room: string; message: TalkMessage }
   /** Its name or its people have changed, or the person is not in it any more */
   | { type: 'room'; room: string }

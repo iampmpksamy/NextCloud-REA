@@ -1,6 +1,6 @@
 //! The open line of a page. The server tells there what has just happened; nothing is stored because of it.
 //! Browsers cannot put a header on a line, so the page first gets a ticket with a normal request, which is protected like
-//! every other one, and shows it as the first thing on the line. In the address it would end up in logs. The ticket is
+//! every other one, and shows it when it opens the line. In the address it would end up in logs. The ticket is
 //! read, not made with a write, because an open page is no sign that somebody is using it; foreign pages cannot read it.
 
 use super::{App, Talk, Who};
@@ -23,8 +23,6 @@ const TICKET_LASTS: Duration = Duration::from_secs(30);
 const MOST_TICKETS: usize = 50;
 /// Tabs and devices of one person
 const MOST_LINES: usize = 50;
-/// Lines that have not shown a ticket yet, for everybody together
-const MOST_STRANGERS: usize = 200;
 /// What may wait for one page. One that reads more slowly is cut off, and then asks for what it has missed.
 const WAITING: usize = 200;
 const LARGEST: usize = 64 * 1024;
@@ -46,7 +44,6 @@ struct Line {
 pub struct Hub {
     tickets: Mutex<HashMap<String, Ticket>>,
     lines: Mutex<HashMap<Uuid, Vec<Line>>>,
-    strangers: Arc<()>,
 }
 
 impl Hub {
@@ -110,27 +107,24 @@ pub async fn ticket(State(talk): App, Who(person, headers): Who) -> Result<Json<
     Ok(Json(json!({ "ticket": ticket })))
 }
 
-pub async fn open(State(talk): App, upgrade: WebSocketUpgrade) -> Result<Response> {
-    let stranger = talk.hub.strangers.clone();
-    if Arc::strong_count(&stranger) > MOST_STRANGERS + 1 {
-        return Err(fail(StatusCode::SERVICE_UNAVAILABLE, "BUSY", "Too much is going on at once. Try again in a moment."));
-    }
-    Ok(upgrade.max_message_size(LARGEST).max_frame_size(LARGEST).on_upgrade(move |socket| serve(talk, socket, stranger)))
+/// The ticket comes as a name of a protocol, the only thing that a page can say before the line is open. So nobody else
+/// ever gets one, and strangers cannot take the place of others.
+const PROTOCOL: &str = "dainas-talk";
+
+pub async fn open(State(talk): App, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Result<Response> {
+    let said = headers.get_all("sec-websocket-protocol").iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).map(str::trim);
+    let ticket = said.filter(|name| *name != PROTOCOL).find_map(|name| talk.hub.take(name));
+    // The page gets another ticket, and learns there if it is signed out
+    let ticket = ticket.ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "TICKET_REQUIRED", "This line can only be opened with a ticket."))?;
+    Ok(upgrade.protocols([PROTOCOL]).max_message_size(LARGEST).max_frame_size(LARGEST).on_upgrade(move |socket| serve(talk, socket, ticket)))
 }
 
 async fn end(mut socket: WebSocket, code: u16) {
     let _ = socket.send(Message::Close(Some(CloseFrame { code, reason: Utf8Bytes::default() }))).await;
 }
 
-async fn serve(talk: Arc<Talk>, mut socket: WebSocket, stranger: Arc<()>) {
-    let first = tokio::time::timeout(Duration::from_secs(10), socket.recv()).await;
-    let shown = match &first {
-        Ok(Some(Ok(Message::Text(text)))) => talk.hub.take(text.as_str()),
-        _ => None,
-    };
-    drop(stranger);
-    // 4401: the page gets another ticket, and learns there if it is signed out
-    let Some(Ticket { person, mut headers, .. }) = shown else { return end(socket, 4401).await };
+async fn serve(talk: Arc<Talk>, mut socket: WebSocket, ticket: Ticket) {
+    let Ticket { person, mut headers, .. } = ticket;
     let (user, id) = (person.user_id, Uuid::new_v4());
     let Some((mut from, came)) = talk.hub.join(user, id) else { return end(socket, 4429).await };
     if came {
@@ -154,6 +148,7 @@ async fn converse(talk: &Talk, socket: &mut WebSocket, from: &mut mpsc::Receiver
         return 1000;
     }
     let mut ping = tokio::time::interval(PING);
+    ping.reset();
     let mut check = tokio::time::interval(talk.check);
     check.reset();
     let mut heard = Instant::now();
@@ -175,7 +170,12 @@ async fn converse(talk: &Talk, socket: &mut WebSocket, from: &mut mpsc::Receiver
                 if heard.elapsed() > PING * 3 {
                     return 4408;
                 }
-                Message::Ping(Bytes::new())
+                // The browser answers the first one, and shows only the second one to the page. That one can then tell a quiet
+                // line from one that died without a word.
+                if !matches!(tokio::time::timeout(Duration::from_secs(20), socket.send(Message::Ping(Bytes::new()))).await, Ok(Ok(()))) {
+                    return 1000;
+                }
+                Message::Text(Utf8Bytes::from_static(r#"{"type":"alive"}"#))
             }
             _ = check.tick() => {
                 match talk.api.person(&Method::GET, headers).await {
@@ -194,10 +194,10 @@ async fn converse(talk: &Talk, socket: &mut WebSocket, from: &mut mpsc::Receiver
 }
 
 impl Talk {
-    /// To everybody who shares a conversation with this person, and to nobody else.
+    /// To everybody who shares a conversation with this person in which something was written, and to nobody else.
     async fn tell_presence(&self, user: Uuid, online: bool) {
         let ask = async {
-            let rows = self.client().await?.query("SELECT DISTINCT o.user_id FROM talk_members m JOIN talk_members o ON o.room_id = m.room_id AND o.user_id <> m.user_id WHERE m.user_id = $1", &[&user]).await?;
+            let rows = self.client().await?.query("SELECT DISTINCT o.user_id FROM talk_members m JOIN talk_members o ON o.room_id = m.room_id AND o.user_id <> m.user_id JOIN talk_rooms r ON r.id = m.room_id AND r.clock > 0 WHERE m.user_id = $1", &[&user]).await?;
             Ok::<_, crate::error::Failure>(rows.iter().map(|r| r.get(0)).collect::<Vec<Uuid>>())
         };
         // Why not is in the log. Whoever loads the page sees it then.
