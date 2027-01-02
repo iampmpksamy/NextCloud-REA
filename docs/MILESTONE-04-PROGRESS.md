@@ -1,6 +1,6 @@
 # Milestone 04: progress
 
-Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Begun; nothing of it is released.**
+Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Part of 0.4.0, which is prepared and not published yet.** The apps for Windows and Linux are not in it, because nothing is signed yet.
 
 | # | Work package | State |
 |---|---|---|

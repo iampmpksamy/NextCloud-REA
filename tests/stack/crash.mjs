@@ -8,7 +8,8 @@
  * full:   the backup disk fills up, at any point of a backup.
  * out:    all files out of the volumes, without the server.
  * uploads: the client of the web app sends 2 GB and is interrupted at every single part. Needs the packages built, and 6 GB of space.
- * upgrade: version 0.2.0 with files in it, updated to this one, back again, and updated once more. Needs the whole git history.
+ * upgrade: version 0.3.0 with files in it, updated to this one, back again, and updated once more. UPGRADE_FROM=0.2.0 begins with that one.
+ *          Needs the commit of that version in git.
  * large:  LARGE_GB (default 50, at least 12) in total on the disk, half files and half backup, then the machine is lost. Takes long.
  * The parts can run at the same time, except large.
  * Uses its own project name, volumes and port, and removes all of them at the end.
@@ -28,8 +29,9 @@ import { promisify } from 'node:util';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const part = process.argv[2];
 const PORTS = { crash: '14210', rescue: '14211', backup: '14212', replace: '14213', full: '14214', large: '14215', out: '14216', uploads: '14217', upgrade: '14218' };
-/** The last commit of the version before this one. */
-const BEFORE = '63782a87c545b105e781ce609a0f011aaaadee13';
+/** The last commits of the versions that can be updated to this one. */
+const BEFORE = { '0.2.0': '63782a87c545b105e781ce609a0f011aaaadee13', '0.3.0': '66e7307ef2fb3d27e5f471a8a36d118919c828a5' }[process.env.UPGRADE_FROM ?? '0.3.0'];
+if (!BEFORE) throw new Error('UPGRADE_FROM: 0.2.0 or 0.3.0');
 if (!PORTS[part]) throw new Error('Usage: node tests/stack/crash.mjs crash|rescue|backup|replace|full|out|uploads|upgrade|large [--no-build]');
 const project = `dainas-stack-test-${part}`;
 const port = process.env.STACK_PORT ?? PORTS[part];
@@ -1036,6 +1038,8 @@ async function upgrades(owner, pc) {
     [(await save('film.bin', film)).id, sha256(film)],
     [(await save('plan.txt', Buffer.from('The plan of the office'), { spaceId: office.id })).id, sha256(Buffer.from('The plan of the office'))]
   ];
+  // Until 0.4.0 these could lie side by side. Afterwards the younger one has a number
+  for (const name of ['report.txt', 'report.txt.']) kept.push([(await save(name, Buffer.from(`This is ${name}`))).id, sha256(Buffer.from(`This is ${name}`))]);
   const thrown = await save('thrown away.txt', Buffer.from('not needed'));
   await call('DELETE', `/files/${thrown.id}`, { as: pc });
   const half = await begin(pc, 'half.bin', film);
@@ -1064,6 +1068,12 @@ async function upgrades(owner, pc) {
   check((await complete(pc, half.id, film)).json.sha256 === sha256(film), 'an upload that began before the update is finished after it');
   await until('words in files from before the update are found', async () => (await call('GET', '/search?q=zebra', { as: pc })).json.items[0]?.name === 'letter.txt', 60);
   await save('after.txt', Buffer.from('written after the update'));
+  const reports = async (as) => (await call('GET', '/files', { as })).json.items.map((i) => i.name).filter((n) => n.startsWith('report')).sort().join(', ');
+  check((await reports(pc)) === 'report (2).txt, report.txt' || (await reports(pc)) === 'report.txt, report.txt (2)', `two names that Windows takes for one were told apart (${await reports(pc)})`);
+  // The part in Rust starts with the update, and knows who was signed in before
+  for (const url of ['/mail/accounts', '/boards', '/talk/rooms', '/calendars']) {
+    if (await until(`${url} answers`, async () => (await call('GET', url, { as: owner })).status === 200, 60)) check(true, `${url} answers whoever was signed in before the update`);
+  }
   audit();
 
   // Back
@@ -1079,6 +1089,7 @@ async function upgrades(owner, pc) {
   let me = await signIn();
   const names = async () => (await call('GET', '/files', { as: me })).json.items.map((i) => i.name);
   check((await version()) === from && (await right(me)) && !(await names()).includes('after.txt'), `back on ${from}, as it was before the update`);
+  check((await reports(me)) === 'report.txt, report.txt.', 'the two names are as they were');
   await call('POST', '/files/folders', { as: me, body: { parentId: null, name: 'made in between' } });
 
   // And once more

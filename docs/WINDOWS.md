@@ -14,7 +14,7 @@
 Nothing is published yet, so the installer has to be built, see below. Start `6dainas-cloud_…_x86_64_setup.exe`. The file is **not signed yet**: Windows warns before it starts it, and it should, because it cannot know who made it. Compare the file with `SHA256SUMS` first:
 
 ```powershell
-Get-FileHash .\6dainas-cloud_0.4.0-dev_x86_64_setup.exe
+Get-FileHash .\6dainas-cloud_0.4.0_x86_64_setup.exe
 ```
 
 | Without questions | |

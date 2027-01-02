@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "dainas-desktop-core"
-version = "0.4.0-dev"
+version = "0.4.0"
 dependencies = [
  "dainas-sync-contracts",
  "dainas-sync-engine",
@@ -486,7 +486,7 @@ dependencies = [
 
 [[package]]
 name = "dainas-server"
-version = "0.4.0-dev"
+version = "0.4.0"
 dependencies = [
  "aes-gcm",
  "ammonia",
@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "dainas-sync-contracts"
-version = "0.4.0-dev"
+version = "0.4.0"
 dependencies = [
  "serde_json",
  "unicode-normalization",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "dainas-sync-engine"
-version = "0.4.0-dev"
+version = "0.4.0"
 dependencies = [
  "dainas-sync-contracts",
  "rusqlite",
