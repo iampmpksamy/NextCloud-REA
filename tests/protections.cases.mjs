@@ -2,6 +2,7 @@
 const auth = 'apps/api/src/modules/auth';
 const mail = 'tests/server/mail.test.ts';
 const office = 'tests/server/office.test.ts';
+const boards = 'tests/server/boards.test.ts';
 const s3 = 'tests/server/backup-s3.test.ts';
 const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags, leftovers, files, notifications, recent] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags', 'leftovers', 'files', 'notifications', 'recent'].map((t) => `tests/server/${t}.test.ts`);
 
@@ -291,5 +292,10 @@ export const CASES = [
   ['a document ends the lock of another program', 'apps/api/src/modules/files/locks.service.ts', "if (office && r['office'] !== office) fail", "if (false) fail", office],
   ['a session is opened with its number alone', 'apps/api/src/modules/auth/sessions.service.ts', "said = JSON.parse(this.key.open('office-session', sealed)) as typeof said;", "said = { session: sealed, until: 1e12 };", office],
   ['whoever lost a document goes on writing in it', 'crates/server/src/office/socket.rs', 'may.is_none() || (writes', 'false && may.is_none() || (writes', office],
-  ['the office server turns files of strangers into others', 'infrastructure/docker/nginx.conf', '  "~*^[^?]*(/\\.|%2e)" 0;\n', '', 'tests/security/office-address.test.ts']
+  ['the office server turns files of strangers into others', 'infrastructure/docker/nginx.conf', '  "~*^[^?]*(/\\.|%2e)" 0;\n', '', 'tests/security/office-address.test.ts'],
+  ['the board of somebody else opens with its ID', 'crates/server/src/boards.rs', 's.id = b.space_id JOIN memberships m ON m.space_id = s.id AND m.user_id = $1 JOIN users me', 's.id = b.space_id JOIN memberships m ON m.space_id = s.id AND (m.user_id = $1 OR TRUE) JOIN users me', boards],
+  ['a board is made in the workspace of somebody else', 'crates/server/src/boards.rs', 'FROM spaces s JOIN memberships m ON m.space_id = s.id AND m.user_id = $1 JOIN users me', 'FROM spaces s JOIN memberships m ON m.space_id = s.id AND (m.user_id = $1 OR TRUE) JOIN users me', boards],
+  ['a card goes to the board of somebody else', 'crates/server/src/boards.rs', 'WHERE id = $1 AND board_id = $2"', 'WHERE id = $1 AND $2::uuid IS NOT NULL"', boards],
+  ['everybody deletes the board of a workspace', 'crates/server/src/boards.rs', 'if may { Ok(()) }', 'if may || true { Ok(()) }', boards],
+  ['a card is overwritten that somebody else has changed', 'crates/server/src/boards.rs', 'if now != version {', 'if false && now != version {', boards]
 ];

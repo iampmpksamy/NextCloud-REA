@@ -45,6 +45,7 @@ import type {
   MailPlace,
   MailAttached,
   OfficeKinds, OfficeSession, MailSending,
+  Board, BoardCard, BoardEntry, BoardList, ChangeCard, NewCard,
   MailSettings,
   MailSettingsInput,
   NewPassword,
@@ -686,6 +687,53 @@ export class DainasCloudClient {
   /** Says what became of it: it may have left a moment before. */
   async callBackMail(id: string): Promise<MailSending> {
     return (await this.request<{ sending: MailSending }>(`/mail/sending/${encodeURIComponent(id)}`, 'DELETE')).sending;
+  }
+
+  // ── Boards ── Every change gives back the whole board, as it is then.
+  async listBoards(): Promise<BoardEntry[]> {
+    return (await this.request<{ items: BoardEntry[] }>('/boards')).items;
+  }
+  /** Without `spaceId`: in the personal space. */
+  createBoard(input: { name: string; spaceId?: string }): Promise<Board> {
+    return this.request('/boards', 'POST', input);
+  }
+  /** `state`: what the page has. Undefined: nothing has changed since. `quietly`: asked by the page itself, see `listNotifications` */
+  async getBoard(id: string, state?: string, quietly = false): Promise<Board | undefined> {
+    return this.look(`/boards/${encodeURIComponent(id)}${state ? `?state=${encodeURIComponent(state)}` : ''}`, quietly);
+  }
+  renameBoard(id: string, name: string): Promise<Board> {
+    return this.request(`/boards/${encodeURIComponent(id)}`, 'PATCH', { name });
+  }
+  /** With everything on it. There is no trash for it. */
+  removeBoard(id: string): Promise<void> {
+    return this.request(`/boards/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  createBoardList(board: string, name: string): Promise<Board> {
+    return this.request(`/boards/${encodeURIComponent(board)}/lists`, 'POST', { name });
+  }
+  /** `before`: another list, or null for the end. */
+  changeBoardList(board: string, id: string, input: { name?: string; done?: boolean; before?: string | null }): Promise<Board> {
+    return this.request(`/boards/${encodeURIComponent(board)}/lists/${encodeURIComponent(id)}`, 'PATCH', input);
+  }
+  /** With the cards that the person knows about. If there are others by now, nothing is deleted. */
+  removeBoardList(board: string, list: BoardList): Promise<Board> {
+    return this.request(`/boards/${encodeURIComponent(board)}/lists/${encodeURIComponent(list.id)}`, 'DELETE', { versions: list.cards.map((c) => c.version) });
+  }
+  createCard(board: string, input: NewCard): Promise<Board> {
+    return this.request(`/boards/${encodeURIComponent(board)}/cards`, 'POST', input);
+  }
+  getCard(id: string): Promise<{ id: string; notes: string; version: string }> {
+    return this.request(`/cards/${encodeURIComponent(id)}`);
+  }
+  changeCard(id: string, input: ChangeCard): Promise<Board> {
+    return this.request(`/cards/${encodeURIComponent(id)}`, 'PATCH', input);
+  }
+  /** `before`: another card of that list, or null for the end. */
+  moveCard(id: string, list: string, before: string | null): Promise<Board> {
+    return this.request(`/cards/${encodeURIComponent(id)}`, 'PATCH', { list, before });
+  }
+  removeCard(card: BoardCard): Promise<Board> {
+    return this.request(`/cards/${encodeURIComponent(card.id)}?version=${card.version}`, 'DELETE');
   }
 
   // ── Office ──

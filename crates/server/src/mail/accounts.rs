@@ -179,7 +179,7 @@ impl Accounts {
     /// Together with its entry in the audit log, so that neither exists without the other.
     pub async fn save(&self, person: &Person, account: &Account, new: bool) -> Result<()> {
         let mut client = self.db.get().await?;
-        let tx = client.transaction().await?;
+        let tx = crate::db::begin(&mut client).await?;
         // Held until the end: the key must not be given up in between
         let key_id: String = tx.query_opt("SELECT value FROM settings WHERE key = 'server_key_id' FOR SHARE", &[]).await?.map(|r| r.get(0)).unwrap_or_default();
         let sealed = self.key.sealer(&key_id).await?.seal(&purpose(account.id, &account.imap, &account.smtp), &account.password)?;
@@ -219,7 +219,7 @@ impl Accounts {
 
     pub async fn remove(&self, person: &Person, id: Uuid) -> Result<()> {
         let mut client = self.db.get().await?;
-        let tx = client.transaction().await?;
+        let tx = crate::db::begin(&mut client).await?;
         let row = tx.query_opt("DELETE FROM mailboxes WHERE id = $1 AND user_id = $2 RETURNING address", &[&id, &person.user_id]).await?.ok_or_else(not_found)?;
         Self::note(&tx, person, "mailbox.removed", row.get(0)).await?;
         tx.commit().await?;

@@ -61,7 +61,7 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, services
         res.writeHead(status, { 'Content-Type': 'application/json' }).end('{"code":"INTERNAL","message":"Something went wrong."}');
         return;
       }
-      const api = http.request({ port: servicesPort && /^\/api\/v1\/(mail|office)(\/|$)/.test(url.pathname) ? servicesPort : apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
+      const api = http.request({ port: servicesPort && /^\/api\/v1\/(mail|office|boards|cards)(\/|$)/.test(url.pathname) ? servicesPort : apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
         if ([...losses].some((l) => l.test(url.pathname))) return void answer.resume().on('end', () => res.destroy());
         res.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(res);

@@ -1,6 +1,6 @@
 # Milestone 06: progress
 
-Calendar, tasks, contacts, notes, photos, media, activity, mail and documents in the browser. Made from `milestone/04-sync`. **Built; nothing of it is released.** The owner chose on 1 January 2027 to begin M06 with the browser, before the apps of M05. Mail followed on the same day, its server part in Rust. Office came after it.
+Calendar, tasks, contacts, notes, photos, media, activity, mail, documents and boards in the browser. Made from `milestone/04-sync`. **Built; nothing of it is released.** The owner chose on 1 January 2027 to begin M06 with the browser, before the apps of M05. Mail followed on the same day, its server part in Rust. Office came after it.
 
 | Work package | State |
 |---|---|
@@ -10,8 +10,8 @@ Calendar, tasks, contacts, notes, photos, media, activity, mail and documents in
 | Photos, media | Built, see below |
 | Activity | Built, see below |
 | Mail | Built: [guide](MAIL.md), [ADR-027](adr/ADR-027-the-server-in-rust-beside-the-one-in-typescript.md). The owner decides about the ADR and about two libraries under the MPL-2.0 |
-| Office | Built: [guide](OFFICE.md), [ADR-028](adr/ADR-028-documents-in-an-office-server-beside-ours.md). The owner decides about the ADR, that is about Collabora |
-| Boards | Not begun |
+| Office | Built: [guide](OFFICE.md), [ADR-028](adr/ADR-028-documents-in-an-office-server-beside-ours.md). The owner agreed to Collabora on 2 January 2027 |
+| Boards | Built: [guide](BOARDS.md) |
 | Talk | M07 |
 
 ## Notes
@@ -54,6 +54,12 @@ What it can and cannot do is in the [guide](MAIL.md). The part of the server is 
 What it can and cannot do is in the [guide](OFFICE.md). Everything was tried together in containers as in `office.yml`: the office server without any rights of the system and without the internet, our web server in front of it, a new document made, changed and stored.
 
 **Different from the design:** the design shows an editor of our own look. What is seen inside the frame is the editor of Collabora.
+
+## Boards
+
+What they can and cannot do is in the [guide](BOARDS.md). The server part is `crates/server/src/boards.rs`.
+
+**Different from the design:** no button "Share", because a board is there for everybody in its workspace. A list can be marked as finished, so that nothing in it is shown as late.
 
 ## Independent review
 
@@ -116,9 +122,23 @@ Left: a program that asks for several thousand entries in one request gets an er
 | An office server that was still starting was not found until the page was loaded anew | It is asked again every minute |
 | An address with capitals or with `:443` never opened | It is brought into the usual form |
 
+**Boards** were looked at by another one: no P0, one P1 and ten P2. All are changed, each with a test where it can be seen, and nobody has looked at these last changes again.
+
+| Found | Now |
+|---|---|
+| P1: a card that could not be stored in its new place was shown there as if it were, after the connection had been gone for a moment | The page asks for the whole board |
+| Deleting a list could take a card along that the person had not seen | Nothing is deleted then |
+| Saving a list undid what others had changed in it | Only what was changed is sent |
+| Changes and the deletion of their workspace waited for each other | The workspace comes first |
+| When the board was deleted, an open card could not say so | It does, and what was typed stays |
+| The keyboard lost its place after a card was opened or moved | It stays at the card |
+| "Delete" and then "Cancel" threw away what was typed | "Back" goes back to it |
+| A card could not be saved after one of its people had left | It can |
+| The reason why a card jumped back disappeared by itself, and a card that was gone was not mentioned | It stays, and it is |
+
 ## Database
 
-Steps 16 to 19. New tables: `collections`, `entries`, `gone_entries`, `pictures`, `mailboxes`. App passwords say what they open; those that exist open files, as before. Step 19: a lock can belong to the office server.
+Steps 16 to 20. New tables: `collections`, `entries`, `gone_entries`, `pictures`, `mailboxes`, `boards`, `board_lists`, `cards`, `card_people`. App passwords say what they open; those that exist open files, as before. Step 19: a lock can belong to the office server.
 
 ## Tests
 
@@ -134,8 +154,9 @@ Steps 16 to 19. New tables: `collections`, `entries`, `gone_entries`, `pictures`
 | Documents: token, rights, lock, versions, losing the file, with a made-up office server | `tests/server/office.test.ts` |
 | What of the office server can be reached from outside | `tests/security/office-address.test.ts` |
 | Documents in a real Collabora: making, changing, two people at once, only looking, a save that fails | `tests/e2e/office.test.ts`, only if `TEST_OFFICE_URL` names one |
-| The pages, also with a keyboard and a narrow window | `tests/e2e/calendar`, `contacts`, `notes`, `library`, `mail`, `accessibility` |
-| Thirty-two protections switched off one by one, all noticed | `tests/protections.cases.mjs` |
+| Boards: rights, places, two people at once, limits | `tests/server/boards.test.ts` |
+| The pages, also with a keyboard and a narrow window | `tests/e2e/calendar`, `contacts`, `notes`, `library`, `mail`, `boards`, `accessibility` |
+| Thirty-seven protections switched off one by one, all noticed | `tests/protections.cases.mjs` |
 | A worker that is gone without a goodbye frees its lock | The settings: `tests/server/worker.test.ts`. That the lock is freed was tried by hand, with a container that lost its network |
 
 **Not tested:** real phones and calendar programs, Firefox and Safari, a real mail provider.
