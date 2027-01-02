@@ -26,6 +26,9 @@ interface Way {
 const LOST_MS = 30_000;
 const AGAIN_MS = 4000;
 const RING_MS = 2500;
+/** The server lets it ring for 45 seconds. After this time the page asks whether it still does. */
+const RINGS_MS = 60_000;
+const RETRY_MS = 2000;
 
 /** Calls, for every page: they go on while somebody looks at something else. Voices and pictures never touch the server. */
 @Injectable({ providedIn: 'root' })
@@ -43,9 +46,11 @@ export class CallService {
   readonly me = computed(() => this.state.user()?.id ?? '');
   private readonly ignored = signal<string[]>([]);
   /** The one that rings here */
-  readonly incoming = computed(() => Object.values(this.calls()).find((c) => c.ringing.includes(this.me()) && !this.ignored().includes(c.id)) ?? null);
+  readonly incoming = computed(() => Object.values(this.calls()).find((c) => c.ringing.includes(this.me()) && !this.ignored().includes(c.id) && c.room !== this.coming()) ?? null);
 
   readonly starting = signal(false);
+  /** The conversation whose call is being begun or answered */
+  readonly coming = signal<string | null>(null);
   readonly muted = signal(false);
   readonly camera = signal(false);
   readonly sharing = signal(false);
@@ -72,6 +77,10 @@ export class CallService {
   private screen: MediaStreamTrack | null = null;
   private line: string | null = null;
   private joining = false;
+  /** What others said while this page was just joining */
+  private early: Array<Extract<TalkNews, { type: 'signal' }>> = [];
+  /** The browser is asking for it */
+  private readonly asking = new Set<'camera' | 'screen'>();
   /** Counts the calls, so that what belongs to an old one is thrown away */
   private turn = 0;
   private clock: ReturnType<typeof setInterval> | undefined;
@@ -89,7 +98,19 @@ export class CallService {
     effect((done) => {
       if (!this.incoming() || this.starting()) return;
       const end = ring();
-      done(end);
+      const late = setTimeout(() => void this.refresh(), RINGS_MS);
+      done(() => {
+        end();
+        clearTimeout(late);
+      });
+    });
+    effect(() => {
+      if (!this.talk.out()) return;
+      untracked(() => {
+        this.calls.set({});
+        if (this.room()) this.end('Your session ended, and so did the call.');
+        else this.stop();
+      });
     });
     window.addEventListener('pagehide', () => {
       const room = this.room();
@@ -102,9 +123,12 @@ export class CallService {
   /** Begins a call, or answers it. The camera stays off until it is turned on. */
   async start(room: string): Promise<void> {
     if (this.starting() || this.room() === room) return;
+    // The one that this person sees now. If it is over by then, no other one begins in its place.
+    const wanted = this.calls()[room]?.id;
     if (this.room()) this.leave();
     const turn = (this.turn += 1);
     this.starting.set(true);
+    this.coming.set(room);
     this.over.set(null);
     this.problem.set(null);
     try {
@@ -112,16 +136,22 @@ export class CallService {
       if (turn !== this.turn) return;
       this.peer.set(crypto.randomUUID());
       this.room.set(room);
-      await this.join(false);
+      await this.join(wanted);
       if (turn !== this.turn) return;
-      const began = Date.now();
-      this.clock = setInterval(() => this.seconds.set(Math.floor((Date.now() - began) / 1000)), 1000);
+      let began = 0;
+      this.clock = setInterval(() => {
+        if (this.current()?.answered) began ||= Date.now();
+        if (began) this.seconds.set(Math.floor((Date.now() - began) / 1000));
+      }, 1000);
     } catch (err) {
       if (turn !== this.turn) return;
       this.stop();
       this.over.set({ room, text: this.state.errorText(err) });
     } finally {
-      if (turn === this.turn || !this.room()) this.starting.set(false);
+      if (turn === this.turn) {
+        this.starting.set(false);
+        this.coming.set(null);
+      }
     }
   }
   /** Asks for the microphone. Without it the person can still listen. */
@@ -145,6 +175,7 @@ export class CallService {
     }
   }
 
+  /** Also while it is still being begun */
   leave(): void {
     const room = this.room();
     if (room) void this.state.client.leaveTalkCall(room, this.peer()).catch(() => undefined);
@@ -154,11 +185,13 @@ export class CallService {
   async rejoin(): Promise<void> {
     const room = this.room();
     if (!room) return;
-    this.leave();
+    // Without leaving, which would end a call of two. The server puts this page in the place of the old one.
+    this.stop();
     await this.start(room);
   }
   async decline(call: TalkCall): Promise<void> {
     this.ignore(call);
+    if (this.coming() === call.room) this.stop();
     await this.state.client.declineTalkCall(call.room).catch(() => undefined);
   }
   /** It goes on ringing on the other devices. */
@@ -177,10 +210,12 @@ export class CallService {
   }
   async toggleCamera(): Promise<void> {
     const turn = this.turn;
+    if (this.asking.has('camera')) return;
     if (this.camera()) {
       this.film?.stop();
       this.film = null;
     } else {
+      this.asking.add('camera');
       try {
         // Small, because it goes out once for each of the others
         const [track] = (await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 24 } } })).getVideoTracks();
@@ -190,6 +225,8 @@ export class CallService {
       } catch (err) {
         if (turn === this.turn) this.problem.set((err as Error).name === 'NotAllowedError' ? 'The camera is not allowed.' : 'No camera can be used.');
         return;
+      } finally {
+        this.asking.delete('camera');
       }
     }
     this.camera.set(Boolean(this.film));
@@ -197,10 +234,12 @@ export class CallService {
   }
   async toggleScreen(): Promise<void> {
     const turn = this.turn;
+    if (this.asking.has('screen')) return;
     if (this.sharing()) {
       this.screen?.stop();
       this.screen = null;
     } else {
+      this.asking.add('screen');
       try {
         const [track] = (await navigator.mediaDevices.getDisplayMedia({ video: true })).getVideoTracks();
         if (turn !== this.turn) return void track!.stop();
@@ -211,6 +250,8 @@ export class CallService {
         // Whoever closes the choice of the browser has changed their mind
         if (turn === this.turn && (err as Error).name !== 'NotAllowedError') this.problem.set('The screen cannot be shared from this browser.');
         return;
+      } finally {
+        this.asking.delete('screen');
       }
     }
     this.sharing.set(Boolean(this.screen));
@@ -237,26 +278,40 @@ export class CallService {
     if (news.type === 'ready' && news.line) {
       this.line = news.line;
       void this.refresh();
-      if (this.room() && !this.starting()) void this.join(true).catch(() => this.room() && this.end('The call was interrupted.'));
+      if (this.room() && !this.starting()) void this.comeBack();
     } else if (news.type === 'call') {
       const { room, call, why } = news;
       this.calls.update(({ [room]: _, ...all }) => (call ? { ...all, [room]: call } : all));
       if (room === this.room() && !this.joining) this.follow(why);
     } else if (news.type === 'signal' && news.room === this.room()) {
+      if (this.joining) return void this.early.push(news);
       const way = this.ways.get(news.from) ?? this.open(news.from, news.place, false);
       way.work = way.work.then(() => this.take(news.from, way, news.data as Told)).catch(() => undefined);
+    }
+  }
+  /** The line was lost and is there again. An error of the server does not end a call in which the voices still go. */
+  private async comeBack(): Promise<void> {
+    const { turn, line } = this;
+    try {
+      await this.join(this.current()?.id, true);
+    } catch (err) {
+      if (turn !== this.turn || line !== this.line || !this.talk.ready()) return;
+      const { statusCode: status } = err as CloudApiError;
+      if (status >= 400 && status < 500 && status !== 429) return this.end(this.state.errorText(err));
+      setTimeout(() => turn === this.turn && line === this.line && void this.comeBack(), RETRY_MS);
     }
   }
   /** Those that began before this page was open */
   private async refresh(): Promise<void> {
     try {
       const calls = await this.state.client.listTalkCalls();
-      this.calls.set(Object.fromEntries(calls.map((c) => [c.room, c])));
+      // The one that this page is in is told when it joins
+      this.calls.update((all) => ({ ...Object.fromEntries(calls.map((c) => [c.room, c])), ...(this.current() ? { [this.room()!]: all[this.room()!]! } : {}) }));
     } catch {
       // The next one is told on the line
     }
   }
-  private async join(again: boolean): Promise<void> {
+  private async join(wanted: string | undefined, again = false): Promise<void> {
     const room = this.room()!;
     const turn = this.turn;
     const line = this.talk.ready() ? this.line : null;
@@ -264,7 +319,7 @@ export class CallService {
     this.joining = true;
     const before = new Set(this.ways.values());
     try {
-      const { call, ice } = await this.state.client.joinTalkCall(room, { peer: this.peer(), line, muted: this.muted() || !this.microphone(), camera: this.camera(), again });
+      const { call, ice } = await this.state.client.joinTalkCall(room, { peer: this.peer(), line, muted: this.muted() || !this.microphone(), camera: this.camera(), ...(wanted ? { call: wanted } : {}), again });
       if (turn !== this.turn) return void this.state.client.leaveTalkCall(room, this.peer());
       this.ice = ice;
       this.near.set(!ice.length);
@@ -273,8 +328,10 @@ export class CallService {
       if (turn === this.turn) this.joining = false;
     }
     this.follow('ended');
+    for (const news of this.early.splice(0)) this.hear(news);
     if (again) {
       this.say();
+      for (const way of this.ways.values()) way.pc.setConfiguration({ iceServers: this.ice });
       for (const [peer, way] of this.ways) if (before.has(way)) this.connectAnew(peer, way);
     }
   }
@@ -284,7 +341,7 @@ export class CallService {
     const own = call?.people.find((p) => p.peer === this.peer());
     if (!call || !own) {
       const elsewhere = call?.people.some((p) => p.id === this.me());
-      return this.end(elsewhere ? 'You are in this call on another device.' : WHY[why] ?? 'The call has ended.');
+      return this.end(elsewhere ? 'You are in this call on another device.' : WHY[why] ?? (call ? 'You are not in this call any more.' : 'The call has ended.'));
     }
     // Was taken out meanwhile, or the server started anew: the others have let go of their ends
     if (own.place !== this.place) for (const peer of [...this.ways.keys()]) this.close(peer);
@@ -306,7 +363,15 @@ export class CallService {
     pc.ontrack = ({ track }) => {
       if (track.kind === 'audio') {
         way.voice.srcObject = new MediaStream([track]);
-        void way.voice.play().catch(() => this.problem.set('The browser does not play the sound. Choose any button here.'));
+        void way.voice.play().catch(() => {
+          const text = 'The browser does not play the sound yet. Click anywhere on this page.';
+          this.problem.set(text);
+          const play = () => {
+            for (const { voice } of this.ways.values()) void voice.play().catch(() => undefined);
+            if (this.problem() === text) this.problem.set(null);
+          };
+          document.addEventListener('click', play, { once: true });
+        });
       } else {
         way.stream = new MediaStream([track]);
         this.pictures.update((all) => ({ ...all, [peer]: way.stream }));
@@ -418,6 +483,8 @@ export class CallService {
     this.voice = this.film = this.screen = null;
     clearInterval(this.clock);
     this.joining = false;
+    this.early = [];
+    this.coming.set(null);
     this.room.set(null);
     this.own.set(null);
     this.problem.set(null);

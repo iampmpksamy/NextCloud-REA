@@ -99,7 +99,9 @@ export interface JoinTalkCall {
   line: string;
   muted: boolean;
   camera: boolean;
-  /** The page was in this call already */
+  /** The id of the call that is answered. Without it one begins, or the one that is there is joined. */
+  call?: string;
+  /** The page was in that call already, and only its line was lost */
   again?: boolean;
 }
 export interface JoinedTalkCall {

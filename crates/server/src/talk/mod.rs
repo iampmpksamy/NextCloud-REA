@@ -46,6 +46,8 @@ pub struct Talk {
     rings: Duration,
     /// And how long it waits for a page that has lost its line
     away: Duration,
+    /// When this program started
+    started: std::time::Instant,
     turn: Option<Turn>,
 }
 
@@ -85,7 +87,7 @@ pub fn routes(db: Pool, api: Arc<Api>, check: Duration, rings: Duration, away: D
         .route("/ticket", get(line::ticket))
         .route("/signaling", get(line::open))
         .layer(from_fn(finish))
-        .with_state(Arc::new(Talk { db, api, hub: line::Hub::default(), calls: call::Calls::default(), check, rings, away, turn }))
+        .with_state(Arc::new(Talk { db, api, hub: line::Hub::default(), calls: call::Calls::default(), check, rings, away, started: std::time::Instant::now(), turn }))
 }
 
 /// A page that goes away stops what it has asked for. Here it goes on, so that nothing is stored without telling the others.

@@ -313,5 +313,8 @@ export const CASES = [
   ['a call is taken over with the id of somebody else', 'crates/server/src/talk/call.rs', 'if call.people.iter().any(|p| p.peer == input.peer) {', 'if false && call.people.iter().any(|p| p.peer == input.peer) {', talk],
   ['the calls of others are listed', 'crates/server/src/talk/call.rs', 'SELECT room_id FROM talk_members WHERE user_id = $1', 'SELECT room_id FROM talk_members WHERE $1::uuid IS NOT NULL', talk],
   ['signing out leaves somebody in a call', 'crates/server/src/talk/call.rs', 'if out {', 'if false && out {', talk],
+  ['a late answer begins another call', 'crates/server/src/talk/call.rs', 'None if input.call.is_some() && !input.again => return over(),', '', talk],
+  ['a page that was away throws out the device that took its place', 'crates/server/src/talk/call.rs', 'if talk.started.elapsed() > REMEMBERS || there.people.iter().any(|p| p.id == who.user_id) {', 'if talk.started.elapsed() > REMEMBERS {', talk],
+  ['somebody is in many calls at once', 'crates/server/src/talk/call.rs', '**id != room && c.people', '**id == Uuid::nil() && c.people', talk],
   ['going back to a backup brings deleted conversations back', 'apps/api/src/modules/backup/copies.ts', 'await tx.query(`TRUNCATE ${s}.talk_rooms, ${s}.talk_members, ${s}.talk_messages`);', "await tx.query(`DELETE FROM ${s}.talk_rooms r WHERE EXISTS (SELECT 1 FROM public.talk_rooms l WHERE l.id = r.id)`);", 'tests/server/copies.test.ts']
 ];

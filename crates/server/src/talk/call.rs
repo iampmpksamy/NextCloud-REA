@@ -20,6 +20,8 @@ use uuid::Uuid;
 
 /// Everybody sends to everybody, so the line of each of them sets a limit long before this one
 const MOST: usize = 8;
+/// So long after its start this program believes a page that it was in a call
+const REMEMBERS: Duration = Duration::from_secs(90);
 /// A browser can use the access to the TURN server for so long. It gets a new one each time it joins.
 const TURN_LASTS: Duration = Duration::from_secs(6 * 3600);
 
@@ -72,7 +74,9 @@ pub(super) struct Join {
     line: Uuid,
     muted: bool,
     camera: bool,
-    /// The page was in this call already. Then it rings nowhere.
+    /// The call that the page knows of, for whoever answers. Without it, one begins or the one that is there is joined.
+    call: Option<Uuid>,
+    /// The page was in that call already, and only its line was lost
     #[serde(default)]
     again: bool,
 }
@@ -85,12 +89,17 @@ enum Said {
     Me { room: Uuid, muted: bool, camera: bool, sharing: bool, hand: bool },
 }
 
-/// A name and a password that the TURN server can check by itself and that end soon. The name says nothing about the person.
-fn access(turn: &Turn, now: u64) -> Value {
-    let name = format!("{}:{}", now + TURN_LASTS.as_secs(), &Uuid::new_v4().simple().to_string()[..12]);
-    let mut mac = Hmac::<sha1::Sha1>::new_from_slice(turn.secret.as_bytes()).expect("any length");
-    mac.update(name.as_bytes());
-    json!([{ "urls": turn.urls, "username": name, "credential": base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes()) }])
+/// A name and a password that the TURN server can check by itself and that end soon. Within an hour a person always gets
+/// the same, because the TURN server counts the connections of each name. Who it is can only be told with the secret.
+fn access(turn: &Turn, user: Uuid, now: u64) -> Value {
+    let seal = |what: &[u8]| {
+        let mut mac = Hmac::<sha1::Sha1>::new_from_slice(turn.secret.as_bytes()).expect("any length");
+        mac.update(what);
+        mac.finalize().into_bytes()
+    };
+    let who: String = seal(user.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect();
+    let name = format!("{}:{who}", (now / 3600 + 1) * 3600 + TURN_LASTS.as_secs());
+    json!([{ "urls": turn.urls, "username": name, "credential": base64::engine::general_purpose::STANDARD.encode(seal(name.as_bytes())) }])
 }
 
 /// The calls in the conversations of this person
@@ -118,9 +127,25 @@ pub(super) async fn join(State(talk): App, Who(who, _): Who, id: Id, input: Body
     }
     let (call, rings, goes_on) = {
         let mut calls = talk.calls.lock().expect("calls");
+        let over = || Err(fail(StatusCode::CONFLICT, "CALL_OVER", "This call is over."));
+        match calls.get(&room) {
+            Some(there) if input.call.is_some_and(|id| id != there.id) => return over(),
+            // It was away for too long and was taken out. A microphone does not turn itself on again after that.
+            Some(there) if input.again && !there.people.iter().any(|p| p.peer == input.peer && p.id == who.user_id) => {
+                let why = if there.people.iter().any(|p| p.id == who.user_id) { "You are in this call on another device." } else { "You were away for too long. You can join again." };
+                // After a new start, whoever is first has made the call anew, and the others come back one by one
+                if talk.started.elapsed() > REMEMBERS || there.people.iter().any(|p| p.id == who.user_id) {
+                    return Err(fail(StatusCode::CONFLICT, "CALL_LEFT", why));
+                }
+            }
+            // Only if this program has forgotten it
+            None if input.again && talk.started.elapsed() > REMEMBERS => return over(),
+            None if input.call.is_some() && !input.again => return over(),
+            _ => {}
+        }
         let new = !calls.contains_key(&room);
         let call = calls.entry(room).or_insert_with(|| Call {
-            id: Uuid::new_v4(),
+            id: input.call.unwrap_or_else(Uuid::new_v4),
             by: Somebody { id: me.id, name: me.name.clone() },
             since: crate::time::now_iso(),
             talks: input.again.then(Instant::now),
@@ -130,6 +155,7 @@ pub(super) async fn join(State(talk): App, Who(who, _): Who, id: Id, input: Body
             places: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
             group: found.group,
         });
+        let here = call.id;
         if let Some(own) = call.people.iter_mut().find(|p| p.peer == input.peer && p.id == who.user_id) {
             (own.line, own.lost, own.away) = (input.line, None, false);
             (own.muted, own.camera) = (input.muted, input.camera);
@@ -149,7 +175,7 @@ pub(super) async fn join(State(talk): App, Who(who, _): Who, id: Id, input: Body
         if call.talks.is_none() && call.people.len() > 1 {
             call.talks = Some(Instant::now());
         }
-        (call.id, new && !input.again, new && input.again && !call.group)
+        (here, new && !input.again, new && input.again)
     };
     // Whoever was removed from the conversation at this moment was not found in the call
     if let Err(err) = talk.must_be_in(room, who.user_id).await {
@@ -160,6 +186,11 @@ pub(super) async fn join(State(talk): App, Who(who, _): Who, id: Id, input: Body
     if !talk.hub.has(who.user_id, input.line) {
         talk.line_ended(who.user_id, input.line, false).await;
     }
+    // Somebody is in one call at a time
+    let others: Vec<Uuid> = talk.calls.lock().expect("calls").iter().filter(|(id, c)| **id != room && c.people.iter().any(|p| p.id == who.user_id)).map(|(id, _)| *id).collect();
+    for other in others {
+        talk.change_call(other, None, "ended", |c| c.people.retain(|p| p.id != who.user_id)).await;
+    }
     talk.tell_call(room, "").await;
     if rings {
         let talk = talk.clone();
@@ -169,7 +200,7 @@ pub(super) async fn join(State(talk): App, Who(who, _): Who, id: Id, input: Body
         });
     }
     if goes_on {
-        // This program started anew. If the other one of two does not come back, the call is over.
+        // This program started anew. If nobody else comes back, the call is over.
         let talk = talk.clone();
         tokio::spawn(async move {
             tokio::time::sleep(talk.away).await;
@@ -181,7 +212,7 @@ pub(super) async fn join(State(talk): App, Who(who, _): Who, id: Id, input: Body
             talk.change_call(room, Some(call), "ended", alone).await;
         });
     }
-    let ice = talk.turn.as_ref().map_or_else(|| json!([]), |turn| access(turn, SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()));
+    let ice = talk.turn.as_ref().map_or_else(|| json!([]), |turn| access(turn, who.user_id, SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()));
     let now = talk.calls.lock().expect("calls").get(&room).map(|c| c.shown(room));
     Ok(Json(json!({ "call": now, "ice": ice })))
 }
@@ -247,12 +278,28 @@ impl Talk {
 
     /// Tells everybody in the conversation how the call is now. The lock is held until it is said, so that the last one
     /// that arrives is the newest.
-    async fn tell_call(&self, room: Uuid, why: &str) {
+    async fn tell_call(self: &Arc<Self>, room: Uuid, why: &str) {
+        if self.try_to_tell(room, why).await {
+            return;
+        }
+        // Otherwise it would go on ringing for a call that is over
+        let (talk, why) = (self.clone(), why.to_owned());
+        tokio::spawn(async move {
+            for wait in [1, 2, 5, 10, 30, 60] {
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+                if talk.try_to_tell(room, &why).await {
+                    return;
+                }
+            }
+        });
+    }
+    async fn try_to_tell(&self, room: Uuid, why: &str) -> bool {
         let ask = async { people_of(&self.client().await?, room, i64::MAX).await };
         // Why not is in the log
-        let Ok(people) = ask.await else { return };
+        let Ok(people) = ask.await else { return false };
         let calls = self.calls.lock().expect("calls");
         self.tell(&people, &json!({ "type": "call", "room": room, "call": calls.get(&room).map(|c| c.shown(room)), "why": why }));
+        true
     }
 
     /// Somebody is not in the conversation any more.
@@ -308,7 +355,7 @@ impl Talk {
                     let Some(own) = calls.get_mut(&room).and_then(|c| c.people.iter_mut().find(|p| p.line == line)) else { return };
                     (own.muted, own.camera, own.sharing, own.hand) = (muted, camera, sharing, hand);
                 }
-                self.tell_call(room, "").await;
+                self.try_to_tell(room, "").await;
             }
         }
     }
@@ -322,13 +369,17 @@ mod tests {
     fn the_turn_server_can_check_the_access() {
         // The name must be a time and something, and the password HMAC-SHA1 of it: that is what coturn expects
         let turn = Turn { urls: vec!["turn:talk.example.com:3478".into()], secret: "north".into() };
-        let one = access(&turn, 1_000_000);
+        let (tom, lena) = (Uuid::new_v4(), Uuid::new_v4());
+        let one = access(&turn, tom, 1_000_000);
         let name = one[0]["username"].as_str().unwrap();
-        assert!(name.starts_with("1021600:"));
+        assert!(name.starts_with("1022400:"));
         let mut mac = Hmac::<sha1::Sha1>::new_from_slice(b"north").unwrap();
         mac.update(name.as_bytes());
         let code = base64::engine::general_purpose::STANDARD.decode(one[0]["credential"].as_str().unwrap()).unwrap();
         mac.verify_slice(&code).unwrap();
-        assert_ne!(name, access(&turn, 1_000_000)[0]["username"].as_str().unwrap());
+        // One person cannot get many names, and no two people get the same
+        assert_eq!(one, access(&turn, tom, 1_000_700));
+        assert_ne!(name, access(&turn, lena, 1_000_000)[0]["username"].as_str().unwrap());
+        assert!(!name.contains(&tom.simple().to_string()[..8]));
     }
 }

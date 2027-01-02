@@ -53,6 +53,7 @@ import { initials } from './words';
     .face { flex-shrink: 0; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--dainas-bg-hover); color: var(--dainas-accent); font-weight: 700; }
     .answers { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
     @media (max-width: 700px) { aside { gap: 0.4rem; padding: 0 0.5rem; } aside > dainas-icon { display: none; } }
+    @media (max-width: 480px) { aside { flex-wrap: wrap; align-content: center; gap: 0.25rem 0.4rem; height: 5.5rem; } .name { flex: 1 0 100%; flex-direction: row; gap: 0.5rem; align-items: baseline; } }
   `]
 })
 export class CallBarComponent {

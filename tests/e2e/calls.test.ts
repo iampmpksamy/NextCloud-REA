@@ -45,7 +45,18 @@ describe('Calls in the browser', () => {
           calls.push(this);
         }
       };
-      Object.assign(window, { voices, calls });
+      const tracks: MediaStreamTrack[] = [];
+      const devices = navigator.mediaDevices;
+      for (const name of ['getUserMedia', 'getDisplayMedia'] as const) {
+        const ask = devices[name].bind(devices);
+        devices[name] = async (wish?: MediaStreamConstraints) => {
+          await new Promise((r) => setTimeout(r, (window as unknown as { slow?: number }).slow ?? 0));
+          const stream = await ask(wish);
+          tracks.push(...stream.getTracks());
+          return stream;
+        };
+      }
+      Object.assign(window, { voices, calls, tracks });
     });
     p.on('console', (m) => void (/Content Security Policy|Permissions policy/i.test(m.text()) && problems.push(m.text())));
     p.on('pageerror', (e) => problems.push(e.message));
@@ -86,6 +97,9 @@ describe('Calls in the browser', () => {
       }
       return false;
     });
+  /** Microphones, cameras and screens that are on */
+  const live = (on: Page) => on.evaluate(() => (window as unknown as { tracks: MediaStreamTrack[] }).tracks.filter((t) => t.readyState === 'live').map((t) => t.kind));
+  const slowly = (on: Page, slow: number) => on.evaluate((ms) => Object.assign(window, { slow: ms }), slow);
   const notes = (on: Page) => on.locator('[role=log] .note').allInnerTexts();
 
   beforeAll(async () => {
@@ -232,9 +246,9 @@ describe('Calls in the browser', () => {
   });
 
   it.skipIf(!turn)('goes over a TURN server if there is no other way, and nobody gets into the network through it', async () => {
-    for (const on of [tom, lena]) {
+    // Nothing goes directly to tom
+    for (const on of [tom]) {
       await on.addInitScript(() => {
-        // As if the two could not reach each other
         window.RTCPeerConnection = class extends RTCPeerConnection {
           constructor(settings?: RTCConfiguration) {
             super({ ...settings, iceTransportPolicy: 'relay' });
@@ -257,19 +271,86 @@ describe('Calls in the browser', () => {
       }
     };
     for (const inside of ['127.0.0.1', '10.1.2.3', '172.17.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1']) expect(passOn(inside), inside).toContain('Forbidden IP');
-    expect(passOn(turn!)).not.toContain('Forbidden IP');
+    // Nor to the machine on which it runs, which would take it for its own
+    expect(passOn(turn!)).toContain('Forbidden IP');
+    const far = passOn(process.env['TEST_TURN_FAR']!);
+    expect(far).toContain('channel bind sent');
+    expect(far).not.toContain('Forbidden IP');
     expect(passOn(turn!, 'something else')).toContain('Cannot complete Allocation');
     await button('Leave', tom).click();
   });
 
-  it('ends the call of whoever signs out', async () => {
+  it('turns microphone and camera off with the call, whatever was pressed', async () => {
     await begin(tom, pair);
     await button('Answer', lena).click();
     await tom.getByText('lena', { exact: true }).and(tom.locator('.tile p')).waitFor();
-    await lena.evaluate(async () => {
-      const { csrfToken } = await (await fetch('/api/v1/auth/session')).json();
-      await fetch('/api/v1/auth/logout', { method: 'POST', headers: { 'X-CSRF-Token': csrfToken } });
-    });
+    await slowly(tom, 700);
+    await button('Start video', tom).dblclick();
+    await expect.poll(() => live(tom)).toEqual(['audio', 'video']);
+    await button('Share screen', tom).dblclick();
+    await expect.poll(() => live(tom)).toEqual(['audio', 'video', 'video']);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(await live(tom)).toHaveLength(3);
+    await button('Leave', tom).click();
+    await expect.poll(() => live(tom)).toEqual([]);
+    await expect.poll(() => live(lena)).toEqual([]);
+  });
+
+  it('does not ring back when the call was over before somebody had answered, or was declined meanwhile', async () => {
+    await begin(tom, pair);
+    await ringing(lena).waitFor();
+    await slowly(lena, 1500);
+    await button('Answer', lena).click();
+    await lena.getByText('Your browser may ask for the microphone.').waitFor();
+    expect(await ringing(lena).count()).toBe(0);
+    await button('Leave', tom).click();
+    await lena.getByText('This call is over.').waitFor();
+    expect(await ringing(tom).count()).toBe(0);
+    expect(await live(lena)).toEqual([]);
+
+    await begin(tom, pair);
+    await button('Answer', lena).click();
+    await button('Cancel', lena).click();
+    await new Promise((r) => setTimeout(r, 1800));
+    expect(await live(lena)).toEqual([]);
+    await tom.getByText('Calling…').waitFor();
+    await button('Leave', tom).click();
+    await slowly(lena, 0);
+  });
+
+  it('goes on although the server makes an error when the page comes back', async () => {
+    await begin(tom, pair);
+    await button('Answer', lena).click();
+    await tom.getByText('lena', { exact: true }).and(tom.locator('.tile p')).waitFor();
+    let errors = 0;
+    await tom.route('**/api/v1/talk/rooms/*/call', (route) => ((errors += 1) < 3 ? route.fulfill({ status: 503, json: { error: { code: 'X', message: 'x' } } }) : route.continue()));
+    web.cut();
+    await expect.poll(() => errors, { timeout: 15_000 }).toBeGreaterThan(2);
+    await tom.unroute('**/api/v1/talk/rooms/*/call');
+    await new Promise((r) => setTimeout(r, 1000));
+    for (const on of [tom, lena]) expect(await on.locator('.tile').count()).toBe(2);
+    await button('Leave', tom).click();
+  });
+
+  it('ends the call of whoever signs out, here or from somewhere else', async () => {
+    await begin(tom, pair);
+    await button('Answer', lena).click();
+    await tom.getByText('lena', { exact: true }).and(tom.locator('.tile p')).waitFor();
+    await server.storage.pool.query("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = 'lena')");
     await tom.getByText('The call has ended.').waitFor({ timeout: 10_000 });
+    await lena.getByRole('heading', { name: 'Your session ended' }).waitFor();
+    expect(await live(lena)).toEqual([]);
+    await lena.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await lena.getByRole('button', { name: 'Sign in again', exact: true }).click();
+
+    await begin(tom, pair);
+    await button('Answer', lena).click();
+    await tom.getByText('lena', { exact: true }).and(tom.locator('.tile p')).waitFor();
+    await lena.getByRole('link', { name: 'Chat' }).click();
+    await button('Account menu, lena', lena).click();
+    await lena.getByRole('button', { name: 'Sign out of this browser' }).click();
+    // At once, and not as if the line were lost
+    await tom.getByText('The call has ended.').waitFor({ timeout: 3000 });
+    expect(await live(lena)).toEqual([]);
   });
 });

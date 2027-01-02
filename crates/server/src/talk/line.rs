@@ -27,8 +27,10 @@ const MOST_LINES: usize = 50;
 const WAITING: usize = 200;
 const LARGEST: usize = 64 * 1024;
 /// So much a page may say in such a time
-const MOST_SAID: usize = 1000;
+const MOST_SAID: usize = 400;
 const SAID_IN: Duration = Duration::from_secs(10);
+/// Said by a page when its person signs out there or changes to another account
+const SIGNED_OUT: u16 = 4000;
 const PING: Duration = Duration::from_secs(25);
 /// Loading a page anew takes a moment. Nobody needs to see that as coming and going.
 const AWAY_AFTER: Duration = Duration::from_secs(8);
@@ -93,10 +95,14 @@ impl Hub {
     pub fn has(&self, user: Uuid, line: Uuid) -> bool {
         self.lines.lock().expect("lines").get(&user).is_some_and(|own| own.iter().any(|l| l.id == line))
     }
-    /// To one page only. If it reads too slowly, it is cut off by the next message for everybody.
+    /// To one page only. If it reads too slowly it is cut off, as in `send`, and then it connects its calls anew.
     pub fn send_line(&self, user: Uuid, line: Uuid, what: &Value) {
-        if let Some(line) = self.lines.lock().expect("lines").get(&user).and_then(|own| own.iter().find(|l| l.id == line)) {
-            let _ = line.to.try_send(Utf8Bytes::from(what.to_string()));
+        let mut lines = self.lines.lock().expect("lines");
+        if let Some(own) = lines.get_mut(&user) {
+            own.retain_mut(|l| l.id != line || l.to.try_send(Utf8Bytes::from(what.to_string())).is_ok());
+            if own.is_empty() {
+                lines.remove(&user);
+            }
         }
     }
     pub fn send(&self, people: &[Uuid], what: &Value) {
@@ -146,7 +152,7 @@ async fn serve(talk: Arc<Talk>, mut socket: WebSocket, ticket: Ticket) {
     headers.insert("x-quiet", HeaderValue::from_static("1"));
     let code = converse(&talk, &mut socket, &mut from, (user, id), &headers).await;
     talk.hub.part(user, id);
-    talk.line_ended(user, id, code == 4401).await;
+    talk.line_ended(user, id, code == 4401 || code == SIGNED_OUT).await;
     tokio::spawn(async move {
         tokio::time::sleep(AWAY_AFTER).await;
         if !talk.hub.is_there(user) {
@@ -175,6 +181,7 @@ async fn converse(talk: &Talk, socket: &mut WebSocket, from: &mut mpsc::Receiver
                 None => return 4408,
             },
             what = socket.recv() => match what {
+                Some(Ok(Message::Close(Some(frame)))) if frame.code == SIGNED_OUT => return SIGNED_OUT,
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return 1000,
                 Some(Ok(what)) => {
                     heard = Instant::now();

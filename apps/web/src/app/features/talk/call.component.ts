@@ -15,7 +15,7 @@ import { initials } from './words';
       <header>
         <h1 id="call-heading">{{ name() }}</h1>
         @if (inside()) {
-          <span class="time" role="timer" aria-label="Time in this call">{{ clock(call.seconds()) }}</span>
+          @if (call.current()?.answered) { <span class="time" role="timer" aria-label="Time in this call">{{ clock(call.seconds()) }}</span> }
           @if (call.sharing()) {
             <span class="shares" role="status">You are sharing your screen</span>
             <button type="button" class="btn btn-secondary btn-sm" (click)="call.toggleScreen()">Stop sharing</button>
@@ -55,7 +55,7 @@ import { initials } from './words';
         </div>
       } @else {
         <div class="out">
-          @if (call.starting()) { <p role="status">Connecting. Your browser may ask for the microphone.</p> }
+          @if (call.starting()) { <p role="status">Connecting. Your browser may ask for the microphone.</p><p><button type="button" class="btn btn-secondary" (click)="call.leave()">Cancel</button></p> }
           @else {
             <p role="status">{{ call.over()?.room === id() ? call.over()!.text : 'You are not in this call.' }}</p>
             <p><button type="button" class="btn btn-primary" (click)="call.start(id())"><dainas-icon name="phone" [size]="18" /> {{ call.calls()[id()] ? 'Join' : 'Call' }}</button> <a class="btn btn-secondary" [routerLink]="['/talk', id()]">Back to the messages</a></p>
@@ -66,13 +66,13 @@ import { initials } from './words';
   `,
   styles: [`
     :host { position: fixed; inset: 0; z-index: 50; }
-    section { display: flex; flex-direction: column; height: 100%; background: var(--dainas-bg-canvas); }
+    section { display: flex; flex-direction: column; height: 100%; overflow-y: auto; background: var(--dainas-bg-canvas); }
     header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; min-height: 60px; padding: 0.5rem 1.5rem; background: var(--dainas-bg-surface); border-bottom: 1px solid var(--dainas-border-subtle); }
     h1 { flex: 1; min-width: 8rem; margin: 0; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .time { font-variant-numeric: tabular-nums; color: var(--dainas-text-secondary); }
     .shares { padding: 0.2rem 0.5rem; border-radius: var(--dainas-radius-sm); background: var(--dainas-warning-tint); color: var(--dainas-warning); font-size: 0.85rem; font-weight: 600; }
     .alert-banner { margin: 0.5rem 1.5rem; }
-    .tiles { flex: 1; min-height: 0; display: grid; gap: 1rem; padding: 1.5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); max-width: 1200px; width: 100%; margin: 0 auto; }
+    .tiles { flex: 1 0 auto; display: grid; gap: 1rem; padding: 1.5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(110px, 1fr); max-width: 1200px; width: 100%; margin: 0 auto; }
     .tiles[data-many="1"] { grid-template-columns: 1fr; }
     .tiles:is([data-many="5"], [data-many="6"], [data-many="7"], [data-many="8"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .tile { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; border: 1px solid var(--dainas-border-subtle); border-radius: var(--dainas-radius-md); background: var(--dainas-bg-hover); }

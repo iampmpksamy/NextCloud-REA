@@ -25,6 +25,9 @@ export interface Draft {
 /** After a lost line: so long until the next try */
 const TRIES_MS = [1000, 2000, 5000, 15_000, 30_000, 60_000];
 /** Without a line, for example behind a proxy that does not let it through */
+/** Ends of a line: the page says that its person has signed out, and the server says that the session is over */
+const SIGNED_OUT = 4000;
+const SESSION_OVER = 4401;
 const ASK_MS = 15_000;
 /** The server says something every 25 seconds. A line that is silent for longer has died, and nobody has told the browser. */
 const SILENT_MS = 60_000;
@@ -90,7 +93,7 @@ export class TalkService {
     clearTimeout(this.looking);
     this.looking = undefined;
     clearTimeout(this.resending);
-    this.hangUp();
+    this.hangUp(true);
     this.tries = this.resends = 0;
     this.rooms.set(null);
     this.error.set(null);
@@ -104,6 +107,9 @@ export class TalkService {
 
   // ── The line ──
 
+  /** Grows when the server has ended the session of this page */
+  readonly out = signal(0);
+
   listen(hear: (news: TalkNews) => void): () => void {
     this.listeners.add(hear);
     return () => this.listeners.delete(hear);
@@ -116,11 +122,13 @@ export class TalkService {
     for (const hear of this.listeners) hear(news);
   }
 
-  private hangUp(): void {
+  /** `out`: for the server this person is not in a call any more. Otherwise it waits for the page to come back. */
+  private hangUp(out = false): void {
     const socket = this.socket;
     this.socket = null;
     this.ready.set(false);
-    socket?.close();
+    if (out) socket?.close(SIGNED_OUT);
+    else socket?.close();
   }
   /** Then it also ends. */
   private dead(): boolean {
@@ -141,10 +149,15 @@ export class TalkService {
           this.heard = Date.now();
           this.hear(JSON.parse(String(event.data)) as TalkNews);
         };
-        socket.onclose = () => {
+        socket.onclose = ({ code }) => {
           if (socket !== this.socket) return;
           this.socket = null;
           this.ready.set(false);
+          if (code === SESSION_OVER) {
+            this.out.update((n) => n + 1);
+            // Asked for loudly, so that the page says it
+            void this.load();
+          }
           this.again();
         };
       },

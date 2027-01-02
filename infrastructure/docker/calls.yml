@@ -13,7 +13,8 @@ services:
         # On one address only: the networks of Docker on this machine lead nowhere
         listening-ip=${TURN_BIND:-${TURN_ADDRESS}}
         relay-ip=${TURN_BIND:-${TURN_ADDRESS}}
-        external-ip=${TURN_ADDRESS}/${TURN_BIND:-${TURN_ADDRESS}}
+        # Not with "/" and the other address: then coturn forgets that it must not pass anything on to itself
+        external-ip=${TURN_ADDRESS}
         listening-port=3478
         min-port=49160
         max-port=49999
@@ -25,6 +26,7 @@ services:
         stale-nonce=600
         # For one connection between two browsers, in bytes each second
         max-bps=1000000
+        # A person has one name for an hour
         user-quota=40
         total-quota=800
         no-tls
@@ -35,7 +37,7 @@ services:
         no-software-attribute
         log-file=stdout
         simple-log
-        # Nobody gets through it into your network, or to this machine
+        # Nobody gets through it into your network, or to this machine. So of two people only one can be in need of it.
         denied-peer-ip=0.0.0.0-0.255.255.255
         denied-peer-ip=10.0.0.0-10.255.255.255
         denied-peer-ip=100.64.0.0-100.127.255.255
@@ -46,6 +48,8 @@ services:
         denied-peer-ip=192.168.0.0-192.168.255.255
         denied-peer-ip=198.18.0.0-198.19.255.255
         denied-peer-ip=240.0.0.0-255.255.255.255
+        denied-peer-ip=${TURN_ADDRESS}-${TURN_ADDRESS}
+        denied-peer-ip=${TURN_BIND:-${TURN_ADDRESS}}-${TURN_BIND:-${TURN_ADDRESS}}
     read_only: true
     tmpfs: [/tmp, /var/tmp, /var/lib/coturn]
     cap_drop: [ALL]

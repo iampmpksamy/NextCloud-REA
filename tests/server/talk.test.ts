@@ -500,6 +500,29 @@ describe('Talk', () => {
       for (const l of [tom, anew, late]) l.close();
     });
 
+    it('lets nobody into another call than the one they mean', async () => {
+      const room = (await two('tom', 'lena')).id;
+      const elsewhere = (await group('tom', 'Elsewhere', 'lena', 'mira')).id;
+      const [tom, lena, tablet] = await Promise.all([line('tom'), line('lena'), line('lena')]);
+      const { call } = (await join('tom', room, tom)).body;
+      await good('tom', 'DELETE', `/talk/rooms/${room}/call/people/${call.people[0].peer}`);
+      // Answered too late: nobody is rung because of it
+      expect(await join('lena', room, lena, { call: call.id })).toMatchObject({ status: 409, body: { code: 'CALL_OVER' } });
+      const next = (await join('tom', room, tom)).body.call;
+      expect(await join('lena', room, lena, { call: call.id })).toMatchObject({ status: 409, body: { code: 'CALL_OVER' } });
+      expect((await join('lena', room, lena, { call: next.id })).body.call.people).toHaveLength(2);
+      // The tablet takes its place, and the first page does not take it back
+      const first = last(lena)!.call!.people[1]!.peer;
+      await join('lena', room, tablet, { call: next.id });
+      expect(await join('lena', room, lena, { call: next.id, peer: first, again: true })).toMatchObject({ status: 409, body: { code: 'CALL_LEFT' } });
+      // Somebody is in one call at a time
+      await join('lena', elsewhere, tablet);
+      await expect.poll(() => last(tom)).toMatchObject({ room: elsewhere, call: { people: [{ name: 'lena' }] } });
+      expect((await good('tom', 'GET', '/talk/calls')).items.map((c: TalkCall) => c.room)).toEqual([elsewhere]);
+      for (const l of [tom, lena, tablet]) l.close();
+      await good('tom', 'DELETE', `/talk/rooms/${elsewhere}`);
+    });
+
     it('ends a call of two if only one comes back after the server started anew', async () => {
       const room = (await two('tom', 'lena')).id;
       const [tom, lena] = await Promise.all([line('tom'), line('lena')]);

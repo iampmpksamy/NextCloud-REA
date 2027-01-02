@@ -5,7 +5,7 @@ Talk: messages, groups and calls. Made from the branch of M06. **Begun; nothing 
 | Work package | State |
 |---|---|
 | Messages, groups, files in them | Built: [guide](TALK.md) |
-| Calls with voice and video, sharing the screen | Built, not reviewed yet: [guide](TALK.md#calls), [ADR-029](adr/ADR-029-calls-from-browser-to-browser.md) |
+| Calls with voice and video, sharing the screen | Built: [guide](TALK.md#calls), [ADR-029](adr/ADR-029-calls-from-browser-to-browser.md) |
 | Planned meetings with a place in the calendar | Not begun |
 | Ringing on closed phones | Needs the apps of M05 and a decision about the push relay |
 
@@ -35,6 +35,27 @@ Somebody who had not written it read the code of messages and groups and tried i
 
 Left: anybody can add a person to groups, as often as they like. That person can leave.
 
+### Calls
+
+Another independent review on the same day, of the calls. One P0, five P1 and ten P2. Nobody has looked at the changes again.
+
+| Found | Now |
+|---|---|
+| P0: over the TURN server, somebody signed in could reach programs on the same machine, as if they were on it | It refuses its own address, tried with a real coturn |
+| P1: the camera stayed on after the call if the button was pressed twice | The second press does nothing while the browser asks |
+| P1: microphone and camera stayed on when the session was ended from somewhere else | The call ends, and the page asks to sign in |
+| P1: answering a call that was over at that moment rang the other one back, also after "Decline" | An answer counts only for that call, and declining stops it |
+| P1: a page that had been away joined again by itself, and threw out the phone that had taken its place | It is told that it was away for too long |
+| P1: one error of the server while coming back ended the call | It tries again |
+| If the database did not answer at the wrong moment, it rang for ever | The news is sent again, and the page asks after a minute |
+| Signing out in the menu counted as a lost line | The others see it at once |
+| One person could get any number of names for the TURN server | One for each hour |
+| Two people who joined at the same moment could miss the TURN server | What arrives too early waits |
+| What did not fit to a slow page was lost without a word | The page is cut off, and connects anew |
+| The time in the call counted while it was still ringing; one person could be in many calls; "choose any button" for the sound did nothing; the keyboard got behind the page of the call; in very small windows the names were gone | Changed |
+
+Left: a TURN secret that is too short keeps all of `services` from starting, as other wrong settings do. The access to the TURN server cannot be taken back within its 6 hours.
+
 ## Database
 
 Step 21. New tables: `talk_rooms`, `talk_members`, `talk_messages`.
@@ -49,6 +70,6 @@ Step 21. New tables: `talk_rooms`, `talk_members`, `talk_messages`.
 | Calls: who hears of them, missed and declined, a lost line, signing out | `tests/server/talk.test.ts` |
 | Calls in Chromium with its own test microphone and camera: voice and picture arrive, sharing, three people, without a microphone, without the line to the server | `tests/e2e/calls.test.ts` |
 | A call that can only go over a real coturn with our settings, and that private addresses are refused | The same, only if `tests/helpers/coturn.sh` has started one |
-| Fifteen protections switched off one by one | `tests/protections.cases.mjs` |
+| Eighteen protections switched off one by one | `tests/protections.cases.mjs` |
 
 **Not tested:** Firefox and Safari, a real phone, a real microphone and camera, two real networks with routers between them, more than three people in a call, many people at the same time.

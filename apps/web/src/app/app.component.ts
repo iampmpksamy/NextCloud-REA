@@ -68,10 +68,10 @@ const ADMIN_NAV: NavItem[] = [
     CallBarComponent
   ],
   template: `
-    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <a class="skip-link" [attr.inert]="covered()" href="#main-content">Skip to main content</a>
 
     <div class="app-shell">
-      <header class="topbar">
+      <header class="topbar" [attr.inert]="covered()">
         <div class="topbar-left">
           @if (state.isAuthenticated()) {
             <button
@@ -174,6 +174,7 @@ const ADMIN_NAV: NavItem[] = [
         @if (state.user(); as user) {
           <aside
             id="primary-sidebar"
+            [attr.inert]="covered()"
             class="sidebar"
             [class.open]="mobileNavOpen()"
             aria-label="Primary navigation"
@@ -236,7 +237,7 @@ const ADMIN_NAV: NavItem[] = [
         </main>
       </div>
 
-      <footer class="app-footer" aria-label="Application footer">
+      <footer class="app-footer" [attr.inert]="covered()" aria-label="Application footer">
         <span>6DAiNAS Cloud</span>
         <span>Your Data. Your AI. Your Cloud.</span>
         <a [href]="source" target="_blank" rel="noopener noreferrer">Source code (AGPL-3.0)</a>
@@ -668,6 +669,8 @@ export class AppComponent {
   readonly menuError = signal<string | null>(null);
   readonly bytes = formatBytes;
 
+  /** The page of a call lies over everything else. Then nobody gets into what is behind it with the keyboard. */
+  readonly covered = computed(() => (/^\/talk\/[^/]+\/call$/.test(this.url()) ? '' : null));
   private readonly url = toSignal(
     this.router.events.pipe(
       filter((e) => e instanceof NavigationEnd),

@@ -476,3 +476,8 @@ a {
 body:has(app-call-bar aside) {
   --dainas-call-bar: 4.5rem;
 }
+@media (max-width: 480px) {
+  body:has(app-call-bar aside) {
+    --dainas-call-bar: 6.5rem;
+  }
+}

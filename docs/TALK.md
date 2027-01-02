@@ -33,7 +33,7 @@ The other person hears of a conversation of two with the first message. Administ
 - **Call** rings on every open page of everybody in the conversation, for 45 seconds. They can answer, decline, or reply with a message. Without an open page nobody hears it: closed browsers and phones do not ring.
 - Your camera is off until you turn it on. You can also mute yourself, share your screen or one window, and raise your hand. Without a microphone you can listen.
 - A call goes on while you open other pages here. A bar above the page leads back. Closing or reloading the page ends it for you.
-- If the connection breaks for a moment, the call goes on by itself. Whoever stays away for longer than 30 seconds is taken out, and can join again.
+- If the connection breaks for a moment, the call goes on by itself. Whoever stays away for longer than 30 seconds is taken out, and can join again. This never happens by itself, so no microphone turns itself on.
 - Answering on one device stops the ringing on the others. You are in a call with one device at a time.
 - What stays is one line in the conversation: how long the call was, or that it was missed. **Calls are not recorded.**
 
@@ -68,15 +68,16 @@ Inside one network, calls work at once. Between two networks, for example a phon
    TURN_ADDRESS=203.0.113.5
    # Only behind a router: the address of this machine in your own network
    TURN_BIND=192.168.1.20
-   # Make one with: openssl rand -hex 32
+   # Make one with: openssl rand -hex 32. Below 32 characters, the container "services" does not start.
    TALK_TURN_SECRET=
    ```
 2. Open port 3478 (UDP and TCP) and the ports 49160 to 49999 (UDP) in the firewall. In a router, forward them to this machine.
 3. Run `docker compose up -d`.
 
-- Only whoever joins a call gets access to it, for 6 hours. It passes nothing on to private addresses, so nobody gets into your network through it.
+- Only whoever joins a call gets access to it, for 6 hours. It passes nothing on to private addresses or to its own, so nobody gets into your network or this machine through it. If this machine has more public addresses, those can be reached: close what should not be open there in the firewall.
+- The access cannot be taken back before its time, also not when an account is blocked. With it, nobody gets into a call, but traffic can go over your connection.
 - If your public address changes, `TURN_ADDRESS` has to change too. IPv6 is not used for it.
-- Behind a router, two people who are both in networks that allow nothing but web pages cannot reach each other. Where even port 3478 is closed, there is no call.
+- It helps if one of two people cannot be reached. If both are in networks that let out nothing over UDP, there is no call, and neither where port 3478 is closed.
 - A call of two over it takes about 2 Mbit/s of your upload with cameras on, and up to 5 with a shared screen. With more people it grows fast.
 - You have another TURN server already? Leave the file out and set `TALK_TURN_URLS` and `TALK_TURN_SECRET`. It has to know `use-auth-secret`, as coturn does.
 
