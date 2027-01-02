@@ -3,6 +3,7 @@ const auth = 'apps/api/src/modules/auth';
 const mail = 'tests/server/mail.test.ts';
 const office = 'tests/server/office.test.ts';
 const boards = 'tests/server/boards.test.ts';
+const talk = 'tests/server/talk.test.ts';
 const s3 = 'tests/server/backup-s3.test.ts';
 const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags, leftovers, files, notifications, recent] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags', 'leftovers', 'files', 'notifications', 'recent'].map((t) => `tests/server/${t}.test.ts`);
 
@@ -297,5 +298,12 @@ export const CASES = [
   ['a board is made in the workspace of somebody else', 'crates/server/src/boards.rs', 'FROM spaces s JOIN memberships m ON m.space_id = s.id AND m.user_id = $1 JOIN users me', 'FROM spaces s JOIN memberships m ON m.space_id = s.id AND (m.user_id = $1 OR TRUE) JOIN users me', boards],
   ['a card goes to the board of somebody else', 'crates/server/src/boards.rs', 'WHERE id = $1 AND board_id = $2"', 'WHERE id = $1 AND $2::uuid IS NOT NULL"', boards],
   ['everybody deletes the board of a workspace', 'crates/server/src/boards.rs', 'if may { Ok(()) }', 'if may || true { Ok(()) }', boards],
-  ['a card is overwritten that somebody else has changed', 'crates/server/src/boards.rs', 'if now != version {', 'if false && now != version {', boards]
+  ['a card is overwritten that somebody else has changed', 'crates/server/src/boards.rs', 'if now != version {', 'if false && now != version {', boards],
+  ['the conversation of somebody else opens with its ID', 'crates/server/src/talk/mod.rs', 'ON m.room_id = r.id AND m.user_id = $1 JOIN users me', 'ON m.room_id = r.id AND (m.user_id = $1 OR TRUE) JOIN users me', talk],
+  ['whoever is added to a group reads what was written before', 'crates/server/src/talk/mod.rs', 'x.number >= $2 AND x.number < $3', '$2::bigint IS NOT NULL AND x.number < $3', talk],
+  ['a message of somebody else is deleted', 'crates/server/src/talk/mod.rs', 'if found.get::<_, Option<bool>>(1) != Some(true) {', 'if false && found.get::<_, Option<bool>>(1) != Some(true) {', talk],
+  ['everybody in a group removes others', 'crates/server/src/talk/mod.rs', 'if self.manages { Ok(()) }', 'if self.manages || true { Ok(()) }', talk],
+  ['messages are told to people who are not in the conversation', 'crates/server/src/talk/mod.rs', 'FROM talk_members WHERE room_id = $1 AND since <= $2"', 'FROM talk_members WHERE $1::uuid IS NOT NULL AND since <= $2"', talk],
+  ['the line stays open after signing out', 'crates/server/src/talk/line.rs', '_ => return 4401,', '_ => continue,', talk],
+  ['going back to a backup brings deleted conversations back', 'apps/api/src/modules/backup/copies.ts', 'await tx.query(`TRUNCATE ${s}.talk_rooms, ${s}.talk_members, ${s}.talk_messages`);', "await tx.query(`DELETE FROM ${s}.talk_rooms r WHERE EXISTS (SELECT 1 FROM public.talk_rooms l WHERE l.id = r.id)`);", 'tests/server/copies.test.ts']
 ];
