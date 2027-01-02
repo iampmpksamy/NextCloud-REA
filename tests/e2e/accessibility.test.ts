@@ -71,10 +71,10 @@ describe('Every page follows the rules for accessibility that a program can chec
     await page.locator('.late').waitFor();
     return visit('boards/:id', new URL(page.url()).pathname);
   };
-  /** A group with a message */
+  /** A group with a message. Its route lies inside `talk`. */
   const talk = async () => {
     await button('New').click();
-    for (const name of ['lena', 'mira']) {
+    for (const name of ['lena', 'tom']) {
       await page.getByLabel('Person').fill(name);
       await page.getByRole('list', { name: 'Found' }).getByRole('button', { name }).click();
     }
@@ -87,7 +87,7 @@ describe('Every page follows the rules for accessibility that a program can chec
     await button('People').click();
     wrong.push(...(await look('talk, people')));
     await button('Close').click();
-    return [...wrong, ...(await visit('talk/:id', new URL(page.url()).pathname))];
+    return [...wrong, ...(await visit(':id', new URL(page.url()).pathname))];
   };
   const signIn = async (on: Page, username: string) => {
     await on.getByLabel('Username').fill(username);

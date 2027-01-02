@@ -27,6 +27,7 @@ import { initials, inWords } from './words';
         </header>
         @if (talk.error()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ talk.error() }}</span><button type="button" class="btn btn-secondary btn-sm" (click)="talk.load()">Try again</button></div> }
         <nav aria-label="Conversations">
+          @if (!talk.error() && !talk.rooms()?.length) { <p class="none" role="status">{{ talk.rooms() ? 'No conversations yet. Choose New to write to somebody.' : 'Loading…' }}</p> }
           <ul>
             @for (r of talk.rooms(); track r.id) {
               <li>
@@ -39,7 +40,7 @@ import { initials, inWords } from './words';
                   @if (r.online) { <span class="hidden">online</span> }
                 </a>
               </li>
-            } @empty { @if (!talk.error()) { <li class="none" role="status">{{ talk.rooms() ? 'No conversations yet. Choose New to write to somebody.' : 'Loading…' }}</li> } }
+            }
           </ul>
         </nav>
       </section>
