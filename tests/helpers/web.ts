@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import type { Duplex } from 'node:stream';
 
 export const root = path.resolve(import.meta.dirname, '../..');
 export const dist = path.join(root, 'dist');
@@ -26,9 +27,36 @@ export interface TestWeb {
   lose(address: RegExp): () => void;
   /** Matching requests wait so long, until the returned function is called. */
   slow(address: RegExp, ms: number): () => void;
+  /** Ends the open lines of Talk, as a lost connection does. */
+  cut(silently?: boolean): void;
   /** Ends all of these. */
   release(): void;
   close(): Promise<void>;
+}
+
+/** Passes an open line on, like nginx. The answer: closes it. */
+function passLine(req: http.IncomingMessage, socket: Duplex, head: Buffer, port: number, address: string): (silently?: boolean) => void {
+  let line: Duplex | undefined;
+  const to = http.request({ port, path: address, headers: req.headers });
+  to.on('response', (answer) => socket.end(`HTTP/1.1 ${answer.statusCode} No\r\nConnection: close\r\n\r\n`));
+  to.on('error', () => socket.destroy());
+  to.on('upgrade', (answer, other, first) => {
+    line = other;
+    const headers = Object.entries(answer.headers).map(([name, value]) => `${name}: ${String(value)}\r\n`).join('');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\n${headers}\r\n`);
+    socket.write(first);
+    other.write(head);
+    socket.pipe(other).pipe(socket);
+    for (const [one, end] of [[socket, other], [other, socket]] as const) one.on('close', () => end.destroy()).on('error', () => end.destroy());
+  });
+  to.end();
+  return (silently) => {
+    if (!silently) return void socket.destroy();
+    // Both sides believe that it is still open, and nothing arrives any more
+    line?.unpipe(socket);
+    socket.unpipe(line).resume();
+    line?.resume();
+  };
 }
 
 /** Serves the built pages with the headers of nginx, and passes /api on. Mail and documents go to the part in Rust, as in nginx. */
@@ -61,7 +89,7 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, services
         res.writeHead(status, { 'Content-Type': 'application/json' }).end('{"code":"INTERNAL","message":"Something went wrong."}');
         return;
       }
-      const api = http.request({ port: servicesPort && /^\/api\/v1\/(mail|office|boards|cards)(\/|$)/.test(url.pathname) ? servicesPort : apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
+      const api = http.request({ port: servicesPort && /^\/api\/v1\/(mail|office|boards|cards|talk)(\/|$)/.test(url.pathname) ? servicesPort : apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
         if ([...losses].some((l) => l.test(url.pathname))) return void answer.resume().on('end', () => res.destroy());
         res.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(res);
@@ -78,6 +106,14 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, services
     for (const [name, value] of PAGE_HEADERS) res.setHeader(name, value.replaceAll(' $office', office && ` ${office}`));
     res.setHeader('Content-Type', TYPES[path.extname(file)] ?? 'application/octet-stream');
     fs.createReadStream(file).pipe(res);
+  });
+  // Of Talk
+  const lines = new Set<(silently?: boolean) => void>();
+  web.on('upgrade', (req, socket, head) => {
+    if ([...fails.keys()].some((f) => f.test(req.url ?? ''))) return void socket.destroy();
+    const cut = passLine(req, socket, head, servicesPort, req.url ?? '/');
+    lines.add(cut);
+    socket.on('close', () => lines.delete(cut));
   });
   return new Promise((resolve) =>
     web.listen(port, '127.0.0.1', () =>
@@ -108,7 +144,11 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, services
           fails.set(address, status);
           return () => void fails.delete(address);
         },
+        cut(silently) {
+          for (const cut of lines) cut(silently);
+        },
         close: () => new Promise((done) => {
+          for (const cut of lines) cut();
           web.closeAllConnections();
           web.close(() => done());
         })
@@ -132,20 +172,7 @@ export async function startOfficeFront(office: string, servicesPort: number): Pr
     to.on('error', () => res.destroy());
     req.pipe(to);
   });
-  front.on('upgrade', (req, socket, head) => {
-    const to = http.request({ port: servicesPort, path: (req.url ?? '').replace('/cool/ws', '/office-line'), headers: req.headers });
-    to.on('response', (answer) => socket.end(`HTTP/1.1 ${answer.statusCode} No\r\nConnection: close\r\n\r\n`));
-    to.on('error', () => socket.destroy());
-    to.on('upgrade', (answer, line, first) => {
-      const headers = Object.entries(answer.headers).map(([name, value]) => `${name}: ${String(value)}\r\n`).join('');
-      socket.write(`HTTP/1.1 101 Switching Protocols\r\n${headers}\r\n`);
-      socket.write(first);
-      line.write(head);
-      socket.pipe(line).pipe(socket);
-      for (const [one, other] of [[socket, line], [line, socket]] as const) one.on('close', () => other.destroy()).on('error', () => other.destroy());
-    });
-    to.end();
-  });
+  front.on('upgrade', (req, socket, head) => passLine(req, socket, head, servicesPort, (req.url ?? '').replace('/cool/ws', '/office-line')));
   await new Promise<void>((done) => front.listen(0, '127.0.0.1', done));
   return {
     url: `http://127.0.0.1:${(front.address() as AddressInfo).port}`,

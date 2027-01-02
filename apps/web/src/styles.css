@@ -471,3 +471,13 @@ a {
     scroll-behavior: auto !important;
   }
 }
+
+/* What the bar of a call takes from a page that is as high as the window: itself and the gap below it */
+body:has(app-call-bar aside) {
+  --dainas-call-bar: 4.5rem;
+}
+@media (max-width: 480px) {
+  body:has(app-call-bar aside) {
+    --dainas-call-bar: 6.5rem;
+  }
+}

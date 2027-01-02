@@ -3,6 +3,7 @@ const auth = 'apps/api/src/modules/auth';
 const mail = 'tests/server/mail.test.ts';
 const office = 'tests/server/office.test.ts';
 const boards = 'tests/server/boards.test.ts';
+const talk = 'tests/server/talk.test.ts';
 const s3 = 'tests/server/backup-s3.test.ts';
 const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags, leftovers, files, notifications, recent] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags', 'leftovers', 'files', 'notifications', 'recent'].map((t) => `tests/server/${t}.test.ts`);
 
@@ -231,7 +232,7 @@ export const CASES = [
   ['mails that nobody has asked for', 'apps/api/src/modules/notifications/notifications.service.ts', 'AND p.kind = $2 AND p.mail AND', 'AND p.kind = $2 AND', notifications],
   ['an open page keeps a forgotten session alive', 'apps/api/src/modules/auth/sessions.service.ts', 'r[\'stale\'] && !quietly', 'r[\'stale\']', notifications],
   ['going back to a backup loses the notices', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`INSERT INTO ${s}.notifications SELECT', '    if (!s) await tx.query(`INSERT INTO ${s}.notifications SELECT', notifications],
-  ['quiet requests hide what somebody does', 'apps/api/src/modules/auth/session.guard.ts', ' && req.method === \'GET\' && [\'/api/v1/notifications\', \'/api/v1/auth/check\'].includes(req.path)', '', notifications],
+  ['quiet requests hide what somebody does', 'apps/api/src/modules/auth/session.guard.ts', ' && (req.path === \'/api/v1/auth/check\' || (req.method === \'GET\' && req.path === \'/api/v1/notifications\'))', '', notifications],
   ['a mail tells about a share that has ended', 'apps/api/src/modules/notifications/notifications.service.ts', '${JOINED} WHERE ${holds(\'FALSE\')}', '${JOINED} WHERE $1::uuid IS NOT NULL', notifications],
   ['links of others in mails of the server', 'apps/api/src/modules/notifications/notifications.service.ts', 'const by = harmless(r[\'by_name\'], \'Somebody\');', 'const by = String(r[\'by_name\']);', notifications],
   ['unfinished uploads of others are listed', 'apps/api/src/modules/files/files.service.ts', 'WHERE u.user_id = $1 AND u.by_browser', 'WHERE $1::uuid IS NOT NULL AND u.by_browser', uploads],
@@ -297,5 +298,25 @@ export const CASES = [
   ['a board is made in the workspace of somebody else', 'crates/server/src/boards.rs', 'FROM spaces s JOIN memberships m ON m.space_id = s.id AND m.user_id = $1 JOIN users me', 'FROM spaces s JOIN memberships m ON m.space_id = s.id AND (m.user_id = $1 OR TRUE) JOIN users me', boards],
   ['a card goes to the board of somebody else', 'crates/server/src/boards.rs', 'WHERE id = $1 AND board_id = $2"', 'WHERE id = $1 AND $2::uuid IS NOT NULL"', boards],
   ['everybody deletes the board of a workspace', 'crates/server/src/boards.rs', 'if may { Ok(()) }', 'if may || true { Ok(()) }', boards],
-  ['a card is overwritten that somebody else has changed', 'crates/server/src/boards.rs', 'if now != version {', 'if false && now != version {', boards]
+  ['a card is overwritten that somebody else has changed', 'crates/server/src/boards.rs', 'if now != version {', 'if false && now != version {', boards],
+  ['the conversation of somebody else opens with its ID', 'crates/server/src/talk/mod.rs', 'ON m.room_id = r.id AND m.user_id = $1 JOIN users me', 'ON m.room_id = r.id AND (m.user_id = $1 OR TRUE) JOIN users me', talk],
+  ['whoever is added to a group reads what was written before', 'crates/server/src/talk/mod.rs', 'x.number >= $2 AND x.number < $3', '$2::bigint IS NOT NULL AND x.number < $3', talk],
+  ['a message of somebody else is deleted', 'crates/server/src/talk/mod.rs', 'if !found.get::<_, bool>(1) && !(to_come', 'if false && !(to_come', talk],
+  ['a meeting is cancelled by somebody who has no say in the group', 'crates/server/src/talk/mod.rs', '!(to_come && (held.manages || ', '!(to_come && (true || held.manages || ', talk],
+  ['everybody in a group removes others', 'crates/server/src/talk/mod.rs', 'if self.manages { Ok(()) }', 'if self.manages || true { Ok(()) }', talk],
+  ['messages are told to people who are not in the conversation', 'crates/server/src/talk/mod.rs', 'FROM talk_members WHERE room_id = $1 AND since <= $2"', 'FROM talk_members WHERE $1::uuid IS NOT NULL AND since <= $2"', talk],
+  ['the line stays open after signing out', 'crates/server/src/talk/line.rs', '_ => return 4401,', '_ => continue,', talk],
+  ['a line is opened without a ticket', 'crates/server/src/talk/line.rs', 'find_map(|name| talk.hub.take(name));', 'find_map(|name| talk.hub.take(name)).or_else(|| talk.hub.tickets.lock().ok()?.drain().next().map(|(_, t)| t));', talk],
+  ['a page that goes away stores something without telling the others', 'crates/server/src/talk/mod.rs', 'tokio::spawn(next.run(request)).await.unwrap_or_else(|err| internal(format!("Stopped: {err}")).into_response())', 'next.run(request).await', talk],
+  ['whoever is not in a call reaches those who are', 'crates/server/src/talk/call.rs', 'call.people.iter().find(|p| p.line == line)', 'call.people.iter().find(|p| p.line == line || true)', talk],
+  ['somebody else throws people out of a call', 'crates/server/src/talk/call.rs', 'c.people.retain(|p| p.peer != peer || p.id != who.user_id)', 'c.people.retain(|p| p.peer != peer)', talk],
+  ['whoever is removed from a group stays in its call', 'crates/server/src/talk/mod.rs', 'talk.out_of_call(id, person).await;', '', talk],
+  ['a call is taken over with the id of somebody else', 'crates/server/src/talk/call.rs', 'if call.people.iter().any(|p| p.peer == input.peer) {', 'if false && call.people.iter().any(|p| p.peer == input.peer) {', talk],
+  ['the calls of others are listed', 'crates/server/src/talk/call.rs', 'SELECT room_id FROM talk_members WHERE user_id = $1', 'SELECT room_id FROM talk_members WHERE $1::uuid IS NOT NULL', talk],
+  ['signing out leaves somebody in a call', 'crates/server/src/talk/call.rs', 'if out {', 'if false && out {', talk],
+  ['a late answer begins another call', 'crates/server/src/talk/call.rs', 'None if input.call.is_some() && !input.again => return over(),', '', talk],
+  ['a page that was away throws out the device that took its place', 'crates/server/src/talk/call.rs', 'if talk.started.elapsed() > REMEMBERS || there.people.iter().any(|p| p.id == who.user_id) {', 'if talk.started.elapsed() > REMEMBERS {', talk],
+  ['somebody is in many calls at once', 'crates/server/src/talk/call.rs', '**id != room && c.people', '**id == Uuid::nil() && c.people', talk],
+  ['whoever comes later sees a meeting that was planned before', 'crates/server/src/talk/mod.rs', 'm.user_id = $2 AND m.since <= x.number', 'm.user_id = $2', talk],
+  ['going back to a backup brings deleted conversations back', 'apps/api/src/modules/backup/copies.ts', 'await tx.query(`TRUNCATE ${s}.talk_rooms, ${s}.talk_members, ${s}.talk_messages`);', "await tx.query(`DELETE FROM ${s}.talk_rooms r WHERE EXISTS (SELECT 1 FROM public.talk_rooms l WHERE l.id = r.id)`);", 'tests/server/copies.test.ts']
 ];

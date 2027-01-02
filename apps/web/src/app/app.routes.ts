@@ -100,6 +100,14 @@ export const routes: Routes = [
       { path: 'office/:id', title: title('Document'), canDeactivate: [(page: OfficeComponent) => page.mayLeave()], loadComponent: () => import('./features/office/office.component').then((m) => m.OfficeComponent) },
       { path: 'notes', title: title('Notes'), loadComponent: () => import('./features/notes/notes.component').then((m) => m.NotesComponent) },
       { path: 'tasks', title: title('Tasks'), loadComponent: () => import('./features/calendar/tasks.component').then((m) => m.TasksComponent) },
+      { path: 'talk/:id/call', title: title('Call'), loadComponent: () => import('./features/talk/call.component').then((m) => m.CallComponent) },
+      {
+        path: 'talk',
+        title: title('Talk'),
+        loadComponent: () => import('./features/talk/talk.component').then((m) => m.TalkComponent),
+        // Beside the list, which stays as it is
+        children: [{ path: ':id', title: title('Talk'), loadComponent: () => import('./features/talk/conversation.component').then((m) => m.ConversationComponent) }]
+      },
       { path: 'boards', title: title('Boards'), loadComponent: () => import('./features/boards/boards.component').then((m) => m.BoardsComponent) },
       { path: 'boards/:id', title: title('Board'), loadComponent: () => import('./features/boards/board.component').then((m) => m.BoardComponent) },
       { path: 'w/:space/files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },

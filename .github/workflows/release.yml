@@ -61,4 +61,6 @@ jobs:
       - name: Draft of the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --prerelease --title "6DAiNAS Cloud $VERSION ($DAY), test version" --notes-file docs/RELEASE.md out/*.tar.gz out/SHA256SUMS
+        run: |
+          node scripts/release-sources.mjs "$GITHUB_REF_NAME" out/*.tar.gz | cat docs/RELEASE.md - > notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --prerelease --title "6DAiNAS Cloud $VERSION ($DAY), test version" --notes-file notes.md out/*.tar.gz out/SHA256SUMS

@@ -301,6 +301,10 @@ it('refuses what could harm: odd addresses, places outside, programs, and unencr
   expect(b.opened).toEqual([b.path('Cloud', 'ok.txt'), b.path('Cloud'), b.path('Cloud')]);
   await b.call('open_web', { id, search: 'a&b ä' });
   expect(b.opened.at(-1)).toBe(`${line.url}/search?q=a%26b%20%C3%A4`);
+  await b.call('about', { show: 'source' });
+  await b.call('about', { show: 'licence' });
+  expect(b.opened.slice(-2)).toEqual([expect.stringMatching(/^https:\/\/github\.com\/iampmpksamy\/NextCloud-REA\/tree\/(HEAD|v[\d.]+)$/), expect.stringMatching(/\/blob\/(HEAD|v[\d.]+)\/LICENSE$/)]);
+  await expect(b.call('about', { show: 'else' })).rejects.toThrow();
   expect(await b.call('sign_in', { address: 'http://cloud.example.invalid' })).toEqual({ plain: true });
   for (const bad of ['file:///etc/passwd', 'https://tom:pw@cloud.example.invalid', '']) {
     await expect(b.call('sign_in', { address: bad }), bad).rejects.toThrow();

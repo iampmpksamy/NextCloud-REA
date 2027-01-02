@@ -13,6 +13,8 @@ import { MailSendingComponent } from './features/mail/mail-sending.component';
 import { NotesService } from './features/notes/notes.service';
 import { DialogComponent } from './features/files/dialog.component';
 import { TransfersComponent } from './features/files/transfers.component';
+import { CallBarComponent } from './features/talk/call-bar.component';
+import { TalkService } from './features/talk/talk.service';
 import { NotificationsComponent } from './features/notifications/notifications.component';
 import { ConfirmComponent } from './features/start/confirm.component';
 import { SessionEndedComponent } from './features/start/session-ended.component';
@@ -21,6 +23,8 @@ interface NavItem {
   icon: IconName;
   label: string;
   link: string;
+  /** How many new things wait there */
+  news?: number;
 }
 
 const SETTINGS_NAV: NavItem[] = [
@@ -60,13 +64,14 @@ const ADMIN_NAV: NavItem[] = [
     SessionEndedComponent,
     StatusBadgeComponent,
     TransfersComponent,
-    MailSendingComponent
+    MailSendingComponent,
+    CallBarComponent
   ],
   template: `
-    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <a class="skip-link" [attr.inert]="covered()" href="#main-content">Skip to main content</a>
 
     <div class="app-shell">
-      <header class="topbar">
+      <header class="topbar" [attr.inert]="covered()">
         <div class="topbar-left">
           @if (state.isAuthenticated()) {
             <button
@@ -169,6 +174,7 @@ const ADMIN_NAV: NavItem[] = [
         @if (state.user(); as user) {
           <aside
             id="primary-sidebar"
+            [attr.inert]="covered()"
             class="sidebar"
             [class.open]="mobileNavOpen()"
             aria-label="Primary navigation"
@@ -190,6 +196,7 @@ const ADMIN_NAV: NavItem[] = [
                     (click)="closeMobileNav()"
                   >
                     <dainas-icon [name]="item.icon" /> {{ item.label }}
+                    @if (item.news) { <span class="news">{{ item.news > 99 ? '99+' : item.news }}<span class="hidden"> new</span></span> }
                   </a>
                 }
               }
@@ -225,11 +232,12 @@ const ADMIN_NAV: NavItem[] = [
               <button type="button" class="btn btn-secondary btn-sm" (click)="state.savePreferences()">Save again</button>
             </div>
           }
+          @if (state.isAuthenticated()) { <app-call-bar /> }
           <router-outlet />
         </main>
       </div>
 
-      <footer class="app-footer" aria-label="Application footer">
+      <footer class="app-footer" [attr.inert]="covered()" aria-label="Application footer">
         <span>6DAiNAS Cloud</span>
         <span>Your Data. Your AI. Your Cloud.</span>
         <a [href]="source" target="_blank" rel="noopener noreferrer">Source code (AGPL-3.0)</a>
@@ -509,6 +517,25 @@ const ADMIN_NAV: NavItem[] = [
         color: var(--dainas-danger);
         font-size: 0.8rem;
       }
+      .news {
+        margin-left: auto;
+        min-width: 20px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: var(--dainas-accent);
+        color: var(--dainas-text-on-accent);
+        font-size: 0.72rem;
+        font-weight: 700;
+        line-height: 20px;
+        text-align: center;
+      }
+      .hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
       .main-content {
         flex: 1;
         min-width: 0;
@@ -622,6 +649,7 @@ const ADMIN_NAV: NavItem[] = [
 export class AppComponent {
   readonly state = inject(CloudStateService);
   private readonly router = inject(Router);
+  private readonly talk = inject(TalkService);
   private readonly transfers = inject(TransfersService);
   private readonly notes = inject(NotesService);
   readonly leavesNotes = signal(false);
@@ -641,6 +669,8 @@ export class AppComponent {
   readonly menuError = signal<string | null>(null);
   readonly bytes = formatBytes;
 
+  /** The page of a call lies over everything else. Then nobody gets into what is behind it with the keyboard. */
+  readonly covered = computed(() => (/^\/talk\/[^/]+\/call$/.test(this.url()) ? '' : null));
   private readonly url = toSignal(
     this.router.events.pipe(
       filter((e) => e instanceof NavigationEnd),
@@ -662,6 +692,7 @@ export class AppComponent {
       { icon: 'trash', label: 'Trash', link: this.state.linkTo(id, 'trash') }
     ];
     const work: NavItem[] = [
+      { icon: 'chat', label: 'Talk', link: '/talk', news: this.talk.unread() },
       { icon: 'mail', label: 'Mail', link: '/mail' },
       { icon: 'calendar', label: 'Calendar', link: '/calendar' },
       { icon: 'contact', label: 'Contacts', link: '/contacts' },

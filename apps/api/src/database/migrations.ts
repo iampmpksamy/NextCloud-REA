@@ -793,5 +793,67 @@ DROP TABLE cards;
 DROP TABLE board_lists;
 DROP TABLE boards;
 `
+  },
+  {
+    id: 21,
+    name: 'talk',
+    up: `
+-- Conversations. They belong to the people in them, and to no space. Read and written by crates/server.
+CREATE TABLE talk_rooms (
+  id UUID PRIMARY KEY,
+  -- Of a group. Two people need none.
+  name TEXT,
+  -- Two people have one conversation: both ids, the smaller first. Text, because it stays when one of them is removed.
+  pair TEXT UNIQUE,
+  -- Counts every change of a message, so that whoever was away asks only for what is new
+  clock BIGINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (num_nonnulls(name, pair) = 1)
+);
+CREATE TABLE talk_members (
+  room_id UUID NOT NULL REFERENCES talk_rooms ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  manages BOOLEAN NOT NULL DEFAULT FALSE,
+  -- Whoever is added later does not read what was written before
+  since BIGINT NOT NULL DEFAULT 1,
+  seen BIGINT NOT NULL DEFAULT 0,
+  -- In the list of this person. A conversation of two is not, before the first message and after it was put away.
+  shown BOOLEAN NOT NULL DEFAULT TRUE,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (room_id, user_id)
+);
+CREATE INDEX talk_members_user ON talk_members (user_id);
+CREATE TABLE talk_messages (
+  room_id UUID NOT NULL REFERENCES talk_rooms ON DELETE CASCADE,
+  -- The clock when it was written, and when it was changed last
+  number BIGINT NOT NULL,
+  mark BIGINT NOT NULL,
+  -- Chosen by the page, so that one that is sent again is not there twice
+  id UUID NOT NULL UNIQUE,
+  kind TEXT NOT NULL,
+  user_id UUID REFERENCES users ON DELETE SET NULL,
+  -- Whom it is about, such as somebody who was added
+  about UUID REFERENCES users ON DELETE SET NULL,
+  text TEXT NOT NULL DEFAULT '',
+  -- Without a reference: the file can be gone, and the message says what it was
+  file_id UUID,
+  file_name TEXT,
+  -- Of a planned meeting. Its title is the text.
+  meets_at TIMESTAMPTZ,
+  meets_until TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ,
+  PRIMARY KEY (room_id, number)
+);
+CREATE INDEX talk_messages_meets ON talk_messages (room_id, meets_until) WHERE meets_until IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX talk_messages_mark ON talk_messages (room_id, mark);
+CREATE INDEX talk_messages_user ON talk_messages (user_id);
+CREATE INDEX talk_messages_about ON talk_messages (about);
+`,
+    down: `
+DROP TABLE talk_messages;
+DROP TABLE talk_members;
+DROP TABLE talk_rooms;
+`
   }
 ];

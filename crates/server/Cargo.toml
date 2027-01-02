@@ -4,17 +4,18 @@ version = "0.4.0-dev"
 edition = "2021"
 license = "AGPL-3.0-only"
 publish = false
-description = "The part of the 6DAiNAS Cloud server that is written in Rust. For now: mail."
+description = "The part of the 6DAiNAS Cloud server that is written in Rust. For now: mail, documents, boards and Talk."
 
 [dependencies]
 aes-gcm = "0.10"
 ammonia = "4"
 async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 base64 = "0.22"
 deadpool-postgres = "0.15"
 futures = "0.3"
 hkdf = "0.12"
+hmac = "0.12"
 hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1"] }
@@ -26,6 +27,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-native-certs = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha1 = "0.10"
 sha2 = "0.10"
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-postgres = { version = "0.7", features = ["with-uuid-1"] }

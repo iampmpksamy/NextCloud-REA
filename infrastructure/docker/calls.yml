@@ -1,0 +1,65 @@
+# A TURN server: calls for people whose browsers cannot reach each other directly. Turned on in .env, see docs/TALK.md.
+# It passes on what the browsers have encrypted for each other, and cannot read it.
+services:
+  turn:
+    image: coturn/coturn:4.7-alpine@sha256:2a0c41042b02c6daa33f35ce3781da20fe0d08da6cf2746c8ae62a890802cc36
+    restart: unless-stopped
+    # It needs hundreds of ports, and the real address of whoever asks
+    network_mode: host
+    # The settings come as one variable and not as a file: so a change of them takes effect with the next "up"
+    entrypoint: ["sh", "-c", "printf '%s' \"$$SETTINGS\" > /tmp/turn.conf && unset SETTINGS && exec turnserver -c /tmp/turn.conf"]
+    environment:
+      SETTINGS: |
+        # On one address only: the networks of Docker on this machine lead nowhere
+        listening-ip=${TURN_BIND:-${TURN_ADDRESS}}
+        relay-ip=${TURN_BIND:-${TURN_ADDRESS}}
+        # Not with "/" and the other address: then coturn forgets that it must not pass anything on to itself
+        external-ip=${TURN_ADDRESS}
+        listening-port=3478
+        min-port=49160
+        max-port=49999
+        realm=calls
+        fingerprint
+        # Only whoever joins a call gets a name and a password, and they end after six hours
+        use-auth-secret
+        static-auth-secret=${TALK_TURN_SECRET}
+        stale-nonce=600
+        # For one connection between two browsers, in bytes each second
+        max-bps=1000000
+        # A person has one name for an hour
+        user-quota=40
+        total-quota=800
+        no-tls
+        no-dtls
+        no-cli
+        no-tcp-relay
+        no-multicast-peers
+        no-software-attribute
+        log-file=stdout
+        simple-log
+        # Nobody gets through it into your network, or to this machine. So of two people only one can be in need of it.
+        denied-peer-ip=0.0.0.0-0.255.255.255
+        denied-peer-ip=10.0.0.0-10.255.255.255
+        denied-peer-ip=100.64.0.0-100.127.255.255
+        denied-peer-ip=127.0.0.0-127.255.255.255
+        denied-peer-ip=169.254.0.0-169.254.255.255
+        denied-peer-ip=172.16.0.0-172.31.255.255
+        denied-peer-ip=192.0.0.0-192.0.0.255
+        denied-peer-ip=192.168.0.0-192.168.255.255
+        denied-peer-ip=198.18.0.0-198.19.255.255
+        denied-peer-ip=240.0.0.0-255.255.255.255
+        denied-peer-ip=${TURN_ADDRESS}-${TURN_ADDRESS}
+        denied-peer-ip=${TURN_BIND:-${TURN_ADDRESS}}-${TURN_BIND:-${TURN_ADDRESS}}
+    read_only: true
+    tmpfs: [/tmp, /var/tmp, /var/lib/coturn]
+    cap_drop: [ALL]
+    # The program does not start without it
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 200
+
+  services:
+    environment:
+      TALK_TURN_URLS: turn:${TURN_ADDRESS:?Set TURN_ADDRESS in .env}:3478?transport=udp,turn:${TURN_ADDRESS}:3478?transport=tcp
+      TALK_TURN_SECRET: ${TALK_TURN_SECRET:?Set TALK_TURN_SECRET in .env}

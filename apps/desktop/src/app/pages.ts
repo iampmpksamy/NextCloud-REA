@@ -663,6 +663,14 @@ export class AccountsComponent {
       </li>
       <li>
         <span class="words">
+          <strong>Free software</strong>
+          <span class="muted">Under the AGPL, version 3, without any warranty: you may use, change and pass it on. The libraries in it have licences of their own, and their texts come with the app.</span>
+        </span>
+        <button type="button" class="btn btn-secondary btn-sm" (click)="about('licence')">Licence</button>
+        <button type="button" class="btn btn-secondary btn-sm" (click)="about('source')">Source code</button>
+      </li>
+      <li>
+        <span class="words">
           <strong>Quit</strong>
           <span class="muted">Nothing is kept in step until you open the app again.{{ info() && !info()!.tray ? ' Your desktop shows no icons of programs in its bar, so closing the window keeps the app running unseen.' : '' }}</span>
         </span>
@@ -694,6 +702,10 @@ export class SettingsComponent {
     const box = e.target as HTMLInputElement;
     await this.state.do('set', { spareMetered: box.checked });
     if (this.state.error()) box.checked = !box.checked;
+  }
+
+  protected about(show: 'licence' | 'source'): void {
+    void this.state.do('about', { show });
   }
 
   protected limit(e: Event): void {

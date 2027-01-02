@@ -259,6 +259,8 @@ export class UsersService {
       if (input.files === 'give') tell = await this.spaces.givePersonal(tx, id, String(user['display_name']), input.to, admin.userId, input.quotaBytes);
       else await this.spaces.deletePersonal(tx, id);
       await tx.query('DELETE FROM users WHERE id = $1', [id]);
+      // Nobody is left who could read them
+      await tx.query('DELETE FROM talk_rooms r WHERE NOT EXISTS (SELECT 1 FROM talk_members m WHERE m.room_id = r.id)');
       await this.audit.record(admin.userId, 'user.removed', `${username}: files ${input.files === 'give' ? `given to ${input.to}` : 'deleted'}`, tx);
       return user['email'] as string | null;
     };
