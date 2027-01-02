@@ -65,6 +65,10 @@ Never do this on a rented server or with an open port in the router. Docker open
 
 Administration, Outgoing mail. It is used only after you entered the code from a test message. If the mail server is in your own network, name it in `.env`: `ALLOWED_PRIVATE_HOSTS=mail.home.lan`.
 
+People can also connect their own mailboxes and read them in the browser: see [Mail](MAIL.md). That needs nothing from you, except for mail servers in your own network: they have to be in `ALLOWED_PRIVATE_HOSTS` too. Everybody who can sign in may then connect to these machines.
+
+The container `services` does this. If it stands still, mail stands still and everything else goes on: `docker compose logs services`.
+
 ## Where the data is
 
 | Volume | Contents |
@@ -243,7 +247,7 @@ docker compose exec api node apps/api/dist/maintenance.js unknown-files --delete
 | The only administrator is locked out | `docker compose exec api node apps/api/dist/maintenance.js reset-account <username>` prints a new password |
 | `server-key` is lost for good | See below |
 
-**`server-key` is lost for good.** First look for your copy and put it back. Without it, every second factor and the settings of the mail server are lost; files and passwords stay. Backups stop until you make a new recovery key in Administration, Backup. Keep the old recovery key as well: it still opens the backups made before, which the server then neither checks nor removes:
+**`server-key` is lost for good.** First look for your copy and put it back. Without it, every second factor, the settings of the mail server and the passwords of connected mailboxes are lost; files and passwords stay. Backups stop until you make a new recovery key in Administration, Backup. Keep the old recovery key as well: it still opens the backups made before, which the server then neither checks nor removes:
 
 ```bash
 docker compose stop api

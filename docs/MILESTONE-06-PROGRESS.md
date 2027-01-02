@@ -1,6 +1,6 @@
 # Milestone 06: progress
 
-Calendar, tasks, contacts, notes, photos, media and activity in the browser. Made from `milestone/04-sync`. **Built; nothing of it is released.** The owner chose on 1 January 2027 to begin M06 with the browser, before the apps of M05. Mail and office come later.
+Calendar, tasks, contacts, notes, photos, media, activity and mail in the browser. Made from `milestone/04-sync`. **Built; nothing of it is released.** The owner chose on 1 January 2027 to begin M06 with the browser, before the apps of M05. Mail followed on the same day, its server part in Rust. Office comes later.
 
 | Work package | State |
 |---|---|
@@ -9,7 +9,8 @@ Calendar, tasks, contacts, notes, photos, media and activity in the browser. Mad
 | Notes | Built, see below |
 | Photos, media | Built, see below |
 | Activity | Built, see below |
-| Mail, office, boards | Not begun |
+| Mail | Built: [guide](MAIL.md), [ADR-027](adr/ADR-027-the-server-in-rust-beside-the-one-in-typescript.md). The owner decides about the ADR and about two libraries under the MPL-2.0 |
+| Office, boards | Not begun |
 | Talk | M07 |
 
 ## Notes
@@ -41,6 +42,12 @@ Who added, changed or shared what, in everything that you can open now. It is wo
 
 Not in the list: deleted items, going back to a version, sign-ins.
 
+## Mail
+
+What it can and cannot do is in the [guide](MAIL.md). The part of the server is `crates/server`, in Rust.
+
+**Different from the design:** no "Extract fields", which belongs to the assistant of a later milestone. The address in a contact still opens the mail program of the computer.
+
 ## Independent review
 
 Two reviewers who had not written it read the code and tried it, on 1 January 2027. No P0, and no way to read or change what belongs to another person. 20 points about the server and 23 about the pages. All are changed, except the last line below.
@@ -62,9 +69,30 @@ Two reviewers who had not written it read the code and tried it, on 1 January 20
 
 Left: a program that asks for several thousand entries in one request gets an error, because requests are limited to 256 KB. The programs that were tried ask for fewer.
 
+**Mail** was looked at by two others on the same day: 12 points about the server, two of them P0, and 21 about the pages, eight of them P1. All are changed. Those that could lose, leak or send something wrong have a test. A third one looked at the changes and found 11 more, one of them P1. They are changed too, and nobody has looked at these last changes again.
+
+| Found | Now |
+|---|---|
+| P0: a mail of a few KB could use up the memory of the whole part, because attachments and drafts were taken apart outside the process with the limit | Everything that a stranger wrote is taken apart in the process with the limit |
+| P0: a mail server could end the program with brackets inside brackets, or announce more than it sends | Answers are checked while they arrive. Such a connection ends, nothing else |
+| One person with a slow mail server kept everybody waiting | Limits for each person |
+| Big mails over a slow line ended after 30 seconds | They may take as long as something arrives |
+| Fetched pictures could come from the own network, if a server there was allowed for mail | Never from the own network |
+| A mail that was sent again with a changed text, after an answer got lost, went out with the old one | The page finds out what became of the first. The server refuses a second text under the same number |
+| An older window overwrote a newer draft | Nothing is overwritten, the person chooses |
+| "Undo" could put the text of one mail into the form of another | It opens the form of its own mail |
+| "Delete for good?" could mean another mail after going back | It names the mail and closes with it |
+| A slow answer took the person away from what they had opened meanwhile | They stay where they are |
+| A mail that was refused was forgotten when the page was loaded anew | It is still named |
+| Enter in a field sent the mail | It does not |
+| P1: calling one mail back while another was being sent mixed up their forms | The second one is waited for |
+| After a doubtful end, pressing "Send" again could send twice | Only after the person has closed the notice about it |
+| Two windows that stored the same draft in the same moment: one text was lost | Both stay |
+| Three people with slow mail servers kept the others from reading | Only from opening large mails, and it takes more of them |
+
 ## Database
 
-Steps 16 and 17. New tables: `collections`, `entries`, `gone_entries`, `pictures`. App passwords say what they open; those that exist open files, as before.
+Steps 16 to 18. New tables: `collections`, `entries`, `gone_entries`, `pictures`, `mailboxes`. App passwords say what they open; those that exist open files, as before.
 
 ## Tests
 
@@ -76,8 +104,9 @@ Steps 16 and 17. New tables: `collections`, `entries`, `gone_entries`, `pictures
 | Invitations by mail | `tests/server/invitations.test.ts` |
 | Contacts | `tests/server/contacts.test.ts` |
 | Notes, photos, media, activity on the server | `tests/server/library.test.ts` |
-| The pages, also with a keyboard and a narrow window | `tests/e2e/calendar`, `contacts`, `notes`, `library`, `accessibility` |
-| Twelve protections switched off one by one, all noticed | `tests/protections.cases.mjs` |
+| Mail: a real Dovecot, rights, hostile mails, drafts, sending once and only once | `tests/server/mail.test.ts`, `cargo test -p dainas-server` |
+| The pages, also with a keyboard and a narrow window | `tests/e2e/calendar`, `contacts`, `notes`, `library`, `mail`, `accessibility` |
+| Twenty-four protections switched off one by one, all noticed | `tests/protections.cases.mjs` |
 | A worker that is gone without a goodbye frees its lock | The settings: `tests/server/worker.test.ts`. That the lock is freed was tried by hand, with a container that lost its network |
 
 **Not tested:** real phones and calendar programs, Firefox and Safari, a real mail provider.

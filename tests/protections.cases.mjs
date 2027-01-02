@@ -1,5 +1,6 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
+const mail = 'tests/server/mail.test.ts';
 const s3 = 'tests/server/backup-s3.test.ts';
 const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags, leftovers, files, notifications, recent] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags', 'leftovers', 'files', 'notifications', 'recent'].map((t) => `tests/server/${t}.test.ts`);
 
@@ -228,7 +229,7 @@ export const CASES = [
   ['mails that nobody has asked for', 'apps/api/src/modules/notifications/notifications.service.ts', 'AND p.kind = $2 AND p.mail AND', 'AND p.kind = $2 AND', notifications],
   ['an open page keeps a forgotten session alive', 'apps/api/src/modules/auth/sessions.service.ts', 'r[\'stale\'] && !quietly', 'r[\'stale\']', notifications],
   ['going back to a backup loses the notices', 'apps/api/src/modules/backup/copies.ts', '    await tx.query(`INSERT INTO ${s}.notifications SELECT', '    if (!s) await tx.query(`INSERT INTO ${s}.notifications SELECT', notifications],
-  ['quiet requests hide what somebody does', 'apps/api/src/modules/auth/session.guard.ts', ' && req.method === \'GET\' && req.path === \'/api/v1/notifications\'', '', notifications],
+  ['quiet requests hide what somebody does', 'apps/api/src/modules/auth/session.guard.ts', ' && req.method === \'GET\' && [\'/api/v1/notifications\', \'/api/v1/auth/check\'].includes(req.path)', '', notifications],
   ['a mail tells about a share that has ended', 'apps/api/src/modules/notifications/notifications.service.ts', '${JOINED} WHERE ${holds(\'FALSE\')}', '${JOINED} WHERE $1::uuid IS NOT NULL', notifications],
   ['links of others in mails of the server', 'apps/api/src/modules/notifications/notifications.service.ts', 'const by = harmless(r[\'by_name\'], \'Somebody\');', 'const by = String(r[\'by_name\']);', notifications],
   ['unfinished uploads of others are listed', 'apps/api/src/modules/files/files.service.ts', 'WHERE u.user_id = $1 AND u.by_browser', 'WHERE $1::uuid IS NOT NULL AND u.by_browser', uploads],
@@ -269,5 +270,17 @@ export const CASES = [
   ["changes of a member go out in the name of the host", "apps/api/src/modules/work/calendar.service.ts", "me.email !== null && mailOf(line(part, 'ORGANIZER')) === me.email;", "me.email !== null;", "tests/server/invitations.test.ts"],
   ['activity through a share finds its trash', 'apps/api/src/modules/files/search.service.ts', 'JOIN lent ON c.parent_id = lent.id WHERE c.trashed_at IS NULL AND c.purged_at IS NULL\n         ), happened', 'JOIN lent ON c.parent_id = lent.id\n         ), happened', 'tests/server/library.test.ts'],
   ["a guest reads who works elsewhere", "apps/api/src/modules/files/search.service.ts", "ON k.id = e.who AND (n.space_id = ANY($1::uuid[]) OR e.who = $3 OR e.what = 'shared')", "ON k.id = e.who", "tests/server/library.test.ts"],
-  ["going back brings back old events", "apps/api/src/modules/backup/copies.ts", "    await tx.query(`DELETE FROM ${s}.collections c WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = c.space_id)`);\n", "    await tx.query(`DELETE FROM ${s}.collections c WHERE EXISTS (SELECT 1 FROM public.collections l WHERE l.id = c.id)`);\n", "tests/server/copies.test.ts"]
+  ["going back brings back old events", "apps/api/src/modules/backup/copies.ts", "    await tx.query(`DELETE FROM ${s}.collections c WHERE EXISTS (SELECT 1 FROM public.spaces l WHERE l.id = c.space_id)`);\n", "    await tx.query(`DELETE FROM ${s}.collections c WHERE EXISTS (SELECT 1 FROM public.collections l WHERE l.id = c.id)`);\n", "tests/server/copies.test.ts"],
+  ['the mailbox of somebody else opens with its ID', 'crates/server/src/mail/accounts.rs', 'WHERE m.id = $1 AND m.user_id = $2"', 'WHERE m.id = $1 AND $2::uuid IS NOT NULL"', mail],
+  ['a sync app reads mails', 'crates/server/src/mail/mod.rs', 'if person.kind != "web" {', 'if false && person.kind != "web" {', mail],
+  ['other pages change mails in the name of a person', 'crates/server/src/who.rs', '{ Method::GET } else { Method::POST }', '{ Method::GET } else { Method::GET }', mail],
+  ['a mail server inside the own network is called', 'crates/server/src/guard.rs', 'Kind::Private if self.is_named(host) => Ok(()),', 'Kind::Private => Ok(()),', mail],
+  ['a picture leads to an address that is not encrypted or not checked', 'crates/server/src/mail/pictures.rs', '.redirect(reqwest::redirect::Policy::none())', '.redirect(reqwest::redirect::Policy::limited(4))', mail],
+  ['pictures are loaded before the person asks', 'crates/server/src/mail/reader.rs', 'images.then(||', 'true.then(||', mail],
+  ['the password of a mailbox goes to another server', 'crates/server/src/mail/accounts.rs', 'if known.imap != entered.imap || known.smtp != entered.smtp || known.username != entered.username {', 'if false {', mail],
+  ['what a stranger wrote keeps its handlers and styles', 'crates/server/src/mail/view.rs', '!plain.contains("url") && ', '', mail],
+  ['a mail is sent twice', 'crates/server/src/mail/outbox.rs', 'if doubt || !matches!(entry.state, State::Cancelled', 'if false && !matches!(entry.state, State::Cancelled', mail],
+  ['an older text takes the place of a newer draft', 'crates/server/src/mail/mod.rs', 'if !known && (form.is_none()', 'if false && (form.is_none()', mail],
+  ['a mail server ends the program with endless brackets', 'crates/server/src/connect.rs', 'if self.brackets > MOST_BRACKETS {', 'if false && self.brackets > MOST_BRACKETS {', mail],
+  ['a mail calls a server inside the own network', 'crates/server/src/main.rs', 'guard::Guard::new(&config.picture_hosts)', 'guard::Guard::new(&config.allowed_private_hosts)', mail]
 ];

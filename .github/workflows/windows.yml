@@ -28,7 +28,7 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: npm ci
       - name: Rust tests
-        run: npm run test:rust
+        run: cargo test --locked --manifest-path crates/Cargo.toml
       - name: Build
         run: npm run build:packages && npm run build:sync
       - name: PostgreSQL of this machine

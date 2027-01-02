@@ -386,7 +386,7 @@ describe('A restored copy', () => {
     // A new table is taken over from the running server. If it is about files, copies.ts has to know it.
     const { rows } = await m.server.storage.pool.query(`SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY 1`);
     expect(rows.map((r) => r.relname)).toEqual([
-      'app_passwords', 'audit_events', 'backups', 'blobs', 'collections', 'deleted_workspaces', 'departures', 'device_logins', 'entries', 'favourites', 'gone_entries', 'jobs', 'leftovers', 'locks', 'memberships', 'node_tags', 'nodes', 'notification_settings', 'notifications', 'passkeys', 'pictures', 'preferences', 'recovery_codes', 'schema_migrations',
+      'app_passwords', 'audit_events', 'backups', 'blobs', 'collections', 'deleted_workspaces', 'departures', 'device_logins', 'entries', 'favourites', 'gone_entries', 'jobs', 'leftovers', 'locks', 'mailboxes', 'memberships', 'node_tags', 'nodes', 'notification_settings', 'notifications', 'passkeys', 'pictures', 'preferences', 'recovery_codes', 'schema_migrations',
       'second_factors', 'sessions', 'settings', 'shares', 'spaces', 'tags', 'texts', 'tickets', 'uploads', 'users', 'versions'
     ]);
   });

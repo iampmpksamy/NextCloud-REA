@@ -29,5 +29,9 @@ status=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/js
 [ "$status" = 201 ] || { echo "The setup answers $status"; exit 1; }
 docker compose exec -T api sh -c 'test -s LICENSE && test -s licenses/LGPL-3.0.txt && ls licenses/image-library | wc -l'
 docker compose exec -T web sh -c 'test -s /usr/share/licenses/6dainas/LICENSE && test -s /usr/share/licenses/6dainas/3rdpartylicenses.txt'
+docker compose cp services:/usr/share/licenses/6dainas/LIBRARIES.txt - | tar -tv
+# Nobody is signed in here, so the part for mail must say so, and not that it is away
+status=$(curl -s -o /dev/null -w '%{http_code}' "$base/api/v1/mail/accounts")
+[ "$status" = 401 ] || { echo "Mail answers $status"; exit 1; }
 docker compose exec -T worker node apps/api/dist/maintenance.js | head -1
 echo "The package works"

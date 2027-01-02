@@ -1,0 +1,34 @@
+[package]
+name = "dainas-server"
+version = "0.4.0-dev"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+description = "The part of the 6DAiNAS Cloud server that is written in Rust. For now: mail."
+
+[dependencies]
+aes-gcm = "0.10"
+ammonia = "4"
+async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+base64 = "0.22"
+deadpool-postgres = "0.15"
+futures = "0.3"
+hkdf = "0.12"
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1"] }
+mail-builder = "0.4"
+mail-parser = "0.11"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots-no-provider", "stream"] }
+rustix = { version = "1", features = ["process"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-postgres = { version = "0.7", features = ["with-uuid-1"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }

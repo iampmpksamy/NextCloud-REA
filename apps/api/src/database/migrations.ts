@@ -700,5 +700,34 @@ CREATE INDEX versions_time ON versions (created_at);
 DROP INDEX versions_time;
 DROP TABLE pictures;
 `
+  },
+  {
+    id: 18,
+    name: 'mailboxes',
+    up: `
+-- A mailbox at another server that somebody has connected. Its mails are never stored here. Read and written by crates/server.
+CREATE TABLE mailboxes (
+  id UUID PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  name TEXT NOT NULL,
+  imap_host TEXT NOT NULL,
+  imap_port INT NOT NULL,
+  imap_security TEXT NOT NULL CHECK (imap_security IN ('tls', 'starttls')),
+  smtp_host TEXT NOT NULL,
+  smtp_port INT NOT NULL,
+  smtp_security TEXT NOT NULL CHECK (smtp_security IN ('tls', 'starttls')),
+  username TEXT NOT NULL,
+  -- Encrypted with the key of the server. Empty when that key was lost: then it has to be entered again.
+  password TEXT,
+  -- Another one after every change, so that no open connection of before is used again
+  version UUID NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX mailboxes_address ON mailboxes (user_id, LOWER(address));
+`,
+    down: `
+DROP TABLE mailboxes;
+`
   }
 ];

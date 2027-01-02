@@ -9,6 +9,7 @@ import { CloudStateService } from './core/cloud-state.service';
 import { formatBytes } from './core/format';
 import { SOURCE_URL } from './core/source';
 import { TransfersService } from './core/transfers.service';
+import { MailSendingComponent } from './features/mail/mail-sending.component';
 import { NotesService } from './features/notes/notes.service';
 import { DialogComponent } from './features/files/dialog.component';
 import { TransfersComponent } from './features/files/transfers.component';
@@ -27,6 +28,7 @@ const SETTINGS_NAV: NavItem[] = [
   { icon: 'sun', label: 'Appearance', link: '/settings/appearance' },
   { icon: 'shield', label: 'Security and devices', link: '/settings/devices' },
   { icon: 'link', label: 'Other apps', link: '/settings/apps' },
+  { icon: 'mail', label: 'Mailboxes', link: '/settings/mail' },
   { icon: 'users', label: 'Workspaces', link: '/settings/workspaces' },
   { icon: 'bell', label: 'Notifications', link: '/settings/notifications' },
   { icon: 'activity', label: 'Connection check', link: '/diagnostics' },
@@ -57,7 +59,8 @@ const ADMIN_NAV: NavItem[] = [
     ConfirmComponent,
     SessionEndedComponent,
     StatusBadgeComponent,
-    TransfersComponent
+    TransfersComponent,
+    MailSendingComponent
   ],
   template: `
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -232,6 +235,7 @@ const ADMIN_NAV: NavItem[] = [
         <a [href]="source" target="_blank" rel="noopener noreferrer">Source code (AGPL-3.0)</a>
       </footer>
       <app-transfers />
+      <app-mail-sending />
       @if (state.confirming()) {
       <app-confirm />
     }
@@ -658,6 +662,7 @@ export class AppComponent {
       { icon: 'trash', label: 'Trash', link: this.state.linkTo(id, 'trash') }
     ];
     const work: NavItem[] = [
+      { icon: 'mail', label: 'Mail', link: '/mail' },
       { icon: 'calendar', label: 'Calendar', link: '/calendar' },
       { icon: 'contact', label: 'Contacts', link: '/contacts' },
       { icon: 'note', label: 'Notes', link: '/notes' },

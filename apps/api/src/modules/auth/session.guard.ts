@@ -30,8 +30,8 @@ export class SessionGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const credential = readSessionCredential(req, this.config);
-    // Only for this one question, so that nothing else can be done unseen
-    const quietly = req.headers['x-quiet'] === '1' && req.method === 'GET' && req.path === '/api/v1/notifications';
+    // Only for these two questions, so that nothing else can be done unseen. The second one is asked for the lists of mails.
+    const quietly = req.headers['x-quiet'] === '1' && req.method === 'GET' && ['/api/v1/notifications', '/api/v1/auth/check'].includes(req.path);
     const session = credential && (await this.sessions.find(credential.token, credential.source, quietly));
     if (!session) fail(HttpStatus.UNAUTHORIZED, 'SESSION_REQUIRED', 'Sign in to continue.');
     // An old tab still shows one person while another has signed in: nothing may land in the wrong account.

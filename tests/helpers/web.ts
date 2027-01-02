@@ -22,18 +22,21 @@ export interface TestWeb {
   hold(address: RegExp): () => void;
   /** Matching requests get an error until the returned function is called. */
   fail(address: RegExp, status?: number): () => void;
+  /** Matching requests arrive, but their answers get lost, until the returned function is called. */
+  lose(address: RegExp): () => void;
   /** Matching requests wait so long, until the returned function is called. */
   slow(address: RegExp, ms: number): () => void;
-  /** Ends every `hold`, `slow` and `fail`. */
+  /** Ends all of these. */
   release(): void;
   close(): Promise<void>;
 }
 
-/** Serves the built pages with the headers of nginx, and passes /api on. */
-export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise<TestWeb> {
+/** Serves the built pages with the headers of nginx, and passes /api on. Mail goes to the part in Rust, as in nginx. */
+export function startWeb(apiPort: number, host = '127.0.0.1', port = 0, mailPort = 0): Promise<TestWeb> {
   const opens: Array<() => void> = [];
   const holds: Array<{ url: RegExp; gate: Promise<void> }> = [];
   const fails = new Map<RegExp, number>();
+  const losses = new Set<RegExp>();
   const slows = new Map<RegExp, number>();
   const web = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://web');
@@ -58,7 +61,8 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise
         res.writeHead(status, { 'Content-Type': 'application/json' }).end('{"code":"INTERNAL","message":"Something went wrong."}');
         return;
       }
-      const api = http.request({ port: apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
+      const api = http.request({ port: mailPort && url.pathname.startsWith('/api/v1/mail/') ? mailPort : apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
+        if ([...losses].some((l) => l.test(url.pathname))) return void answer.resume().on('end', () => res.destroy());
         res.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(res);
       });
@@ -85,6 +89,10 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise
           opens.push(open);
           return open;
         },
+        lose(address) {
+          losses.add(address);
+          return () => void losses.delete(address);
+        },
         slow(address, ms) {
           slows.set(address, ms);
           return () => void slows.delete(address);
@@ -94,6 +102,7 @@ export function startWeb(apiPort: number, host = '127.0.0.1', port = 0): Promise
           holds.length = 0;
           fails.clear();
           slows.clear();
+          losses.clear();
         },
         fail(address, status = 500) {
           fails.set(address, status);

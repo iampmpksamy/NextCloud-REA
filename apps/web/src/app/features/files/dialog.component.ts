@@ -1,9 +1,11 @@
 import { Component, DestroyRef, ElementRef, afterNextRender, inject, input, output, signal, viewChild } from '@angular/core';
+import { MailSendingComponent } from '../mail/mail-sending.component';
 
 /** A modal box. The browser keeps the focus inside, closes it with Escape and returns the focus. */
 @Component({
   selector: 'app-dialog',
   standalone: true,
+  imports: [MailSendingComponent],
   template: `
     <dialog #box class="dialog" [class.wide]="wide()" [attr.aria-label]="heading()" (cancel)="onCancel($event)" (close)="onClose()">
       <h2>{{ heading() }}</h2>
@@ -15,6 +17,7 @@ import { Component, DestroyRef, ElementRef, afterNextRender, inject, input, outp
           <button type="button" class="btn btn-secondary btn-sm" (click)="closed.emit()">Close without saving</button>
         </div>
       }
+      <app-mail-sending [inDialog]="true" />
     </dialog>
   `
 })
