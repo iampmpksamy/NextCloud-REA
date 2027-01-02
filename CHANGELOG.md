@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased] - Milestone 07
+Begun, see `docs/MILESTONE-07-PROGRESS.md`.
+
+### Added
+- Talk: messages between two people and in groups, with files, who has seen them and who is online. No calls yet. See `docs/TALK.md`. Library `tokio-tungstenite` 0.29 (MIT) for WebSocket, used through `axum`.
+
 ## [Unreleased] - Milestone 06
 Begun, see `docs/MILESTONE-06-PROGRESS.md`.
 

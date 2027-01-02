@@ -6,7 +6,7 @@
 The server is written in TypeScript (NestJS) and works. It is not rewritten. Mail is the first new part: it speaks with servers of strangers, keeps connections open and takes apart what anybody in the world can send.
 
 ## Decision
-- **One program, `dainas-server`,** in `crates/server`, holds all new parts. It runs in a container of its own, `services`. Nginx sends it the addresses that belong to it, `/api/v1/mail/`, `/api/v1/office/`, `/api/v1/boards/` and `/api/v1/cards/`. Everything else goes to the API as before.
+- **One program, `dainas-server`,** in `crates/server`, holds all new parts. It runs in a container of its own, `services`. Nginx sends it the addresses that belong to it, `/api/v1/mail/`, `/api/v1/office/`, `/api/v1/boards/`, `/api/v1/cards/` and `/api/v1/talk/`. Everything else goes to the API as before.
 - **Only the API knows who somebody is.** For each request the Rust part shows it the cookie and the other headers of the person and asks `/api/v1/auth/check`. A write is asked about as a write, so the protection against foreign pages counts too. Signing out, blocking and the second factor work at once, and the rules are in one place.
 - **Files only through the API,** with the rights of the person. The Rust part has the data folder read-only, and only for `server-key`.
 - **One list of database steps,** the one of the API. The Rust part starts after it and never changes tables.
