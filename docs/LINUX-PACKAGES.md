@@ -1,6 +1,6 @@
 # Packages for Linux
 
-For the owner of the project, and for everybody who builds the packages. **Nothing is published yet.** Before that, the owner has to agree to ADR-024 and to the libraries under the MPL-2.0, see [LICENSE-AUDIT.md](LICENSE-AUDIT.md).
+For the owner of the project, and for everybody who builds the packages. **Nothing is published yet.** Before that, the owner has to agree to ADR-024. To the five libraries under the MPL-2.0 the owner agreed on 2 January 2027, for all packages, see [LICENSE-AUDIT.md](LICENSE-AUDIT.md). Beside each download stands a link to the source of exactly that version (`scripts/release-sources.mjs`).
 
 | Package | What is in it | For |
 |---|---|---|

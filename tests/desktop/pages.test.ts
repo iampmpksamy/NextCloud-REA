@@ -326,6 +326,9 @@ it('signs out and in, adds a second folder, and keeps the settings', async () =>
   await page.getByRole('switch', { name: 'Pause large files on metered networks' }).uncheck();
   await page.getByLabel('Upload limit').selectOption('2 MB in a second');
   await expect.poll(() => b.state()).toMatchObject({ spareMetered: false, uploadLimit: 2000 });
+  await button('Source code').click();
+  await button('Licence').click();
+  await expect.poll(() => b.opened.slice(-2).map((page) => page.replace(/HEAD|v[\d.]+/, ''))).toEqual(['tree/', 'blob//LICENSE'].map((end) => `https://github.com/iampmpksamy/NextCloud-REA/${end}`));
   await checked('settings');
   await button('Quit 6DAiNAS Cloud').click();
   await expect.poll(() => quits).toBe(1);

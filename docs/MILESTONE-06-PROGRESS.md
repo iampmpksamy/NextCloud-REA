@@ -9,7 +9,7 @@ Calendar, tasks, contacts, notes, photos, media, activity, mail, documents and b
 | Notes | Built, see below |
 | Photos, media | Built, see below |
 | Activity | Built, see below |
-| Mail | Built: [guide](MAIL.md), [ADR-027](adr/ADR-027-the-server-in-rust-beside-the-one-in-typescript.md). The owner decides about the ADR and about two libraries under the MPL-2.0 |
+| Mail | Built: [guide](MAIL.md), [ADR-027](adr/ADR-027-the-server-in-rust-beside-the-one-in-typescript.md). The owner decides about the ADR, and agreed to the two libraries under the MPL-2.0 on 2 January 2027 |
 | Office | Built: [guide](OFFICE.md), [ADR-028](adr/ADR-028-documents-in-an-office-server-beside-ours.md). The owner agreed to Collabora on 2 January 2027 |
 | Boards | Built: [guide](BOARDS.md) |
 | Talk | M07: [progress](MILESTONE-07-PROGRESS.md) |

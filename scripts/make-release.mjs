@@ -67,7 +67,7 @@ NEVER use "docker compose down -v": it deletes all files.
 Phones, tablets and computers use the web page in the browser. There are no apps for them yet.
 
 Licence: GNU AGPL, version 3, see LICENSE. No warranty.
-Source: https://github.com/iampmpksamy/NextCloud-REA
+Source of this version: https://github.com/iampmpksamy/NextCloud-REA/tree/v${tag}
 What else is inside: licenses/README.md
 `
 );

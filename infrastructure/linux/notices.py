@@ -27,6 +27,8 @@ while todo:
 
 NAMES = ("license", "licence", "copying", "copyright", "notice", "unlicense")
 texts, bare, listed = {}, [], []
+# Texts that are missing in the packages. Where they are from: README.md there
+extra = pathlib.Path(__file__).parent / "licences"
 for p in sorted((packages[i] for i in seen), key=lambda p: (p["name"], p["version"])):
     if p["source"] is None:
         continue  # Our own
@@ -38,6 +40,8 @@ for p in sorted((packages[i] for i in seen), key=lambda p: (p["name"], p["versio
     # Also deeper: some bring parts of others
     files = sorted(f for f in folder.rglob("*") if f.is_file() and f.suffix not in (".rs", ".c", ".h", ".py", ".go")
                    and (f.name.lower().startswith(NAMES) or f.parent.name.lower() in ("licenses", "license")))
+    if not files and (extra / f'{p["name"]}.txt').is_file():
+        files = [extra / f'{p["name"]}.txt']
     if not files:
         bare.append(f'{title}: {p["license"]}, by {", ".join(p["authors"]) or "its authors"}. {p["repository"] or ""}')
     for f in files:

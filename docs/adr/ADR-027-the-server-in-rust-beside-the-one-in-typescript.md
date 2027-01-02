@@ -25,4 +25,4 @@ The server is written in TypeScript (NestJS) and works. It is not rewritten. Mai
 - There is one more image and container. Measured at rest it needs a few MB of memory. If it stands still, mail stands still; files and everything else go on.
 - The rules for addresses and for the server key exist twice, in both languages. The Rust part is tested with a value that the API has sealed, and with its own list of addresses. Whoever changes one side has to look at the other.
 - Searching mails is as good and as fast as the provider's server.
-- Cleaning the HTML needs `ammonia`, which brings two small libraries under the MPL-2.0, `cssparser` and `dtoa-short`. The owner decides, together with those of the desktop app ([licence audit](../LICENSE-AUDIT.md)).
+- Cleaning the HTML needs `ammonia`, which brings two small libraries under the MPL-2.0, `cssparser` and `dtoa-short`. The owner agreed to them on 2 January 2027, together with those of the desktop app ([licence audit](../LICENSE-AUDIT.md)).

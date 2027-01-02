@@ -177,7 +177,7 @@ Somebody who had not written it read this part on 31 December 2026. No P0. 1 P1,
 
 Six of the seven have a test; the storage line has none. The changes were checked by tests, not by another reviewer. Still not tried: a real GNOME or KDE desktop, Wayland, a real keyring, a screen reader.
 
-**For the owner to decide before a release:** Tauri brings five small libraries under the MPL-2.0 (`cssparser`, `cssparser-macros`, `dtoa-short`, `selectors`, `option-ext`), and uses GTK and WebKitGTK of the system, which are under the LGPL. See [Licences](LICENSE-AUDIT.md).
+**Decided by the owner on 2 January 2027:** the app may be delivered with what Tauri brings, five small libraries under the MPL-2.0 (`cssparser`, `cssparser-macros`, `dtoa-short`, `selectors`, `option-ext`). It also uses GTK and WebKitGTK of the system, which are under the LGPL. See [Licences](LICENSE-AUDIT.md).
 
 ## Corrections of earlier parts
 

@@ -27,6 +27,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+const REPOSITORY: &str = "https://github.com/iampmpksamy/NextCloud-REA";
+
 /// What only the desktop can do.
 pub trait Desktop: Send + Sync {
     /// A page in the browser, or a file or folder with the program that belongs to it.
@@ -427,6 +429,28 @@ impl Core {
                         }
                     }
                 }
+                self.open_page(&page)?;
+                nothing
+            }
+            "about" => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "lowercase")]
+                enum Show {
+                    Source,
+                    Licence,
+                }
+                #[derive(Deserialize)]
+                struct About {
+                    show: Show,
+                }
+                let a: About = read(args)?;
+                // The licence asks for the source of exactly this version. One that is not released has no tag
+                let version = env!("CARGO_PKG_VERSION");
+                let at = if version.contains('-') { "HEAD".to_string() } else { format!("v{version}") };
+                let page = match a.show {
+                    Show::Source => format!("{REPOSITORY}/tree/{at}"),
+                    Show::Licence => format!("{REPOSITORY}/blob/{at}/LICENSE"),
+                };
                 self.open_page(&page)?;
                 nothing
             }
