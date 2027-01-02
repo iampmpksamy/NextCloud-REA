@@ -4,7 +4,7 @@ Sync for Windows and Linux. Branch `milestone/04-sync`, made from 0.3.0. **Part 
 
 | # | Work package | State |
 |---|---|---|
-| 1 | One rule for names on all systems | Built: [ADR-024](adr/ADR-024-names-that-fit-every-system.md), migration 13. The owner decides about the ADR |
+| 1 | One rule for names on all systems | Built: [ADR-024](adr/ADR-024-names-that-fit-every-system.md), migration 13. The owner agreed on 2 January 2027 |
 | 2 | Sync program for Linux without a window | Built: [guide](SYNC.md) |
 | 3 | Tests with made-up files: several computers, bad line, ended at bad moments | Built, see below |
 | 4 | Choosing folders, noticing changes at once, starting with the sign-in | Built and reviewed, see below |

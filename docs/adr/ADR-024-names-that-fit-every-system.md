@@ -1,6 +1,6 @@
 # ADR-024: Names that fit every system
 
-**Status:** Proposed, 2026-12-27. Built on the branch `milestone/04-sync`; the owner decides with the release of 0.4.0.
+**Status:** Accepted by the owner, 2 January 2027. Built in M04.
 
 ## Context
 Linux allows nearly every name. Windows does not tell `A.txt` from `a.txt`, drops dots and spaces at the end of a name, refuses `: * ? " < > |`, and keeps names such as `CON` for itself. If the server holds two files that Windows takes for one, a synced folder or an unpacked ZIP file would lose one of them.

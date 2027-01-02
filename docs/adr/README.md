@@ -25,7 +25,7 @@
 | [ADR-021](ADR-021-every-file-belongs-to-a-space.md) | Every file belongs to a space | Accepted |
 | [ADR-022](ADR-022-file-locks.md) | File locks | Accepted |
 | [ADR-023](ADR-023-push-without-depending-on-us.md) | Push without depending on us | Accepted |
-| [ADR-024](ADR-024-names-that-fit-every-system.md) | Names that fit every system | Proposed |
+| [ADR-024](ADR-024-names-that-fit-every-system.md) | Names that fit every system | Accepted |
 | [ADR-025](ADR-025-agpl.md) | 6DAiNAS Cloud is under the AGPL-3.0 | Accepted |
 | [ADR-026](ADR-026-calendars-and-contacts-keep-the-text-of-the-program.md) | Calendars and contacts keep the text of the program | Proposed |
 | [ADR-027](ADR-027-the-server-in-rust-beside-the-one-in-typescript.md) | The server in Rust, beside the one in TypeScript | Proposed |
