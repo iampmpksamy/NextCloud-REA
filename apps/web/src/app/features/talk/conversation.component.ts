@@ -49,9 +49,10 @@ const NEAR = 60;
       @if (next(); as m) {
         <section class="next" aria-label="Next meeting">
           <dainas-icon name="calendar" [size]="18" /><span><strong>{{ m.text }}</strong><small>{{ goesOn(m) ? 'Now, ' : '' }}{{ timesOf(m.meeting!) }}</small></span>
-          <button type="button" class="btn btn-secondary btn-sm" [disabled]="adding() === m.id || added().includes(m.id)" (click)="toCalendar(m)">{{ added().includes(m.id) ? 'In your calendar' : 'Add to my calendar' }}</button>
+          <button type="button" class="btn btn-secondary btn-sm" [attr.aria-disabled]="isAdded(m)" (click)="toCalendar(m)">{{ added().includes(m.id) ? 'In your calendar' : 'Add to my calendar' }}</button>
         </section>
       }
+      <p class="hidden" role="status">{{ said() }}</p>
       <div class="log" #log role="log" tabindex="0" [attr.aria-label]="'Messages with ' + r.name" (scroll)="scrolled()">
         @if (more()) { <button type="button" class="btn btn-secondary btn-sm older" [disabled]="loading()" (click)="older()">Show older messages</button> }
         @for (d of days(); track d.key) {
@@ -62,11 +63,12 @@ const NEAR = 60;
               <article [class.own]="m.from?.id === me">
                 <p class="who">{{ m.from?.id === me ? 'You' : (m.from?.name ?? 'Removed account') }}, <time [attr.datetime]="m.at">{{ time(m.at) }}</time></p>
                 <div class="row">
-                  @if (m.from?.id === me && !m.deleted) { <button type="button" class="icon-button remove" [attr.aria-label]="(m.meeting ? 'Cancel the meeting ' + m.text : 'Delete message of ' + time(m.at))" (click)="show({ kind: 'message', message: m })"><dainas-icon name="trash" [size]="16" /></button> }
+                  @if (!m.deleted && (m.from?.id === me || mayCancel(m))) { <button type="button" class="icon-button remove" [attr.aria-label]="(m.meeting ? 'Cancel the meeting ' + m.text : 'Delete message of ' + time(m.at))" (click)="show({ kind: 'message', message: m })"><dainas-icon name="trash" [size]="16" /></button> }
                   <div class="bubble">
                     @if (m.deleted) { <em>{{ m.kind === 'meeting' ? 'Meeting cancelled' : 'Message deleted' }}</em> }
                     @if (m.kind === 'meeting') {
-                      @if (!m.deleted) { <p class="text"><strong>{{ m.text }}</strong></p> <p class="times"><dainas-icon name="calendar" [size]="16" /> {{ timesOf(m.meeting!) }}</p> }
+                      @if (!m.deleted) { <p class="text"><strong>{{ m.text }}</strong></p> <p class="times"><dainas-icon name="calendar" [size]="16" /> {{ timesOf(m.meeting!) }}</p>
+                        @if (toCome(m) && m.id !== next()?.id) { <button type="button" class="btn btn-secondary btn-sm" [attr.aria-disabled]="isAdded(m)" [attr.aria-label]="(added().includes(m.id) ? 'In your calendar: ' : 'Add to my calendar: ') + m.text" (click)="toCalendar(m)">{{ added().includes(m.id) ? 'In your calendar' : 'Add to my calendar' }}</button> } }
                     } @else if (m.text) { <p class="text">@for (p of parts(m.text); track $index) {@if (p.link) {<a [href]="p.text" target="_blank" rel="noopener noreferrer">{{ p.text }}</a>} @else {{{ p.text }}}}</p> }
                     @if (m.file; as f) { <button type="button" class="file" [attr.aria-busy]="opening() === f.id" (click)="openFile(f)"><dainas-icon name="file" [size]="18" /><span>{{ f.name }}</span></button> }
                   </div>
@@ -162,7 +164,7 @@ const NEAR = 60;
               <label class="check"><input type="checkbox" name="mine" [(ngModel)]="mine" /> Put it into my calendar</label>
               <p class="hint">Everybody here sees it in this conversation, in their own time zone, and can put it into their calendar. The call is the one of this conversation. Nobody gets a mail, and it does not ring by itself.</p>
             }
-            @case ('message') { <p>@if (d.message.kind === 'meeting') { “{{ d.message.text }}” will be shown as cancelled. It stays in the calendars of those who have put it there. } @else { It will be gone for everybody. That there was a message stays visible.{{ d.message.file ? ' The file stays shared with those who were here; you can end that among your files.' : '' }} }</p> }
+            @case ('message') { <p>@if (d.message.kind === 'meeting') { Everybody here will read that “{{ d.message.text }}” is cancelled. It stays in the calendars of those who have put it there. } @else { It will be gone for everybody. That there was a message stays visible.{{ d.message.file ? ' The file stays shared with those who were here; you can end that among your files.' : '' }} }</p> }
           }
           @if (wrong()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ wrong() }}</span></div> }
           <div class="dialog-actions">
@@ -190,6 +192,8 @@ const NEAR = 60;
     .next > span { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
     .next small { color: var(--dainas-text-primary); }
     .times { display: flex; align-items: center; gap: 0.4rem; margin: 0.25rem 0 0; }
+    .times + .btn { margin-top: 0.5rem; }
+    .btn[aria-disabled=true] { opacity: 0.6; cursor: default; }
     .hint { margin: 0.5rem 0 0; color: var(--dainas-text-secondary); font-size: 0.85rem; }
     .day, .note { align-self: center; margin: 0; color: var(--dainas-text-secondary); font-size: 0.8rem; text-align: center; overflow-wrap: anywhere; }
     .day { font-weight: 600; }
@@ -303,6 +307,8 @@ export class ConversationComponent {
   readonly adding = signal<string | null>(null);
   /** As far as this page knows */
   readonly added = signal<string[]>([]);
+  /** For those who hear the page */
+  readonly said = signal('');
   readonly unsaved = (): boolean => (this.dialog()?.kind === 'meeting' && this.name.trim() !== '') || (this.dialog()?.kind === 'name' && this.name.trim() !== this.room()?.name) || (this.dialog()?.kind === 'add' && this.chosen().length > 0);
 
   private readonly log = viewChild<ElementRef<HTMLElement>>('log');
@@ -310,6 +316,7 @@ export class ConversationComponent {
   /** The state of the conversation that this page knows completely */
   private mark = 0;
   private request = 0;
+  private turn = 0;
   private catching = false;
   private missed = false;
   private seen = 0;
@@ -338,10 +345,9 @@ export class ConversationComponent {
     const deaf = this.talk.listen((news) => this.hear(news));
     const look = () => this.see();
     const clock = setInterval(() => {
-      const had = this.next();
       this.now.set(Date.now());
-      // Perhaps there is another one after it
-      if (had && !this.next()) void this.again();
+      // Perhaps there is another one after it. Until the server says so too, by its own clock.
+      if (this.room()?.meeting && !this.next()) void this.again();
     }, 30_000);
     document.addEventListener('visibilitychange', look);
     inject(DestroyRef).onDestroy(() => {
@@ -388,7 +394,10 @@ export class ConversationComponent {
       this.room.set(room);
       this.toEnd();
       // Said on the line while this was on its way
-      if (this.missed) void this.catchUp();
+      if (this.missed) {
+        void this.catchUp();
+        void this.again();
+      }
     } catch (err) {
       if (request === this.request) this.error.set(this.state.errorText(err));
     } finally {
@@ -420,9 +429,11 @@ export class ConversationComponent {
   /** Its name and its people. Quietly: an error is told when somebody does something. */
   private async again(): Promise<void> {
     const request = this.request;
+    const turn = (this.turn += 1);
     try {
       const room = await this.state.client.getTalkRoom(this.id(), true);
-      if (request === this.request) this.room.set(room);
+      // A slower answer to an earlier question is older
+      if (request === this.request && turn === this.turn) this.room.set(room);
     } catch (err) {
       if (request !== this.request || !(err instanceof CloudApiError) || err.statusCode !== 404) return;
       this.room.set(null);
@@ -456,7 +467,10 @@ export class ConversationComponent {
 
   private take(news: TalkMessage[]): void {
     if (!news.length) return;
-    if (news.some((m) => m.kind === 'meeting')) void this.again();
+    if (news.some((m) => m.kind === 'meeting')) {
+      this.room.update((r) => r && { ...r, meeting: news.some((m) => m.deleted && m.id === r.meeting?.id) ? null : r.meeting });
+      void this.again();
+    }
     const all = new Map(this.messages().map((m) => [m.number, m]));
     const first = this.more() ? (this.messages()[0]?.number ?? 0) : 0;
     const last = this.messages().at(-1)?.number ?? 0;
@@ -637,29 +651,55 @@ export class ConversationComponent {
     this.end = plusMinutes(this.start, 30);
     this.mine = true;
     this.planned = crypto.randomUUID();
+    this.begun = this.start;
     this.show({ kind: 'meeting' });
     this.name = '';
   }
   /** So that one that is sent again is not there twice */
   private planned = '';
+  /** The last whole start. While one is typed, the field is empty. */
+  private begun = '';
   /** The end goes along, so that it stays as long as it was. */
   begins(start: string): void {
-    if (start && this.start && this.end > this.start) this.end = plusMinutes(start, minutesBetween(this.start, this.end));
-    if (start) this.start = start;
+    this.start = start;
+    if (!start) return;
+    if (this.end > this.begun) this.end = plusMinutes(start, minutesBetween(this.begun, this.end));
+    this.begun = start;
   }
   goesOn(m: TalkMessage): boolean {
     return Date.parse(m.meeting!.start) <= this.now();
   }
+  toCome(m: TalkMessage): boolean {
+    return Date.parse(m.meeting!.end) > this.now();
+  }
+  /** The same as the server asks: whoever manages the group, and everybody once whoever planned it is not there. */
+  mayCancel(m: TalkMessage): boolean {
+    const r = this.room();
+    return !!r && m.kind === 'meeting' && this.toCome(m) && (r.manages || !r.active || !r.people.some((p) => p.id === m.from?.id));
+  }
+  isAdded(m: TalkMessage): boolean {
+    return this.adding() === m.id || this.added().includes(m.id);
+  }
   /** Into the first calendar of this person, with the way back to this conversation. */
-  async toCalendar(m: TalkMessage): Promise<void> {
-    const [id, room] = [this.id(), this.room()!];
+  async toCalendar(m: TalkMessage, id = this.id(), name = this.room()!.name): Promise<void> {
+    if (this.isAdded(m)) return;
     this.adding.set(m.id);
+    this.said.set('');
+    if (id === this.id()) this.notOpened.set(null);
     try {
       const calendars = (await this.state.client.listCollections('calendars')).filter((c) => c.space.kind === 'personal');
       if (!calendars.length) throw new CloudApiError(404, 'NO_CALENDAR', 'You have no calendar of your own. Make one under Calendar.');
+      const { start, end } = m.meeting!;
+      const address = `${location.origin}/talk/${id}`;
+      // Perhaps it is there from before, and this page does not know it any more
+      const there = (await this.state.client.listEvents(start, end, ZONE)).items.some((e) => e.location === address && e.title === m.text && Date.parse(e.start) === Date.parse(start));
       const clock = (at: string) => clockOf(new Date(at));
-      await this.state.client.createEvent({ calendarId: calendars[0]!.id, title: m.text, location: `${location.origin}/talk/${id}`, notes: `Meeting in Talk: ${room.name}`, allDay: false, start: clock(m.meeting!.start), end: clock(m.meeting!.end), timeZone: ZONE, repeat: null, notify: false });
+      // When the clocks go back, an hour is there twice, and its time does not say which of them is meant
+      const isClear = [start, end].every((at) => Date.parse(at) === new Date(clock(at)).getTime());
+      const at = (moment: string) => (isClear ? clock(moment) : moment.slice(0, 16));
+      if (!there) await this.state.client.createEvent({ calendarId: calendars[0]!.id, title: m.text, location: address, notes: `Meeting in Talk: ${name}`, allDay: false, start: at(start), end: at(end), timeZone: isClear ? ZONE : 'UTC', repeat: null, notify: false });
       this.added.update((all) => [...all, m.id]);
+      this.said.set(`“${m.text}” is in your calendar.`);
     } catch (err) {
       if (id === this.id()) this.notOpened.set(`“${m.text}” is not in your calendar. ${this.state.errorText(err)}`);
     } finally {
@@ -673,6 +713,7 @@ export class ConversationComponent {
   async save(d: Open): Promise<void> {
     if (this.busy() || d.kind === 'people') return;
     const id = this.id();
+    const here = this.room()!.name;
     const client = this.state.client;
     this.busy.set(true);
     this.wrong.set(null);
@@ -688,8 +729,13 @@ export class ConversationComponent {
         const { message } = await client.sendTalkMessage(id, { id: this.planned, text: this.name, meeting: { start: start.toISOString(), end: end.toISOString() } });
         this.hear({ type: 'message', room: id, message });
         if (id === this.id()) this.dialog.set(null);
+        // A try before this one had arrived, and only its answer was lost
+        if (message.meeting!.start !== start.toISOString() || message.meeting!.end !== end.toISOString()) {
+          if (id === this.id()) this.notOpened.set(`“${message.text}” was planned already by your first try: ${timesOf(message.meeting!)}. If that is wrong, cancel it and plan another one.`);
+          return;
+        }
         // It is planned, also if this does not work
-        if (this.mine) await this.toCalendar(message);
+        if (this.mine) await this.toCalendar(message, id, here);
         return;
       }
       if (d.kind === 'message') {

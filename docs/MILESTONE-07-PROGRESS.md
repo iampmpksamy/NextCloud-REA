@@ -6,7 +6,7 @@ Talk: messages, groups and calls. Made from the branch of M06. **Begun; nothing 
 |---|---|
 | Messages, groups, files in them | Built: [guide](TALK.md) |
 | Calls with voice and video, sharing the screen | Built: [guide](TALK.md#calls), [ADR-029](adr/ADR-029-calls-from-browser-to-browser.md) |
-| Planned meetings with a place in the calendar | Built, not reviewed by somebody else: [guide](TALK.md#planned-meetings) |
+| Planned meetings with a place in the calendar | Built: [guide](TALK.md#planned-meetings) |
 | Ringing on closed phones | Needs the apps of M05 and a decision about the push relay |
 
 The server part is `crates/server/src/talk`, in Rust. Everything is stored with plain requests, so the page always knows whether a message arrived. The open line only tells the others at once. Whoever was away asks for what has changed since.
@@ -56,6 +56,23 @@ Another independent review on the same day, of the calls. One P0, five P1 and te
 
 Left: a TURN secret that is too short keeps all of `services` from starting, as other wrong settings do. The access to the TURN server cannot be taken back within its 6 hours.
 
+A third one on 2 January 2027, of the planned meetings. No P0, three P1 and nine P2. All are changed, and nobody has looked at the changes again.
+
+| Found | Now |
+| --- | --- |
+| P1: if whoever planned a meeting had left, nobody could cancel it | Those who manage the group can, and everybody once whoever planned it is not there |
+| P1: only the next meeting could be put into a calendar | Each one can, where it stands |
+| P1: a cancelled meeting had no title any more, and did not count as unread | A line at the end says which one, and counts |
+| An emptied start was ignored, and the old one planned | It asks for the start |
+| After a lost answer, a changed time was silently not taken | The page says that the first try had arrived |
+| The same meeting could be put into a calendar twice | It is looked for there first |
+| In the hour that is there twice when the clocks go back, the calendar got the wrong one | Such a meeting is kept in UTC |
+| With the button Back, the calendar could get another conversation's address | It gets the right one |
+| The next meeting was sometimes old or missing | It is asked for again, and a slower answer does not count |
+| An old error stayed after success | It goes |
+| Screen readers were not told that it is in the calendar | They are, and the button keeps the focus. Not tried with a real one |
+| A title that is too long was called a name | It says both |
+
 ## Database
 
 Step 21. New tables: `talk_rooms`, `talk_members`, `talk_messages`.
@@ -71,6 +88,6 @@ Step 21. New tables: `talk_rooms`, `talk_members`, `talk_messages`.
 | Calls: who hears of them, missed and declined, a lost line, signing out | `tests/server/talk.test.ts` |
 | Calls in Chromium with its own test microphone and camera: voice and picture arrive, sharing, three people, without a microphone, without the line to the server | `tests/e2e/calls.test.ts` |
 | A call that can only go over a real coturn with our settings, and that private addresses are refused | The same, only if `tests/helpers/coturn.sh` has started one |
-| Nineteen protections switched off one by one | `tests/protections.cases.mjs` |
+| Twenty protections switched off one by one | `tests/protections.cases.mjs` |
 
 **Not tested:** Firefox and Safari, a real phone, a real microphone and camera, two real networks with routers between them, more than three people in a call, many people at the same time.

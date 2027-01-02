@@ -28,8 +28,8 @@ describe('Talk in the browser', () => {
     await field(on).fill(text);
     await field(on).press('Enter');
   };
-  const signIn = async (who: string, viewport = { width: 1440, height: 900 }) => {
-    const p = await (await browser.newContext({ viewport, locale: 'en-GB' })).newPage();
+  const signIn = async (who: string, viewport = { width: 1440, height: 900 }, timezoneId = 'UTC') => {
+    const p = await (await browser.newContext({ viewport, timezoneId, locale: 'en-GB' })).newPage();
     p.setDefaultTimeout(8000);
     p.on('console', (m) => void (/Content Security Policy/i.test(m.text()) && problems.push(m.text())));
     p.on('pageerror', (e) => problems.push(e.message));
@@ -316,6 +316,60 @@ describe('Talk in the browser', () => {
     await button('Cancel meeting', tom).click();
     await expect.poll(() => next.count()).toBe(0);
     await log(lena).getByText('Meeting cancelled').waitFor();
+    await log(lena).getByText(/^tom cancelled the meeting “Drawing review”, .*10:00 to 10:45/).waitFor();
+  });
+
+  it('puts every meeting into a calendar at the right time, and only once', async () => {
+    const berlin = await signIn('lena', undefined, 'Europe/Berlin');
+    await entry('tom', berlin).click();
+    // The night when the clocks go back: 01:30 in UTC is the second half past two in Berlin
+    const last = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 9, 31));
+    last.setUTCDate(31 - last.getUTCDay());
+    const night = last.toISOString().slice(0, 10);
+    const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    const box = tom.getByRole('dialog', { name: 'Plan a meeting' });
+    for (const [title, start, end] of [['Soon', `${day}T10:00`, `${day}T10:45`], ['At night', `${night}T01:30`, `${night}T02:15`]] as const) {
+      await button('Plan a meeting', tom).click();
+      await box.getByLabel('Title').fill(title);
+      await box.getByLabel('Starts').fill('');
+      await button('Plan meeting', tom).click();
+      await box.getByText('Enter when it starts and ends.').waitFor();
+      await box.getByLabel('Starts').fill(start);
+      await box.getByLabel('Ends').fill(end);
+      await box.getByLabel('Put it into my calendar').uncheck();
+      await button('Plan meeting', tom).click();
+      await expect.poll(() => box.count()).toBe(0);
+    }
+    const next = berlin.getByRole('region', { name: 'Next meeting' });
+    const hours = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' });
+    await next.getByText(`${hours.format(new Date(`${day}T10:00Z`))} to ${hours.format(new Date(`${day}T10:45Z`))}`).waitFor();
+    const events = async (title: string) => (await server.storage.pool.query('SELECT data FROM entries')).rows.map((r) => String(r.data).replace(/\r?\n /g, '')).filter((d) => d.includes(`SUMMARY:${title}`));
+    for (let i = 0; i < 2; i += 1) {
+      await button('Add to my calendar', berlin).click();
+      await button('In your calendar', berlin).waitFor();
+      await button('Add to my calendar: At night', berlin).click();
+      await button('In your calendar: At night', berlin).waitFor();
+      // The page does not know it any more, and finds it in the calendar
+      await berlin.reload();
+      await next.waitFor();
+    }
+    const plain = (at: string) => at.replace(/[-:]/g, '');
+    const [soon, more] = await events('Soon');
+    expect(more).toBeUndefined();
+    expect(soon).toContain(`DTSTART;TZID=Europe/Berlin:${plain(day)}T${plain(hours.format(new Date(`${day}T10:00Z`)))}00`);
+    const late = await events('At night');
+    expect(late).toHaveLength(1);
+    expect(late[0]).toContain(`DTSTART:${plain(night)}T013000Z`);
+    expect(late[0]).toContain(`DTEND:${plain(night)}T021500Z`);
+    await shot('talk-meetings', berlin);
+    // The first one is cancelled, so the other one comes to the top
+    await tom.getByRole('button', { name: 'Cancel the meeting Soon' }).click();
+    await button('Cancel meeting', tom).click();
+    await next.getByText('At night').waitFor();
+    await berlin.setViewportSize({ width: 390, height: 844 });
+    expect(await berlin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await shot('talk-meetings-phone', berlin);
+    await berlin.context().close();
   });
 
   it('fits a phone', async () => {

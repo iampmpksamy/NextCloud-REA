@@ -10,7 +10,7 @@ export interface TalkMessage {
   /** Counts up with every change in the conversation. See `TalkPage.mark`. */
   mark: number;
   /** `text`, a planned `meeting` with its title as the text, or what happened */
-  kind: 'text' | 'meeting' | 'made' | 'added' | 'left' | 'removed' | 'named' | 'call' | 'missed';
+  kind: 'text' | 'meeting' | 'cancelled' | 'made' | 'added' | 'left' | 'removed' | 'named' | 'call' | 'missed';
   /** Null: the account was removed */
   from: TalkSomebody | null;
   about: TalkSomebody | null;

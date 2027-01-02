@@ -112,10 +112,10 @@ fn asked<T>(query: Asked<T>) -> Result<T> {
 fn name_of(text: &str) -> Result<String> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.is_empty() {
-        return Err(invalid("Enter a name."));
+        return Err(invalid("Enter a name or title."));
     }
     if text.chars().count() > NAME || text.chars().any(char::is_control) {
-        return Err(invalid(format!("A name may have up to {NAME} characters, without special ones.")));
+        return Err(invalid(format!("A name or title may have up to {NAME} characters, without special ones.")));
     }
     Ok(text)
 }
@@ -290,7 +290,7 @@ impl Talk {
             .query_opt(
                 &format!(
                     "SELECT {MESSAGE} FROM talk_messages x JOIN talk_members m ON m.room_id = x.room_id AND m.user_id = $2 AND m.since <= x.number {PEOPLE_OF_IT}
-                     WHERE x.room_id = $1 AND x.meets_until > NOW() AND x.deleted_at IS NULL ORDER BY x.meets_at, x.number LIMIT 1"
+                     WHERE x.room_id = $1 AND x.kind = 'meeting' AND x.meets_until > NOW() AND x.deleted_at IS NULL ORDER BY x.meets_at, x.number LIMIT 1"
                 ),
                 &[&id, &user],
             )
@@ -404,7 +404,7 @@ async fn rooms(State(talk): App, Who(who, _): Who) -> Result<Json<Value>> {
         .query(
             &format!(
                 "SELECT r.id, r.name IS NOT NULL, COALESCE(r.name, o.display_name, '{NOBODY}'), CASE WHEN r.name IS NULL AND o.disabled_at IS NULL THEN o.id END,
-                   (SELECT COUNT(*) FROM (SELECT 1 FROM talk_messages n WHERE n.room_id = r.id AND n.number > m.seen AND n.number >= m.since AND n.kind IN ('text', 'meeting', 'missed') AND n.deleted_at IS NULL
+                   (SELECT COUNT(*) FROM (SELECT 1 FROM talk_messages n WHERE n.room_id = r.id AND n.number > m.seen AND n.number >= m.since AND n.kind IN ('text', 'meeting', 'cancelled', 'missed') AND n.deleted_at IS NULL
                       AND n.user_id IS DISTINCT FROM $1 LIMIT {MOST_UNREAD}) n), x.id IS NOT NULL, {MESSAGE}
                  {MINE}
                  LEFT JOIN talk_members p ON r.name IS NULL AND p.room_id = r.id AND p.user_id <> $1 LEFT JOIN users o ON o.id = p.user_id
@@ -785,23 +785,26 @@ async fn send(State(talk): App, Who(who, headers): Who, id: Id, input: Body<NewM
     Ok((StatusCode::CREATED, Json(Sent { message, not_shared })).into_response())
 }
 
-/// For everybody. That there was one stays visible.
+/// For everybody. That there was one stays visible. Meetings also by others: otherwise nobody could, once whoever planned it is not there.
 async fn remove_message(State(talk): App, Who(who, _): Who, path: Id<(Uuid, Uuid)>) -> Result<Json<Message>> {
     let (id, which) = path.map_err(|_| no_message())?.0;
     let mut client = talk.client().await?;
     let tx = crate::db::begin(&mut client).await?;
-    hold(&tx, who.user_id, id).await?;
+    let held = hold(&tx, who.user_id, id).await?;
     let found = tx
         .query_opt(
-            "SELECT x.number, x.user_id = $3, x.deleted_at IS NOT NULL FROM talk_messages x JOIN talk_members m ON m.room_id = x.room_id AND m.user_id = $3 AND m.since <= x.number
+            "SELECT x.number, COALESCE(x.user_id = $3, FALSE), x.deleted_at IS NOT NULL, x.text, EXTRACT(EPOCH FROM x.meets_at)::bigint, EXTRACT(EPOCH FROM x.meets_until)::bigint, COALESCE(x.meets_until > NOW(), FALSE),
+               EXISTS (SELECT 1 FROM talk_members a JOIN users u ON u.id = a.user_id AND u.disabled_at IS NULL WHERE a.room_id = x.room_id AND a.user_id = x.user_id)
+             FROM talk_messages x JOIN talk_members m ON m.room_id = x.room_id AND m.user_id = $3 AND m.since <= x.number
              WHERE x.room_id = $1 AND x.id = $2 AND x.kind IN ('text', 'meeting')",
             &[&id, &which, &who.user_id],
         )
         .await?
         .ok_or_else(no_message)?;
     let number: i64 = found.get(0);
-    if found.get::<_, Option<bool>>(1) != Some(true) {
-        return Err(fail(StatusCode::FORBIDDEN, "NOT_YOURS", "You can only delete what you have written yourself."));
+    let to_come: bool = found.get(6);
+    if !found.get::<_, bool>(1) && !(to_come && (held.manages || !found.get::<_, bool>(7))) {
+        return Err(fail(StatusCode::FORBIDDEN, "NOT_YOURS", "You can only delete what you have written yourself. Meetings can also be cancelled by those who manage the group."));
     }
     if found.get(2) {
         return Ok(Json(one(&tx, id, number).await?));
@@ -809,9 +812,21 @@ async fn remove_message(State(talk): App, Who(who, _): Who, path: Id<(Uuid, Uuid
     let mark = tick(&tx, id).await?;
     tx.execute("UPDATE talk_messages SET deleted_at = NOW(), text = '', file_id = NULL, file_name = NULL, mark = $3 WHERE room_id = $1 AND number = $2", &[&id, &number, &mark]).await?;
     let message = one(&tx, id, number).await?;
+    // At the end, with its title, so that nobody misses it who has it in the calendar
+    let said = if to_come {
+        let meets = Some((found.get(4), found.get(5)));
+        let text: &str = found.get(3);
+        Some(write(&tx, id, who.user_id, Draft { id: Uuid::new_v4(), kind: "cancelled", about: None, text, file: None, meets }).await?)
+    } else {
+        None
+    };
     let people = people_of(&tx, id, number).await?;
+    let all = people_of(&tx, id, i64::MAX).await?;
     tx.commit().await?;
     talk.tell(&people, &news(id, &message));
+    if let Some(said) = &said {
+        talk.tell(&all, &news(id, said));
+    }
     Ok(Json(message))
 }
 

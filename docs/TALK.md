@@ -43,10 +43,10 @@ Voices and pictures are encrypted from browser to browser and do not go through 
 
 ## Planned meetings
 
-The button with the calendar above a conversation plans a meeting: a title, a start and an end, up to 24 hours long. Everybody in the conversation sees it there in their own time zone, the next one also at the top. With "Add to my calendar" it goes into the first of your own calendars, with the address of the conversation as the place. The call is the one of the conversation.
+The button with the calendar above a conversation plans a meeting: a title, a start and an end, up to 24 hours long. Everybody in the conversation sees it there in their own time zone, the next one also at the top. With "Add to my calendar", there and at each meeting, it goes into the first of your own calendars, with the address of the conversation as the place. The call is the one of the conversation.
 
 - Nobody gets a mail, and it does not ring by itself. Your calendar app can remind you, if it is connected to your [calendar](CALENDAR.md).
-- Whoever has planned it can cancel it. **It stays in the calendars of those who have put it there.** It cannot be moved: cancel it and plan another one.
+- Whoever has planned it can cancel it, and so can those who manage the group. If whoever planned it is not there any more, everybody can. All read at the end of the conversation which meeting was cancelled. **It stays in the calendars of those who have put it there.** It cannot be moved: cancel it and plan another one.
 - Whether the others have time is not shown, and only people with an account here can come. For guests from outside, invite them in the calendar; they cannot join the call.
 
 ## Who is online

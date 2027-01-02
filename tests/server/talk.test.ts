@@ -244,13 +244,24 @@ describe('Talk', () => {
     // Whoever comes later hears nothing of what was planned before
     await good('tom', 'POST', `/talk/rooms/${room}/people`, { people: [id('mira')] });
     expect(await next('mira')).toBeNull();
-    expect(await code('tom', 'DELETE', `/talk/rooms/${room}/messages/${soon.id}`)).toEqual([403, 'NOT_YOURS']);
+    expect(await code('lena', 'DELETE', `/talk/rooms/${room}/messages/${late.body.message.id}`)).toEqual([403, 'NOT_YOURS']);
+    await read('tom', room).then((page) => good('tom', 'PUT', `/talk/rooms/${room}/seen`, { number: page.items.at(-1).number }));
     expect(await good('lena', 'DELETE', `/talk/rooms/${room}/messages/${soon.id}`)).toMatchObject({ kind: 'meeting', deleted: true, text: '' });
+    // Said at the end too, for those who have read everything, and only once
+    expect(await entry('tom', room)).toMatchObject({ unread: 1, last: { kind: 'cancelled', text: 'Now', from: { name: 'lena' }, meeting: { start: at(-10), end: at(20) } } });
+    await good('lena', 'DELETE', `/talk/rooms/${room}/messages/${soon.id}`);
+    expect((await entry('tom', room)).unread).toBe(1);
     expect((await next('tom')).text).toBe('Later one');
     for (const [start, end] of [[at(20), at(20)], [at(-20), at(-10)], [at(1), at(1 + 24 * 60 + 1)], ['2099-01-01T00:00:00.000Z', '2099-01-01T01:00:00.000Z'], ['soon', at(1)], ['2026-02-30T00:00:00.000Z', at(1)], [1, 2]])
       expect((await plan('tom', 'x', start, end)).status, String([start, end])).toBe(400);
     expect((await plan('tom', '', at(1), at(2))).status).toBe(400);
     expect((await plan('tom', 'x', at(1), at(2), { file: crypto.randomUUID() })).status).toBe(400);
+    // Whoever manages the group can cancel it too, also when the other one is gone
+    const left = (await plan('lena', 'Left behind', at(1), at(2))).body.message;
+    await good('lena', 'DELETE', `/talk/rooms/${room}/people/${id('lena')}`);
+    expect(await code('mira', 'DELETE', `/talk/rooms/${room}/messages/${late.body.message.id}`)).toEqual([404, 'MESSAGE_NOT_FOUND']);
+    await good('tom', 'DELETE', `/talk/rooms/${room}/messages/${left.id}`);
+    expect((await next('tom')).text).toBe('Later one');
   });
 
   it('gives older messages page by page, and begins anew for whoever has missed too much', async () => {

@@ -13,6 +13,7 @@ export function happened(m: TalkMessage, me: string): string {
   if (m.kind === 'named') return `${who} named the group “${m.text}”`;
   if (m.kind === 'added') return `${who} added ${whom}`;
   if (m.kind === 'removed') return `${who} removed ${whom}`;
+  if (m.kind === 'cancelled') return `${who} cancelled the meeting “${m.text}”, ${timesOf(m.meeting!)}`;
   if (m.kind === 'missed') return m.from?.id === me ? 'Nobody answered your call' : `Missed call from ${who}`;
   if (m.kind === 'call') return `Call, ${took(Number(m.text))}`;
   return `${who} left the group`;
