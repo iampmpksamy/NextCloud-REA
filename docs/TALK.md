@@ -41,6 +41,14 @@ The other person hears of a conversation of two with the first message. Administ
 
 Voices and pictures are encrypted from browser to browser and do not go through this cloud. The cloud knows who was in a call and when. The browsers find each other through this cloud, so whoever controls the server could put themselves in between. In a call the others can find out the internet address of your connection.
 
+## Planned meetings
+
+The button with the calendar above a conversation plans a meeting: a title, a start and an end, up to 24 hours long. Everybody in the conversation sees it there in their own time zone, the next one also at the top. With "Add to my calendar" it goes into the first of your own calendars, with the address of the conversation as the place. The call is the one of the conversation.
+
+- Nobody gets a mail, and it does not ring by itself. Your calendar app can remind you, if it is connected to your [calendar](CALENDAR.md).
+- Whoever has planned it can cancel it. **It stays in the calendars of those who have put it there.** It cannot be moved: cancel it and plan another one.
+- Whether the others have time is not shown, and only people with an account here can come. For guests from outside, invite them in the calendar; they cannot join the call.
+
 ## Who is online
 
 A green dot: this person has a page of this cloud open right now. Only people who share a conversation with them see it, and only after something was written there. It cannot be turned off yet.

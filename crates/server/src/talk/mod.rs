@@ -27,6 +27,7 @@ use uuid::Uuid;
 const MOST_PEOPLE: usize = 100;
 const MOST_ROOMS: i64 = 500;
 const NAME: usize = 100;
+const LONGEST_MEETING: i64 = 24 * 3600;
 const TEXT: usize = 10_000;
 /// Messages in one answer
 const PAGE: i64 = 50;
@@ -134,6 +135,23 @@ fn text_of(text: &str) -> Result<String> {
     }
     Ok(text.to_owned())
 }
+/// When a meeting begins and ends. One that is over cannot be planned.
+fn times_of(times: &Times) -> Result<(i64, i64)> {
+    let (Some(start), Some(end)) = (crate::time::read(&times.start), crate::time::read(&times.end)) else {
+        return Err(invalid("Enter when it starts and ends."));
+    };
+    if end <= start {
+        return Err(invalid("The end is before the start."));
+    }
+    if end - start > LONGEST_MEETING {
+        return Err(invalid("A meeting can take up to 24 hours."));
+    }
+    let now = crate::time::now();
+    if end <= now || start > now + 5 * 366 * 86_400 {
+        return Err(invalid("Choose a time that is still to come, within five years."));
+    }
+    Ok((start, end))
+}
 fn pair(a: Uuid, b: Uuid) -> String {
     format!("{} {}", a.min(b), a.max(b))
 }
@@ -160,18 +178,27 @@ struct File {
     id: Uuid,
     name: String,
 }
+/// In UTC, as JavaScript writes it
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Times {
+    start: String,
+    end: String,
+}
 #[derive(Serialize)]
 struct Message {
     id: Uuid,
     number: i64,
     mark: i64,
-    /// `text`, or what happened: `made`, `added`, `left`, `removed`, `named`, `call` (with its seconds), `missed`
+    /// `text`, `meeting` with its title as the text, or what happened: `made`, `added`, `left`, `removed`, `named`, `call` (with its seconds), `missed`
     kind: String,
     /// Nobody: the account is gone
     from: Option<Somebody>,
     about: Option<Somebody>,
     text: String,
     file: Option<File>,
+    /// Of a planned meeting
+    meeting: Option<Times>,
     at: String,
     deleted: bool,
 }
@@ -197,6 +224,8 @@ struct Room {
     /// False: the other one of two is not there any more
     active: bool,
     people: Vec<Member>,
+    /// The next one that is planned, or the one that goes on now
+    meeting: Option<Message>,
 }
 #[derive(Serialize)]
 struct Page {
@@ -210,7 +239,8 @@ struct Page {
 }
 
 const MESSAGE: &str = "x.id, x.number, x.mark, x.kind, f.id, f.display_name, a.id, a.display_name, x.text, x.file_id, x.file_name,
-  to_char(x.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), x.deleted_at IS NOT NULL";
+  to_char(x.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), x.deleted_at IS NOT NULL,
+  to_char(x.meets_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), to_char(x.meets_until AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')";
 const PEOPLE_OF_IT: &str = "LEFT JOIN users f ON f.id = x.user_id LEFT JOIN users a ON a.id = x.about";
 /// `$1` is the person
 const MINE: &str = "FROM talk_rooms r JOIN talk_members m ON m.room_id = r.id AND m.user_id = $1 JOIN users me ON me.id = m.user_id AND me.disabled_at IS NULL";
@@ -234,6 +264,7 @@ fn message(r: &Row, from: usize) -> Message {
         file: r.get::<_, Option<Uuid>>(from + 9).map(|id| File { id, name: r.get(from + 10) }),
         at: r.get(from + 11),
         deleted: r.get(from + 12),
+        meeting: r.get::<_, Option<String>>(from + 13).map(|start| Times { start, end: r.get(from + 14) }),
     }
 }
 
@@ -255,6 +286,16 @@ impl Talk {
             .iter()
             .map(|r| Member { id: r.get(0), name: r.get(1), manages: r.get(2), seen: r.get(3), online: begun && self.hub.is_there(r.get(0)) })
             .collect();
+        let meeting = db
+            .query_opt(
+                &format!(
+                    "SELECT {MESSAGE} FROM talk_messages x JOIN talk_members m ON m.room_id = x.room_id AND m.user_id = $2 AND m.since <= x.number {PEOPLE_OF_IT}
+                     WHERE x.room_id = $1 AND x.meets_until > NOW() AND x.deleted_at IS NULL ORDER BY x.meets_at, x.number LIMIT 1"
+                ),
+                &[&id, &user],
+            )
+            .await?
+            .map(|r| message(&r, 0));
         let name: Option<String> = row.get(0);
         let other = people.iter().find(|p| p.id != user);
         Ok(Room {
@@ -270,6 +311,7 @@ impl Talk {
             },
             manages: row.get(1),
             people,
+            meeting,
         })
     }
 
@@ -315,15 +357,18 @@ struct Draft<'a> {
     about: Option<Uuid>,
     text: &'a str,
     file: Option<(Uuid, String)>,
+    meets: Option<(i64, i64)>,
 }
 
 /// The conversation must be held.
 async fn write(tx: &Transaction<'_>, room: Uuid, user: Uuid, draft: Draft<'_>) -> Result<Message> {
     let number = tick(tx, room).await?;
     let (file, file_name) = draft.file.unzip();
+    let (starts, ends) = draft.meets.unzip();
     tx.execute(
-        "INSERT INTO talk_messages (room_id, number, mark, id, kind, user_id, about, text, file_id, file_name) VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9)",
-        &[&room, &number, &draft.id, &draft.kind, &user, &draft.about, &draft.text, &file, &file_name],
+        "INSERT INTO talk_messages (room_id, number, mark, id, kind, user_id, about, text, file_id, file_name, meets_at, meets_until)
+         VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9, to_timestamp($10::bigint), to_timestamp($11::bigint))",
+        &[&room, &number, &draft.id, &draft.kind, &user, &draft.about, &draft.text, &file, &file_name, &starts, &ends],
     )
     .await?;
     // Of two people also the one who did not know of it yet, or had put it away
@@ -334,7 +379,7 @@ async fn write(tx: &Transaction<'_>, room: Uuid, user: Uuid, draft: Draft<'_>) -
     one(tx, room, number).await
 }
 async fn note(tx: &Transaction<'_>, room: Uuid, user: Uuid, kind: &str, about: Option<Uuid>, text: &str) -> Result<Message> {
-    write(tx, room, user, Draft { id: Uuid::new_v4(), kind, about, text, file: None }).await
+    write(tx, room, user, Draft { id: Uuid::new_v4(), kind, about, text, file: None, meets: None }).await
 }
 async fn one(db: &impl GenericClient, room: Uuid, number: i64) -> Result<Message> {
     Ok(message(&db.query_one(&format!("SELECT {MESSAGE} FROM talk_messages x {PEOPLE_OF_IT} WHERE x.room_id = $1 AND x.number = $2"), &[&room, &number]).await?, 0))
@@ -359,7 +404,7 @@ async fn rooms(State(talk): App, Who(who, _): Who) -> Result<Json<Value>> {
         .query(
             &format!(
                 "SELECT r.id, r.name IS NOT NULL, COALESCE(r.name, o.display_name, '{NOBODY}'), CASE WHEN r.name IS NULL AND o.disabled_at IS NULL THEN o.id END,
-                   (SELECT COUNT(*) FROM (SELECT 1 FROM talk_messages n WHERE n.room_id = r.id AND n.number > m.seen AND n.number >= m.since AND n.kind IN ('text', 'missed') AND n.deleted_at IS NULL
+                   (SELECT COUNT(*) FROM (SELECT 1 FROM talk_messages n WHERE n.room_id = r.id AND n.number > m.seen AND n.number >= m.since AND n.kind IN ('text', 'meeting', 'missed') AND n.deleted_at IS NULL
                       AND n.user_id IS DISTINCT FROM $1 LIMIT {MOST_UNREAD}) n), x.id IS NOT NULL, {MESSAGE}
                  {MINE}
                  LEFT JOIN talk_members p ON r.name IS NULL AND p.room_id = r.id AND p.user_id <> $1 LEFT JOIN users o ON o.id = p.user_id
@@ -637,6 +682,8 @@ struct NewMessage {
     #[serde(default)]
     text: String,
     file: Option<Uuid>,
+    /// Then the text is the title of a meeting
+    meeting: Option<Times>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -670,7 +717,7 @@ impl Talk {
 async fn sent_before(db: &impl GenericClient, room: Uuid, user: Uuid, id: Uuid) -> Result<Option<Message>> {
     let Some(row) = db.query_opt(&format!("SELECT {MESSAGE}, x.room_id FROM talk_messages x {PEOPLE_OF_IT} WHERE x.id = $1"), &[&id]).await? else { return Ok(None) };
     let message = message(&row, 0);
-    if row.get::<_, Uuid>(13) != room || message.from.as_ref().is_none_or(|f| f.id != user) || message.kind != "text" {
+    if row.get::<_, Uuid>(15) != room || message.from.as_ref().is_none_or(|f| f.id != user) || !matches!(message.kind.as_str(), "text" | "meeting") {
         return Err(fail(StatusCode::CONFLICT, "ID_TAKEN", "Another message has this id."));
     }
     Ok(Some(message))
@@ -683,6 +730,14 @@ async fn send(State(talk): App, Who(who, headers): Who, id: Id, input: Body<NewM
     if text.is_empty() && input.file.is_none() {
         return Err(invalid("Write something first."));
     }
+    let meets = match &input.meeting {
+        None => None,
+        Some(times) => Some(times_of(times)?),
+    };
+    if meets.is_some() && input.file.is_some() {
+        return Err(invalid("Send the file by itself."));
+    }
+    let text = if meets.is_some() { name_of(&text)? } else { text };
     let mut client = talk.client().await?;
     let room = talk.read(&client, who.user_id, id).await?;
     let again = |message| Ok((StatusCode::OK, Json(Sent { message, not_shared: false })).into_response());
@@ -718,7 +773,8 @@ async fn send(State(talk): App, Who(who, headers): Who, id: Id, input: Body<NewM
     if !held.group && tx.query_opt("SELECT 1 FROM talk_members m JOIN users u ON u.id = m.user_id AND u.disabled_at IS NULL WHERE m.room_id = $1 AND m.user_id <> $2", &[&id, &who.user_id]).await?.is_none() {
         return Err(absent());
     }
-    let message = write(&tx, id, who.user_id, Draft { id: input.id, kind: "text", about: None, text: &text, file }).await?;
+    let kind = if meets.is_some() { "meeting" } else { "text" };
+    let message = write(&tx, id, who.user_id, Draft { id: input.id, kind, about: None, text: &text, file, meets }).await?;
     let people = people_of(&tx, id, message.number).await?;
     tx.commit().await?;
     talk.tell(&people, &news(id, &message));
@@ -738,7 +794,7 @@ async fn remove_message(State(talk): App, Who(who, _): Who, path: Id<(Uuid, Uuid
     let found = tx
         .query_opt(
             "SELECT x.number, x.user_id = $3, x.deleted_at IS NOT NULL FROM talk_messages x JOIN talk_members m ON m.room_id = x.room_id AND m.user_id = $3 AND m.since <= x.number
-             WHERE x.room_id = $1 AND x.id = $2 AND x.kind = 'text'",
+             WHERE x.room_id = $1 AND x.id = $2 AND x.kind IN ('text', 'meeting')",
             &[&id, &which, &who.user_id],
         )
         .await?

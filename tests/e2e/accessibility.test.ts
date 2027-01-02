@@ -87,6 +87,11 @@ describe('Every page follows the rules for accessibility that a program can chec
     await button('People').click();
     wrong.push(...(await look('talk, people')));
     await button('Close').click();
+    await button('Plan a meeting').click();
+    await page.getByLabel('Title').fill('Drawing review');
+    wrong.push(...(await look('talk, a meeting')));
+    await button('Plan meeting').click();
+    await page.getByRole('region', { name: 'Next meeting' }).waitFor();
     const room = new URL(page.url()).pathname;
     wrong.push(...(await visit(':id', room)));
     // Tom calls, and then it is the other way round

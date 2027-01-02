@@ -1,4 +1,5 @@
 import type { TalkMessage } from '@dainas/shared-types';
+import { formatDate, formatTime } from '../../core/format';
 
 export const initials = (name: string): string => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]!.toUpperCase()).join('') || '?';
 
@@ -23,8 +24,8 @@ const took = (seconds: number): string => {
 
 /** One line for the list. */
 export function inWords(m: TalkMessage, me: string, group: boolean): string {
-  if (m.kind !== 'text') return happened(m, me);
-  const what = m.deleted ? 'Message deleted' : m.text || `File: ${m.file?.name ?? ''}`;
+  if (m.kind !== 'text' && m.kind !== 'meeting') return happened(m, me);
+  const what = m.kind === 'meeting' ? (m.deleted ? 'Meeting cancelled' : `Meeting: ${m.text}`) : m.deleted ? 'Message deleted' : m.text || `File: ${m.file?.name ?? ''}`;
   const who = m.from?.id === me ? 'You: ' : group && m.from ? `${m.from.name}: ` : '';
   return who + what;
 }
@@ -44,4 +45,11 @@ export function parts(text: string): Array<{ text: string; link: boolean }> {
   }
   if (at < text.length) all.push({ text: text.slice(at), link: false });
   return all;
+}
+
+/** "Mon, 4 Jan, 10:00 to 10:45", in the time of this browser. */
+export function timesOf({ start, end }: { start: string; end: string }): string {
+  const [from, to] = [new Date(start), new Date(end)];
+  const day = (d: Date) => formatDate(d, { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+  return `${day(from)}, ${formatTime(from)} to ${from.toDateString() === to.toDateString() ? '' : `${day(to)}, `}${formatTime(to)}`;
 }

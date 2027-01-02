@@ -231,6 +231,28 @@ describe('Talk', () => {
     expect(await entry('tom', room.id)).toMatchObject({ unread: 0 });
   });
 
+  it('plans meetings, and names the next one', async () => {
+    const { id: room } = await group('tom', 'Meetings', 'lena');
+    const at = (minutes: number) => new Date(Math.floor(Date.now() / 1000) * 1000 + minutes * 60_000).toISOString();
+    const plan = (name: string, text: string, start: unknown, end: unknown, more = {}) => api(name, 'POST', `/talk/rooms/${room}/messages`, { id: crypto.randomUUID(), text, meeting: { start, end }, ...more });
+    const next = async (name: string) => (await good(name, 'GET', `/talk/rooms/${room}`)).meeting;
+    expect(await next('tom')).toBeNull();
+    const late = await plan('tom', ' Later\n one ', at(300), at(330));
+    expect(late).toMatchObject({ status: 201, body: { message: { kind: 'meeting', text: 'Later one', meeting: { start: at(300), end: at(330) } } } });
+    const soon = (await plan('lena', 'Now', at(-10), at(20))).body.message;
+    expect(await next('tom')).toEqual(soon);
+    // Whoever comes later hears nothing of what was planned before
+    await good('tom', 'POST', `/talk/rooms/${room}/people`, { people: [id('mira')] });
+    expect(await next('mira')).toBeNull();
+    expect(await code('tom', 'DELETE', `/talk/rooms/${room}/messages/${soon.id}`)).toEqual([403, 'NOT_YOURS']);
+    expect(await good('lena', 'DELETE', `/talk/rooms/${room}/messages/${soon.id}`)).toMatchObject({ kind: 'meeting', deleted: true, text: '' });
+    expect((await next('tom')).text).toBe('Later one');
+    for (const [start, end] of [[at(20), at(20)], [at(-20), at(-10)], [at(1), at(1 + 24 * 60 + 1)], ['2099-01-01T00:00:00.000Z', '2099-01-01T01:00:00.000Z'], ['soon', at(1)], ['2026-02-30T00:00:00.000Z', at(1)], [1, 2]])
+      expect((await plan('tom', 'x', start, end)).status, String([start, end])).toBe(400);
+    expect((await plan('tom', '', at(1), at(2))).status).toBe(400);
+    expect((await plan('tom', 'x', at(1), at(2), { file: crypto.randomUUID() })).status).toBe(400);
+  });
+
   it('gives older messages page by page, and begins anew for whoever has missed too much', async () => {
     const room = await two('mira', 'paul');
     await server.storage.pool.query("INSERT INTO talk_messages (room_id, number, mark, id, kind, user_id, text) SELECT $1, n, n, gen_random_uuid(), 'text', $2, 'm' || n FROM generate_series(1, 320) n", [room.id, id('paul')]);

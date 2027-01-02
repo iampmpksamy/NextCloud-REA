@@ -5,6 +5,7 @@ Begun, see `docs/MILESTONE-07-PROGRESS.md`.
 
 ### Added
 - Talk: messages between two people and in groups, with files, who has seen them and who is online. See `docs/TALK.md`. Library `tokio-tungstenite` 0.29 (MIT) for WebSocket, used through `axum`.
+- Talk: meetings can be planned in a conversation, and put into the own calendar.
 - Talk: calls for up to 8 people with voice, camera and a shared screen, from browser to browser. For calls between different networks there is a TURN server to turn on, `infrastructure/docker/calls.yml` (coturn, BSD-3-Clause). See `docs/TALK.md` and ADR-029. Libraries `hmac` and `sha1` (MIT or Apache-2.0), which were there already through others.
 
 ## [Unreleased] - Milestone 06

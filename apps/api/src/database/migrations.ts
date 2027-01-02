@@ -838,10 +838,14 @@ CREATE TABLE talk_messages (
   -- Without a reference: the file can be gone, and the message says what it was
   file_id UUID,
   file_name TEXT,
+  -- Of a planned meeting. Its title is the text.
+  meets_at TIMESTAMPTZ,
+  meets_until TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deleted_at TIMESTAMPTZ,
   PRIMARY KEY (room_id, number)
 );
+CREATE INDEX talk_messages_meets ON talk_messages (room_id, meets_until) WHERE meets_until IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX talk_messages_mark ON talk_messages (room_id, mark);
 CREATE INDEX talk_messages_user ON talk_messages (user_id);
 CREATE INDEX talk_messages_about ON talk_messages (about);

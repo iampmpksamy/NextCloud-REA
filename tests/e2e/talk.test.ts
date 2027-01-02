@@ -283,6 +283,41 @@ describe('Talk in the browser', () => {
     await entry('tom', lena).getByText('1 new').waitFor();
   });
 
+  it('plans a meeting that everybody can put into their calendar', async () => {
+    for (const [on, name] of [[tom, 'lena'], [lena, 'tom']] as const) {
+      await on.goto(`${web.url}/talk`);
+      await entry(name, on).click();
+    }
+    await button('Plan a meeting', tom).click();
+    const box = tom.getByRole('dialog', { name: 'Plan a meeting' });
+    const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    await box.getByLabel('Title').fill('Drawing review');
+    await box.getByLabel('Ends').fill(`${day}T10:30`);
+    await box.getByLabel('Starts').fill(`${day}T10:00`);
+    await box.getByLabel('Ends').fill(`${day}T09:00`);
+    await button('Plan meeting', tom).click();
+    await box.getByText('The end is before the start.').waitFor();
+    await box.getByLabel('Ends').fill(`${day}T10:45`);
+    await shot('talk-plan', tom);
+    await button('Plan meeting', tom).click();
+    await expect.poll(() => box.count()).toBe(0);
+    // His own calendar was asked for in the dialog
+    await button('In your calendar', tom).waitFor();
+    const next = lena.getByRole('region', { name: 'Next meeting' });
+    await next.getByText('Drawing review').waitFor();
+    expect(await next.locator('small').innerText()).toMatch(/^\w{3},? \d+ \w+, 10:00 to 10:45$/);
+    await button('Add to my calendar', lena).click();
+    await button('In your calendar', lena).waitFor();
+    await shot('talk-meeting', lena);
+    const events = (await server.storage.pool.query('SELECT data FROM entries')).rows.map((r) => String(r.data).replace(/\r?\n /g, '')).filter((d) => d.includes('Drawing review') && d.includes(new URL(lena.url()).pathname));
+    expect(events).toHaveLength(2);
+
+    await tom.getByRole('button', { name: 'Cancel the meeting Drawing review' }).click();
+    await button('Cancel meeting', tom).click();
+    await expect.poll(() => next.count()).toBe(0);
+    await log(lena).getByText('Meeting cancelled').waitFor();
+  });
+
   it('fits a phone', async () => {
     const phone = await signIn('lena', { width: 390, height: 844 });
     await entry('tom', phone).click();

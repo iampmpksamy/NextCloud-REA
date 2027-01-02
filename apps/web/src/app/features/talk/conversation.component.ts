@@ -16,11 +16,12 @@ import { type Viewable, ViewerComponent } from '../files/viewer.component';
 import { PeoplePickerComponent } from './people-picker.component';
 import { CallService } from './call.service';
 import { TalkService } from './talk.service';
-import { happened, initials, parts } from './words';
+import { clockOf, minutesBetween, plusMinutes, ZONE } from '../calendar/dates';
+import { happened, initials, parts, timesOf } from './words';
 
-type Open = { kind: 'people' } | { kind: 'add' } | { kind: 'remove'; who: TalkMember } | { kind: 'name' } | { kind: 'leave' } | { kind: 'delete' } | { kind: 'message'; message: TalkMessage };
-const HEADINGS = { people: 'People', add: 'Add people', remove: 'Remove from the group', name: 'Rename group', leave: 'Leave group', delete: 'Delete group', message: 'Delete message' };
-const BUTTONS = { people: '', add: 'Add', remove: 'Remove', name: 'Save', leave: 'Leave', delete: 'Delete', message: 'Delete' };
+type Open = { kind: 'people' } | { kind: 'add' } | { kind: 'remove'; who: TalkMember } | { kind: 'name' } | { kind: 'leave' } | { kind: 'delete' } | { kind: 'message'; message: TalkMessage } | { kind: 'meeting' };
+const HEADINGS = { people: 'People', add: 'Add people', remove: 'Remove from the group', name: 'Rename group', leave: 'Leave group', delete: 'Delete group', message: 'Delete message', meeting: 'Plan a meeting' };
+const BUTTONS = { people: '', add: 'Add', remove: 'Remove', name: 'Save', leave: 'Leave', delete: 'Delete', message: 'Delete', meeting: 'Plan meeting' };
 /** Where files go that are sent from this computer */
 const FOLDER = 'Talk';
 const NEAR = 60;
@@ -38,26 +39,35 @@ const NEAR = 60;
         <div class="title"><h2>{{ r.name }}</h2><small>{{ about() }}</small></div>
         @if (call.room() === id()) { <a class="btn btn-primary btn-sm" [routerLink]="['/talk', id(), 'call']"><dainas-icon name="phone" [size]="18" /> Back to the call</a> }
         @else if (r.active && r.people.length > 1) { <button type="button" class="btn btn-primary btn-sm" (click)="ring()"><dainas-icon name="phone" [size]="18" /> {{ call.calls()[id()] ? 'Join call' : 'Call' }}</button> }
+        @if (r.active && r.people.length > 1) { <button type="button" class="btn btn-secondary btn-sm" aria-label="Plan a meeting" title="Plan a meeting" (click)="plan()"><dainas-icon name="calendar" [size]="18" /></button> }
         @if (r.group) { <button type="button" class="btn btn-secondary btn-sm" (click)="show({ kind: 'people' })"><dainas-icon name="users" [size]="18" /> People</button> }
         @else { <button type="button" class="btn btn-secondary btn-sm" title="Out of the list, until the next message" (click)="putAway()">Hide</button> }
       }
     </header>
     @if (error()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ error() }}</span><button type="button" class="btn btn-secondary btn-sm" (click)="begin()">Try again</button></div> }
     @if (room(); as r) {
+      @if (next(); as m) {
+        <section class="next" aria-label="Next meeting">
+          <dainas-icon name="calendar" [size]="18" /><span><strong>{{ m.text }}</strong><small>{{ goesOn(m) ? 'Now, ' : '' }}{{ timesOf(m.meeting!) }}</small></span>
+          <button type="button" class="btn btn-secondary btn-sm" [disabled]="adding() === m.id || added().includes(m.id)" (click)="toCalendar(m)">{{ added().includes(m.id) ? 'In your calendar' : 'Add to my calendar' }}</button>
+        </section>
+      }
       <div class="log" #log role="log" tabindex="0" [attr.aria-label]="'Messages with ' + r.name" (scroll)="scrolled()">
         @if (more()) { <button type="button" class="btn btn-secondary btn-sm older" [disabled]="loading()" (click)="older()">Show older messages</button> }
         @for (d of days(); track d.key) {
           <p class="day">{{ d.label }}</p>
           @for (m of d.items; track m.number) {
-            @if (m.kind !== 'text') { <p class="note">{{ happened(m) }}, {{ time(m.at) }}</p> }
+            @if (m.kind !== 'text' && m.kind !== 'meeting') { <p class="note">{{ happened(m) }}, {{ time(m.at) }}</p> }
             @else {
               <article [class.own]="m.from?.id === me">
                 <p class="who">{{ m.from?.id === me ? 'You' : (m.from?.name ?? 'Removed account') }}, <time [attr.datetime]="m.at">{{ time(m.at) }}</time></p>
                 <div class="row">
-                  @if (m.from?.id === me && !m.deleted) { <button type="button" class="icon-button remove" [attr.aria-label]="'Delete message of ' + time(m.at)" (click)="show({ kind: 'message', message: m })"><dainas-icon name="trash" [size]="16" /></button> }
+                  @if (m.from?.id === me && !m.deleted) { <button type="button" class="icon-button remove" [attr.aria-label]="(m.meeting ? 'Cancel the meeting ' + m.text : 'Delete message of ' + time(m.at))" (click)="show({ kind: 'message', message: m })"><dainas-icon name="trash" [size]="16" /></button> }
                   <div class="bubble">
-                    @if (m.deleted) { <em>Message deleted</em> }
-                    @if (m.text) { <p class="text">@for (p of parts(m.text); track $index) {@if (p.link) {<a [href]="p.text" target="_blank" rel="noopener noreferrer">{{ p.text }}</a>} @else {{{ p.text }}}}</p> }
+                    @if (m.deleted) { <em>{{ m.kind === 'meeting' ? 'Meeting cancelled' : 'Message deleted' }}</em> }
+                    @if (m.kind === 'meeting') {
+                      @if (!m.deleted) { <p class="text"><strong>{{ m.text }}</strong></p> <p class="times"><dainas-icon name="calendar" [size]="16" /> {{ timesOf(m.meeting!) }}</p> }
+                    } @else if (m.text) { <p class="text">@for (p of parts(m.text); track $index) {@if (p.link) {<a [href]="p.text" target="_blank" rel="noopener noreferrer">{{ p.text }}</a>} @else {{{ p.text }}}}</p> }
                     @if (m.file; as f) { <button type="button" class="file" [attr.aria-busy]="opening() === f.id" (click)="openFile(f)"><dainas-icon name="file" [size]="18" /><span>{{ f.name }}</span></button> }
                   </div>
                 </div>
@@ -109,7 +119,7 @@ const NEAR = 60;
     @if (viewing(); as f) { <app-viewer [files]="[f]" [current]="f.id" [address]="contentOf" [pdfAddress]="pdfOf" (closed)="viewing.set(null)" /> }
     @if (picking()) { <app-pick-dialog heading="Attach files" [files]="true" (closed)="picking.set(false)" (chosen)="attach($event)" /> }
     @if (dialog(); as d) {
-      <app-dialog [heading]="headings[d.kind]" [locked]="busy()" [unsaved]="unsaved" (closed)="dialog.set(null)">
+      <app-dialog [heading]="d.kind === 'message' && d.message.kind === 'meeting' ? 'Cancel meeting' : headings[d.kind]" [locked]="busy()" [unsaved]="unsaved" (closed)="dialog.set(null)">
         <form (ngSubmit)="save(d)">
           @switch (d.kind) {
             @case ('people') {
@@ -140,12 +150,24 @@ const NEAR = 60;
             }
             @case ('leave') { <p>You will not be able to read “{{ room()!.name }}” any more. {{ room()!.people.length > 1 ? 'What you have written stays there for the others.' : 'Nobody else is in it, so it will be deleted.' }}</p> }
             @case ('delete') { <p>“{{ room()!.name }}” will be gone for everybody, with everything that was written in it. Files stay where they are. This cannot be undone.</p> }
-            @case ('message') { <p>It will be gone for everybody. That there was a message stays visible.{{ d.message.file ? ' The file stays shared with those who were here; you can end that among your files.' : '' }}</p> }
+            @case ('meeting') {
+              <div class="form-field">
+                <label for="meeting-title">Title</label>
+                <input id="meeting-title" name="title" type="text" class="form-input" maxlength="100" autocomplete="off" autofocus required [(ngModel)]="name" />
+              </div>
+              <div class="field-pair">
+                <div class="form-field"><label for="meeting-start">Starts</label><input id="meeting-start" name="start" type="datetime-local" class="form-input" required [ngModel]="start" (ngModelChange)="begins($event)" /></div>
+                <div class="form-field"><label for="meeting-end">Ends</label><input id="meeting-end" name="end" type="datetime-local" class="form-input" required [(ngModel)]="end" /></div>
+              </div>
+              <label class="check"><input type="checkbox" name="mine" [(ngModel)]="mine" /> Put it into my calendar</label>
+              <p class="hint">Everybody here sees it in this conversation, in their own time zone, and can put it into their calendar. The call is the one of this conversation. Nobody gets a mail, and it does not ring by itself.</p>
+            }
+            @case ('message') { <p>@if (d.message.kind === 'meeting') { “{{ d.message.text }}” will be shown as cancelled. It stays in the calendars of those who have put it there. } @else { It will be gone for everybody. That there was a message stays visible.{{ d.message.file ? ' The file stays shared with those who were here; you can end that among your files.' : '' }} }</p> }
           }
           @if (wrong()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ wrong() }}</span></div> }
           <div class="dialog-actions">
-            <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="back(d)">{{ d.kind === 'people' ? 'Close' : d.kind === 'message' ? 'Cancel' : 'Back' }}</button>
-            @if (d.kind !== 'people') { <button type="submit" class="btn" [class.btn-primary]="d.kind === 'add' || d.kind === 'name'" [class.btn-danger]="d.kind !== 'add' && d.kind !== 'name'" [disabled]="busy() || (d.kind === 'add' && !chosen().length)">{{ buttons[d.kind] }}</button> }
+            <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="back(d)">{{ d.kind === 'people' ? 'Close' : d.kind === 'message' ? 'Keep it' : d.kind === 'meeting' ? 'Cancel' : 'Back' }}</button>
+            @if (d.kind !== 'people') { <button type="submit" class="btn" [class.btn-primary]="d.kind === 'add' || d.kind === 'name' || d.kind === 'meeting'" [class.btn-danger]="d.kind !== 'add' && d.kind !== 'name' && d.kind !== 'meeting'" [disabled]="busy() || (d.kind === 'add' && !chosen().length)">{{ d.kind === 'message' && d.message.kind === 'meeting' ? 'Cancel meeting' : buttons[d.kind] }}</button> }
           </div>
         </form>
       </app-dialog>
@@ -164,6 +186,11 @@ const NEAR = 60;
     .log > :first-child { margin-top: auto; }
     .log:focus-visible { outline-offset: -3px; }
     .older { align-self: center; }
+    .next { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 1rem; background: var(--dainas-accent-tint); border-bottom: 1px solid var(--dainas-border-subtle); }
+    .next > span { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+    .next small { color: var(--dainas-text-primary); }
+    .times { display: flex; align-items: center; gap: 0.4rem; margin: 0.25rem 0 0; }
+    .hint { margin: 0.5rem 0 0; color: var(--dainas-text-secondary); font-size: 0.85rem; }
     .day, .note { align-self: center; margin: 0; color: var(--dainas-text-secondary); font-size: 0.8rem; text-align: center; overflow-wrap: anywhere; }
     .day { font-weight: 600; }
     article { align-self: flex-start; max-width: min(80%, 42rem); }
@@ -243,7 +270,7 @@ export class ConversationComponent {
   readonly readBy = computed(() => {
     const last = this.messages().at(-1);
     const r = this.room();
-    if (!r || last?.from?.id !== this.me || last.kind !== 'text' || last.deleted) return '';
+    if (!r || last?.from?.id !== this.me || (last.kind !== 'text' && last.kind !== 'meeting') || last.deleted) return '';
     const others = r.people.filter((p) => p.id !== this.me);
     const who = others.filter((p) => p.seen >= last.number);
     if (!who.length) return 'Sent';
@@ -263,7 +290,20 @@ export class ConversationComponent {
   readonly pdfOf = (id: string) => this.state.client.pdfUrl(id);
   name = '';
   text = '';
-  readonly unsaved = (): boolean => (this.dialog()?.kind === 'name' && this.name.trim() !== this.room()?.name) || (this.dialog()?.kind === 'add' && this.chosen().length > 0);
+  start = '';
+  end = '';
+  mine = true;
+  readonly timesOf = timesOf;
+  /** Half a minute is exact enough for what goes on now */
+  private readonly now = signal(Date.now());
+  readonly next = computed(() => {
+    const m = this.room()?.meeting;
+    return m && Date.parse(m.meeting!.end) > this.now() ? m : null;
+  });
+  readonly adding = signal<string | null>(null);
+  /** As far as this page knows */
+  readonly added = signal<string[]>([]);
+  readonly unsaved = (): boolean => (this.dialog()?.kind === 'meeting' && this.name.trim() !== '') || (this.dialog()?.kind === 'name' && this.name.trim() !== this.room()?.name) || (this.dialog()?.kind === 'add' && this.chosen().length > 0);
 
   private readonly log = viewChild<ElementRef<HTMLElement>>('log');
   private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>('field');
@@ -297,9 +337,16 @@ export class ConversationComponent {
     });
     const deaf = this.talk.listen((news) => this.hear(news));
     const look = () => this.see();
+    const clock = setInterval(() => {
+      const had = this.next();
+      this.now.set(Date.now());
+      // Perhaps there is another one after it
+      if (had && !this.next()) void this.again();
+    }, 30_000);
     document.addEventListener('visibilitychange', look);
     inject(DestroyRef).onDestroy(() => {
       sizes.disconnect();
+      clearInterval(clock);
       deaf();
       document.removeEventListener('visibilitychange', look);
       this.request += 1;
@@ -409,6 +456,7 @@ export class ConversationComponent {
 
   private take(news: TalkMessage[]): void {
     if (!news.length) return;
+    if (news.some((m) => m.kind === 'meeting')) void this.again();
     const all = new Map(this.messages().map((m) => [m.number, m]));
     const first = this.more() ? (this.messages()[0]?.number ?? 0) : 0;
     const last = this.messages().at(-1)?.number ?? 0;
@@ -422,7 +470,7 @@ export class ConversationComponent {
     if (!added.length) return;
     // Whoever has written something has read what was there before
     for (const m of added) this.change((p) => (p.id === m.from?.id ? { ...p, seen: Math.max(p.seen, m.number) } : p));
-    if (this.atEnd || added.some((m) => m.from?.id === this.me && m.kind === 'text')) this.toEnd();
+    if (this.atEnd || added.some((m) => m.from?.id === this.me && (m.kind === 'text' || m.kind === 'meeting'))) this.toEnd();
     else this.below.set(true);
   }
 
@@ -582,8 +630,44 @@ export class ConversationComponent {
       if (id === this.id()) this.error.set(this.state.errorText(err));
     }
   }
+  plan(): void {
+    const hour = new Date();
+    hour.setHours(hour.getHours() + 1, 0, 0, 0);
+    this.start = clockOf(hour);
+    this.end = plusMinutes(this.start, 30);
+    this.mine = true;
+    this.planned = crypto.randomUUID();
+    this.show({ kind: 'meeting' });
+    this.name = '';
+  }
+  /** So that one that is sent again is not there twice */
+  private planned = '';
+  /** The end goes along, so that it stays as long as it was. */
+  begins(start: string): void {
+    if (start && this.start && this.end > this.start) this.end = plusMinutes(start, minutesBetween(this.start, this.end));
+    if (start) this.start = start;
+  }
+  goesOn(m: TalkMessage): boolean {
+    return Date.parse(m.meeting!.start) <= this.now();
+  }
+  /** Into the first calendar of this person, with the way back to this conversation. */
+  async toCalendar(m: TalkMessage): Promise<void> {
+    const [id, room] = [this.id(), this.room()!];
+    this.adding.set(m.id);
+    try {
+      const calendars = (await this.state.client.listCollections('calendars')).filter((c) => c.space.kind === 'personal');
+      if (!calendars.length) throw new CloudApiError(404, 'NO_CALENDAR', 'You have no calendar of your own. Make one under Calendar.');
+      const clock = (at: string) => clockOf(new Date(at));
+      await this.state.client.createEvent({ calendarId: calendars[0]!.id, title: m.text, location: `${location.origin}/talk/${id}`, notes: `Meeting in Talk: ${room.name}`, allDay: false, start: clock(m.meeting!.start), end: clock(m.meeting!.end), timeZone: ZONE, repeat: null, notify: false });
+      this.added.update((all) => [...all, m.id]);
+    } catch (err) {
+      if (id === this.id()) this.notOpened.set(`“${m.text}” is not in your calendar. ${this.state.errorText(err)}`);
+    } finally {
+      this.adding.set(null);
+    }
+  }
   back(d: Open): void {
-    if (d.kind === 'people' || d.kind === 'message') this.dialog.set(null);
+    if (d.kind === 'people' || d.kind === 'message' || d.kind === 'meeting') this.dialog.set(null);
     else this.show({ kind: 'people' });
   }
   async save(d: Open): Promise<void> {
@@ -598,6 +682,16 @@ export class ConversationComponent {
         if (id === this.id()) this.room.set(room);
       }
       if (d.kind === 'remove') await client.removeFromTalkRoom(id, d.who.id).then(() => this.again());
+      if (d.kind === 'meeting') {
+        const [start, end] = [new Date(this.start), new Date(this.end)];
+        if (Number.isNaN(Number(start)) || Number.isNaN(Number(end))) return this.wrong.set('Enter when it starts and ends.');
+        const { message } = await client.sendTalkMessage(id, { id: this.planned, text: this.name, meeting: { start: start.toISOString(), end: end.toISOString() } });
+        this.hear({ type: 'message', room: id, message });
+        if (id === this.id()) this.dialog.set(null);
+        // It is planned, also if this does not work
+        if (this.mine) await this.toCalendar(message);
+        return;
+      }
       if (d.kind === 'message') {
         const message = await client.removeTalkMessage(id, d.message.id);
         this.hear({ type: 'message', room: id, message });

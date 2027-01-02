@@ -6,12 +6,12 @@ Talk: messages, groups and calls. Made from the branch of M06. **Begun; nothing 
 |---|---|
 | Messages, groups, files in them | Built: [guide](TALK.md) |
 | Calls with voice and video, sharing the screen | Built: [guide](TALK.md#calls), [ADR-029](adr/ADR-029-calls-from-browser-to-browser.md) |
-| Planned meetings with a place in the calendar | Not begun |
+| Planned meetings with a place in the calendar | Built, not reviewed by somebody else: [guide](TALK.md#planned-meetings) |
 | Ringing on closed phones | Needs the apps of M05 and a decision about the push relay |
 
 The server part is `crates/server/src/talk`, in Rust. Everything is stored with plain requests, so the page always knows whether a message arrived. The open line only tells the others at once. Whoever was away asks for what has changed since.
 
-**Different from the design:** no mute for a conversation, and no blocking of a person yet. The address for joining a call gives the access to the TURN server, not one of its own. The quality cannot be chosen. Recording belongs to M08.
+**Different from the design:** no mute for a conversation, and no blocking of a person yet. The address for joining a call gives the access to the TURN server, not one of its own. The quality cannot be chosen. A meeting is a message with a time, not an address of its own. It does not show who is free, because nobody can share that yet, and has no guests from outside. The summary of a meeting belongs to M08. Recording belongs to M08.
 
 ## Independent review
 
@@ -67,9 +67,10 @@ Step 21. New tables: `talk_rooms`, `talk_members`, `talk_messages`.
 | Rights, groups, files, sending once and only once, missed messages, the open line, limits | `tests/server/talk.test.ts`, `cargo test -p dainas-server` |
 | Going back to a backup leaves conversations as they are | `tests/server/copies.test.ts` |
 | The pages with two and three people, without a connection, in a narrow window | `tests/e2e/talk.test.ts`, `accessibility` |
+| Meetings: which one is next, wrong times, cancelling, both calendars | `tests/server/talk.test.ts`, `tests/e2e/talk.test.ts` |
 | Calls: who hears of them, missed and declined, a lost line, signing out | `tests/server/talk.test.ts` |
 | Calls in Chromium with its own test microphone and camera: voice and picture arrive, sharing, three people, without a microphone, without the line to the server | `tests/e2e/calls.test.ts` |
 | A call that can only go over a real coturn with our settings, and that private addresses are refused | The same, only if `tests/helpers/coturn.sh` has started one |
-| Eighteen protections switched off one by one | `tests/protections.cases.mjs` |
+| Nineteen protections switched off one by one | `tests/protections.cases.mjs` |
 
 **Not tested:** Firefox and Safari, a real phone, a real microphone and camera, two real networks with routers between them, more than three people in a call, many people at the same time.

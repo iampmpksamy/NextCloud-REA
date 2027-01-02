@@ -9,14 +9,16 @@ export interface TalkMessage {
   number: number;
   /** Counts up with every change in the conversation. See `TalkPage.mark`. */
   mark: number;
-  /** `text`, or what happened */
-  kind: 'text' | 'made' | 'added' | 'left' | 'removed' | 'named' | 'call' | 'missed';
+  /** `text`, a planned `meeting` with its title as the text, or what happened */
+  kind: 'text' | 'meeting' | 'made' | 'added' | 'left' | 'removed' | 'named' | 'call' | 'missed';
   /** Null: the account was removed */
   from: TalkSomebody | null;
   about: TalkSomebody | null;
   /** Of a `call`: how many seconds it took */
   text: string;
   file: TalkSomebody | null;
+  /** In UTC */
+  meeting: { start: string; end: string } | null;
   at: string;
   deleted: boolean;
 }
@@ -46,6 +48,8 @@ export interface TalkRoom {
   /** False: the other one of two is not there any more, so nothing can be sent */
   active: boolean;
   people: TalkMember[];
+  /** The next one that is planned, or the one that goes on now */
+  meeting: TalkMessage | null;
 }
 export interface TalkPage {
   /** From old to new; with `since` in the order of the changes */
@@ -63,6 +67,8 @@ export interface NewTalkMessage {
   id: string;
   text: string;
   file?: string;
+  /** Then the text is its title. As `toISOString` writes it. */
+  meeting?: { start: string; end: string };
 }
 export interface SentTalkMessage {
   message: TalkMessage;
