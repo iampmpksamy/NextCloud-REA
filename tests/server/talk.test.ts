@@ -268,7 +268,8 @@ describe('Talk', () => {
     const { ticket } = await good('tom', 'GET', '/talk/ticket');
     const first = await open(ticket);
     expect(first.news).toEqual([{ type: 'ready' }]);
-    // It is not even opened
+    // It is not even opened, also while the ticket of somebody else waits for its page
+    await good('lena', 'GET', '/talk/ticket');
     for (const wrong of [[ticket], [], ['x'], ['a', 'b']]) {
       const line = await open(...wrong);
       await expect.poll(line.closed).toBe(1006);
