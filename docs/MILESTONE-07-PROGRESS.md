@@ -1,6 +1,6 @@
 # Milestone 07: progress
 
-Talk: messages, groups and calls. Made from the branch of M06. **Begun; nothing of it is released.** M05 (apps for phones) waits for things that only the owner can get: a Mac, accounts for signing and real phones.
+Talk: messages, groups and calls. Made from the branch of M06. **Part of 0.4.0, which is prepared and not published yet.** M05 (apps for phones) waits for things that only the owner can get: a Mac, accounts for signing and real phones.
 
 | Work package | State |
 |---|---|

@@ -1,6 +1,6 @@
 # Milestone 06: progress
 
-Calendar, tasks, contacts, notes, photos, media, activity, mail, documents and boards in the browser. Made from `milestone/04-sync`. **Built; nothing of it is released.** The owner chose on 1 January 2027 to begin M06 with the browser, before the apps of M05. Mail followed on the same day, its server part in Rust. Office came after it.
+Calendar, tasks, contacts, notes, photos, media, activity, mail, documents and boards in the browser. Made from `milestone/04-sync`. **Part of 0.4.0, which is prepared and not published yet.** The owner chose on 1 January 2027 to begin M06 with the browser, before the apps of M05. Mail followed on the same day, its server part in Rust. Office came after it.
 
 | Work package | State |
 |---|---|

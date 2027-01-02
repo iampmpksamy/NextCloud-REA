@@ -4,8 +4,8 @@
 
 | Version | State |
 |---|---|
-| 0.3.0 | Test version. Keep a copy of your files somewhere else |
-| 0.2.0 | Ended. Update to 0.3.0 |
+| 0.4.0 | Test version. Keep a copy of your files somewhere else |
+| 0.3.0, 0.2.0 | Ended. Update to 0.4.0 |
 | 0.1.0 | Ended. It connected to another server |
 
 ## Report a problem

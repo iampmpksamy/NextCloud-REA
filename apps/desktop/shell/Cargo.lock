@@ -736,7 +736,7 @@ dependencies = [
 
 [[package]]
 name = "dainas-desktop"
-version = "0.4.0-dev"
+version = "0.4.0"
 dependencies = [
  "dainas-desktop-core",
  "dainas-sync-engine",
@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "dainas-desktop-core"
-version = "0.4.0-dev"
+version = "0.4.0"
 dependencies = [
  "dainas-sync-contracts",
  "dainas-sync-engine",
@@ -766,14 +766,14 @@ dependencies = [
 
 [[package]]
 name = "dainas-sync-contracts"
-version = "0.4.0-dev"
+version = "0.4.0"
 dependencies = [
  "unicode-normalization",
 ]
 
 [[package]]
 name = "dainas-sync-engine"
-version = "0.4.0-dev"
+version = "0.4.0"
 dependencies = [
  "dainas-sync-contracts",
  "rusqlite",

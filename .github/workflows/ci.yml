@@ -112,3 +112,29 @@ jobs:
             sudo env -u SUDO_UID -u SUDO_GID "PATH=$PATH" node tests/stack/crash.mjs "$part" || failed=1
           done
           exit $failed
+
+  # Beside the others, because they need nothing of them but time
+  updates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: upgrade, from: "0.3.0", commit: 66e7307ef2fb3d27e5f471a8a36d118919c828a5 }
+          - { part: upgrade, from: "0.2.0", commit: 63782a87c545b105e781ce609a0f011aaaadee13 }
+          - { part: uploads }
+    name: "stack ${{ matrix.part }} ${{ matrix.from }}"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: The earlier version
+        if: matrix.commit
+        run: git fetch --depth 1 origin "${{ matrix.commit }}"
+      - name: Client of the test
+        run: npm ci --ignore-scripts && npm run build:packages
+      - name: Real containers
+        run: sudo env -u SUDO_UID -u SUDO_GID "PATH=$PATH" "UPGRADE_FROM=${{ matrix.from || '0.3.0' }}" node tests/stack/crash.mjs ${{ matrix.part }}

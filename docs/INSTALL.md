@@ -184,15 +184,17 @@ Never unpack a copy into a volume that still holds something: old and new files 
 2. Get the new version of this folder and keep your `.env`.
 3. Run `docker compose build --pull`, then `docker compose up -d`.
 
-From 0.2.0 nothing in `.env` has to change. People and devices stay signed in. Afterwards set up the [backup](#backup).
+From 0.3.0 or 0.2.0 nothing in `.env` has to change. People and devices stay signed in. There is one more container afterwards, `services`. Coming from 0.2.0, set up the [backup](#backup) afterwards.
+
+**With 0.4.0 some names change.** Where Windows takes two names in one folder for the same, such as `a.txt` and `a.txt.`, the younger one gets a number. Going back brings the old names back.
 
 A database of version 0.1 cannot be used; start with empty volumes.
 
 ## Go back after an update
 
-Before the database changes, the server writes a copy of it to `before-upgrades` in the volume `dainas_files`; `docker compose logs api` names the file. If the update stopped half way, `.pending` is added to its name. **Going back loses everything that was changed since the update.** It works only if no file was deleted for good since. If you copied both volumes, putting those copies back is simpler and complete.
+Before the database changes, the server writes a copy of it to `before-upgrades` in the volume `dainas_files`; `docker compose logs api` names the file. If the update stopped half way, `.pending` is added to its name. **Going back loses everything that was changed since the update,** also calendars, contacts, boards, messages and connected mailboxes, which 0.3.0 does not have. It works only if no file was deleted for good since. If you copied both volumes, putting those copies back is simpler and complete.
 
-**First look at `.env`.** An older version does not know what was added since. Going back to 0.2.0, put a `#` before `COMPOSE_FILE` and `BACKUP_DISK`, if you have set up the backup. With a fixed network range, keep `COMPOSE_FILE=docker-compose.yml:infrastructure/docker/subnet.yml`. Run the lines one after the other, and go on only when each has worked.
+**First look at `.env`.** An older version does not know what was added since. Going back to 0.3.0, take `office.yml` and `calls.yml` out of `COMPOSE_FILE`; backups to S3 storage are not made by 0.3.0. Going back to 0.2.0, put a `#` before `COMPOSE_FILE` and `BACKUP_DISK`, if you have set up the backup. With a fixed network range, keep `COMPOSE_FILE=docker-compose.yml:infrastructure/docker/subnet.yml`. Run the lines one after the other, and go on only when each has worked.
 
 ```bash
 docker compose down
