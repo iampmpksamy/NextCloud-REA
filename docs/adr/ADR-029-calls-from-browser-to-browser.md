@@ -1,6 +1,6 @@
 # ADR-029: Calls from browser to browser
 
-**Status:** Proposed, 2 January 2027. Built in M07.
+**Status:** Accepted by the owner, 2 January 2027. Built in M07.
 
 ## Context
 People who talk with each other here also want to call, with a camera and a shared screen. Browsers have WebRTC for it. What is open is where voices and pictures go: directly between the browsers, or through a server that hands them out.
