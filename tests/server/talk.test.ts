@@ -479,6 +479,8 @@ describe('Talk', () => {
       await join('tom', room, tom);
       const own = crypto.randomUUID();
       const { body } = await join('lena', room, lena, { peer: own });
+      // The line can be slower than the answer
+      await expect.poll(() => names(last(lena)?.call)).toEqual(['tom', 'lena']);
       const before = lena.of('call').length;
       expect(await join('paul', room, paul)).toMatchObject({ status: 404 });
       expect(await code('paul', 'POST', `/talk/rooms/${room}/call/decline`)).toEqual([404, 'NOT_FOUND']);
