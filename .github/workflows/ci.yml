@@ -62,10 +62,11 @@ jobs:
         id: ready
         run: npx playwright install --with-deps chromium && sudo apt-get install -y fonts-noto-core fonts-freefont-ttf
 
-      - name: The part in Rust, and a mail server for its tests
+      - name: The part in Rust, a mail server and an office server for its tests
         run: |
           npm run build:services
           sh tests/helpers/dovecot.sh start | sed 's/^export //' | tr ' ' '\n' >> "$GITHUB_ENV"
+          sh tests/helpers/collabora.sh start | sed 's/^export //' >> "$GITHUB_ENV"
 
       - name: Server tests on PostgreSQL 17
         run: npm run test:server

@@ -31,7 +31,8 @@ impl Sealer {
         Ok(format!("v1.{}.{}", URL_SAFE_NO_PAD.encode(iv), URL_SAFE_NO_PAD.encode(body)))
     }
 
-    pub fn open(&self, purpose: &str, sealed: &str) -> Result<String> {
+    /// For what comes from outside: nothing if it was not sealed here for this purpose.
+    pub fn read(&self, purpose: &str, sealed: &str) -> Option<String> {
         let plain = || -> Option<String> {
             let mut parts = sealed.split('.');
             let (version, iv, body) = (parts.next()?, parts.next()?, parts.next()?);
@@ -42,7 +43,11 @@ impl Sealer {
             }
             String::from_utf8(self.cipher.decrypt(Nonce::from_slice(&iv), Payload { msg: &body, aad: purpose.as_bytes() }).ok()?).ok()
         };
-        plain().ok_or_else(|| internal("A stored secret cannot be opened."))
+        plain()
+    }
+
+    pub fn open(&self, purpose: &str, sealed: &str) -> Result<String> {
+        self.read(purpose, sealed).ok_or_else(|| internal("A stored secret cannot be opened."))
     }
 }
 

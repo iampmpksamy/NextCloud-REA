@@ -10,6 +10,8 @@ pub struct Config {
     pub allowed_private_hosts: Vec<String>,
     /// Only for tests: servers with pictures that lie in the own network. Otherwise a mail could call them.
     pub picture_hosts: Vec<String>,
+    /// The office server, as this part reaches it. Without it there is no editing.
+    pub office: Option<Office>,
     pub database: tokio_postgres::Config,
 }
 
@@ -37,9 +39,36 @@ impl Config {
             data_dir: needed("DATA_DIR")?.into(),
             allowed_private_hosts: list("ALLOWED_PRIVATE_HOSTS"),
             picture_hosts: list("TEST_PICTURE_HOSTS"),
+            office: office()?,
             database: database()?,
         })
     }
+}
+
+pub struct Office {
+    /// As this part reaches it
+    pub url: String,
+    /// As browsers reach it: only scheme, name and port
+    pub address: String,
+    /// This part, as the office server reaches it
+    pub callback: String,
+    /// How often it is asked whether somebody in a document may still be there. Shorter only in tests.
+    pub check: std::time::Duration,
+}
+
+fn office() -> Result<Option<Office>, String> {
+    let Some(url) = var("OFFICE_URL") else { return Ok(None) };
+    // As browsers name an origin: small letters, and no port that goes without saying
+    let address = needed("OFFICE_ADDRESS")?.to_lowercase();
+    let usual = if address.starts_with("https:") { ":443" } else { ":80" };
+    let address = address.strip_suffix(usual).unwrap_or(&address).to_owned();
+    let bare = address.strip_prefix("https://").or_else(|| address.strip_prefix("http://")).unwrap_or_default();
+    if bare.is_empty() || !bare.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.:[]".contains(&b)) {
+        return Err("FATAL: OFFICE_ADDRESS must be like https://office.example.com, without a path.".into());
+    }
+    let callback = var("OFFICE_CALLBACK").unwrap_or_else(|| "http://services:3100".into());
+    let check = std::time::Duration::from_millis(var("TEST_OFFICE_CHECK_MS").and_then(|t| t.parse().ok()).unwrap_or(30_000));
+    Ok(Some(Office { url: url.trim_end_matches('/').to_owned(), address, callback: callback.trim_end_matches('/').to_owned(), check }))
 }
 
 fn database() -> Result<tokio_postgres::Config, String> {

@@ -213,7 +213,7 @@ pub fn routes(mail: Arc<Mail>) -> Router {
 }
 
 impl Mail {
-    pub fn new(db: deadpool_postgres::Pool, key: ServerKey, api: Arc<Api>, dialer: Arc<Dialer>, picture_hosts: Guard) -> Arc<Self> {
+    pub fn new(db: deadpool_postgres::Pool, key: Arc<ServerKey>, api: Arc<Api>, dialer: Arc<Dialer>, picture_hosts: Guard) -> Arc<Self> {
         Arc::new(Self {
             accounts: Accounts { db, key },
             api,

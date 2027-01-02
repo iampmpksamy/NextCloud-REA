@@ -8,5 +8,7 @@ export interface Holder {
   session?: string;
   app?: string;
   tokens?: Set<string>;
+  /** Named by the part in Rust when it works for the office server: the lock of the document, shared by all who edit it together. */
+  office?: string;
 }
 export const holder = new AsyncLocalStorage<Holder>();

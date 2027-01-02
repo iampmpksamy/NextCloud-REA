@@ -32,7 +32,9 @@ export class SessionGuard implements CanActivate {
     const credential = readSessionCredential(req, this.config);
     // Only for these two questions, so that nothing else can be done unseen. The second one is asked for the lists of mails.
     const quietly = req.headers['x-quiet'] === '1' && req.method === 'GET' && ['/api/v1/notifications', '/api/v1/auth/check'].includes(req.path);
-    const session = credential && (await this.sessions.find(credential.token, credential.source, quietly));
+    const office = req.headers['x-office-session'];
+    // Only for what a document needs
+    const session = typeof office === 'string' && /^\/api\/v1\/(files|uploads)(\/|$)/.test(req.path) ? await this.sessions.findForOffice(office) : credential && (await this.sessions.find(credential.token, credential.source, quietly));
     if (!session) fail(HttpStatus.UNAUTHORIZED, 'SESSION_REQUIRED', 'Sign in to continue.');
     // An old tab still shows one person while another has signed in: nothing may land in the wrong account.
     const expected = req.headers['x-account'];
@@ -44,7 +46,12 @@ export class SessionGuard implements CanActivate {
     if (known !== undefined && known !== (await serverGeneration(this.db))) generationChanged();
     req.auth = session;
     const now = holder.getStore();
-    if (now) now.session = session.sessionId;
+    if (now) {
+      now.session = session.sessionId;
+      // Knowing it is enough, as with the locks of WebDAV: nobody else is ever told
+      const lock = req.headers['x-office-lock'];
+      if (session.kind === 'web' && typeof lock === 'string' && lock && lock.length <= 1024) now.office = lock;
+    }
     return true;
   }
 }

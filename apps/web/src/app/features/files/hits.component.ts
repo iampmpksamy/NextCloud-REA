@@ -5,6 +5,7 @@ import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatWhen } from '../../core/format';
 import { iconOf, viewOf } from '../../core/kinds';
+import { OfficeService } from '../../core/office.service';
 import { folderLink, hasFolder, placeOf } from '../../core/places';
 import { StarComponent } from './star.component';
 import { TagsComponent } from './tags.component';
@@ -24,6 +25,8 @@ import { TagsComponent } from './tags.component';
               <a [routerLink]="folderLink(h, h.id)"><strong>{{ h.name }}</strong></a>
             } @else if (viewOf(h) && hasFolder(h)) {
               <a [routerLink]="folderLink(h, h.parentId)" [queryParams]="{ open: h.id }"><strong>{{ h.name }}</strong></a>
+            } @else if (office.opens(h.name)) {
+              <a [routerLink]="['/office', h.id]"><strong>{{ h.name }}</strong></a>
             } @else {
               <a [href]="state.client.downloadUrl(h.id)" [attr.download]="h.name"><strong>{{ h.name }}</strong></a>
             }
@@ -56,6 +59,7 @@ export class HitsComponent {
   readonly failed = output<string>();
   readonly iconOf = iconOf;
   readonly viewOf = viewOf;
+  readonly office = inject(OfficeService);
   readonly when = formatWhen;
   readonly hasFolder = hasFolder;
   readonly folderLink = folderLink;

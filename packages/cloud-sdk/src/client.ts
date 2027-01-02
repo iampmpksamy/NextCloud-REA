@@ -44,7 +44,7 @@ import type {
   MailOpenSending,
   MailPlace,
   MailAttached,
-  MailSending,
+  OfficeKinds, OfficeSession, MailSending,
   MailSettings,
   MailSettingsInput,
   NewPassword,
@@ -686,6 +686,15 @@ export class DainasCloudClient {
   /** Says what became of it: it may have left a moment before. */
   async callBackMail(id: string): Promise<MailSending> {
     return (await this.request<{ sending: MailSending }>(`/mail/sending/${encodeURIComponent(id)}`, 'DELETE')).sending;
+  }
+
+  // ── Office ──
+  /** `quietly`: asked by the page itself, see `listNotifications` */
+  async officeKinds(quietly = false): Promise<OfficeKinds['kinds']> {
+    return (await this.look<OfficeKinds>('/office', quietly)).kinds;
+  }
+  openInOffice(file: string): Promise<OfficeSession> {
+    return this.request('/office/session', 'POST', { file });
   }
 
   // ── Other views of the files ──

@@ -29,3 +29,4 @@
 | [ADR-025](ADR-025-agpl.md) | 6DAiNAS Cloud is under the AGPL-3.0 | Accepted |
 | [ADR-026](ADR-026-calendars-and-contacts-keep-the-text-of-the-program.md) | Calendars and contacts keep the text of the program | Proposed |
 | [ADR-027](ADR-027-the-server-in-rust-beside-the-one-in-typescript.md) | The server in Rust, beside the one in TypeScript | Proposed |
+| [ADR-028](ADR-028-documents-in-an-office-server-beside-ours.md) | Documents in an office server beside ours | Accepted |

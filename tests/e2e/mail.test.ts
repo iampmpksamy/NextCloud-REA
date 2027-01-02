@@ -90,10 +90,10 @@ describe('Mail in the browser', () => {
     // What was guessed from a slip goes, what was typed would stay
     await page.getByLabel('Mail address').fill(`${user}@exmaple.com`);
     await page.getByLabel('Mail address').blur();
-    expect(await page.getByLabel('Username').inputValue()).toBe(`${user}@exmaple.com`);
+    await expect.poll(() => page.getByLabel('Username').inputValue()).toBe(`${user}@exmaple.com`);
     await page.getByLabel('Mail address').fill(`${user}@example.com`);
     await page.getByLabel('Mail address').blur();
-    expect(await page.getByLabel('Incoming server (IMAP)').inputValue()).toBe('imap.example.com');
+    await expect.poll(() => page.getByLabel('Incoming server (IMAP)').inputValue()).toBe('imap.example.com');
     expect(await page.getByLabel('Outgoing server (SMTP)').inputValue()).toBe('smtp.example.com');
     expect(await page.getByLabel('Username').inputValue()).toBe(`${user}@example.com`);
     await button('Connect').click();

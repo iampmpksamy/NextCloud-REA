@@ -1,6 +1,7 @@
 // Which protection is switched off, and which tests have to notice. Used by protections.mjs.
 const auth = 'apps/api/src/modules/auth';
 const mail = 'tests/server/mail.test.ts';
+const office = 'tests/server/office.test.ts';
 const s3 = 'tests/server/backup-s3.test.ts';
 const [security, people, spaces, uploads, routes, backup, worker, copies, limits, amount, versions, shares, several, sync, previews, favourites, texts, tags, leftovers, files, notifications, recent] = ['security', 'people', 'spaces', 'uploads', 'routes', 'backup', 'worker', 'copies', 'copies-limits', 'limit', 'versions', 'shares', 'several', 'sync', 'previews', 'favourites', 'texts', 'tags', 'leftovers', 'files', 'notifications', 'recent'].map((t) => `tests/server/${t}.test.ts`);
 
@@ -282,5 +283,13 @@ export const CASES = [
   ['a mail is sent twice', 'crates/server/src/mail/outbox.rs', 'if doubt || !matches!(entry.state, State::Cancelled', 'if false && !matches!(entry.state, State::Cancelled', mail],
   ['an older text takes the place of a newer draft', 'crates/server/src/mail/mod.rs', 'if !known && (form.is_none()', 'if false && (form.is_none()', mail],
   ['a mail server ends the program with endless brackets', 'crates/server/src/connect.rs', 'if self.brackets > MOST_BRACKETS {', 'if false && self.brackets > MOST_BRACKETS {', mail],
-  ['a mail calls a server inside the own network', 'crates/server/src/main.rs', 'guard::Guard::new(&config.picture_hosts)', 'guard::Guard::new(&config.allowed_private_hosts)', mail]
+  ['a mail calls a server inside the own network', 'crates/server/src/main.rs', 'guard::Guard::new(&config.picture_hosts)', 'guard::Guard::new(&config.allowed_private_hosts)', mail],
+  ['a token for one document opens another', 'crates/server/src/office/mod.rs', 't.file == file && t.until', 't.until', office],
+  ['an app or a program gets a token for documents', 'crates/server/src/office/mod.rs', 'if person.kind != "web" {', 'if false && person.kind != "web" {', office],
+  ['the editor overwrites what somebody else has stored meanwhile', 'crates/server/src/office/wopi.rs', 'if seen.is_some_and(', 'if false && seen.is_some_and(', office],
+  ['the office server writes past the lock of somebody else', 'apps/api/src/modules/files/locks.service.ts', "r['office'] ? r['office'] === now.office :", "r['office'] ? true :", office],
+  ['a document ends the lock of another program', 'apps/api/src/modules/files/locks.service.ts', "if (office && r['office'] !== office) fail", "if (false) fail", office],
+  ['a session is opened with its number alone', 'apps/api/src/modules/auth/sessions.service.ts', "said = JSON.parse(this.key.open('office-session', sealed)) as typeof said;", "said = { session: sealed, until: 1e12 };", office],
+  ['whoever lost a document goes on writing in it', 'crates/server/src/office/socket.rs', 'may.is_none() || (writes', 'false && may.is_none() || (writes', office],
+  ['the office server turns files of strangers into others', 'infrastructure/docker/nginx.conf', '  "~*^[^?]*(/\\.|%2e)" 0;\n', '', 'tests/security/office-address.test.ts']
 ];

@@ -15,6 +15,8 @@ base64 = "0.22"
 deadpool-postgres = "0.15"
 futures = "0.3"
 hkdf = "0.12"
+hyper = { version = "1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1"] }
 mail-builder = "0.4"
 mail-parser = "0.11"

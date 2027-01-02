@@ -2,11 +2,13 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, HostListener, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { UploadMemory } from '@dainas/cloud-sdk';
 import type { FileItem, FolderListing } from '@dainas/shared-types';
 import { DainasIconComponent } from '@dainas/ui';
 import { CloudStateService } from '../../core/cloud-state.service';
 import { formatBytes, formatWhen } from '../../core/format';
 import { iconOf, viewOf } from '../../core/kinds';
+import { OfficeService } from '../../core/office.service';
 import { droppedFiles, pickedFolder, type Place, TransfersService } from '../../core/transfers.service';
 import { TagDialogComponent } from './tag-dialog.component';
 import { TagsComponent } from './tags.component';
@@ -18,6 +20,12 @@ import { LockDialogComponent } from './lock-dialog.component';
 import { MoveDialogComponent, items as countItems } from './move-dialog.component';
 import { ShareDialogComponent } from './share-dialog.component';
 import { ViewerComponent } from './viewer.component';
+
+const NEW_KINDS = [
+  { ending: 'docx', label: 'Text document (Word)' },
+  { ending: 'xlsx', label: 'Spreadsheet (Excel)' },
+  { ending: 'pptx', label: 'Presentation (PowerPoint)' }
+];
 
 @Component({
   selector: 'app-files',
@@ -41,6 +49,7 @@ import { ViewerComponent } from './viewer.component';
           </div>
         @if (canEdit()) {
           <button type="button" class="btn btn-secondary" (click)="open('new-folder')"><dainas-icon name="plus" [size]="18" /> New folder</button>
+          @if (newKinds().length) { <button type="button" class="btn btn-secondary" (click)="open('new-document')"><dainas-icon name="plus" [size]="18" /> New document</button> }
           <button type="button" class="btn btn-secondary for-folders" (click)="folderPicker.click()"><dainas-icon name="folder" [size]="18" /> Upload folder</button>
           <button type="button" class="btn btn-primary" (click)="picker.click()"><dainas-icon name="upload" [size]="18" /> Upload</button>
           <input #picker type="file" multiple hidden aria-label="Choose files to upload" (change)="onPicked(picker)" />
@@ -85,6 +94,8 @@ import { ViewerComponent } from './viewer.component';
           <a [routerLink]="[top(), item.id]">{{ item.name }}</a>
         } @else if (viewOf(item)) {
           <a [routerLink]="[]" [queryParams]="{ open: item.id }">{{ item.name }}</a>
+        } @else if (office.opens(item.name)) {
+          <a [routerLink]="['/office', item.id]">{{ item.name }}</a>
         } @else {
           <a [href]="state.client.downloadUrl(item.id)" [attr.download]="item.name">{{ item.name }}</a>
         }
@@ -211,8 +222,16 @@ import { ViewerComponent } from './viewer.component';
       <app-viewer [files]="files()" [current]="file.id" [address]="contentOf" [pdfAddress]="pdfOf" (moved)="view($event)" (closed)="view(null)" />
     }
     @if (dialog(); as d) {
-      <app-dialog [heading]="d.kind === 'rename' ? 'Rename' : 'New folder'" (closed)="dialog.set(null)">
+      <app-dialog [heading]="d.kind === 'rename' ? 'Rename' : d.kind === 'new-folder' ? 'New folder' : 'New document'" (closed)="dialog.set(null)">
           <form (ngSubmit)="submitDialog()">
+            @if (d.kind === 'new-document') {
+              <div class="form-field">
+                <label for="item-kind">Kind</label>
+                <select id="item-kind" name="itemKind" class="form-input" [(ngModel)]="kindInput">
+                  @for (k of newKinds(); track k.ending) { <option [value]="k.ending">{{ k.label }}</option> }
+                </select>
+              </div>
+            }
             <div class="form-field">
               <label for="item-name">Name</label>
               <input id="item-name" name="itemName" class="form-input" autocomplete="off" [(ngModel)]="nameInput" required maxlength="255" />
@@ -220,7 +239,7 @@ import { ViewerComponent } from './viewer.component';
             @if (dialogError()) { <div class="alert-banner" data-tone="error" role="alert"><span>{{ dialogError() }}</span></div> }
             <div class="dialog-actions">
               <button type="button" class="btn btn-secondary" (click)="dialog.set(null)">Cancel</button>
-              <button type="submit" class="btn btn-primary">{{ d.kind === 'rename' ? 'Rename' : 'Create' }}</button>
+              <button type="submit" class="btn btn-primary" [disabled]="creating()">{{ d.kind === 'rename' ? 'Rename' : 'Create' }}</button>
             </div>
           </form>
       </app-dialog>
@@ -608,7 +627,7 @@ export class FilesComponent {
   /** Several items are being deleted, or packed. */
   readonly busy = signal(false);
 
-  readonly dialog = signal<{ kind: 'new-folder' | 'rename'; item?: FileItem } | null>(null);
+  readonly dialog = signal<{ kind: 'new-folder' | 'new-document' | 'rename'; item?: FileItem } | null>(null);
   readonly dialogError = signal<string | null>(null);
   nameInput = '';
 
@@ -631,6 +650,13 @@ export class FilesComponent {
   readonly when = formatWhen;
   readonly iconOf = iconOf;
   readonly viewOf = viewOf;
+  readonly office = inject(OfficeService);
+  /** Only what the office server can change */
+  readonly newKinds = computed(() => NEW_KINDS.filter((k) => this.office.opens(`x.${k.ending}`) === 'edit'));
+  kindInput = 'docx';
+  readonly creating = signal(false);
+  /** So that a second try after a lost answer does not make a second file */
+  private newDocument = { name: '', memory: new UploadMemory() };
   readonly countItems = countItems;
   private readonly router = inject(Router);
   private reload: ReturnType<typeof setTimeout> | null = null;
@@ -727,6 +753,7 @@ export class FilesComponent {
     void this.router.navigate([], { queryParams: { show: null, item: null, ...(open ? { open: id } : {}) }, queryParamsHandling: 'merge', replaceUrl: true });
     if (!item) return this.error.set('This item is not in this folder any more.');
     if (open) return;
+    if (show === 'open' && this.office.opens(item.name)) return void this.router.navigate(['/office', id]);
     if (show === 'share' && this.canShare()) return this.sharing.set(item);
     this.withVersionsOf.set(show === 'versions' ? id : null);
     this.detailsOf.set(id);
@@ -813,7 +840,8 @@ export class FilesComponent {
 
   // ── New folder, rename, move, delete ──
 
-  open(kind: 'new-folder' | 'rename', item?: FileItem): void {
+  open(kind: 'new-folder' | 'new-document' | 'rename', item?: FileItem): void {
+    this.newDocument = { name: '', memory: new UploadMemory() };
     this.nameInput = item?.name ?? '';
     this.dialogError.set(null);
     this.dialog.set({ kind, ...(item ? { item } : {}) });
@@ -822,9 +850,22 @@ export class FilesComponent {
   async submitDialog(): Promise<void> {
     const d = this.dialog();
     const place = this.place;
-    if (!d) return;
+    if (!d || this.creating()) return;
+    this.creating.set(true);
     try {
       const client = this.state.client;
+      if (d.kind === 'new-document') {
+        // The editor makes a new document out of an empty file
+        const typed = this.nameInput.trim();
+        if (!typed) return this.dialogError.set('Give it a name.');
+        const name = typed.toLowerCase().endsWith(`.${this.kindInput}`) ? typed : `${typed}.${this.kindInput}`;
+        if (this.newDocument.name !== name) this.newDocument = { name, memory: new UploadMemory() };
+        const made = await client.upload(new File([], name), { spaceId: place.spaceId, parentId: place.folderId, memory: this.newDocument.memory, onConflict: () => Promise.resolve(null) });
+        if (!made) return this.dialogError.set(`“${name}” is already here. Choose another name.`);
+        this.dialog.set(null);
+        await this.router.navigate(['/office', made.id]);
+        return;
+      }
       if (d.kind === 'new-folder') {
         const { spaceId, folderId } = place;
         await client.createFolder({ ...(spaceId ? { spaceId } : {}), parentId: folderId, name: this.nameInput });
@@ -835,6 +876,8 @@ export class FilesComponent {
       await this.load();
     } catch (err) {
       this.dialogError.set(this.state.errorText(err));
+    } finally {
+      this.creating.set(false);
     }
   }
 

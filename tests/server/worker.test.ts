@@ -202,6 +202,7 @@ describe('Backups in the browser and by the clock', () => {
     await call(tom, 'delete', `/trash/${gone.id}`).expect(200);
     const before = await count();
     // That backup and all others of today become old: the newest of the same day stays instead of them
+    await new Promise((done) => setTimeout(done, 1000 - (Date.now() % 1000))); // Of the same second either could stay
     await call(admin, 'post', '/admin/backups').expect(202);
     await work(w.worker);
     const left = (await overview()).backups as Array<{ name: string }>;

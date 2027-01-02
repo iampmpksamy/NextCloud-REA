@@ -93,7 +93,7 @@ services:
       retries: 5
       start_period: 20s
 
-  # Mail. The part of the server that is written in Rust; it asks the API who a request comes from.
+  # Mail and documents. The part of the server that is written in Rust; it asks the API who a request comes from.
   services:
     build:
       context: .

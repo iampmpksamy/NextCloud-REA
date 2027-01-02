@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 import { type CanActivateFn, Router, type Routes } from '@angular/router';
 import { CloudStateService } from './core/cloud-state.service';
 import type { ComposeComponent } from './features/mail/compose.component';
+import type { OfficeComponent } from './features/office/office.component';
 import type { ContactsComponent } from './features/contacts/contacts.component';
 
 /** Sends people to the page that fits: set up, sign in, or where they wanted to go. */
@@ -96,6 +97,7 @@ export const routes: Routes = [
         // Lies over the list, so the list stays as it is
         children: [{ path: 'new', title: title('New message'), canDeactivate: [(page: ComposeComponent) => page.mayLeave()], loadComponent: () => import('./features/mail/compose.component').then((m) => m.ComposeComponent) }]
       },
+      { path: 'office/:id', title: title('Document'), canDeactivate: [(page: OfficeComponent) => page.mayLeave()], loadComponent: () => import('./features/office/office.component').then((m) => m.OfficeComponent) },
       { path: 'notes', title: title('Notes'), loadComponent: () => import('./features/notes/notes.component').then((m) => m.NotesComponent) },
       { path: 'tasks', title: title('Tasks'), loadComponent: () => import('./features/calendar/tasks.component').then((m) => m.TasksComponent) },
       { path: 'w/:space/files', title: title('Files'), loadComponent: () => import('./features/files/files.component').then((m) => m.FilesComponent) },

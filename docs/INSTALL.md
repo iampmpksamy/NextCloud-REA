@@ -69,6 +69,10 @@ People can also connect their own mailboxes and read them in the browser: see [M
 
 The container `services` does this. If it stands still, mail stands still and everything else goes on: `docker compose logs services`.
 
+## Word, Excel and PowerPoint files
+
+They are downloaded, unless you turn on the office server. How: [Office](OFFICE.md#turn-it-on).
+
 ## Where the data is
 
 | Volume | Contents |

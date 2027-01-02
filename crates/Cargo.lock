@@ -493,6 +493,8 @@ dependencies = [
  "deadpool-postgres",
  "futures",
  "hkdf",
+ "hyper",
+ "hyper-util",
  "lettre",
  "mail-builder",
  "mail-parser",
